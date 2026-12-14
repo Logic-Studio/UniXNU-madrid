@@ -93,3 +93,21 @@ python3 -B tools/test_hardware.py -v
 主屏竖屏测试使用临时本机网页和 ADB 反向转发。仅在用户点选目标时匹配 Xiaomi_Touch_Input_0 的首个触点与浏览器 pointerup。按左上、右上、中心、左下、右下顺序，五个目标全部匹配。早先未逐点配对的样本未计入。触点槽为 0–9，事件节点编号可能变化。
 
 摘要的每行依次为首触 X、Y（原始坐标整除 100 后的像素）和浏览器抬起位置相对首触点的 X、Y 差值。声明范围对应 1208 × 2624，横轴向右、纵轴向下，无需交换。单轴差值最大 9 像素，包含手指移动和事件时序差异，不能作为触控精度指标。未验证原厂控制器固件、UEFI 输入或背屏触控方向。
+
+## 显示内存交叉检查
+
+对 OS4.0.36.0 运行 FDT 与 31、36 两版各四份合并树分别解析 phandle。九份输入的以下关系完全一致，详见 [display_memory](../evidence/runtime.json)。本次复采的其余字段与前次摘要相同。
+
+| 来源 | 直接证据 | 可确认的范围 |
+| --- | --- | --- |
+| qcom,display 的 memory-region | 指向 non_secure_display_region | 动态 CMA 容量 200 MiB，未公开物理基址 |
+| SDE 两个上下文的 memory-region | 均指向 /soc/smmu_sde_iommu_region_partition | 该节点有 iommu-addresses，无 reg |
+| 非安全上下文 | [0, 0x20000) 和 [0xf8c94000, 0xfb75c000) | 设备地址描述，未验证实际页表映射 |
+| 安全上下文 | [0, 0x20000) | 设备地址描述 |
+| splash_region 的 reg | [0xf8c60000, 0xfb760000) | 43 MiB 物理保留区，未标明主屏扫描起点 |
+
+非零设备区间在数值上较 splash 首端偏移 208 KiB，末端相差 16 KiB。此厂商节点位于 /soc，不能直接套用 [reserved-memory 通用绑定](https://github.com/devicetree-org/dt-schema/blob/main/dtschema/schemas/reserved-memory/reserved-memory.yaml) 推断恒等映射。设备虚拟地址、CMA 池物理地址和扫描缓冲起点分别保留，后两项为 null。
+
+对照实验只修改主机内存中的假设分配顺序。交换 non_secure_display_region 与 qmc_dma_region 的顺序后，显示池从 [0xe1800000, 0xee000000) 移至 [0xe0800000, 0xed000000)，只有这两个池的位置变化。两组均满足大小、对齐、分配范围与 iomem 覆盖检查。该实验说明仅靠覆盖关系无法证明实际基址，不表示设备选择了第二种顺序。原始顺序和推算模型均未改变。
+
+再次只读检查运行树的 12 个动态节点均无 reg，未发现 CMA 的 base_pfn 或 ranges 接口。chosen 未公开 FDT 自身地址，当前内核日志也未保留启动初期记录。保持所有真机分配和启动保护，不挂载 debugfs 或读取物理内存。

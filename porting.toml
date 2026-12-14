@@ -84,7 +84,7 @@ paths = ["evidence/runtime.json","evidence/memory-map.json","dts/madrid-reserved
 inputs = ["memory 与 reserved-memory"]
 configuration = ["左闭右开，usable_ram 未赋值"]
 procedure = ["对 64 个静态区排序查重叠","比对两次只读采集与原厂清单"]
-findings = ["运行树主内存 22 对记录对应 20 段 System RAM，14 个 CMA 池共 530 MiB"]
+findings = ["运行树主内存 22 对记录对应 20 段 System RAM，14 个 CMA 池共 530 MiB，单靠保留段覆盖无法确定显示池地址"]
 completion = ["运行时内存边界完整且保留集合已确认"]
 limits = ["未取得带名称的物理基址，推算结果不用于内存分配"]
 next_action = ["核对带名称的动态保留区基址和固件占用"]
@@ -99,7 +99,7 @@ kind = "device"
 reference = "evidence/runtime.json"
 result = "运行树主内存 22 对记录对应 20 段 System RAM，14 个 CMA 池共 530 MiB"
 command = "python3 -B tools/runtime.py --collect"
-revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
+revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 
 [[area]]
 id = "storage"
@@ -127,7 +127,7 @@ paths = ["evidence/hardware.json"]
 inputs = ["HFI DSI 与面板时序"]
 configuration = ["区分面板时序、Android 合成缓冲和启动扫描缓冲"]
 procedure = ["读取六个 Madrid 面板节点","比对两次只读采集与原厂清单"]
-findings = ["主背屏面板名已确认。Android AB24 合成缓冲的行跨度分别为 1216 和 640 像素"]
+findings = ["主背屏面板名已确认。Android AB24 合成缓冲的行跨度分别为 1216 和 640 像素。显示堆关联 200 MiB 动态池，SDE 地址不能直接用于扫描"]
 completion = ["取得实际主屏型号、格式与 stride"]
 limits = ["六组电源组合已观察，Android 图形参数不能证明固件显示交接"]
 next_action = ["确认启动扫描缓冲地址、格式与行跨度"]
@@ -142,7 +142,7 @@ kind = "device"
 reference = "evidence/runtime.json"
 result = "主背屏面板名已确认。Android AB24 合成缓冲的行跨度分别为 1216 和 640 像素"
 command = "python3 -B tools/runtime.py --collect"
-revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
+revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 
 [[area]]
 id = "input"
@@ -272,7 +272,7 @@ paths = ["tools/inventory.py","tools/test_hardware.py","tools/check_board.py","t
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
-findings = ["19 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"]
+findings = ["21 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["补充跨启动周期的独立证据"]
@@ -280,6 +280,6 @@ next_action = ["补充跨启动周期的独立证据"]
 [[area.evidence]]
 kind = "host"
 reference = "tools/test_hardware.py"
-result = "17 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"
+result = "21 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"
 command = "python3 tools/test_hardware.py -v"
-revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
+revision = "6181540eca6c462b00406f0cec5f4288514527e0"

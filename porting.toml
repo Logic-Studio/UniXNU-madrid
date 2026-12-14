@@ -4,7 +4,7 @@ schema_version = 1
 name = "madrid"
 soc = "SM8975"
 os_profile = "ios-27.0.1-24A446"
-summary = "v0.0.2 主机验证。SM8975 公共树、Madrid 板级配置与 iOS 27.0.1 手机身份。未验证启动。"
+summary = "iOS 27.0.1 适配。Madrid Art v2 真机只读核对内存、Android 引导交接与双屏。未验证替代固件启动。"
 
 [[area]]
 id = "configuration"
@@ -17,7 +17,7 @@ procedure = ["在隔离的临时上游副本中解析本仓库的手机 profile�
 findings = ["五份 DTB 通过，79 个补丁路径可解析。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
 completion = ["配置、静态树和模拟 ADT 的身份与资源检查通过"]
 limits = ["未验证常驻内存布局、固件、预链接或 arm64e 运行时 ABI"]
-next_action = ["从运行态证据确认板型、RAM、页粒度和 CPU 特性"]
+next_action = ["核实固件内存图与 CPU 特性"]
 
 [[area.evidence]]
 kind = "host"
@@ -33,16 +33,23 @@ components = []
 paths = ["evidence/firmware.json"]
 inputs = ["uefi、uefi_dtb、xbl_config、cpucp_dtb"]
 configuration = ["原厂 ELF 仅作离线输入"]
-procedure = ["用 trees.py 解码内嵌 FDT"]
-findings = ["两版各 23 份辅助 FDT，按索引哈希匹配"]
+procedure = ["用 trees.py 解码内嵌 FDT","比对两次只读采集与原厂清单"]
+findings = ["Android 交接的 initrd 由运行树与 iomem 共同确认，FDT 物理地址和 EFI 内存图仍未知"]
 completion = ["能解释固件选择及 RAM 交接"]
 limits = ["原厂 UEFI 存在不代表可临时启动"]
-next_action = ["核对固件启动能力与内存交接条件"]
+next_action = ["确认原厂交接寄存器、内存图与正常启动保障"]
 
 [[area.evidence]]
 kind = "source"
 reference = "evidence/firmware.json"
 result = "两版各 23 份辅助 FDT，按索引哈希匹配"
+
+[[area.evidence]]
+kind = "device"
+reference = "evidence/runtime.json"
+result = "Android 交接的 initrd 由运行树与 iomem 共同确认，FDT 物理地址和 EFI 内存图仍未知"
+command = "python3 -B tools/runtime.py --collect"
+revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
 
 [[area]]
 id = "cpu"
@@ -51,8 +58,8 @@ components = []
 paths = ["evidence/hardware.json"]
 inputs = ["ARMv8 CPU、GICv3、PSCI"]
 configuration = ["原厂 CPU reg 0 到 0x700"]
-procedure = ["比对八份合并树的 CPU、中断与 timer"]
-findings = ["8 个节点且 timer 为 19.2 MHz，GIC 中断为三个单元"]
+procedure = ["比对八份合并树的 CPU、中断与 timer","比对两次只读采集与原厂清单"]
+findings = ["8 核在线，MIDR 分为 3、3、2 三组，4 KiB 页，运行树 timer 19.2 MHz"]
 completion = ["实际核心拓扑和计时与描述相符"]
 limits = ["无运行时亲和性数据"]
 next_action = ["核实 MPIDR 与 CNTFRQ"]
@@ -62,23 +69,37 @@ kind = "source"
 reference = "evidence/hardware.json"
 result = "8 个节点且 timer 为 19.2 MHz，GIC 中断为三个单元"
 
+[[area.evidence]]
+kind = "device"
+reference = "evidence/runtime.json"
+result = "8 核在线，MIDR 分为 3、3、2 三组，4 KiB 页，运行树 timer 19.2 MHz"
+command = "python3 -B tools/runtime.py --collect"
+revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
+
 [[area]]
 id = "memory"
 status = "planned"
 components = []
-paths = ["evidence/memory-map.json","dts/madrid-reserved.dtsi"]
+paths = ["evidence/runtime.json","evidence/memory-map.json","dts/madrid-reserved.dtsi"]
 inputs = ["memory 与 reserved-memory"]
 configuration = ["左闭右开，usable_ram 未赋值"]
-procedure = ["对 64 个静态区排序查重叠"]
-findings = ["板级 DTSI 还原 64 个无重叠固定区和 12 个动态区，另一个非物理节点只保留记录。"]
+procedure = ["对 64 个静态区排序查重叠","比对两次只读采集与原厂清单"]
+findings = ["运行树主内存 22 对记录对应 20 段 System RAM，14 个 CMA 池共 530 MiB"]
 completion = ["运行时内存边界完整且保留集合已确认"]
-limits = ["主 memory 为占位值"]
-next_action = ["核对运行树的 DRAM 和动态保留区"]
+limits = ["未取得带名称的物理基址，推算结果不用于内存分配"]
+next_action = ["核对带名称的动态保留区基址和固件占用"]
 
 [[area.evidence]]
 kind = "source"
 reference = "evidence/memory-map.json"
 result = "静态区没有重叠，另有 12 个动态区及 1 个其他节点"
+
+[[area.evidence]]
+kind = "device"
+reference = "evidence/runtime.json"
+result = "运行树主内存 22 对记录对应 20 段 System RAM，14 个 CMA 池共 530 MiB"
+command = "python3 -B tools/runtime.py --collect"
+revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
 
 [[area]]
 id = "storage"
@@ -104,17 +125,24 @@ status = "planned"
 components = []
 paths = ["evidence/hardware.json"]
 inputs = ["HFI DSI 与面板时序"]
-configuration = ["仅记录候选时序"]
-procedure = ["读取六个 Madrid 面板节点"]
-findings = ["正屏 1208×2624，背屏 596×976"]
+configuration = ["区分面板时序、Android 合成缓冲和启动扫描缓冲"]
+procedure = ["读取六个 Madrid 面板节点","比对两次只读采集与原厂清单"]
+findings = ["主背屏面板名已确认。Android AB24 合成缓冲的行跨度分别为 1216 和 640 像素"]
 completion = ["取得实际主屏型号、格式与 stride"]
-limits = ["无法确定活动面板"]
-next_action = ["查证已有显示交接信息"]
+limits = ["Android 图形参数不能证明固件显示交接"]
+next_action = ["确认启动扫描缓冲地址、格式与行跨度"]
 
 [[area.evidence]]
 kind = "source"
 reference = "evidence/hardware.json"
 result = "正屏 1208×2624，背屏 596×976"
+
+[[area.evidence]]
+kind = "device"
+reference = "evidence/runtime.json"
+result = "主背屏面板名已确认。Android AB24 合成缓冲的行跨度分别为 1216 和 640 像素"
+command = "python3 -B tools/runtime.py --collect"
+revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
 
 [[area]]
 id = "input"
@@ -141,16 +169,23 @@ components = []
 paths = ["evidence/firmware.json"]
 inputs = ["KGSL 与 GPU SMMU"]
 configuration = ["每个基础树独立记录 chipid"]
-procedure = ["对照四组 msm-id 和 GPU compatible"]
-findings = ["两个修订 ID 为 0x44051400 和 0x44051401"]
+procedure = ["对照四组 msm-id 和 GPU compatible","比对两次只读采集与原厂清单"]
+findings = ["GPU 0x44051401 与 soc_id 707、2.0、dtb_idx 0 共同确认 Art v2"]
 completion = ["明确当前硬件修订和固件接口"]
 limits = ["没有 GPU 驱动"]
-next_action = ["用实际 GPU 身份交叉校验板型"]
+next_action = ["核实 GPU 固件和实际 IOMMU 交接条件"]
 
 [[area.evidence]]
 kind = "source"
 reference = "evidence/firmware.json"
 result = "两个修订 ID 为 0x44051400 和 0x44051401"
+
+[[area.evidence]]
+kind = "device"
+reference = "evidence/runtime.json"
+result = "GPU 0x44051401 与 soc_id 707、2.0、dtb_idx 0 共同确认 Art v2"
+command = "python3 -B tools/runtime.py --collect"
+revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
 
 [[area]]
 id = "network"
@@ -228,18 +263,18 @@ result = "boot 内核体相同，vendor_boot DTB 偏移有差异"
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py","tools/test_hardware.py","tools/check_board.py"]
+paths = ["tools/inventory.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
 inputs = ["Python 3.12 与 JSON 摘要"]
-configuration = ["仅主机检测"]
+configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
-findings = ["11 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"]
+findings = ["17 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
-limits = ["不覆盖运行时行为"]
-next_action = ["补充经脱敏的运行态匹配测试"]
+limits = ["没有跨重启或自定义固件启动验证"]
+next_action = ["补充跨启动周期的独立证据"]
 
 [[area.evidence]]
 kind = "host"
 reference = "tools/test_hardware.py"
-result = "11 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"
+result = "17 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"
 command = "python3 tools/test_hardware.py -v"
-revision = "a964e6489ee5f05248c3718e8d1066901cad7f6d"
+revision = "3234670ad8a35edcff2d84c5388984cddc35f989"

@@ -15,3 +15,27 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 tools/test_hardware.py -v
+  board:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: madrid
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Logic-Studio/UniXNU-sm8975-common
+          ref: 5176230be635d8ea5c54af475d7ab642c3f2717e
+          path: soc
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 46e733132a52b16fb92f12802cfbe244814e6f2b
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y device-tree-compiler
+      - run: python3 madrid/tools/check_board.py --upstream upstream --soc soc

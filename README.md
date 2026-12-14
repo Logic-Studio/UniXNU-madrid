@@ -1,11 +1,12 @@
 # UniXNU-madrid
 
-Xiaomi 18 Pro Max（`madrid`，SM8975）社区移植的 **v0.0.1 硬件调查**。本仓库只提供主机离线分析，尚无可构建的 UEFI、XNU 或启动镜像。设备配置保留 `example = true`，iPadOS 17.7.11 是拟议目标。
+Xiaomi 18 Pro Max（`madrid`，SM8975）社区移植 **v0.0.2**。目标为 **iOS 27.0.1（24A446，iPhone17,1，arm64e）**。已验证 Format 2 配置、板级 DTB 与使用模拟内存的 ADT 序列化。缺少实机 DRAM 和 SoC 修订证据，保持 `example = true`。没有可启动镜像。
 
 对国行 OS4.0.31.0 和 OS4.0.36.0 的每版 11 个分区做了离线校验。每版各有一个 Madrid DTBO，可与四份 Art / ArtP 基础树合并。八份结果中的 41 个节点所选字段、六组面板时序和内存保留表一致。无法由 OTA 确定实际使用的基础树、可分配 RAM 或临时启动能力。
 
 | 资料 | 内容 |
 | --- | --- |
+| [v0.0.2 板级配置](docs/ios27.md) | 固定依赖、五组 DTB、iOS 27 目标及验证范围 |
 | [硬件报告](docs/hardware.md) | 版本差异、CPU、内存、双屏、触控及其他外设 |
 | [移植条件](docs/bring-up.md) | SM8850 差异、UEFI 可行性、尚缺的运行时证据 |
 | [离线复现](docs/reproduce.md) | 两版输入、校验范围、工具用法及测试 |
@@ -16,10 +17,12 @@ Xiaomi 18 Pro Max（`madrid`，SM8975）社区移植的 **v0.0.1 硬件调查**�
 
 ## 快速验证
 
-在仓库根目录使用 Python 3.12 即可运行无固件回归测试。
+在仓库根目录使用 Python 3.12 即可运行第一组无固件回归测试。
 
 ```sh
 python3 tools/test_hardware.py -v
+# 下列检查另需 dtc 和文档列出的两个固定版本仓库
+python3 tools/check_board.py --soc ../UniXNU-sm8975-common --upstream ../unixnu-upstream
 ```
 
-上游 [移植步骤](https://unixnu.com/porting/steps) 和 [设备仓库规范](https://unixnu.com/porting/device-repository) 对后续阶段有完整要求。当前仅完成硬件调查，无已选驱动、已验证 SoC 源、镜像打包流程或官方收录声明。禁止将这里的地址表用作固件加载配置。
+上游 [移植步骤](https://unixnu.com/porting/steps) 和 [设备仓库规范](https://unixnu.com/porting/device-repository) 对后续阶段有完整要求。当前只选用 ArmCpu 和 ArmDTPlatform 作为配置候选，尚未验证 iOS 27 驱动 ABI、内核预链接或固件交接。禁止将这里的地址表用作固件加载配置。

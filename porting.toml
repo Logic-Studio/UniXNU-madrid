@@ -3,26 +3,28 @@ schema_version = 1
 [device]
 name = "madrid"
 soc = "SM8975"
-os_profile = "ipados-17.7.11-21H461"
-summary = "v0.0.1 离线硬件调查。两版固件、四种基础树，未建立真机启动能力。"
+os_profile = "ios-27.0.1-24A446"
+summary = "v0.0.2 主机验证。SM8975 公共树、Madrid 板级配置与 iOS 27.0.1 手机身份。未验证启动。"
 
 [[area]]
 id = "configuration"
-status = "planned"
-components = []
-paths = ["board.toml",".gitignore",".gitattributes",".github/**"]
-inputs = ["madrid / SM8975，目标 iPadOS 17.7.11"]
-configuration = ["Format 2，example 保持开启，组件为空"]
-procedure = ["核对两版 DTBO 的 model 和 msm-id"]
-findings = ["两版都声明 Madrid，均包含四组 SoC 标识"]
-completion = ["板型与一个运行中 FDT 唯一匹配"]
-limits = ["尚未选定 SoC feed"]
-next_action = ["核对实际芯片修订和运行树"]
+status = "host-verified"
+components = ["ArmDTPlatform","ArmCpu"]
+paths = ["board.toml",".gitignore",".gitattributes",".github/**","configs/**","feeds.toml","profiles/**","patches/**","dts/madrid.dts"]
+inputs = ["SM8975 5176230，UniXNU 46e7331，iOS 27.0.1 24A446 的 iPhone17,1 身份"]
+configuration = ["Format 2，madrid_ios27_defconfig，保留 example 保护"]
+procedure = ["在隔离的临时上游副本中解析本仓库的手机 profile，编译五个板级变体"]
+findings = ["五份 DTB 通过，79 个补丁路径可解析。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
+completion = ["配置、静态树和模拟 ADT 的身份与资源检查通过"]
+limits = ["未验证常驻内存布局、固件、预链接或 arm64e 运行时 ABI"]
+next_action = ["从运行态证据确认板型、RAM、页粒度和 CPU 特性"]
 
 [[area.evidence]]
-kind = "source"
-reference = "docs/hardware.md"
-result = "两版都声明 Madrid，均包含四组 SoC 标识"
+kind = "host"
+reference = "tools/check_board.py"
+result = "defconfig、status、DTB 和临时 ADT 验证通过，缺少 RAM 的真实树拒绝 ADT 生成"
+command = "python3 tools/check_board.py --soc ../UniXNU-sm8975-common --upstream ../unixnu-upstream"
+revision = "a964e6489ee5f05248c3718e8d1066901cad7f6d"
 
 [[area]]
 id = "firmware"
@@ -64,11 +66,11 @@ result = "8 个节点且 timer 为 19.2 MHz，GIC 中断为三个单元"
 id = "memory"
 status = "planned"
 components = []
-paths = ["evidence/memory-map.json"]
+paths = ["evidence/memory-map.json","dts/madrid-reserved.dtsi"]
 inputs = ["memory 与 reserved-memory"]
 configuration = ["左闭右开，usable_ram 未赋值"]
 procedure = ["对 64 个静态区排序查重叠"]
-findings = ["静态区没有重叠，另有 12 个动态区及 1 个其他节点"]
+findings = ["板级 DTSI 还原 64 个无重叠固定区和 12 个动态区，另一个非物理节点只保留记录。"]
 completion = ["运行时内存边界完整且保留集合已确认"]
 limits = ["主 memory 为占位值"]
 next_action = ["核对运行树的 DRAM 和动态保留区"]
@@ -226,11 +228,11 @@ result = "boot 内核体相同，vendor_boot DTB 偏移有差异"
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py","tools/test_hardware.py"]
+paths = ["tools/inventory.py","tools/test_hardware.py","tools/check_board.py"]
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["仅主机检测"]
 procedure = ["python3 tools/test_hardware.py -v"]
-findings = ["10 项离线测试通过"]
+findings = ["11 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["不覆盖运行时行为"]
 next_action = ["补充经脱敏的运行态匹配测试"]
@@ -238,6 +240,6 @@ next_action = ["补充经脱敏的运行态匹配测试"]
 [[area.evidence]]
 kind = "host"
 reference = "tools/test_hardware.py"
-result = "10 项离线测试通过"
+result = "11 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"
 command = "python3 tools/test_hardware.py -v"
-revision = "65bd9ac63e96f59d4fcdb01adb68fec0aa5258a7"
+revision = "a964e6489ee5f05248c3718e8d1066901cad7f6d"

@@ -1,0 +1,5 @@
+[[source]]
+name = "sm8975"
+kind = "soc"
+git = "https://github.com/Logic-Studio/UniXNU-sm8975-common.git"
+commit = "5176230be635d8ea5c54af475d7ab642c3f2717e"

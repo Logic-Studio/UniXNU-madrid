@@ -1,0 +1,6 @@
+# Darwin 26 compatibility inputs from UniXNU's 24A446 development baseline.
+# Only resolution is checked. No phone kernelcache prelink is implied.
+arch:../../../patches/xnu-12377/zzz-boot-progress.patch
+arch:../../../patches/xnu-12377/darwin26-syscalls.patch
+arch:../../../patches/xnu-12377/darwin26-kpi.patch
+arch:../../../patches/xnu-12377/darwin26-shared-region.patch

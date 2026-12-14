@@ -76,7 +76,10 @@ class ReportTests(unittest.TestCase):
     def test_inventory_is_not_a_boot_target(self):
         board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
         self.assertTrue(board["board"]["example"])
-        self.assertEqual(board["components"]["include"], [])
+        self.assertEqual(board["components"]["include"], ["ArmDTPlatform", "ArmCpu"])
+        self.assertNotIn("dram_size", board["payload"])
+        self.assertNotIn("uefi_fd", board)
+        self.assertNotIn("bootimg", board)
         data = evidence("memory-map")
         self.assertIsNone(data["usable_ram"])
         self.assertEqual((len(data["fixed"]), len(data["dynamic"]), len(data["other"])), (64, 12, 1))
@@ -88,6 +91,19 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(stop - start, size)
             end = stop
         self.assertFalse(data["overlaps"])
+
+    def test_phone_profile(self):
+        board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
+        name = board["board"]["os_profile"]
+        self.assertEqual(name, "ios-27.0.1-24A446")
+        phone = tomllib.loads((ROOT / "profiles/os" / name / "profile.toml").read_text(encoding="utf8"))
+        self.assertEqual(phone["os"]["arch"], "arm64e")
+        self.assertEqual(phone["ipsw"]["product"], "iPhone17,1")
+        self.assertEqual(phone["adt"]["root"]["string"]["compatible"], "D93AP")
+        self.assertEqual(int(board["payload"]["adt"]["chip_id"], 16), phone["ipsw"]["chip_id"])
+        self.assertEqual(phone["ipsw"]["board_id"], phone["adt"]["chosen"]["u32"]["board-id"])
+        self.assertEqual(board["kernel"]["defconfig"], board["package"]["defconfig"][name])
+        self.assertRegex(phone["ipsw"]["sha256"], r"^[0-9a-f]{64}$")
 
     def test_firmware(self):
         a, b = (evidence("firmware")[v] for v in ("31", "36"))

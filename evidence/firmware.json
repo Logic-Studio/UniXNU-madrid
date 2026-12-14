@@ -1,0 +1,722 @@
+{
+  "31": {
+    "bases": [
+      {
+        "chipid": "0x44051401",
+        "gpu": "qcom,adreno-gpu-gen8-11-1",
+        "gpu_interrupts": [
+          2,
+          364,
+          4,
+          2,
+          144,
+          4
+        ],
+        "gpu_reg": [
+          "0x0",
+          "0x3d00000",
+          "0x0",
+          "0x40000",
+          "0x0",
+          "0x3d50000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x3d61000",
+          "0x0",
+          "0x3000",
+          "0x0",
+          "0x3d9e000",
+          "0x0",
+          "0x2000",
+          "0x0",
+          "0x11100000",
+          "0x0",
+          "0x80000",
+          "0x0",
+          "0xef3d000",
+          "0x0",
+          "0x1000",
+          "0x0",
+          "0x3d90000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x10048000",
+          "0x0",
+          "0x8000",
+          "0x0",
+          "0x11305000",
+          "0x0",
+          "0x1000"
+        ],
+        "index": 0,
+        "model": "Qualcomm Technologies, Inc. Art v2 SoC",
+        "msm_id": [
+          "0x2c3",
+          "0x20000"
+        ]
+      },
+      {
+        "chipid": "0x44051400",
+        "gpu": "qcom,adreno-gpu-gen8-11-0",
+        "gpu_interrupts": [
+          2,
+          364,
+          4,
+          2,
+          144,
+          4
+        ],
+        "gpu_reg": [
+          "0x0",
+          "0x3d00000",
+          "0x0",
+          "0x40000",
+          "0x0",
+          "0x3d50000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x3d61000",
+          "0x0",
+          "0x3000",
+          "0x0",
+          "0x3d9e000",
+          "0x0",
+          "0x2000",
+          "0x0",
+          "0x11100000",
+          "0x0",
+          "0x80000",
+          "0x0",
+          "0xef3d000",
+          "0x0",
+          "0x1000",
+          "0x0",
+          "0x3d90000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x10048000",
+          "0x0",
+          "0x8000",
+          "0x0",
+          "0x11305000",
+          "0x0",
+          "0x1000"
+        ],
+        "index": 1,
+        "model": "Qualcomm Technologies, Inc. Art SoC",
+        "msm_id": [
+          "0x2c3",
+          "0x10000"
+        ]
+      },
+      {
+        "chipid": "0x44051401",
+        "gpu": "qcom,adreno-gpu-gen8-11-1",
+        "gpu_interrupts": [
+          2,
+          364,
+          4,
+          2,
+          144,
+          4
+        ],
+        "gpu_reg": [
+          "0x0",
+          "0x3d00000",
+          "0x0",
+          "0x40000",
+          "0x0",
+          "0x3d50000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x3d61000",
+          "0x0",
+          "0x3000",
+          "0x0",
+          "0x3d9e000",
+          "0x0",
+          "0x2000",
+          "0x0",
+          "0x11100000",
+          "0x0",
+          "0x80000",
+          "0x0",
+          "0xef3d000",
+          "0x0",
+          "0x1000",
+          "0x0",
+          "0x3d90000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x10048000",
+          "0x0",
+          "0x8000",
+          "0x0",
+          "0x11305000",
+          "0x0",
+          "0x1000"
+        ],
+        "index": 2,
+        "model": "Qualcomm Technologies, Inc. ArtP v2 SoC",
+        "msm_id": [
+          "0x2c4",
+          "0x20000"
+        ]
+      },
+      {
+        "chipid": "0x44051400",
+        "gpu": "qcom,adreno-gpu-gen8-11-0",
+        "gpu_interrupts": [
+          2,
+          364,
+          4,
+          2,
+          144,
+          4
+        ],
+        "gpu_reg": [
+          "0x0",
+          "0x3d00000",
+          "0x0",
+          "0x40000",
+          "0x0",
+          "0x3d50000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x3d61000",
+          "0x0",
+          "0x3000",
+          "0x0",
+          "0x3d9e000",
+          "0x0",
+          "0x2000",
+          "0x0",
+          "0x11100000",
+          "0x0",
+          "0x80000",
+          "0x0",
+          "0xef3d000",
+          "0x0",
+          "0x1000",
+          "0x0",
+          "0x3d90000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x10048000",
+          "0x0",
+          "0x8000",
+          "0x0",
+          "0x11305000",
+          "0x0",
+          "0x1000"
+        ],
+        "index": 3,
+        "model": "Qualcomm Technologies, Inc. ArtP SoC",
+        "msm_id": [
+          "0x2c4",
+          "0x10000"
+        ]
+      }
+    ],
+    "fdt_sha256": {
+      "cpucp_dtb-0": "0e761eb04c21c085f6b66f0bd58e3444cdd95d400872fd0de729abb6427d02d5",
+      "dtbo-0": "da5c679adc8d4a67e07a663b3c76ebb8c8cc1f02ab3fec1854433f868e791b9f",
+      "uefi_dtb-0": "e3f226cf46139fe634a6834d301b60f595d5b1d5d3ede47bc01ec9a3d884e11a",
+      "uefi_dtb-1": "121e6c00cbe3bcd9d00261e14fdb73b60bdb5fe86d3824ee21b18393cda8b193",
+      "uefi_dtb-10": "a89b01d0d67973523c5f8a85d58b6522b3d64e6a28ee051ab8707b3dcfff464f",
+      "uefi_dtb-11": "5530765f626d7ef3d7556aabf3641379f75135455493fa4788db3548adb91085",
+      "uefi_dtb-2": "a46cf69b8bcdd5b4e2f699294566e46ccff6f27ca3ccee280e1fae75c3268d48",
+      "uefi_dtb-3": "d70cb6c8bb133a759943cbce4b99a6ef55833500e76f1fea2de1f434bb310879",
+      "uefi_dtb-4": "8e1400c0faccde65440fdf858a324fd2c6f169469258722a971eeb41a20c1b88",
+      "uefi_dtb-5": "ded8850d40671c7e3b13a9a61f79d6ca45cb3326c3e2a1f2bd7dcf39500cb278",
+      "uefi_dtb-6": "9164791511449fa3ea12cdb68dc84e21b8d00894a5871362b45e9870179a47d9",
+      "uefi_dtb-7": "ba38421c27c8f53e449f1ff5764831a56a07d1597cc28e6d8c21800bc19e76a1",
+      "uefi_dtb-8": "b8068ea2c5594d9a1314b9b203c17574640f2b3e09444ff2dfc71538b4b77a1b",
+      "uefi_dtb-9": "5ab123061558ea04bc5b3c1112050ce389063ccafffd5df44545206b95b5316e",
+      "vendor_boot-0": "51317153fe7f7daf4baa0673eb8c779a5ad80146836a59511c52338d5c88406e",
+      "vendor_boot-1": "c79d99ad13c257298f5e5ea51cddbd7308d08e57113d9ec276035225ac01461c",
+      "vendor_boot-2": "f1f868ec386454c405af11e3fb3f6c302b380c0a45a715e9994d7192b42559ee",
+      "vendor_boot-3": "d6e226af2ef9b5b34448143df04d1507b6094d20c2aee720934db3cd47c39728",
+      "xbl_config-0": "6d9e9d45b265d41702da919658e1fcd305ae8a9e84d52351fd498d54d7b023f5",
+      "xbl_config-1": "918f4db8803075a2fe400dd20dd5f07682c8f2fb79a26affc0d343b1840d44a5",
+      "xbl_config-2": "4c0740bc983fb015ec83cceb19191ed081ec668b3704d6e7549c08e4192b2979",
+      "xbl_config-3": "2db4f7cd29e0155d04ed4073865326d4c10256bcdd013140f237ff42db617689",
+      "xbl_config-4": "5bd9f4cd65f644e805f3f5e555a3645045fd7f7368a5d4550637bbbd20acc57f",
+      "xbl_config-5": "d1c842e5323860228901a6b5ef4b4d05d07f148f05ade8c7374785f959da954a",
+      "xbl_config-6": "41b1f77d3a9dcb726baf58ee144d358e442e974998953fac67bbbdc57ffac78f",
+      "xbl_config-7": "935d11a754c704d8bd603b64665337b44f0bbfc729209245798a72b68e81678b",
+      "xbl_config-8": "64777668ac9141e5745a87586d688ce2efd94c7c6d68cdf5816e159f9266f609",
+      "xbl_config-9": "729d6687b6b889a954f4b95b2e54bb9425706ec53863104ce3417b4c3e3cad65"
+    },
+    "overlay_id": {
+      "qcom,board-id": [
+        "0x10008",
+        "0x0"
+      ],
+      "xiaomi,miboard-id": [
+        "0x1",
+        "0x0"
+      ]
+    },
+    "partitions": {
+      "android_esp": {
+        "bytes": 339968,
+        "sha256": "71b4f3a85537d1494295387f186aea35050381b5b7b525c2fee5a8f5f5e281b9"
+      },
+      "boot": {
+        "banner": "Linux version 6.18.21-android17-5-g805aa6adea19-abogki576585092-4k",
+        "bytes": 100663296,
+        "header_bytes": 1584,
+        "header_version": 4,
+        "image_flags": "0xa",
+        "kernel": 42674688,
+        "kernel_sha256": "b96b9dd3fa4f42dda0a7e8c5576c88382a1293ec6a583898050ab8097f48aa36",
+        "ramdisk": 0,
+        "sha256": "c377a80e1abd9b71b8bbb27f1b5a25fb27587fd4fc895e1086a666df5a6a41b2"
+      },
+      "cpucp_dtb": {
+        "bytes": 12288,
+        "sha256": "6a1e46295e2af23cb204b531ae02ad9a71dc55fbd63c3079afabf618cc0c22c4"
+      },
+      "dtbo": {
+        "bytes": 8388608,
+        "sha256": "5675fc31ecb463a2b300fbc808c3152362a3ae49e6ccc49c61f1cc09dfae6896"
+      },
+      "init_boot": {
+        "bytes": 8388608,
+        "header_bytes": 1584,
+        "header_version": 4,
+        "kernel": 0,
+        "ramdisk": 2588339,
+        "sha256": "8c251f5ae1e4bd5d7ef7cac4596b8dd27f239649659ac0997c750bb564294d89"
+      },
+      "uefi": {
+        "bytes": 3584000,
+        "sha256": "71c4aac4cf65838a3486cdd69f892643c7b43ae62c7997c8e798f530d2b32285"
+      },
+      "uefi_dtb": {
+        "bytes": 319488,
+        "sha256": "a0d7358231b874e5197ccae34f97619eff9084c72cca89f6dcd324ddbacf6bcc"
+      },
+      "vendor_boot": {
+        "bootconfig_bytes": 311,
+        "bytes": 134217728,
+        "dtb_bytes": 2148948,
+        "dtb_offset": 76161024,
+        "fragments": [
+          {
+            "name": "",
+            "offset": 0,
+            "size": 22411751,
+            "type": 1
+          },
+          {
+            "name": "recovery",
+            "offset": 22411751,
+            "size": 29987841,
+            "type": 2
+          },
+          {
+            "name": "16K",
+            "offset": 52399592,
+            "size": 23755656,
+            "type": 0
+          }
+        ],
+        "sha256": "3c5cc98678c678b64c21783eef3c3f349a9c720ef27162f25d0e739f65e14450"
+      },
+      "vendor_dlkm": {
+        "bytes": 78323712,
+        "module_name_hits": [
+          "xiaomi_touch",
+          "goodix_core",
+          "goodix_core_9926",
+          "msm_kgsl",
+          "msm_drm",
+          "bq27z561",
+          "qca_cld3_fig"
+        ],
+        "sha256": "74f3a2237e85d47d305d224ba56ee04161fa582fb207fec28f72cd19b5841ced",
+        "vermagic_hits": [
+          "6.18.21-android17-5-g74f1da10461f-mi-4k"
+        ]
+      },
+      "xbl": {
+        "bytes": 1122304,
+        "sha256": "2cecbac39fd7997f3a6666c9bc1bd08525afcd02974cd8a25eae60511e8dd4e1"
+      },
+      "xbl_config": {
+        "bytes": 126976,
+        "sha256": "7f8a98c63b614d3b644e54b95df3c3c6198d5cf11031e4d4b08c4b3e6e55d496"
+      }
+    }
+  },
+  "36": {
+    "bases": [
+      {
+        "chipid": "0x44051401",
+        "gpu": "qcom,adreno-gpu-gen8-11-1",
+        "gpu_interrupts": [
+          2,
+          364,
+          4,
+          2,
+          144,
+          4
+        ],
+        "gpu_reg": [
+          "0x0",
+          "0x3d00000",
+          "0x0",
+          "0x40000",
+          "0x0",
+          "0x3d50000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x3d61000",
+          "0x0",
+          "0x3000",
+          "0x0",
+          "0x3d9e000",
+          "0x0",
+          "0x2000",
+          "0x0",
+          "0x11100000",
+          "0x0",
+          "0x80000",
+          "0x0",
+          "0xef3d000",
+          "0x0",
+          "0x1000",
+          "0x0",
+          "0x3d90000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x10048000",
+          "0x0",
+          "0x8000",
+          "0x0",
+          "0x11305000",
+          "0x0",
+          "0x1000"
+        ],
+        "index": 0,
+        "model": "Qualcomm Technologies, Inc. Art v2 SoC",
+        "msm_id": [
+          "0x2c3",
+          "0x20000"
+        ]
+      },
+      {
+        "chipid": "0x44051400",
+        "gpu": "qcom,adreno-gpu-gen8-11-0",
+        "gpu_interrupts": [
+          2,
+          364,
+          4,
+          2,
+          144,
+          4
+        ],
+        "gpu_reg": [
+          "0x0",
+          "0x3d00000",
+          "0x0",
+          "0x40000",
+          "0x0",
+          "0x3d50000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x3d61000",
+          "0x0",
+          "0x3000",
+          "0x0",
+          "0x3d9e000",
+          "0x0",
+          "0x2000",
+          "0x0",
+          "0x11100000",
+          "0x0",
+          "0x80000",
+          "0x0",
+          "0xef3d000",
+          "0x0",
+          "0x1000",
+          "0x0",
+          "0x3d90000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x10048000",
+          "0x0",
+          "0x8000",
+          "0x0",
+          "0x11305000",
+          "0x0",
+          "0x1000"
+        ],
+        "index": 1,
+        "model": "Qualcomm Technologies, Inc. Art SoC",
+        "msm_id": [
+          "0x2c3",
+          "0x10000"
+        ]
+      },
+      {
+        "chipid": "0x44051401",
+        "gpu": "qcom,adreno-gpu-gen8-11-1",
+        "gpu_interrupts": [
+          2,
+          364,
+          4,
+          2,
+          144,
+          4
+        ],
+        "gpu_reg": [
+          "0x0",
+          "0x3d00000",
+          "0x0",
+          "0x40000",
+          "0x0",
+          "0x3d50000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x3d61000",
+          "0x0",
+          "0x3000",
+          "0x0",
+          "0x3d9e000",
+          "0x0",
+          "0x2000",
+          "0x0",
+          "0x11100000",
+          "0x0",
+          "0x80000",
+          "0x0",
+          "0xef3d000",
+          "0x0",
+          "0x1000",
+          "0x0",
+          "0x3d90000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x10048000",
+          "0x0",
+          "0x8000",
+          "0x0",
+          "0x11305000",
+          "0x0",
+          "0x1000"
+        ],
+        "index": 2,
+        "model": "Qualcomm Technologies, Inc. ArtP v2 SoC",
+        "msm_id": [
+          "0x2c4",
+          "0x20000"
+        ]
+      },
+      {
+        "chipid": "0x44051400",
+        "gpu": "qcom,adreno-gpu-gen8-11-0",
+        "gpu_interrupts": [
+          2,
+          364,
+          4,
+          2,
+          144,
+          4
+        ],
+        "gpu_reg": [
+          "0x0",
+          "0x3d00000",
+          "0x0",
+          "0x40000",
+          "0x0",
+          "0x3d50000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x3d61000",
+          "0x0",
+          "0x3000",
+          "0x0",
+          "0x3d9e000",
+          "0x0",
+          "0x2000",
+          "0x0",
+          "0x11100000",
+          "0x0",
+          "0x80000",
+          "0x0",
+          "0xef3d000",
+          "0x0",
+          "0x1000",
+          "0x0",
+          "0x3d90000",
+          "0x0",
+          "0x10000",
+          "0x0",
+          "0x10048000",
+          "0x0",
+          "0x8000",
+          "0x0",
+          "0x11305000",
+          "0x0",
+          "0x1000"
+        ],
+        "index": 3,
+        "model": "Qualcomm Technologies, Inc. ArtP SoC",
+        "msm_id": [
+          "0x2c4",
+          "0x10000"
+        ]
+      }
+    ],
+    "fdt_sha256": {
+      "cpucp_dtb-0": "0e761eb04c21c085f6b66f0bd58e3444cdd95d400872fd0de729abb6427d02d5",
+      "dtbo-0": "479e3a878875238ab81dfa3ab75f29ff7cda7160af82cef8391c2caa97768a81",
+      "uefi_dtb-0": "e3f226cf46139fe634a6834d301b60f595d5b1d5d3ede47bc01ec9a3d884e11a",
+      "uefi_dtb-1": "121e6c00cbe3bcd9d00261e14fdb73b60bdb5fe86d3824ee21b18393cda8b193",
+      "uefi_dtb-10": "a89b01d0d67973523c5f8a85d58b6522b3d64e6a28ee051ab8707b3dcfff464f",
+      "uefi_dtb-11": "5530765f626d7ef3d7556aabf3641379f75135455493fa4788db3548adb91085",
+      "uefi_dtb-2": "a46cf69b8bcdd5b4e2f699294566e46ccff6f27ca3ccee280e1fae75c3268d48",
+      "uefi_dtb-3": "d70cb6c8bb133a759943cbce4b99a6ef55833500e76f1fea2de1f434bb310879",
+      "uefi_dtb-4": "8e1400c0faccde65440fdf858a324fd2c6f169469258722a971eeb41a20c1b88",
+      "uefi_dtb-5": "ded8850d40671c7e3b13a9a61f79d6ca45cb3326c3e2a1f2bd7dcf39500cb278",
+      "uefi_dtb-6": "9164791511449fa3ea12cdb68dc84e21b8d00894a5871362b45e9870179a47d9",
+      "uefi_dtb-7": "ba38421c27c8f53e449f1ff5764831a56a07d1597cc28e6d8c21800bc19e76a1",
+      "uefi_dtb-8": "b8068ea2c5594d9a1314b9b203c17574640f2b3e09444ff2dfc71538b4b77a1b",
+      "uefi_dtb-9": "5ab123061558ea04bc5b3c1112050ce389063ccafffd5df44545206b95b5316e",
+      "vendor_boot-0": "5453c32cd1f9db23e918b44d71dca2bac1765f136dbd2d4e04cefefec1efba2c",
+      "vendor_boot-1": "3bcea08f4f394ee819e67fbc4a34350289d1b7b790890ab44cfd401611495d48",
+      "vendor_boot-2": "252cbecf1d54faff83908cb726aed1963bec81e953ef3119ce40ba936d348d0e",
+      "vendor_boot-3": "cb2ebbe6e9ddf535975b47465eac728bebd9bb9b8567b7d62f89c97f5a63f7a5",
+      "xbl_config-0": "6d9e9d45b265d41702da919658e1fcd305ae8a9e84d52351fd498d54d7b023f5",
+      "xbl_config-1": "918f4db8803075a2fe400dd20dd5f07682c8f2fb79a26affc0d343b1840d44a5",
+      "xbl_config-2": "4c0740bc983fb015ec83cceb19191ed081ec668b3704d6e7549c08e4192b2979",
+      "xbl_config-3": "2db4f7cd29e0155d04ed4073865326d4c10256bcdd013140f237ff42db617689",
+      "xbl_config-4": "5bd9f4cd65f644e805f3f5e555a3645045fd7f7368a5d4550637bbbd20acc57f",
+      "xbl_config-5": "d1c842e5323860228901a6b5ef4b4d05d07f148f05ade8c7374785f959da954a",
+      "xbl_config-6": "41b1f77d3a9dcb726baf58ee144d358e442e974998953fac67bbbdc57ffac78f",
+      "xbl_config-7": "935d11a754c704d8bd603b64665337b44f0bbfc729209245798a72b68e81678b",
+      "xbl_config-8": "64777668ac9141e5745a87586d688ce2efd94c7c6d68cdf5816e159f9266f609",
+      "xbl_config-9": "729d6687b6b889a954f4b95b2e54bb9425706ec53863104ce3417b4c3e3cad65"
+    },
+    "overlay_id": {
+      "qcom,board-id": [
+        "0x10008",
+        "0x0"
+      ],
+      "xiaomi,miboard-id": [
+        "0x1",
+        "0x0"
+      ]
+    },
+    "partitions": {
+      "android_esp": {
+        "bytes": 339968,
+        "sha256": "908303c3fb2a56a3529d800a52e937e876b27d6e734395d52754fa6ff054d979"
+      },
+      "boot": {
+        "banner": "Linux version 6.18.21-android17-5-g805aa6adea19-abogki576585092-4k",
+        "bytes": 100663296,
+        "header_bytes": 1584,
+        "header_version": 4,
+        "image_flags": "0xa",
+        "kernel": 42674688,
+        "kernel_sha256": "b96b9dd3fa4f42dda0a7e8c5576c88382a1293ec6a583898050ab8097f48aa36",
+        "ramdisk": 0,
+        "sha256": "27bc1a256102e3f1b7eb6300b9bbf117a61e77ee41682d60ed05797d96534c5b"
+      },
+      "cpucp_dtb": {
+        "bytes": 12288,
+        "sha256": "1a68151202cebe54450ba6e587a29989137b5a131d68b0acbb03361db8c6e3a7"
+      },
+      "dtbo": {
+        "bytes": 8388608,
+        "sha256": "b4218016b99a1f453b51f4761f19864f9a6fa5d5a75815cd71ea69441b666a1b"
+      },
+      "init_boot": {
+        "bytes": 8388608,
+        "header_bytes": 1584,
+        "header_version": 4,
+        "kernel": 0,
+        "ramdisk": 2588412,
+        "sha256": "79571d7e8cbaeb1d598c02e4d3e440988aa8c8e60ec62fafe216c90312cd7877"
+      },
+      "uefi": {
+        "bytes": 3584000,
+        "sha256": "be1cfd6127779da2c29f0bcb330f28b12600c3609202137b62499d876034d049"
+      },
+      "uefi_dtb": {
+        "bytes": 319488,
+        "sha256": "584e9c64797e81fd095043a28e1037b47d4c86f412cf3982ec927f6f0bab41d9"
+      },
+      "vendor_boot": {
+        "bootconfig_bytes": 311,
+        "bytes": 134217728,
+        "dtb_bytes": 2148992,
+        "dtb_offset": 76173312,
+        "fragments": [
+          {
+            "name": "",
+            "offset": 0,
+            "size": 22416234,
+            "type": 1
+          },
+          {
+            "name": "recovery",
+            "offset": 22416234,
+            "size": 29987898,
+            "type": 2
+          },
+          {
+            "name": "16K",
+            "offset": 52404132,
+            "size": 23763871,
+            "type": 0
+          }
+        ],
+        "sha256": "0b0f33b27896679cd4bb08a0af6ecfb632ac310360f2a85fe7e0e959f7a36963"
+      },
+      "vendor_dlkm": {
+        "bytes": 78336000,
+        "module_name_hits": [
+          "xiaomi_touch",
+          "goodix_core",
+          "goodix_core_9926",
+          "msm_kgsl",
+          "msm_drm",
+          "bq27z561",
+          "qca_cld3_fig"
+        ],
+        "sha256": "f4167050f8e3fe21ff47093072d0cc20deddf8c3898b3e70f0686f3ed7eca762",
+        "vermagic_hits": [
+          "6.18.21-android17-5-g6d7e0134c093-mi-4k"
+        ]
+      },
+      "xbl": {
+        "bytes": 1122304,
+        "sha256": "b8f67c049c8d961053134247dd1fdee4fb89a863b67467a44eaeae27e564fbe4"
+      },
+      "xbl_config": {
+        "bytes": 126976,
+        "sha256": "57f405c5a16092f5c8a33ea1bb05040695c7a95dcc296277ec23204d2895af05"
+      }
+    }
+  }
+}

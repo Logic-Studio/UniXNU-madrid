@@ -1,0 +1,120 @@
+"""Host-only regression checks. No stock files needed for CI."""
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import tomllib
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from extract import PARTS, assemble, extract, message, sha
+from inventory import memory, nodes
+from trees import FDT, overlay, split_vendor
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def evidence(name):
+    return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
+
+
+class ParserTests(unittest.TestCase):
+    def test_unknown_input_never_creates_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            source = tmp / "unknown"
+            source.write_bytes(b"not an OTA")
+            with self.assertRaisesRegex(ValueError, "prefix"):
+                extract(source, tmp / "images")
+            self.assertFalse((tmp / "images").exists())
+
+    def test_corruption_before_decompression(self):
+        part = {7: [b"\x08\x01\x12\x01x"]}
+        op = {2: [0], 3: [1], 8: [bytes.fromhex(sha(b"a"))]}
+        with self.assertRaisesRegex(ValueError, "digest"):
+            assemble(part, [op], lambda start, length: b"b")
+
+    def test_manifest(self):
+        self.assertEqual(message(b"\x08\x81\x01\x12\x01x"), {1: [129], 2: [b"x"]})
+        for data in (b"\x08\x80", b"\x0a\x81\x01x", b"\x0d"):
+            with self.assertRaises(ValueError):
+                message(data)
+
+    def test_bad_tree_length(self):
+        blob = bytearray(4136)
+        struct.pack_into("<8s5I", blob, 0, b"VNDRBOOT", 4, 4096, 0, 0, 0)
+        struct.pack_into("<II", blob, 2096, 2128, 40)
+        struct.pack_into(">4sI", blob, 4096, FDT, 0)
+        with self.assertRaisesRegex(ValueError, "base DTB"):
+            list(split_vendor(blob))
+
+    def test_single_overlay(self):
+        table = struct.pack(">16I", 0xd7b7ab1e, 104, 32, 32, 1, 32, 4096, 0, 40, 64, *([0]*6))
+        dt = FDT + struct.pack(">I", 40) + bytes(32)
+        self.assertEqual(overlay(table + dt), dt)
+        with self.assertRaises(ValueError):
+            overlay(table + dt[:-1])
+
+    def test_fdt(self):
+        body = struct.pack(">6I", 1, 0, 3, 0, 0, 2) + struct.pack(">I", 9)
+        data = struct.pack(">10I", 0xd00dfeed, 89, 56, 84, 40, 17, 16, 0, 5, 28)
+        data += bytes(16) + body + b"flag\0"
+        self.assertEqual(nodes(data), {"/": {"flag": b""}})
+        with self.assertRaises(ValueError):
+            nodes(data[:-1])
+
+    def test_half_open_ranges(self):
+        tree = {"/reserved-memory": dict.fromkeys(("#address-cells", "#size-cells"),
+                                                   struct.pack(">I", 2))}
+        for name, start in [("a", 16), ("b", 31), ("c", 32)]:
+            tree["/reserved-memory/" + name] = {"reg": struct.pack(">QQ", start, 16)}
+        self.assertEqual(memory(tree)["overlaps"], [["a", "b"], ["b", "c"]])
+
+
+class ReportTests(unittest.TestCase):
+    def test_inventory_is_not_a_boot_target(self):
+        board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
+        self.assertTrue(board["board"]["example"])
+        self.assertEqual(board["components"]["include"], [])
+        data = evidence("memory-map")
+        self.assertIsNone(data["usable_ram"])
+        self.assertEqual((len(data["fixed"]), len(data["dynamic"]), len(data["other"])), (64, 12, 1))
+        fixed = sorted((int(r["start"], 16), int(r["end_exclusive"], 16), int(r["size"], 16))
+                       for r in data["fixed"].values())
+        end = 0
+        for start, stop, size in fixed:
+            self.assertLessEqual(end, start)
+            self.assertEqual(stop - start, size)
+            end = stop
+        self.assertFalse(data["overlaps"])
+
+    def test_firmware(self):
+        a, b = (evidence("firmware")[v] for v in ("31", "36"))
+        self.assertEqual(a["bases"], b["bases"])
+        self.assertEqual(len({tuple(row["msm_id"]) for row in a["bases"]}), 4)
+        for doc in (a, b):
+            self.assertEqual(set(doc["partitions"]), PARTS)
+            self.assertEqual(len(doc["fdt_sha256"]), 28)
+            for row in doc["partitions"].values():
+                self.assertRegex(row["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(a["partitions"]["boot"]["kernel_sha256"],
+                         b["partitions"]["boot"]["kernel_sha256"])
+        self.assertEqual({k for k, v in a["fdt_sha256"].items() if v != b["fdt_sha256"][k]},
+                         {"dtbo-0", *(f"vendor_boot-{i}" for i in range(4))})
+
+    def test_wiring(self):
+        hw = evidence("hardware")
+        ctrls = hw["controllers"]
+        self.assertEqual(len(ctrls), 41)
+        self.assertEqual(len([p for p in ctrls if p.startswith("/cpus/")]), 8)
+        self.assertEqual(ctrls["/soc/ufshc@1d84000"]["iommus"], ["/soc/apps-smmu@2e00000", 96, 0])
+        touch = {d["compatible"][0]: (int(d["goodix,max-x"][0], 16),
+                                     int(d["goodix,max-y"][0], 16))
+                 for d in ctrls.values() if "goodix,max-x" in d}
+        self.assertEqual(touch, {"goodix,gt9926": (1208, 2624), "goodix,gt9615": (976, 596)})
+        self.assertEqual(len(hw["panel_timings"]), 6)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -135,6 +135,28 @@ class ReportTests(unittest.TestCase):
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_primary_targets(self):
+        record = evidence("interaction")
+        live = evidence("runtime")
+        self.assertEqual(record["build"], live["identity"]["build"])
+        self.assertFalse(record["rear_touch_verified"])
+        screen = live["displays"]["DSI-1"]
+        w, h = screen["width"], screen["height"]
+        touch = record["primary"]
+        self.assertEqual(touch["raw_max"], [100*w-1, 100*h-1])
+        targets = [(16, 16), (84, 16), (50, 52), (16, 84), (84, 84)]
+        for (x, y, dx, dy), (u, v) in zip(touch["samples_xy_dx_dy"], targets, strict=True):
+            self.assertLess(abs(x/w - u/100), 0.05)
+            self.assertLess(abs(y/h - v/100), 0.05)
+            self.assertLessEqual(max(abs(dx), abs(dy)), 9)  # recorded session only
+
+    def test_panel_observations(self):
+        states = evidence("interaction")["panel_states_primary_rear"]
+        self.assertEqual(len(states), 6)
+        for primary, code in (("On", 0), ("Off", 5)):
+            for rear, value in (("On", 0), ("Off", 5), ("DozeSuspend", 1 if code == 0 else 2)):
+                self.assertEqual(states[f"{primary}/{rear}"], [code, value])
+
     def test_ota_and_ram(self):
         d = evidence("runtime")
         report = runtime.verify(d)

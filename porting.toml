@@ -129,7 +129,7 @@ configuration = ["区分面板时序、Android 合成缓冲和启动扫描缓冲
 procedure = ["读取六个 Madrid 面板节点","比对两次只读采集与原厂清单"]
 findings = ["主背屏面板名已确认。Android AB24 合成缓冲的行跨度分别为 1216 和 640 像素"]
 completion = ["取得实际主屏型号、格式与 stride"]
-limits = ["Android 图形参数不能证明固件显示交接"]
+limits = ["六组电源组合已观察，Android 图形参数不能证明固件显示交接"]
 next_action = ["确认启动扫描缓冲地址、格式与行跨度"]
 
 [[area.evidence]]
@@ -148,19 +148,24 @@ revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
 id = "input"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json"]
+paths = ["evidence/hardware.json","evidence/interaction.json"]
 inputs = ["两路 GENI SPI 与 TLMM"]
-configuration = ["主背屏映射按坐标推断"]
-procedure = ["解析 GPIO 引用并比对输入范围"]
-findings = ["GT9926 与 GT9615 各有独立 SPI 控制器"]
+configuration = ["主屏 Input_0 竖屏坐标按 100 单位每像素换算"]
+procedure = ["解析 GPIO 引用并比对输入范围，逐点匹配主屏五个目标"]
+findings = ["主屏五点方向一致，横轴向右、纵轴向下。GT9926 与 GT9615 各有独立 SPI 控制器"]
 completion = ["正背屏控制器和实际输入映射得到确认"]
-limits = ["未验证触控固件"]
+limits = ["未验证触控固件与背屏触控方向"]
 next_action = ["核对控制器身份与固件版本"]
 
 [[area.evidence]]
 kind = "source"
 reference = "evidence/hardware.json"
 result = "GT9926 与 GT9615 各有独立 SPI 控制器"
+
+[[area.evidence]]
+kind = "source"
+reference = "docs/runtime.md"
+result = "主屏五点与六组显示电源状态已记录，背屏触控跳过"
 
 [[area]]
 id = "gpu"
@@ -267,7 +272,7 @@ paths = ["tools/inventory.py","tools/test_hardware.py","tools/check_board.py","t
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
-findings = ["17 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"]
+findings = ["19 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["补充跨启动周期的独立证据"]

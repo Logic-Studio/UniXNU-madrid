@@ -1,0 +1,24 @@
+{
+  "build": "OS4.0.36.0.XEOCNXM",
+  "primary": {
+    "name": "Xiaomi_Touch_Input_0",
+    "raw_max": [120799, 262399],
+    "slots": 10,
+    "samples_xy_dx_dy": [
+      [185,410,9,-2],
+      [1021,396,0,0],
+      [622,1361,-9,2],
+      [193,2192,7,7],
+      [1025,2191,6,-1]
+    ]
+  },
+  "rear_touch_verified": false,
+  "panel_states_primary_rear": {
+    "On/DozeSuspend": [0, 1],
+    "On/Off": [0, 5],
+    "On/On": [0, 0],
+    "Off/On": [5, 0],
+    "Off/DozeSuspend": [5, 2],
+    "Off/Off": [5, 5]
+  }
+}

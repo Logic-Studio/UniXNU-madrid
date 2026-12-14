@@ -1,0 +1,933 @@
+{
+  "controllers": {
+    "/cpus/cpu@0": {
+      "compatible": [
+        "arm,armv8"
+      ],
+      "enable-method": [
+        "psci"
+      ],
+      "reg": [
+        "0x0",
+        "0x0"
+      ]
+    },
+    "/cpus/cpu@100": {
+      "compatible": [
+        "arm,armv8"
+      ],
+      "enable-method": [
+        "psci"
+      ],
+      "reg": [
+        "0x0",
+        "0x100"
+      ]
+    },
+    "/cpus/cpu@200": {
+      "compatible": [
+        "arm,armv8"
+      ],
+      "enable-method": [
+        "psci"
+      ],
+      "reg": [
+        "0x0",
+        "0x200"
+      ]
+    },
+    "/cpus/cpu@300": {
+      "compatible": [
+        "arm,armv8"
+      ],
+      "enable-method": [
+        "psci"
+      ],
+      "reg": [
+        "0x0",
+        "0x300"
+      ]
+    },
+    "/cpus/cpu@400": {
+      "compatible": [
+        "arm,armv8"
+      ],
+      "enable-method": [
+        "psci"
+      ],
+      "reg": [
+        "0x0",
+        "0x400"
+      ]
+    },
+    "/cpus/cpu@500": {
+      "compatible": [
+        "arm,armv8"
+      ],
+      "enable-method": [
+        "psci"
+      ],
+      "reg": [
+        "0x0",
+        "0x500"
+      ]
+    },
+    "/cpus/cpu@600": {
+      "compatible": [
+        "arm,armv8"
+      ],
+      "enable-method": [
+        "psci"
+      ],
+      "reg": [
+        "0x0",
+        "0x600"
+      ]
+    },
+    "/cpus/cpu@700": {
+      "compatible": [
+        "arm,armv8"
+      ],
+      "enable-method": [
+        "psci"
+      ],
+      "reg": [
+        "0x0",
+        "0x700"
+      ]
+    },
+    "/soc/apps-smmu@2e00000": {
+      "compatible": [
+        "qcom,qsmmu-v500"
+      ],
+      "interrupt_cells_total": 387,
+      "reg": [
+        "0x0",
+        "0x2e00000",
+        "0x0",
+        "0x100000"
+      ]
+    },
+    "/soc/arbiter@c400000": {
+      "compatible": [
+        "qcom,canoe-spmi-pmic-arb"
+      ],
+      "reg": [
+        "0x0",
+        "0xc400000",
+        "0x0",
+        "0x3000",
+        "0x0",
+        "0xc900000",
+        "0x0",
+        "0x400000",
+        "0x0",
+        "0xc4c0000",
+        "0x0",
+        "0x400000",
+        "0x0",
+        "0xc403000",
+        "0x0",
+        "0x8000"
+      ],
+      "reg-names": [
+        "core",
+        "chnls",
+        "obsrvr",
+        "chnl_map"
+      ]
+    },
+    "/soc/arbiter@c400000/spmi@c426000/pmk8850@0": {
+      "compatible": [
+        "qcom,spmi-pmic"
+      ],
+      "reg": [
+        "0x0",
+        "0x0"
+      ]
+    },
+    "/soc/bt_fig": {
+      "compatible": [
+        "qcom,wcn8850-bt"
+      ]
+    },
+    "/soc/geniqup@1ac0000/spi@1a80000": {
+      "compatible": [
+        "qcom,geni-spi"
+      ],
+      "interrupt_cells_total": 3,
+      "interrupts": [
+        "0x2",
+        "0x398",
+        "0x4"
+      ],
+      "reg": [
+        "0x0",
+        "0x1a80000",
+        "0x0",
+        "0x4000"
+      ],
+      "status": [
+        "ok"
+      ]
+    },
+    "/soc/geniqup@1ac0000/spi@1a80000/goodix_gt9926@0": {
+      "compatible": [
+        "goodix,gt9926"
+      ],
+      "goodix,irq-gpio": [
+        "/soc/pinctrl@f000000",
+        158,
+        8200
+      ],
+      "goodix,max-x": [
+        "0x4b8"
+      ],
+      "goodix,max-y": [
+        "0xa40"
+      ],
+      "goodix,reset-gpio": [
+        "/soc/pinctrl@f000000",
+        66,
+        0
+      ],
+      "interrupt_cells_total": 2,
+      "interrupts": [
+        "0x9e",
+        "0x2008"
+      ],
+      "reg": [
+        "0x0"
+      ],
+      "spi-max-frequency": [
+        "0xe4e1c0"
+      ]
+    },
+    "/soc/geniqup@1ac0000/spi@1a84000": {
+      "compatible": [
+        "qcom,geni-spi"
+      ],
+      "interrupt_cells_total": 3,
+      "interrupts": [
+        "0x2",
+        "0x399",
+        "0x4"
+      ],
+      "reg": [
+        "0x0",
+        "0x1a84000",
+        "0x0",
+        "0x4000"
+      ],
+      "status": [
+        "ok"
+      ]
+    },
+    "/soc/geniqup@1ac0000/spi@1a84000/goodix_gt9615v@0": {
+      "compatible": [
+        "goodix,gt9615"
+      ],
+      "goodix,irq-gpio": [
+        "/soc/pinctrl@f000000",
+        174,
+        8200
+      ],
+      "goodix,max-x": [
+        "0x3d0"
+      ],
+      "goodix,max-y": [
+        "0x254"
+      ],
+      "goodix,reset-gpio": [
+        "/soc/pinctrl@f000000",
+        221,
+        0
+      ],
+      "interrupt_cells_total": 2,
+      "interrupts": [
+        "0xae",
+        "0x2008"
+      ],
+      "reg": [
+        "0x0"
+      ],
+      "spi-max-frequency": [
+        "0xe4e1c0"
+      ]
+    },
+    "/soc/geniqup@ac0000/i2c@a8c000/tfa98xx_1@34": {
+      "compatible": [
+        "tfa,tfa98xx"
+      ],
+      "reg": [
+        "0x34"
+      ],
+      "status": [
+        "ok"
+      ]
+    },
+    "/soc/geniqup@ac0000/i2c@a8c000/tfa98xx_2@35": {
+      "compatible": [
+        "tfa,tfa98xx"
+      ],
+      "reg": [
+        "0x35"
+      ],
+      "status": [
+        "ok"
+      ]
+    },
+    "/soc/geniqup@ac0000/i2c@a8c000/tfa98xx_3@36": {
+      "compatible": [
+        "tfa,tfa98xx"
+      ],
+      "reg": [
+        "0x36"
+      ],
+      "status": [
+        "ok"
+      ]
+    },
+    "/soc/geniqup@ac0000/i2c@a94000/bq27z561_standlone@55": {
+      "compatible": [
+        "ti,bq27z561_master"
+      ],
+      "reg": [
+        "0x55"
+      ],
+      "status": [
+        "ok"
+      ]
+    },
+    "/soc/geniqup@ac0000/i2c@a98000/bq27z561_slave@55": {
+      "compatible": [
+        "ti,bq27z561_slave"
+      ],
+      "reg": [
+        "0x55"
+      ],
+      "status": [
+        "ok"
+      ]
+    },
+    "/soc/geniqup@ac0000/serial@a9c000": {
+      "compatible": [
+        "qcom,geni-debug-uart"
+      ],
+      "interrupt_cells_total": 3,
+      "interrupts": [
+        "0x2",
+        "0x383",
+        "0x4"
+      ],
+      "reg": [
+        "0x0",
+        "0xa9c000",
+        "0x0",
+        "0x4000"
+      ],
+      "status": [
+        "okay"
+      ]
+    },
+    "/soc/interrupt-controller@17000000": {
+      "#interrupt-cells": [
+        "0x3"
+      ],
+      "compatible": [
+        "arm,gic-v3"
+      ],
+      "interrupt_cells_total": 3,
+      "interrupts": [
+        "0x1",
+        "0x9",
+        "0x4"
+      ],
+      "reg": [
+        "0x0",
+        "0x17000000",
+        "0x0",
+        "0x10000",
+        "0x0",
+        "0x17080000",
+        "0x0",
+        "0x200000"
+      ]
+    },
+    "/soc/kgsl-smmu@3da0000": {
+      "compatible": [
+        "qcom,qsmmu-v500",
+        "qcom,adreno-smmu"
+      ],
+      "interrupt_cells_total": 78,
+      "reg": [
+        "0x0",
+        "0x3da0000",
+        "0x0",
+        "0x40000"
+      ]
+    },
+    "/soc/pcie@1c00000": {
+      "compatible": [
+        "qcom,pci-msm"
+      ],
+      "interrupt_cells_total": 15,
+      "reg": [
+        "0x0",
+        "0x1c00000",
+        "0x0",
+        "0x3000",
+        "0x0",
+        "0x1c06000",
+        "0x0",
+        "0x2000",
+        "0x4",
+        "0x0",
+        "0x0",
+        "0x10000000",
+        "0x4",
+        "0xf20",
+        "0x0",
+        "0xa8",
+        "0x4",
+        "0x10000000",
+        "0x0",
+        "0x1000",
+        "0x0",
+        "0x1d07000",
+        "0x0",
+        "0x7000"
+      ],
+      "reg-names": [
+        "parf",
+        "phy",
+        "dm_core",
+        "elbi",
+        "iatu",
+        "pcie_sm"
+      ]
+    },
+    "/soc/pcie@1c18000": {
+      "compatible": [
+        "qcom,pci-msm"
+      ],
+      "interrupt_cells_total": 15,
+      "reg": [
+        "0x0",
+        "0x1c18000",
+        "0x0",
+        "0x3000",
+        "0x0",
+        "0x1c1e000",
+        "0x0",
+        "0x2000",
+        "0x6",
+        "0x0",
+        "0x0",
+        "0x10000000",
+        "0x6",
+        "0xf20",
+        "0x0",
+        "0xa8",
+        "0x6",
+        "0x10000000",
+        "0x0",
+        "0x1000",
+        "0x0",
+        "0x1d07000",
+        "0x0",
+        "0x7000"
+      ],
+      "reg-names": [
+        "parf",
+        "phy",
+        "dm_core",
+        "elbi",
+        "iatu",
+        "pcie_sm"
+      ],
+      "status": [
+        "disabled"
+      ]
+    },
+    "/soc/pinctrl@f000000": {
+      "#interrupt-cells": [
+        "0x2"
+      ],
+      "compatible": [
+        "qcom,art-tlmm"
+      ],
+      "interrupt_cells_total": 3,
+      "interrupts": [
+        "0x2",
+        "0x110",
+        "0x4"
+      ],
+      "reg": [
+        "0x0",
+        "0xf000000",
+        "0x0",
+        "0x222000"
+      ]
+    },
+    "/soc/pmic-arb-debug@11314000/spmi@0/pmk8850@0": {
+      "compatible": [
+        "qcom,spmi-pmic"
+      ],
+      "reg": [
+        "0x0",
+        "0x0"
+      ]
+    },
+    "/soc/psci": {
+      "compatible": [
+        "arm,psci-1.0"
+      ],
+      "method": [
+        "smc"
+      ]
+    },
+    "/soc/qcom,cnss-fig@b0000000": {
+      "compatible": [
+        "qcom,cnss-fig"
+      ],
+      "reg": [
+        "0x0",
+        "0xb0000000",
+        "0x0",
+        "0x10000"
+      ],
+      "reg-names": [
+        "smmu_iova_ipa"
+      ]
+    },
+    "/soc/qcom,dsi-display-primary": {
+      "compatible": [
+        "qcom,dsi-display"
+      ],
+      "qcom,dsi-ctrl": [
+        "/soc/qcom,mdss_dsi_ctrl0@0",
+        "/soc/qcom,mdss_dsi_ctrl1@1"
+      ],
+      "qcom,dsi-phy": [
+        "/soc/qcom,mdss_dsi_phy0@0",
+        "/soc/qcom,mdss_dsi_phy1@1"
+      ]
+    },
+    "/soc/qcom,dsi-display-secondary": {
+      "compatible": [
+        "qcom,dsi-display"
+      ],
+      "qcom,dsi-ctrl": [
+        "/soc/qcom,mdss_dsi_ctrl0@0",
+        "/soc/qcom,mdss_dsi_ctrl1@1"
+      ],
+      "qcom,dsi-phy": [
+        "/soc/qcom,mdss_dsi_phy0@0",
+        "/soc/qcom,mdss_dsi_phy1@1"
+      ]
+    },
+    "/soc/qcom,mdss_dsi_ctrl0@0": {
+      "compatible": [
+        "qcom,dsi-ctrl-hfi-hw-v2.10"
+      ],
+      "reg": [
+        "0x0",
+        "0x9ac0000",
+        "0x0",
+        "0x1000",
+        "0x0",
+        "0x998f000",
+        "0x0",
+        "0x300"
+      ],
+      "reg-names": [
+        "dsi_ctrl",
+        "mdp_intf_base"
+      ]
+    },
+    "/soc/qcom,mdss_dsi_ctrl1@1": {
+      "compatible": [
+        "qcom,dsi-ctrl-hfi-hw-v2.10"
+      ],
+      "reg": [
+        "0x0",
+        "0x9ac3000",
+        "0x0",
+        "0x1000",
+        "0x0",
+        "0x9990000",
+        "0x0",
+        "0x300"
+      ],
+      "reg-names": [
+        "dsi_ctrl",
+        "mdp_intf_base"
+      ]
+    },
+    "/soc/qcom,mdss_dsi_phy0@0": {
+      "compatible": [
+        "qcom,dsi-hfi-phy-v7.2"
+      ],
+      "reg": [
+        "0x0",
+        "0x9ac1000",
+        "0x0",
+        "0xa00",
+        "0x0",
+        "0x9ac1500",
+        "0x0",
+        "0x400",
+        "0x0",
+        "0x9ac0200",
+        "0x0",
+        "0xa0"
+      ],
+      "reg-names": [
+        "dsi_phy",
+        "pll_base",
+        "dyn_refresh_base"
+      ]
+    },
+    "/soc/qcom,mdss_dsi_phy1@1": {
+      "compatible": [
+        "qcom,dsi-hfi-phy-v7.2"
+      ],
+      "reg": [
+        "0x0",
+        "0x9ac4000",
+        "0x0",
+        "0xa00",
+        "0x0",
+        "0x9ac4500",
+        "0x0",
+        "0x400",
+        "0x0",
+        "0x9ac3200",
+        "0x0",
+        "0xa0"
+      ],
+      "reg-names": [
+        "dsi_phy",
+        "pll_base",
+        "dyn_refresh_base"
+      ]
+    },
+    "/soc/qcom,mdss_mdp@0": {
+      "compatible": [
+        "qcom,sde-kms-hfi"
+      ],
+      "reg": [
+        "0x0",
+        "0x9800000",
+        "0x0",
+        "0x1c8800",
+        "0x0",
+        "0x9b16000",
+        "0x0",
+        "0x2008",
+        "0x0",
+        "0x9b60000",
+        "0x0",
+        "0x7000",
+        "0x0",
+        "0x1100000",
+        "0x0",
+        "0x1000",
+        "0x0",
+        "0x9aa0000",
+        "0x0",
+        "0x13c",
+        "0x0",
+        "0x9c62000",
+        "0x0",
+        "0x1000"
+      ],
+      "reg-names": [
+        "mdp_phys",
+        "vbif_phys",
+        "regdma_phys",
+        "ipcc_reg",
+        "swfuse_phys",
+        "hfi_core"
+      ]
+    },
+    "/soc/spf_core_platform/lpass-cdc": {
+      "compatible": [
+        "qcom,lpass-cdc"
+      ]
+    },
+    "/soc/ssusb@a600000/dwc3@a600000": {
+      "compatible": [
+        "snps,dwc3"
+      ],
+      "interrupt_cells_total": 3,
+      "interrupts": [
+        "0x2",
+        "0xc4",
+        "0x4"
+      ],
+      "iommus": [
+        "/soc/apps-smmu@2e00000",
+        64,
+        0
+      ],
+      "reg": [
+        "0x0",
+        "0xa600000",
+        "0x0",
+        "0xd93c"
+      ]
+    },
+    "/soc/timer": {
+      "clock-frequency": [
+        "0x124f800"
+      ],
+      "compatible": [
+        "arm,armv8-timer"
+      ],
+      "interrupt_cells_total": 12,
+      "interrupts": [
+        "0x1",
+        "0xd",
+        "0xff08",
+        "0x1",
+        "0xe",
+        "0xff08",
+        "0x1",
+        "0xb",
+        "0xff08",
+        "0x1",
+        "0xa",
+        "0xff08"
+      ]
+    },
+    "/soc/ufshc@1d84000": {
+      "compatible": [
+        "qcom,ufshc"
+      ],
+      "interrupt_cells_total": 3,
+      "interrupts": [
+        "0x2",
+        "0x149",
+        "0x4"
+      ],
+      "iommus": [
+        "/soc/apps-smmu@2e00000",
+        96,
+        0
+      ],
+      "reg": [
+        "0x0",
+        "0x1d84000",
+        "0x0",
+        "0x3000",
+        "0x0",
+        "0x1da0000",
+        "0x0",
+        "0x15000",
+        "0x0",
+        "0x1d88000",
+        "0x0",
+        "0x18000"
+      ],
+      "reg-names": [
+        "std",
+        "mcq",
+        "ice"
+      ],
+      "status": [
+        "ok"
+      ]
+    }
+  },
+  "panel_timings": {
+    "qcom,mdss_dsi_madrid_42_02_0a_p10_prim_dsc_cmd": [
+      [
+        1208,
+        2624,
+        24
+      ],
+      [
+        1208,
+        2624,
+        30
+      ],
+      [
+        1208,
+        2624,
+        60
+      ],
+      [
+        1208,
+        2624,
+        90
+      ],
+      [
+        1208,
+        2624,
+        120
+      ],
+      [
+        1208,
+        2624,
+        120
+      ]
+    ],
+    "qcom,mdss_dsi_madrid_42_02_0a_p11_prim_dsc_cmd": [
+      [
+        1208,
+        2624,
+        24
+      ],
+      [
+        1208,
+        2624,
+        30
+      ],
+      [
+        1208,
+        2624,
+        60
+      ],
+      [
+        1208,
+        2624,
+        90
+      ],
+      [
+        1208,
+        2624,
+        120
+      ],
+      [
+        1208,
+        2624,
+        120
+      ]
+    ],
+    "qcom,mdss_dsi_madrid_42_02_0a_p12_prim_dsc_cmd": [
+      [
+        1208,
+        2624,
+        24
+      ],
+      [
+        1208,
+        2624,
+        30
+      ],
+      [
+        1208,
+        2624,
+        60
+      ],
+      [
+        1208,
+        2624,
+        90
+      ],
+      [
+        1208,
+        2624,
+        120
+      ],
+      [
+        1208,
+        2624,
+        120
+      ]
+    ],
+    "qcom,mdss_dsi_madrid_42_02_0a_p21_prim_dsc_cmd": [
+      [
+        1208,
+        2624,
+        24
+      ],
+      [
+        1208,
+        2624,
+        30
+      ],
+      [
+        1208,
+        2624,
+        60
+      ],
+      [
+        1208,
+        2624,
+        90
+      ],
+      [
+        1208,
+        2624,
+        120
+      ],
+      [
+        1208,
+        2624,
+        120
+      ]
+    ],
+    "qcom,mdss_dsi_madrid_42_02_0a_prim_dsc_cmd": [
+      [
+        1208,
+        2624,
+        24
+      ],
+      [
+        1208,
+        2624,
+        30
+      ],
+      [
+        1208,
+        2624,
+        60
+      ],
+      [
+        1208,
+        2624,
+        90
+      ],
+      [
+        1208,
+        2624,
+        120
+      ],
+      [
+        1208,
+        2624,
+        120
+      ]
+    ],
+    "qcom,mdss_dsi_madrid_42_06_0a_sec_dsc_cmd": [
+      [
+        596,
+        976,
+        24
+      ],
+      [
+        596,
+        976,
+        30
+      ],
+      [
+        596,
+        976,
+        60
+      ],
+      [
+        596,
+        976,
+        90
+      ],
+      [
+        596,
+        976,
+        120
+      ]
+    ]
+  }
+}

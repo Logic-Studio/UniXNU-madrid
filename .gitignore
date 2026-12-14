@@ -1,0 +1,23 @@
+# Keep stock, live and generated device data out of the repository
+*.img
+*.dtb
+*.dtbo
+*.ko
+*.elf
+*.fd
+*.bin
+*.zip
+*.cpio*
+*.log
+*.pem
+*.p12
+*.dts
+*.dtsi
+!dts/*.dts
+!dts/*.dtsi
+range-*
+.cache/
+out/
+local.toml
+__pycache__/
+*.py[cod]

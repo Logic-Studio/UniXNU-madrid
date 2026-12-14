@@ -1,0 +1,14 @@
+schema_version = 2
+
+# Inventory only. Keep the example guard until resources and feeds are qualified.
+[board]
+example = true
+name = "madrid"
+soc = "SM8975"
+soc_source = "sm8975"
+os_profile = "ipados-17.7.11-21H461"
+kit = "madrid"
+description = "Xiaomi 18 Pro Max, offline hardware survey"
+
+[components]
+include = []

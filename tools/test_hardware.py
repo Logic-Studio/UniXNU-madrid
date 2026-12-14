@@ -135,6 +135,39 @@ class ReportTests(unittest.TestCase):
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_display_links(self):
+        links = evidence("runtime")["display_memory"]
+        normal, _, secure = [row[0] for row in links["iommu_device_start_size"]]
+        tree = {"/soc": {"#address-cells": struct.pack(">I", 2), "#size-cells": struct.pack(">I", 2)},
+                links["heap"]: {"memory-region": b"pool"},
+                links["pool"]: {"phandle": b"pool", "size": struct.pack(">Q", 200 << 20)},
+                normal: {"phandle": b"norm", "memory-region": b"part"},
+                secure: {"phandle": b"secu", "memory-region": b"part"},
+                links["partition"]: {"phandle": b"part", "iommu-addresses": b"".join(
+                    struct.pack(">4sQQ", h, a, s) for h, a, s in [
+                        (b"norm", 0, 0x20000), (b"norm", 0xf8c94000, 0x2ac8000),
+                        (b"secu", 0, 0x20000)])}}
+        self.assertEqual(runtime.display_links(tree), links)
+        tree[links["partition"]]["reg"] = bytes(16)
+        with self.assertRaisesRegex(ValueError, "partition"):
+            runtime.display_links(tree)
+
+    def test_display_pool_base_is_not_unique_from_coverage(self):
+        # Counterfactual order only. Do not replace the observed FDT order.
+        data = evidence("runtime")
+        original = runtime.verify(data)["inferred_only"]
+        order = data["dynamic_order"]
+        display, dma = "non_secure_display_region", "qmc_dma_region"
+        i, j = order.index(display), order.index(dma)
+        order[i], order[j] = order[j], order[i]
+        other = runtime.verify(data)["inferred_only"]
+        self.assertEqual({n for n in original if original[n] != other[n]}, {display, dma})
+        self.assertEqual(original[display], ["0xe1800000", "0xee000000"])
+        self.assertEqual(other[display], ["0xe0800000", "0xed000000"])
+        data["display_memory"]["scanout_physical"] = "0xf8c94000"
+        with self.assertRaisesRegex(ValueError, "unverified display"):
+            runtime.verify(data)
+
     def test_primary_targets(self):
         record = evidence("interaction")
         live = evidence("runtime")

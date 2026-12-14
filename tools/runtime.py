@@ -95,6 +95,28 @@ def displays(read, args):
     return result
 
 
+def display_links(tree):
+    """Resolve only reviewed display edges. An IOVA is never a physical grant."""
+    heap = "/soc/qcom,dma-heaps/qcom,display"
+    pool = "/reserved-memory/non_secure_display_region"
+    part = "/soc/smmu_sde_iommu_region_partition"
+    normal = "/soc/qcom,smmu_sde_unsec_cb"
+    secure = "/soc/qcom,smmu_sde_sec_cb"
+    refs = {v["phandle"]: p for p, v in tree.items() if "phandle" in v}
+    check(cells(tree["/soc"]["#address-cells"]) == cells(tree["/soc"]["#size-cells"]) == [2],
+          "SDE cell widths")
+    check(refs[tree[heap]["memory-region"]] == pool and "reg" not in tree[pool] and
+          int.from_bytes(tree[pool]["size"], "big") == 200 * 1024**2, "display pool")
+    check("reg" not in tree[part] and all(refs[tree[p]["memory-region"]] == part
+          for p in (normal, secure)), "SDE partition")
+    rows = [[refs[handle], hex(start), hex(size)] for handle, start, size in
+            struct.iter_unpack(">4sQQ", tree[part]["iommu-addresses"])]
+    check(rows == [[normal, "0x0", "0x20000"], [normal, "0xf8c94000", "0x2ac8000"],
+                   [secure, "0x0", "0x20000"]], "SDE IOVA layout")
+    return dict(heap=heap, pool=pool, partition=part, iommu_device_start_size=rows,
+                pool_physical=None, scanout_physical=None)
+
+
 def collect():
     read = reader()
     blob = read("cat /sys/firmware/fdt", binary=True)
@@ -147,7 +169,7 @@ def collect():
     check(read("test -d /sys/firmware/efi || echo absent") == "absent", "review EFI interface")
     screens = displays(read, chosen["bootargs"].decode().rstrip("\0"))
     check(read("cat /sys/firmware/fdt", binary=True) == blob, "FDT changed")
-    return dict(identity=identity, cpu=cpu, handoff=handoff, displays=screens,
+    return dict(display_memory=display_links(tree), identity=identity, cpu=cpu, handoff=handoff, displays=screens,
                 ddr_size=size, ddr_type=dtype, memory_reg=live["memory_reg_pairs"],
                 meminfo_kib={k: int(v) for k, v in re.findall(r"(\w+):\s+(\d+) kB", meminfo)},
                 cma_pages=pools, dynamic_order=order, usable_ram=None,
@@ -200,6 +222,10 @@ def model(data, ota, banks, reserved, initrd, page):
 
 def verify(data):
     ota = evidence("memory-map")
+    display = data["display_memory"]
+    check(display["pool_physical"] is None and display["scanout_physical"] is None and
+          display["pool"] == "/reserved-memory/non_secure_display_region",
+          "unverified display address")
     ident = data["identity"]
     check(ident["product"] == "madrid" and ident["build"] == BUILD and
           ident["revision"] == "2.0" and ident["soc_id"] == 707 and ident["dtbo_idx"] == 0,

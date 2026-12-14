@@ -362,5 +362,29 @@
       "0xbfffff000",
       "0xc00000000"
     ]
-  ]
+  ],
+  "display_memory": {
+    "heap": "/soc/qcom,dma-heaps/qcom,display",
+    "pool": "/reserved-memory/non_secure_display_region",
+    "partition": "/soc/smmu_sde_iommu_region_partition",
+    "iommu_device_start_size": [
+      [
+        "/soc/qcom,smmu_sde_unsec_cb",
+        "0x0",
+        "0x20000"
+      ],
+      [
+        "/soc/qcom,smmu_sde_unsec_cb",
+        "0xf8c94000",
+        "0x2ac8000"
+      ],
+      [
+        "/soc/qcom,smmu_sde_sec_cb",
+        "0x0",
+        "0x20000"
+      ]
+    ],
+    "pool_physical": null,
+    "scanout_physical": null
+  }
 }

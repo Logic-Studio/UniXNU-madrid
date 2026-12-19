@@ -48,7 +48,7 @@ def resolve(tmp, upstream, soc):
     stage = tmp / "upstream"
     archive = tmp / "source.zip"
     run("git", "-C", upstream, "archive", "--format=zip", "-o", archive, revision,
-        "unixnu", "scripts", "profiles/arch", "patches", "components.toml", "feeds.toml",
+        "unixnu", "scripts", "profiles/arch", "profiles/os", "patches", "components.toml", "feeds.toml",
         ".gitmodules", "package")
     with zipfile.ZipFile(archive) as files:
         files.extractall(stage)

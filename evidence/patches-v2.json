@@ -1,28 +1,14 @@
 {
-  "baseline": "46e733132a52b16fb92f12802cfbe244814e6f2b",
-  "upstream": "0f59c6709de4cab67de1e0dc5e69942ebda2d3d5",
+  "baseline": "0f59c6709de4cab67de1e0dc5e69942ebda2d3d5",
+  "upstream": "185d7baba4d5402c680982607f5dc7d68f119336",
   "added": [
-    "arm64-bcm2837-16k-option.patch",
-    "bindfs-stable-fsid-uuid-and-ls-store-persist.patch",
-    "native-wifi-association-event.patch",
-    "native-non-cprotect-compat.patch",
-    "native-ktrace-bg-policy.patch",
-    "arm64-connectivity-tg-isolation.patch",
-    "arm64-user-ssbs-default.patch",
-    "arm64-commpage-crypto-from-isar0.patch",
-    "necp-signing-id-without-appid.patch",
-    "iokit-platform-serial-string.patch",
-    "shutdown-initproc-fault-and-proc-rele-guard.patch",
-    "arm-save-panic-info-null-guard.patch",
-    "pe-nested-panic-null-info.patch",
-    "arm64-aff2-mpidr-and-16cpus.patch"
+    "sheng-platform-power.patch",
+    "darwin26-launch-constraint-kpi.patch",
+    "vm-apple-protect-decrypt-err.patch",
+    "owner-compat-inject.patch",
+    "ios-auth-compat-addon-mount.patch"
   ],
-  "changed": [
-    "native-4k-bootstrap-capacity.patch",
-    "native-union-statfs-fsid.patch",
-    "native-union-readdir-eof.patch",
-    "darwin26-syscalls.patch"
-  ],
+  "changed": [],
   "ordered_sha256_lf": {
     "bcm2837-machine-config.patch": "aee609b3a399a34aecd1fdff8a96622ab520b531bc981a9bd8e1f45c458e3adf",
     "local-availability.patch": "fc43703425115c82a3bdde8621053dd32de1a525e3764b365f5aacfe11897e26",
@@ -113,9 +99,14 @@
     "arm-save-panic-info-null-guard.patch": "e65eef3297a800fd53bc08011b88326fcabdf79acbd59d6b769ba3f397640963",
     "pe-nested-panic-null-info.patch": "04b1a1f0b7e109548d3174aa702fe2e12b4b190945d6858a7c3d4492f319f0e4",
     "arm64-aff2-mpidr-and-16cpus.patch": "a00e40485950ec6a802fe13c00794ec030230fbb2a0090c7a589d0c9b53fc01d",
+    "sheng-platform-power.patch": "6e68dbcdac670624f2a9806a61fef42110bfe6586029b3f1a0acb068c3a23ec2",
     "zzz-boot-progress.patch": "2e765b4416bab549027a7024c4777b003ca833b80addcc29daafbbcf65241e28",
     "darwin26-syscalls.patch": "2ab24cdeccf66df94590b6054eeec54054769e59c99769859a557f3eb385d438",
     "darwin26-kpi.patch": "ff00540665aadcf36caa3a42c81f6b2456d710171caf49a43146ceb42dd609a3",
-    "darwin26-shared-region.patch": "2f936e9d87d2724f569e43e1847c13a3cd4859eb0ec0f8fbb6956ae1bd779723"
+    "darwin26-launch-constraint-kpi.patch": "b83a0d1657e5f72eb33778daf7199fe6ace5ae2efacc8720a263154619ea2749",
+    "darwin26-shared-region.patch": "2f936e9d87d2724f569e43e1847c13a3cd4859eb0ec0f8fbb6956ae1bd779723",
+    "vm-apple-protect-decrypt-err.patch": "85af90ad85a51ca1d5d66d72ca6af4590686f2edf12a43a049a2c015853242b5",
+    "owner-compat-inject.patch": "c84085f8cd3f3dc74c9f6de5476d8cb2356c811f111a1ae034e960c92cfceeab",
+    "ios-auth-compat-addon-mount.patch": "0ca847063702e683c1e436028231942a7d56714766e2c782236ddd69d69d0981"
   }
 }

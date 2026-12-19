@@ -12,4 +12,22 @@ cp -R "$device/profiles/os/$profile" profiles/os/
 args=(-D "$device" --local-module "soc:sm8975=$soc")
 ./unixnu defconfig "$3" "${args[@]}"
 ./unixnu build kernel --skip-prelink "${args[@]}" -j "$(sysctl -n hw.ncpu)"
-find out -name kernel.json -print -exec cat {} \;
+work=out/madrid
+# Supply just the external type aliases. Both structures come from the build inputs.
+shim=$(mktemp -d)
+mkdir -p "$shim/pexpert/arm"
+touch "$shim/pexpert/arm/consistent_debug.h" "$shim/pexpert/arm/protos.h"
+cat > "$shim/Base.h" <<'EOF'
+typedef uint16_t UINT16;
+typedef uint32_t UINT32;
+typedef uint64_t UINT64;
+typedef char CHAR8;
+#define STATIC_ASSERT _Static_assert
+#define OFFSET_OF offsetof
+EOF
+xcrun clang -arch arm64 -std=c11 -fsyntax-only -I"$shim" \
+  -I"$work/tree/.cache/xnu-work/pexpert" -Idrivers/DarwinBoot/DarwinBootPkg/Driver \
+  "$device/tools/kernel_abi.c"
+echo "boot_args layout verified"
+python3 "$device/tools/kernel_verify.py" "$work" "$3"
+xcrun otool -hv "$work/kernel/kernel.macho"

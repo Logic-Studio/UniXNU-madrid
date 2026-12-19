@@ -1,4 +1,4 @@
-# Phone identity for configuration and ADT tests. No prelink or ABI qualification.
+# Phone identity for native kernel builds and ADT tests. No prelink or ABI qualification.
 [os]
 name = "ios-27.0.1-24A446"
 arch = "arm64e"

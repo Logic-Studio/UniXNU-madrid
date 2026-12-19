@@ -1,6 +1,6 @@
 # Madrid · iOS 27 适配路线图
 
-2026-12-14 更新。目标为 Xiaomi 18 Pro Max（SM8975 Art v2）上的 iOS 27.0.1，构建号 24A446，iPhone17,1 / D93AP / arm64e。当前软件基线为 **v0.4.1**，真机取证仍停留在 v0.3.8。没有真机可启动镜像。
+2026-12-19 更新。目标为 Xiaomi 18 Pro Max（SM8975 Art v2）上的 iOS 27.0.1，构建号 24A446，iPhone17,1 / D93AP / arm64e。当前软件基线为 **v0.5.0**，真机取证仍停留在 v0.3.8。没有真机可启动镜像。
 
 ## 版本与证据
 
@@ -15,7 +15,7 @@
 
 ## 上游变化与迁移判据
 
-保留 [46e7331](https://github.com/UniXNU/UniXNU/tree/46e733132a52b16fb92f12802cfbe244814e6f2b) 作为回归基线。当前版本为 [0f59c67](https://github.com/UniXNU/UniXNU/tree/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5)，公共树固定为 `5176230`。
+保留 [46e7331](https://github.com/UniXNU/UniXNU/tree/46e733132a52b16fb92f12802cfbe244814e6f2b) 作为回归基线。v0.4.0 对照版本为 [0f59c67](https://github.com/UniXNU/UniXNU/tree/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5)，公共树固定为 `5176230`。
 
 | 上游变化 | Madrid 的验证方法 |
 | --- | --- |
@@ -26,7 +26,7 @@
 
 ### v0.4.0 迁移结果
 
-CI 跟踪上游 main，0f59c67 作为可复现的比较基线。沿用本仓库的 iPhone profile，采用上游 v4 内嵌载荷格式。新版本的补丁差异写入日志。按[复现说明](ios27.md)运行 check_board.py。上游 active_page_size 分别返回 16384 和 4096。模拟检查 64 KiB 区间按 4 KiB 粒度拆分，未启用 GPU 或验证真实 DMA。
+CI 跟踪上游 main，v0.5.0 补丁摘要基线为 185d7ba。沿用本仓库的 iPhone profile，采用上游 v4 内嵌载荷格式。新版本的补丁差异写入日志。按[复现说明](ios27.md)运行 check_board.py。上游 active_page_size 分别返回 16384 和 4096。模拟检查 64 KiB 区间按 4 KiB 粒度拆分，未启用 GPU 或验证真实 DMA。
 
 [补丁清单](../evidence/patches-v2.json)按解析顺序保存文件名与换行归一化后的 SHA-256。旧版 79 条相对顺序不变，新增 14 条，包括 16K、文件系统、网络、CPU 和异常处理。另有 4 条内容更新，涉及启动容量、联合文件系统和 Darwin 26 系统调用。两种配置均逐项核对 93 条。未应用补丁或编译 XNU。
 
@@ -36,7 +36,11 @@ v0.4.0 仅选择 ArmCpu 和 ArmDTPlatform。DarwinBoot 和 XnuPrelink 随上游�
 
 设备配置加入 DarwinBoot。配套的 [uefi-madrid PR #11](https://github.com/Logic-Studio/uefi-madrid/pull/11) 使用 UniXNU 的子模块提交，未改写上游加载器。原始 FAT12 和 v4 内嵌 UNXNFAT1 两种输入都经过 UniXNU 的 xnu 菜单项。主机解开 v4 的 gzip 部分，QEMU 运行虚拟平台的 BootShim。
 
-[首次完整回归](https://github.com/Logic-Studio/uefi-madrid/actions/runs/50478755361)中，两条路径均到达 EL1，PC 为 0x42000000，x0 为 0x42004000，ADT 和内存盘分别位于 0x42008000 与 0x4200c000。验收依据是 ExitBootServices 后的 ARM64 接收器记录。检查 EL1、x0、boot_args、GOP、ADT 中的内存记录、内存盘和交接区间。合成 Mach-O 只回报入口寄存器。上游 BootArgs.h 仍标注 Darwin 23，必须在 v0.5.x 对照目标 XNU 源码确认 iOS 27 的结构和启动要求。模拟地址不可用于设备。
+[首次完整回归](https://github.com/Logic-Studio/uefi-madrid/actions/runs/50478755361)中，两条路径均到达 EL1，PC 为 0x42000000，x0 为 0x42004000，ADT 和内存盘分别位于 0x42008000 与 0x4200c000。验收依据是 ExitBootServices 后的 ARM64 接收器记录。检查 EL1、x0、boot_args、GOP、ADT 中的内存记录、内存盘和交接区间。合成 Mach-O 只回报入口寄存器。v0.5.0 已对照实际编译的 XNU 头文件检查结构，iPhone 出厂 ABI 和启动要求仍待确认。模拟地址不可用于设备。
+
+## v0.5.0 · XNU Kernel Build
+
+[macOS 双配置构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/50506372654)通过。两份原生 arm64e 内核均已完成最终链接和入口检查。[构建记录](kernel.md)包含文件摘要、八个链接符号的处理和平台限制。下一步独立验收 XnuPrelink 和运行时交接。
 
 ## 后续里程碑与退出条件
 
@@ -47,7 +51,8 @@ v0.4.0 仅选择 ArmCpu 和 ArmDTPlatform。DarwinBoot 和 XnuPrelink 随上游�
 | v0.3.9 | 原厂平台验证 | 利用自然开机后可读的早期记录，跨启动比对具名动态区、initrd、FDT 边界。分别核对 EFI 内存表、入口 EL 与 x0、主屏扫描物理地址及格式、恢复路径。缺证据时保持未知，禁止分配。 |
 | v0.4.0 | 新版 UniXNU 迁移，设备配置已验证 | 比较两版补丁清单与顺序、组件和页大小。五组 DTB、模拟 ADT、缺 RAM 拒绝测试、菜单及探针回归通过后，再用独立 PR 更新依赖。 |
 | v0.4.1 | DarwinBoot 与载荷离线验证 | QEMU 两条路径均通过，8 个损坏的 v4 样本被拒绝。真机环境与 XNU 待验证。 |
-| v0.5.x | iOS 27 最小 XNU | 针对 24A446 复现补丁应用、arm64e 编译与 XnuPrelink，逐项解释未解析符号。另行记录模拟环境单核入口、中断、时钟与首条内核日志。 |
+| v0.5.0 | [XNU Kernel Build](kernel.md) | 原生编译、boot_args 布局、双页大小、Mach-O 入口和摘要。 |
+| v0.5.1 及以后 | iOS 27 最小 XNU | 针对 24A446 复现补丁应用、arm64e 编译与 XnuPrelink，逐项解释未解析符号。另行记录模拟环境单核入口、中断、时钟与首条内核日志。 |
 | v0.6.x | 存储、显示、输入 | 内存根卷优先。离线验证 UFS 描述和 DMA 边界、主屏 GOP 像素格式与行距、主屏触控映射，确认背屏缓冲独立。 |
 | v0.7.x | 用户空间 | 依次验证只读根卷、launchd、图形服务和 SpringBoard。每一步留可复现日志，区分内核启动和桌面可交互。 |
 | v0.8.x 以后 | 外设与稳定性 | 按[上游移植顺序](https://github.com/UniXNU/UniXNU/blob/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/docs/porting/steps.md)分项验证 GPU、网络、USB、音视频、基带、安全服务与功耗。每项独立验收，记录不支持项。 |

@@ -1,13 +1,14 @@
 # UniXNU-madrid
 
-Xiaomi 18 Pro Max（`madrid`，SM8975）社区移植。目标为 **iOS 27.0.1（24A446，iPhone17,1，arm64e）**。v0.4.1 已在 QEMU 验证 DarwinBoot 到合成 ARM64 入口的交接。CPU 默认使用 16 KiB 页，另有 4 KiB 对照配置。已验证 Format 2 配置、板级 DTB 与使用模拟内存的 ADT 序列化。已在 OS4.0.36.0 真机确认 Art v2、Android 内存布局、initrd 与双屏合成参数。动态区基址和固件扫描缓冲仍待核实。主机配置跟踪上游 main，使用 v4 内嵌分块载荷格式。没有可启动镜像。
+Xiaomi 18 Pro Max（`madrid`，SM8975）社区移植。目标为 **iOS 27.0.1（24A446，iPhone17,1，arm64e）**。v0.5.0 已在 macOS 编译并校验 16 KiB 和 4 KiB 两份 arm64e 原生内核，尚未预链接或启动。v0.4.1 已在 QEMU 验证 DarwinBoot 到合成 ARM64 入口的交接。CPU 默认使用 16 KiB 页，另有 4 KiB 对照配置。已验证 Format 2 配置、板级 DTB 与使用模拟内存的 ADT 序列化。已在 OS4.0.36.0 真机确认 Art v2、Android 内存布局、initrd 与双屏合成参数。动态区基址和固件扫描缓冲仍待核实。主机配置跟踪上游 main，使用 v4 内嵌分块载荷格式。没有可启动镜像。
 
 对国行 OS4.0.31.0 和 OS4.0.36.0 的每版 11 个分区做了离线校验。每版各有一个 Madrid DTBO，可与四份 Art / ArtP 基础树合并。八份结果中的 41 个节点所选字段、六组面板时序和内存保留表一致。无法由 OTA 确定实际使用的基础树、可分配 RAM 或临时启动能力。
 
 | 资料 | 内容 |
 | --- | --- |
-| [iOS 27 适配路线图](docs/roadmap.md) | v0.4.1 证据、上游迁移差异、下一阶段验收与真机限制 |
+| [iOS 27 适配路线图](docs/roadmap.md) | v0.5.0 证据、上游迁移差异、下一阶段验收与真机限制 |
 | [真机运行时核对](docs/runtime.md) | 实测内存、动态保留区推算、双屏行距与适用边界 |
+| [v0.5.0 内核构建](docs/kernel.md) | 24A446 源码基线、双页大小构建、交接结构与产物验证 |
 | [v0.4.0 板级配置](docs/ios27.md) | 固定依赖、五组 DTB、iOS 27 目标及验证范围 |
 | [硬件报告](docs/hardware.md) | 版本差异、CPU、内存、双屏、触控及其他外设 |
 | [移植条件](docs/bring-up.md) | SM8850 差异、UEFI 可行性、尚缺的运行时证据 |

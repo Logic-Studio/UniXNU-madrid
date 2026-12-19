@@ -10,6 +10,10 @@ xnu_revision = "ac9718fb1af618d5ce8678d0dc6e8a58f252216f"
 driverkit_tag = "xnu-12377.121.6"
 trustcache_tag = "xnu-8796.101.5"
 
+# The native stage needs only the source-linked image. No iPad cache or slide.
+[kernel.prelink]
+kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
+
 [ipsw]
 url = "https://updates.cdn-apple.com/2026FallFCS/59ffd938-75b6-41e5-af04-f4295ee8aeb3/iPhone17,1_27.0.1_24A446_Restore.ipsw"
 product = "iPhone17,1"

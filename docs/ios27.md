@@ -6,7 +6,7 @@
 
 | 输入 | 版本或用途 |
 | --- | --- |
-| [UniXNU](https://github.com/UniXNU/UniXNU/tree/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5) | `0f59c6709de4cab67de1e0dc5e69942ebda2d3d5` |
+| [UniXNU](https://github.com/UniXNU/UniXNU/tree/185d7baba4d5402c680982607f5dc7d68f119336) | `185d7baba4d5402c680982607f5dc7d68f119336` |
 | [SM8975 公共仓库](https://github.com/Logic-Studio/UniXNU-sm8975-common/tree/5176230be635d8ea5c54af475d7ab642c3f2717e) | `5176230be635d8ea5c54af475d7ab642c3f2717e`，由 feeds.toml 固定 |
 | [手机配置](../profiles/os/ios-27.0.1-24A446/profile.toml) | iOS 27.0.1，24A446，arm64e，iPhone17,1，D93AP |
 | [板级树](../dts/madrid.dts) | 单核配置、双屏、Goodix、供电、音频、无线与外设禁用策略 |
@@ -14,7 +14,7 @@
 
 [上游系统要求](https://unixnu.com/guide/requirements)列出 iPhone 16 Pro。该版上游只随附 iPadOS 27 的移动系统配置，直接指定 `--os 27` 会选到 iPadOS。这里随设备仓库提供独立的 `ios-27.0.1-24A446` 目录。手机身份和固件摘要来自 [设备元数据](https://api.ipsw.me/v4/device/iPhone17,1?type=ipsw) 与 [版本元数据](https://api.ipsw.me/v4/ipsw/iPhone17,1/24A446)。摘要为来源记录，未对完整 IPSW 实测。Apple 的 chip ID 0x8140 与 board ID 12 仅用于目标身份，不描述高通芯片。
 
-内核源码与 Darwin 26 补丁清单参考上游同构建号的 [arm64e 研发基线](https://github.com/UniXNU/UniXNU/tree/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/profiles/os/ipados-27.0.1-24A446)。未复用 iPad 的机型、内核缓存摘要或预链接参数。上游组件目录仅为 ArmCpu 和 ArmDTPlatform 列出 iPadOS 17 ABI。选入这两个组件只能验证配置解析。手机内核缓存、预链接、驱动 ABI、PAC 与板级 CPU 支持均待评估。无可交付的内核和 Apple 系统。
+内核源码与 Darwin 26 补丁清单参考上游同构建号的 [arm64e 研发基线](https://github.com/UniXNU/UniXNU/tree/185d7baba4d5402c680982607f5dc7d68f119336/profiles/os/ipados-27.0.1-24A446)。未复用 iPad 的机型、内核缓存摘要或预链接参数。上游组件列出的 iPadOS ABI 不等于 iPhone 实机验证。手机内核缓存、预链接、驱动 ABI、PAC 与板级 CPU 支持均待评估。原生构建不含 Apple 系统。
 
 ## 复现方式
 
@@ -22,7 +22,7 @@
 
 ```sh
 git clone https://github.com/UniXNU/UniXNU.git ../unixnu-upstream
-git -C ../unixnu-upstream switch --detach 0f59c6709de4cab67de1e0dc5e69942ebda2d3d5
+git -C ../unixnu-upstream switch --detach 185d7baba4d5402c680982607f5dc7d68f119336
 git clone https://github.com/Logic-Studio/UniXNU-sm8975-common.git ../UniXNU-sm8975-common
 git -C ../UniXNU-sm8975-common switch --detach 5176230be635d8ea5c54af475d7ab642c3f2717e
 python3 ../UniXNU-sm8975-common/tools/check.py
@@ -35,7 +35,7 @@ CI 使用 UniXNU main，上述提交用于复现基线。验证脚本记录上�
 
 ## 验收记录
 
-1. 上游 defconfig 与 status 解析到 madrid_ios27_defconfig、SM8975、arm64e 和 iPhone17,1。同时验证 madrid_ios27_4k_defconfig，核对 93 个补丁的顺序和 SHA-256，未尝试应用到内核。
+1. 上游 defconfig 与 status 解析到 madrid_ios27_defconfig、SM8975、arm64e 和 iPhone17,1。同时验证 madrid_ios27_4k_defconfig，核对 99 个补丁的顺序和 SHA-256。实际应用另见[内核构建](kernel.md)。
 2. 通用树与 Art、Art v2、ArtP、ArtP v2 各自叠加到 Madrid，五份 DTB 均无警告编译。检查 CPU 掩码、GIC、定时器、控制器 reg、IOMMU、GPU、触控、面板候选时序、保留区和禁用策略。显示尺寸与刷新率属性仅作离线摘要，不能替代面板初始化。
 3. 默认不选择修订。CPU0 作为离线首核，其他核心与外设保持禁用。没有物理 RAM 声明。上游 make-adt.py 必须因缺失 DRAM 拒绝转换原树。fastrpc_far_region 没有物理 reg 或 size，留在调查记录中，未构造地址。
 4. 独立临时测试加入人工内存和虚拟种子。主机生成 ADT 后独立解析其小端属性，确认 iPhone17,1、D93AP、芯片与板号、唯一首核、GIC 窗口和 timer。模拟值仅存在于测试，退出后不保留测试产物。上游转换器不将本仓库的 reserved-memory 自动转换为可用 RAM 边界。

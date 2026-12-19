@@ -1,0 +1,60 @@
+name: Madrid native XNU
+on:
+  push:
+    paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [madrid_ios27_defconfig, madrid_ios27_4k_defconfig]
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      CONFIG: ${{ matrix.config }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: madrid
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: main
+          path: upstream
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Logic-Studio/UniXNU-sm8975-common
+          ref: 5176230be635d8ea5c54af475d7ab642c3f2717e
+          path: soc
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Select SDK and build tools
+        run: |
+          ls -d /Applications/Xcode*.app
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            echo DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer >> "$GITHUB_ENV"
+          fi
+          brew install cmake ninja bison dtc llvm lld pkgconf zstd
+          if ! command -v unifdef; then brew install unifdef; fi
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+      - name: Build and stage native Mach-O
+        run: bash madrid/tools/kernel.sh upstream soc "$CONFIG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-only-${{ matrix.config }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            upstream/out/madrid/*/*/kernel/kernel.macho
+            upstream/out/madrid/*/*/kernel/kernel.json
+      - if: failure()
+        run: find upstream -name '*.log' -type f -print -exec tail -50 {} \;

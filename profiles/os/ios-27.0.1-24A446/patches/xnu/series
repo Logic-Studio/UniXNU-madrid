@@ -1,6 +1,12 @@
-# Darwin 26 compatibility inputs from UniXNU's 24A446 development baseline.
-# Only resolution is checked. No phone kernelcache prelink is implied.
+# OS patch paths for xnu-12377.121.6, one per line in application order.
+# No Darwin 26 XNU source is published yet; 24A446 runs on xnu-12377 with the Darwin 26 system calls and KPIs added.
+# Provide conditional PMGR context for boot progress. XNU_SHENG_PMGR remains disabled.
+arch:../../../patches/xnu/sheng-platform-power.patch
 arch:../../../patches/xnu-12377/zzz-boot-progress.patch
 arch:../../../patches/xnu-12377/darwin26-syscalls.patch
 arch:../../../patches/xnu-12377/darwin26-kpi.patch
+arch:../../../patches/xnu-12377/darwin26-launch-constraint-kpi.patch
 arch:../../../patches/xnu-12377/darwin26-shared-region.patch
+../../../ipados-27.0.1-24A446/patches/xnu-12377/vm-apple-protect-decrypt-err.patch
+../../../macos-27.3-26C5035r/patches/xnu-12377/owner-compat-inject.patch
+../../../ipados-27.0.1-24A446/patches/xnu-12377/ios-auth-compat-addon-mount.patch

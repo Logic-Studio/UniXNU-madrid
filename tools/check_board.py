@@ -1,5 +1,6 @@
 """Offline UniXNU Format 2 and ADT checks for the Madrid phone target."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ from extract import check
 from inventory import cells, memory, nodes, strings
 
 ROOT = Path(__file__).resolve().parents[1]
-UPSTREAM = "46e733132a52b16fb92f12802cfbe244814e6f2b"
+UPSTREAM = "0f59c6709de4cab67de1e0dc5e69942ebda2d3d5"
 PROFILE = "ios-27.0.1-24A446"
 CONFIG = "madrid_ios27_defconfig"
 
@@ -43,6 +44,13 @@ def resolve(tmp, upstream, soc):
     check(run("git", "-C", upstream, "rev-parse", "HEAD").strip() == UPSTREAM, "wrong upstream")
     check(run("git", "-C", soc, "rev-parse", "HEAD").strip() == source["commit"], "wrong SoC")
     check(not run("git", "-C", soc, "status", "--porcelain").strip(), "dirty SoC checkout")
+    for path, revision in {
+        "drivers/ArmCpu": "1e2da72667d1ec681a15838639f84db534a30a9f",
+        "drivers/ArmDTPlatform": "e8bd8d5de395c6cbc00d762c1bef57dbd15a448d",
+        "drivers/DarwinBoot": "28bf7aead2e1aa5db8433c58db5d3c9bad8bc71d",
+        "kits/XnuPrelink": "1e1e0f006da7a807e96e91f5919cff16255aa514",
+    }.items():
+        check(run("git", "-C", upstream, "rev-parse", "HEAD:" + path).strip() == revision, path)
     # Stage a private copy. The stock resolver looks only under its own profiles/os.
     stage = tmp / "upstream"
     archive = tmp / "source.zip"
@@ -53,12 +61,18 @@ def resolve(tmp, upstream, soc):
         files.extractall(stage)
     profile = stage / "profiles/os" / PROFILE
     shutil.copytree(ROOT / "profiles/os" / PROFILE, profile)
-    args = ["-D", ROOT, "--out", tmp / "out", "--local-module", f"soc:sm8975={soc}"]
+    for config, page in [(CONFIG, 16384), ("madrid_ios27_4k_defconfig", 4096)]:
+        check_config(tmp, stage, soc, config, page)
+    return stage, profile
+
+
+def check_config(tmp, stage, soc, config_name, page):
+    args = ["-D", ROOT, "--out", tmp / config_name, "--local-module", f"soc:sm8975={soc}"]
     cli = [sys.executable, stage / "unixnu"]
-    run(*cli, "defconfig", CONFIG, *args)
+    run(*cli, "defconfig", config_name, *args)
     state = json.loads(run(*cli, "status", "--json", *args))
     board = state["board"]
-    check(state["configured"] and state["configuration"] == CONFIG, "defconfig")
+    check(state["configured"] and state["configuration"] == config_name, "defconfig")
     check(board["board"]["example"] and board["board"]["os_profile"] == PROFILE, "build guard")
     check(board["os"]["name"] == PROFILE and board["arch"]["name"] == "arm64e", "ABI")
     check(board["soc"]["name"] == "sm8975" and board["board"]["name"] == "madrid", "target")
@@ -73,8 +87,33 @@ def resolve(tmp, upstream, soc):
     config = Path(state["config_path"]).read_text()
     for option in ("ARMCPU", "ARM_DT_PLATFORM", "NATIVE_ARCH_TIMER", "NATIVE_CS_HASH_CACHE"):
         check(f"CONFIG_XNU_{option}=y" in config, option)
-    print(PROFILE, CONFIG, len(state["patch_order"]), "patch paths resolved")
-    return stage, profile
+    # Resolve through upstream's actual config parser, including the explicit 4K override.
+    check(board["arch"]["page_size"] == 16384, "board default")
+    active = run(sys.executable, "-c", """
+import json, sys
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from unixnu.config import active_page_size
+print(active_page_size(SimpleNamespace(config_path=sys.argv[2], board=json.loads(sys.argv[3]))))
+""", stage / "scripts", state["config_path"], json.dumps({"arch": board["arch"]}))
+    active = int(active)
+    check(active == page, "wrong effective CPU page size")
+    # Geometry only. Never enable a GPU or treat a synthetic range as physical RAM.
+    gpu_page = 4096
+    check(active % gpu_page == 0 and (1 << 36) % active == 0, "fixture alignment")
+    for cpu_offset in range(0, 65536, active):
+        chunks = range(cpu_offset, cpu_offset + active, gpu_page)
+        check(len(chunks) == page // 4096 and chunks[-1] + gpu_page == cpu_offset + page,
+              "incomplete SMMU granule coverage")
+    manifest = evidence("patches-v2")
+    paths = [Path(p) for p in state["patch_order"]]
+    expected = manifest["ordered_sha256_lf"]
+    check(manifest["upstream"] == UPSTREAM and [p.name for p in paths] == list(expected),
+          "patch order changed")
+    for path in paths:
+        data = path.read_bytes().replace(b"\r\n", b"\n")
+        check(hashlib.sha256(data).hexdigest() == expected[path.name], path.name)
+    print(PROFILE, config_name, active, "byte pages,", len(paths), "patches verified")
 
 
 def compile_tree(tmp, soc, revision=None, fixture=False):

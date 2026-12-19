@@ -78,7 +78,7 @@ class ReportTests(unittest.TestCase):
     def test_inventory_is_not_a_boot_target(self):
         board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
         self.assertFalse(board["board"].get("example", False))
-        self.assertEqual(board["components"]["include"], ["ArmDTPlatform", "ArmCpu"])
+        self.assertEqual(board["components"]["include"], ["ArmDTPlatform", "ArmCpu", "DarwinBoot"])
         self.assertNotIn("dram_size", board["payload"])
         self.assertNotIn("uefi_fd", board)
         self.assertEqual(board["bootimg"]["image"], dict(header_version=4,

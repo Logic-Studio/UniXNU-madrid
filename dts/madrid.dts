@@ -1,0 +1,105 @@
+/dts-v1/;
+/include/ "sm8975.dtsi"
+/include/ "madrid-reserved.dtsi"
+
+// No /memory or fixed msm-id until the running board is identified.
+/ {
+    model = "Xiaomi 18 Pro Max (madrid)";
+    compatible = "xiaomi,madrid", "qcom,sm8975";
+    qcom,board-id = <0x10008 0>;
+    xiaomi,miboard-id = <1 0>;
+
+    // Both outputs reference both links in the vendor overlay.
+    display-primary {
+        compatible = "qcom,dsi-display";
+        qcom,dsi-ctrl = <&dsi0 &dsi1>;
+        qcom,dsi-phy = <&phy0 &phy1>;
+        xiaomi,panel-size = <1208 2624>;
+        xiaomi,refresh-rates-hz = <24 30 60 90 120>;
+        status = "disabled";
+    };
+
+    display-secondary {
+        compatible = "qcom,dsi-display";
+        qcom,dsi-ctrl = <&dsi0 &dsi1>;
+        qcom,dsi-phy = <&phy0 &phy1>;
+        xiaomi,panel-size = <596 976>;
+        xiaomi,refresh-rates-hz = <24 30 60 90 120>;
+        status = "disabled";
+    };
+
+    bluetooth {
+        compatible = "qcom,wcn8850-bt";
+        status = "disabled";
+    };
+};
+
+&cpu0 { status = "okay"; };
+
+&{/soc} {
+    wlan@b0000000 {
+        compatible = "qcom,cnss-fig";
+        reg = <0 0xb0000000 0 0x10000>;
+        status = "disabled";
+    };
+};
+
+&spi0 {
+    touchscreen@0 {
+        compatible = "goodix,gt9926";
+        reg = <0>;
+        spi-max-frequency = <15000000>;
+        interrupt-parent = <&tlmm>;
+        interrupts = <158 0x2008>;
+        goodix,irq-gpio = <&tlmm 158 0x2008>;
+        goodix,reset-gpio = <&tlmm 66 0>;
+        goodix,max-x = <1208>;
+        goodix,max-y = <2624>;
+        status = "disabled";
+    };
+};
+
+&spi1 {
+    touchscreen@0 {
+        compatible = "goodix,gt9615";
+        reg = <0>;
+        spi-max-frequency = <15000000>;
+        interrupt-parent = <&tlmm>;
+        interrupts = <174 0x2008>;
+        goodix,irq-gpio = <&tlmm 174 0x2008>;
+        goodix,reset-gpio = <&tlmm 221 0>;
+        goodix,max-x = <976>;
+        goodix,max-y = <596>;
+        status = "disabled";
+    };
+};
+
+&spmi {
+    pmic@0 {
+        compatible = "qcom,spmi-pmic";
+        reg = <0 0>;
+        status = "disabled";
+    };
+};
+
+&gauge0 {
+    fuel-gauge@55 {
+        compatible = "ti,bq27z561_master";
+        reg = <0x55>;
+        status = "disabled";
+    };
+};
+
+&gauge1 {
+    fuel-gauge@55 {
+        compatible = "ti,bq27z561_slave";
+        reg = <0x55>;
+        status = "disabled";
+    };
+};
+
+&amp_bus {
+    amplifier@34 { compatible = "tfa,tfa98xx"; reg = <0x34>; status = "disabled"; };
+    amplifier@35 { compatible = "tfa,tfa98xx"; reg = <0x35>; status = "disabled"; };
+    amplifier@36 { compatible = "tfa,tfa98xx"; reg = <0x36>; status = "disabled"; };
+};

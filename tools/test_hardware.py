@@ -6,8 +6,10 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import runtime
 from extract import PARTS, assemble, extract, message, sha
 from inventory import memory, nodes
 from trees import FDT, overlay, split_vendor
@@ -76,7 +78,10 @@ class ReportTests(unittest.TestCase):
     def test_inventory_is_not_a_boot_target(self):
         board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
         self.assertTrue(board["board"]["example"])
-        self.assertEqual(board["components"]["include"], [])
+        self.assertEqual(board["components"]["include"], ["ArmDTPlatform", "ArmCpu"])
+        self.assertNotIn("dram_size", board["payload"])
+        self.assertNotIn("uefi_fd", board)
+        self.assertNotIn("bootimg", board)
         data = evidence("memory-map")
         self.assertIsNone(data["usable_ram"])
         self.assertEqual((len(data["fixed"]), len(data["dynamic"]), len(data["other"])), (64, 12, 1))
@@ -88,6 +93,19 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(stop - start, size)
             end = stop
         self.assertFalse(data["overlaps"])
+
+    def test_phone_profile(self):
+        board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
+        name = board["board"]["os_profile"]
+        self.assertEqual(name, "ios-27.0.1-24A446")
+        phone = tomllib.loads((ROOT / "profiles/os" / name / "profile.toml").read_text(encoding="utf8"))
+        self.assertEqual(phone["os"]["arch"], "arm64e")
+        self.assertEqual(phone["ipsw"]["product"], "iPhone17,1")
+        self.assertEqual(phone["adt"]["root"]["string"]["compatible"], "D93AP")
+        self.assertEqual(int(board["payload"]["adt"]["chip_id"], 16), phone["ipsw"]["chip_id"])
+        self.assertEqual(phone["ipsw"]["board_id"], phone["adt"]["chosen"]["u32"]["board-id"])
+        self.assertEqual(board["kernel"]["defconfig"], board["package"]["defconfig"][name])
+        self.assertRegex(phone["ipsw"]["sha256"], r"^[0-9a-f]{64}$")
 
     def test_firmware(self):
         a, b = (evidence("firmware")[v] for v in ("31", "36"))
@@ -114,6 +132,142 @@ class ReportTests(unittest.TestCase):
                  for d in ctrls.values() if "goodix,max-x" in d}
         self.assertEqual(touch, {"goodix,gt9926": (1208, 2624), "goodix,gt9615": (976, 596)})
         self.assertEqual(len(hw["panel_timings"]), 6)
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_display_links(self):
+        links = evidence("runtime")["display_memory"]
+        normal, _, secure = [row[0] for row in links["iommu_device_start_size"]]
+        tree = {"/soc": {"#address-cells": struct.pack(">I", 2), "#size-cells": struct.pack(">I", 2)},
+                links["heap"]: {"memory-region": b"pool"},
+                links["pool"]: {"phandle": b"pool", "size": struct.pack(">Q", 200 << 20)},
+                normal: {"phandle": b"norm", "memory-region": b"part"},
+                secure: {"phandle": b"secu", "memory-region": b"part"},
+                links["partition"]: {"phandle": b"part", "iommu-addresses": b"".join(
+                    struct.pack(">4sQQ", h, a, s) for h, a, s in [
+                        (b"norm", 0, 0x20000), (b"norm", 0xf8c94000, 0x2ac8000),
+                        (b"secu", 0, 0x20000)])}}
+        self.assertEqual(runtime.display_links(tree), links)
+        tree[links["partition"]]["reg"] = bytes(16)
+        with self.assertRaisesRegex(ValueError, "partition"):
+            runtime.display_links(tree)
+
+    def test_display_pool_base_is_not_unique_from_coverage(self):
+        # Counterfactual order only. Do not replace the observed FDT order.
+        data = evidence("runtime")
+        original = runtime.verify(data)["inferred_only"]
+        order = data["dynamic_order"]
+        display, dma = "non_secure_display_region", "qmc_dma_region"
+        i, j = order.index(display), order.index(dma)
+        order[i], order[j] = order[j], order[i]
+        other = runtime.verify(data)["inferred_only"]
+        self.assertEqual({n for n in original if original[n] != other[n]}, {display, dma})
+        self.assertEqual(original[display], ["0xe1800000", "0xee000000"])
+        self.assertEqual(other[display], ["0xe0800000", "0xed000000"])
+        data["display_memory"]["scanout_physical"] = "0xf8c94000"
+        with self.assertRaisesRegex(ValueError, "unverified display"):
+            runtime.verify(data)
+
+    def test_primary_targets(self):
+        record = evidence("interaction")
+        live = evidence("runtime")
+        self.assertEqual(record["build"], live["identity"]["build"])
+        self.assertFalse(record["rear_touch_verified"])
+        screen = live["displays"]["DSI-1"]
+        w, h = screen["width"], screen["height"]
+        touch = record["primary"]
+        self.assertEqual(touch["raw_max"], [100*w-1, 100*h-1])
+        targets = [(16, 16), (84, 16), (50, 52), (16, 84), (84, 84)]
+        for (x, y, dx, dy), (u, v) in zip(touch["samples_xy_dx_dy"], targets, strict=True):
+            self.assertLess(abs(x/w - u/100), 0.05)
+            self.assertLess(abs(y/h - v/100), 0.05)
+            self.assertLessEqual(max(abs(dx), abs(dy)), 9)  # recorded session only
+
+    def test_panel_observations(self):
+        states = evidence("interaction")["panel_states_primary_rear"]
+        self.assertEqual(len(states), 6)
+        for primary, code in (("On", 0), ("Off", 5)):
+            for rear, value in (("On", 0), ("Off", 5), ("DozeSuspend", 1 if code == 0 else 2)):
+                self.assertEqual(states[f"{primary}/{rear}"], [code, value])
+
+    def test_ota_and_ram(self):
+        d = evidence("runtime")
+        report = runtime.verify(d)
+        self.assertEqual(report["main_reg_bytes"] - report["system_ram_bytes"], 6144)
+        self.assertEqual(report["system_ram_bytes"], 16362758144)
+        self.assertEqual(report["dynamic_cma_bytes"], 374 * 1024**2)
+        self.assertEqual(len(report["inferred_only"]), 12)
+        self.assertNotIn("inferred_only", d)
+        self.assertIsNone(d["usable_ram"])
+
+    def test_reject_conflicting_evidence(self):
+        for path, value in [
+                (("identity", "dtb_idx"), 2), (("identity", "chipid"), "0x44051400"),
+                (("system_ram", 0, 0), "0x0"), (("memory_reg", "/memory", 1), "0xfffffff"),
+                (("cma_pages", "linux,cma"), 0), (("dynamic_order", 0), "unknown"),
+                (("handoff", "initrd", 1), "0xd7801000"), (("handoff", "x0"), "0"),
+                (("displays", "DSI-2", "pitch_bytes"), 2384),
+                (("displays", "DSI-1", "scanout_address"), "0xf8c60000")]:
+            with self.subTest(path=path):
+                d = evidence("runtime")
+                target = d
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                with self.assertRaises(ValueError):
+                    runtime.verify(d)
+
+    def test_aggregate_reservations_are_required(self):
+        d = evidence("runtime")
+        d["reserved"].remove(["0xde400000", "0xefe00000"])
+        with self.assertRaisesRegex(ValueError, "uncovered"):
+            runtime.verify(d)
+
+    def test_iomem_bounds(self):
+        text = "1000-1fff : reserved\n  1000-1fff : reserved\n2000-2fff : other"
+        self.assertEqual(runtime.ranges(text, "reserved"), [(4096, 8192)])
+        with self.assertRaises(ValueError):
+            runtime.ranges("0000-0000 : System RAM", "System RAM")
+
+    def test_adb_guard(self):
+        for rows in (b"", b"x offline", b"x device transport_id:1\ny device transport_id:2"):
+            with patch.object(runtime, "adb", return_value=b"List of devices attached\n" + rows) as adb:
+                with self.assertRaises(ValueError):
+                    runtime.reader()
+                adb.assert_called_once_with("devices", "-l")
+        with patch.object(runtime, "adb", side_effect=[
+                b"List of devices attached\nx device transport_id:7\n", b"other"]) as adb:
+            with self.assertRaises(ValueError):
+                runtime.reader()
+            adb.assert_called_with("-t", "7", "exec-out", "getprop ro.product.device")
+
+    def test_display_filter(self):
+        def sample(command):
+            if command.endswith("/status"):
+                return "connected"
+            if command.endswith("/modes"):
+                return "1208x2624x120cmd\n596x976x60cmd"
+            if command.endswith("/panel_info"):
+                return "panel_name=mdss_dsi_MADRID_" + (
+                    "42_02_0a_prim_dsc_cmd" if "DSI-0" in command else "42_06_0a_sec_dsc_cmd")
+            self.assertEqual(command, "dumpsys SurfaceFlinger")
+            lines = ["private_app | 1208 (9999) x 2624 | 1 | 1 | usage | other"]
+            for w, h, s, r in [(1208, 2624, 1216, 0), (596, 976, 640, 90)]:
+                lines += [
+                    f"private_handle | {w} ({s}) x {h} | 1 | 1 | usage | LegacyFramebufferSurface",
+                    f"name:LegacyFramebufferSurface, id:123, w/h:{w}x{h}, usage:0, "
+                    "fourcc/mod:875708993/0, compressed: false",
+                    f"framebufferSpace=ProjectionSpace{{bounds=Rect(0, 0, {w}, {h}), "
+                    f"orientation=ROTATION_{r}}}"]
+            return "\n".join(lines)
+
+        args = ("msm_drm.dsi_display0=qcom,mdss_dsi_madrid_42_02_0a_prim_dsc_cmd: "
+                "msm_drm.dsi_display1=qcom,mdss_dsi_madrid_42_06_0a_sec_dsc_cmd:")
+        screens = runtime.displays(sample, args)
+        self.assertNotIn("private", json.dumps(screens))
+        self.assertEqual(screens["DSI-2"]["pitch_bytes"], 2560)
+        with self.assertRaisesRegex(ValueError, "panel disagreement"):
+            runtime.displays(sample, args.replace("42_02", "42_00"))
 
 
 if __name__ == "__main__":

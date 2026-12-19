@@ -1,0 +1,390 @@
+{
+  "identity": {
+    "product": "madrid",
+    "build": "OS4.0.36.0.XEOCNXM",
+    "soc_id": 707,
+    "revision": "2.0",
+    "dtb_idx": 0,
+    "dtbo_idx": 0,
+    "gpu": "qcom,adreno-gpu-gen8-11-1",
+    "chipid": "0x44051401"
+  },
+  "cpu": {
+    "online": "0-7",
+    "midr": [
+      "0x512f0031",
+      "0x512f0031",
+      "0x512f0031",
+      "0x511f0031",
+      "0x511f0031",
+      "0x511f0031",
+      "0x510f0031",
+      "0x510f0031"
+    ],
+    "page_bytes": 4096,
+    "timer_dt_hz": 19200000
+  },
+  "handoff": {
+    "initrd": [
+      "0xd183a000",
+      "0xd77ff338"
+    ],
+    "fdt_bytes": 1154871,
+    "fdt_physical": null,
+    "fdt_header_reservations": 0,
+    "efi_map": null,
+    "x0": null,
+    "simple_framebuffer": false
+  },
+  "displays": {
+    "DSI-1": {
+      "panel": "mdss_dsi_MADRID_42_02_0a_prim_dsc_cmd",
+      "width": 1208,
+      "height": 2624,
+      "modes_hz": [
+        24,
+        30,
+        60,
+        90,
+        120
+      ],
+      "rotation": 0,
+      "buffers": 3,
+      "format": 1,
+      "fourcc": "AB24",
+      "modifier": 0,
+      "compressed": false,
+      "stride_pixels": 1216,
+      "pitch_bytes": 4864,
+      "firmware_framebuffer": null,
+      "scanout_address": null
+    },
+    "DSI-2": {
+      "panel": "mdss_dsi_MADRID_42_06_0a_sec_dsc_cmd",
+      "width": 596,
+      "height": 976,
+      "modes_hz": [
+        24,
+        30,
+        60,
+        90,
+        120
+      ],
+      "rotation": 90,
+      "buffers": 3,
+      "format": 1,
+      "fourcc": "AB24",
+      "modifier": 0,
+      "compressed": false,
+      "stride_pixels": 640,
+      "pitch_bytes": 2560,
+      "firmware_framebuffer": null,
+      "scanout_address": null
+    }
+  },
+  "ddr_size": 16,
+  "ddr_type": 8,
+  "memory_reg": {
+    "/memory": [
+      "0x81960000",
+      "0xa0000",
+      "0x81a60000",
+      "0x1a0000",
+      "0x81cf8000",
+      "0x108000",
+      "0x82488800",
+      "0x17800",
+      "0x82e60000",
+      "0x6a0000",
+      "0x89d80000",
+      "0x80000",
+      "0x98480000",
+      "0x1100000",
+      "0x995a0000",
+      "0x60000",
+      "0x9b600000",
+      "0x300000",
+      "0x9d980000",
+      "0x2680000",
+      "0xa09c0000",
+      "0x9c0000",
+      "0xa7300000",
+      "0x16100000",
+      "0xbe400000",
+      "0x5ee0000",
+      "0xc4800000",
+      "0x13000000",
+      "0xd7c00000",
+      "0x400000",
+      "0xd8800000",
+      "0x0",
+      "0xde000000",
+      "0x21800000",
+      "0x880000000",
+      "0x2f700000",
+      "0x8b0000000",
+      "0x8500000",
+      "0xa00000000",
+      "0x200000000",
+      "0x8c0000000",
+      "0x140000000",
+      "0x8b8740000",
+      "0x1dc0000"
+    ],
+    "/memory@38000000": [
+      "0x38000000",
+      "0x200000"
+    ]
+  },
+  "meminfo_kib": {
+    "MemTotal": 15424300,
+    "CmaTotal": 542720
+  },
+  "cma_pages": {
+    "adsp_heap_region": 3072,
+    "cdsp_eva_region": 1024,
+    "cnss_wlan_region": 8192,
+    "linux,cma": 9216,
+    "non_secure_display_region": 51200,
+    "oem_vm_region@f4000000": 14336,
+    "qdss_apps_region@fd000000": 8192,
+    "qmc_dma_region": 4096,
+    "qseecom_region": 5120,
+    "qseecom_ta_region": 7680,
+    "shm@f7c00000": 1024,
+    "trust_ui_vm_region@f0000000": 16384,
+    "va_md_mem_region": 4096,
+    "vm_comm_mem_region": 2048
+  },
+  "dynamic_order": [
+    "qseecom_region",
+    "qseecom_ta_region",
+    "vm_comm_mem_region",
+    "cdsp_eva_region",
+    "non_secure_display_region",
+    "adsp_heap_region",
+    "qmc_dma_region",
+    "linux,cma",
+    "debug_kinfo_region",
+    "va_md_mem_region",
+    "dump_mem_region",
+    "cnss_wlan_region"
+  ],
+  "usable_ram": null,
+  "system_ram": [
+    [
+      "0x81960000",
+      "0x81a00000"
+    ],
+    [
+      "0x81a60000",
+      "0x81c00000"
+    ],
+    [
+      "0x81cf8000",
+      "0x81e00000"
+    ],
+    [
+      "0x82489000",
+      "0x824a0000"
+    ],
+    [
+      "0x82e60000",
+      "0x83500000"
+    ],
+    [
+      "0x89d80000",
+      "0x89e00000"
+    ],
+    [
+      "0x98480000",
+      "0x99580000"
+    ],
+    [
+      "0x995a0000",
+      "0x99600000"
+    ],
+    [
+      "0x9b600000",
+      "0x9b900000"
+    ],
+    [
+      "0x9d980000",
+      "0xa0000000"
+    ],
+    [
+      "0xa09c0000",
+      "0xa1380000"
+    ],
+    [
+      "0xa7300000",
+      "0xbd400000"
+    ],
+    [
+      "0xbe400000",
+      "0xc42e0000"
+    ],
+    [
+      "0xc4800000",
+      "0xd7800000"
+    ],
+    [
+      "0xd7c00000",
+      "0xd8000000"
+    ],
+    [
+      "0xde000000",
+      "0xff800000"
+    ],
+    [
+      "0x880000000",
+      "0x8af700000"
+    ],
+    [
+      "0x8b0000000",
+      "0x8b8500000"
+    ],
+    [
+      "0x8b8740000",
+      "0x8ba500000"
+    ],
+    [
+      "0x8c0000000",
+      "0xbfffff000"
+    ]
+  ],
+  "reserved": [
+    [
+      "0x38000000",
+      "0x38200000"
+    ],
+    [
+      "0x82e60000",
+      "0x83060000"
+    ],
+    [
+      "0xc9990000",
+      "0xc9e60000"
+    ],
+    [
+      "0xca400000",
+      "0xcc400000"
+    ],
+    [
+      "0xcc5ad000",
+      "0xd1600000"
+    ],
+    [
+      "0xd1639000",
+      "0xd1753000"
+    ],
+    [
+      "0xd183a000",
+      "0xd7800000"
+    ],
+    [
+      "0xde400000",
+      "0xefe00000"
+    ],
+    [
+      "0xf0000000",
+      "0xf7800000"
+    ],
+    [
+      "0xf7c00000",
+      "0xf8000000"
+    ],
+    [
+      "0xf8000000",
+      "0xf8c00000"
+    ],
+    [
+      "0xf8c60000",
+      "0xfb760000"
+    ],
+    [
+      "0xfb800000",
+      "0xfd000000"
+    ],
+    [
+      "0xfd000000",
+      "0xff000000"
+    ],
+    [
+      "0xff000000",
+      "0xff800000"
+    ],
+    [
+      "0xbebdc0000",
+      "0xbfda00000"
+    ],
+    [
+      "0xbfda16000",
+      "0xbfda2e000"
+    ],
+    [
+      "0xbfda2e000",
+      "0xbfda2f000"
+    ],
+    [
+      "0xbfda2f000",
+      "0xbfdbcf000"
+    ],
+    [
+      "0xbfdbd0000",
+      "0xbfdbd1000"
+    ],
+    [
+      "0xbfdbd1000",
+      "0xbfdbd2000"
+    ],
+    [
+      "0xbfdbd2000",
+      "0xbfdbe3000"
+    ],
+    [
+      "0xbfdbe3000",
+      "0xbfdbe5000"
+    ],
+    [
+      "0xbfdbe5000",
+      "0xbfdc07000"
+    ],
+    [
+      "0xbfdc07000",
+      "0xbfe0fb000"
+    ],
+    [
+      "0xbfe0fb000",
+      "0xbfffff000"
+    ],
+    [
+      "0xbfffff000",
+      "0xc00000000"
+    ]
+  ],
+  "display_memory": {
+    "heap": "/soc/qcom,dma-heaps/qcom,display",
+    "pool": "/reserved-memory/non_secure_display_region",
+    "partition": "/soc/smmu_sde_iommu_region_partition",
+    "iommu_device_start_size": [
+      [
+        "/soc/qcom,smmu_sde_unsec_cb",
+        "0x0",
+        "0x20000"
+      ],
+      [
+        "/soc/qcom,smmu_sde_unsec_cb",
+        "0xf8c94000",
+        "0x2ac8000"
+      ],
+      [
+        "/soc/qcom,smmu_sde_sec_cb",
+        "0x0",
+        "0x20000"
+      ]
+    ],
+    "pool_physical": null,
+    "scanout_physical": null
+  }
+}

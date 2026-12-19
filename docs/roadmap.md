@@ -26,11 +26,11 @@
 
 ### v0.4.0 迁移结果
 
-设备库与 CI 固定到 0f59c67。沿用本仓库的 iPhone profile 和 example 保护。按[复现说明](ios27.md)运行 check_board.py。上游 active_page_size 分别返回 16384 和 4096。模拟检查 64 KiB 区间按 4 KiB 粒度拆分，未启用 GPU 或验证真实 DMA。
+CI 跟踪上游 main，0f59c67 作为可复现的比较基线。沿用本仓库的 iPhone profile，采用上游 v4 内嵌载荷格式。新版本的补丁差异写入日志。按[复现说明](ios27.md)运行 check_board.py。上游 active_page_size 分别返回 16384 和 4096。模拟检查 64 KiB 区间按 4 KiB 粒度拆分，未启用 GPU 或验证真实 DMA。
 
 [补丁清单](../evidence/patches-v2.json)按解析顺序保存文件名与换行归一化后的 SHA-256。旧版 79 条相对顺序不变，新增 14 条，包括 16K、文件系统、网络、CPU 和异常处理。另有 4 条内容更新，涉及启动容量、联合文件系统和 Darwin 26 系统调用。两种配置均逐项核对 93 条。未应用补丁或编译 XNU。
 
-仅选择 ArmCpu 和 ArmDTPlatform。检查上游 Git 链接版本，DarwinBoot 和 XnuPrelink 仅锁定后续输入。UEFI 仓库单独验证模拟菜单与探针。新版 RAM Disk 驱动默认读取固定邮箱，Madrid 仅允许模拟设备树的 /chosen 路径。
+仅选择 ArmCpu 和 ArmDTPlatform。DarwinBoot 和 XnuPrelink 随上游提交更新。UEFI 仓库单独验证模拟菜单与探针。新版 RAM Disk 驱动默认读取固定邮箱，QEMU 需提供对应的模拟页，同时验证 /chosen 回退路径。
 
 ## 后续里程碑与退出条件
 

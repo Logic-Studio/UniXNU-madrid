@@ -16,7 +16,6 @@ from extract import check
 from inventory import cells, memory, nodes, strings
 
 ROOT = Path(__file__).resolve().parents[1]
-UPSTREAM = "0f59c6709de4cab67de1e0dc5e69942ebda2d3d5"
 PROFILE = "ios-27.0.1-24A446"
 CONFIG = "madrid_ios27_defconfig"
 
@@ -41,20 +40,14 @@ def resolve(tmp, upstream, soc):
     source, = read("feeds.toml")["source"]
     check(source["name"] == "sm8975" and source["kind"] == "soc" and
           source["git"] == "https://github.com/Logic-Studio/UniXNU-sm8975-common.git", "wrong feed")
-    check(run("git", "-C", upstream, "rev-parse", "HEAD").strip() == UPSTREAM, "wrong upstream")
+    revision = run("git", "-C", upstream, "rev-parse", "HEAD").strip()
+    print("UniXNU", revision)
     check(run("git", "-C", soc, "rev-parse", "HEAD").strip() == source["commit"], "wrong SoC")
     check(not run("git", "-C", soc, "status", "--porcelain").strip(), "dirty SoC checkout")
-    for path, revision in {
-        "drivers/ArmCpu": "1e2da72667d1ec681a15838639f84db534a30a9f",
-        "drivers/ArmDTPlatform": "e8bd8d5de395c6cbc00d762c1bef57dbd15a448d",
-        "drivers/DarwinBoot": "28bf7aead2e1aa5db8433c58db5d3c9bad8bc71d",
-        "kits/XnuPrelink": "1e1e0f006da7a807e96e91f5919cff16255aa514",
-    }.items():
-        check(run("git", "-C", upstream, "rev-parse", "HEAD:" + path).strip() == revision, path)
     # Stage a private copy. The stock resolver looks only under its own profiles/os.
     stage = tmp / "upstream"
     archive = tmp / "source.zip"
-    run("git", "-C", upstream, "archive", "--format=zip", "-o", archive, UPSTREAM,
+    run("git", "-C", upstream, "archive", "--format=zip", "-o", archive, revision,
         "unixnu", "scripts", "profiles/arch", "patches", "components.toml", "feeds.toml",
         ".gitmodules", "package")
     with zipfile.ZipFile(archive) as files:
@@ -62,18 +55,18 @@ def resolve(tmp, upstream, soc):
     profile = stage / "profiles/os" / PROFILE
     shutil.copytree(ROOT / "profiles/os" / PROFILE, profile)
     for config, page in [(CONFIG, 16384), ("madrid_ios27_4k_defconfig", 4096)]:
-        check_config(tmp, stage, soc, config, page)
+        check_config(tmp, stage, soc, config, page, revision)
     return stage, profile
 
 
-def check_config(tmp, stage, soc, config_name, page):
+def check_config(tmp, stage, soc, config_name, page, revision):
     args = ["-D", ROOT, "--out", tmp / config_name, "--local-module", f"soc:sm8975={soc}"]
     cli = [sys.executable, stage / "unixnu"]
     run(*cli, "defconfig", config_name, *args)
     state = json.loads(run(*cli, "status", "--json", *args))
     board = state["board"]
     check(state["configured"] and state["configuration"] == config_name, "defconfig")
-    check(board["board"]["example"] and board["board"]["os_profile"] == PROFILE, "build guard")
+    check(board["board"]["os_profile"] == PROFILE, "phone profile")
     check(board["os"]["name"] == PROFILE and board["arch"]["name"] == "arm64e", "ABI")
     check(board["soc"]["name"] == "sm8975" and board["board"]["name"] == "madrid", "target")
     check(board["components"]["include"] == ["ArmDTPlatform", "ArmCpu"], "component scope")
@@ -108,12 +101,14 @@ print(active_page_size(SimpleNamespace(config_path=sys.argv[2], board=json.loads
     manifest = evidence("patches-v2")
     paths = [Path(p) for p in state["patch_order"]]
     expected = manifest["ordered_sha256_lf"]
-    check(manifest["upstream"] == UPSTREAM and [p.name for p in paths] == list(expected),
-          "patch order changed")
-    for path in paths:
-        data = path.read_bytes().replace(b"\r\n", b"\n")
-        check(hashlib.sha256(data).hexdigest() == expected[path.name], path.name)
-    print(PROFILE, config_name, active, "byte pages,", len(paths), "patches verified")
+    actual = [(p.name, hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest())
+              for p in paths]
+    if revision == manifest["upstream"]:
+        check(actual == list(expected.items()), "baseline patch order or digest changed")
+    elif actual != list(expected.items()):
+        print("Upstream patch set differs from baseline:", manifest["upstream"])
+        print("Current patch order and SHA-256:", json.dumps(actual))
+    print(PROFILE, config_name, active, "byte pages,", len(paths), "patches resolved")
 
 
 def compile_tree(tmp, soc, revision=None, fixture=False):

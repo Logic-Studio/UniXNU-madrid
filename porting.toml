@@ -10,7 +10,7 @@ summary = "iOS 27.0.1 适配。Madrid Art v2 真机只读核对内存、Android 
 id = "configuration"
 status = "host-verified"
 components = ["ArmDTPlatform","ArmCpu"]
-paths = ["board.toml",".gitignore",".gitattributes",".github/**","configs/**","feeds.toml","profiles/**","patches/**","dts/madrid.dts"]
+paths = ["board.toml",".gitignore",".gitattributes",".github/**","configs/**","feeds.toml","profiles/**","patches/**","evidence/patches-v2.json","dts/madrid.dts"]
 inputs = ["SM8975 5176230，UniXNU 0f59c67，iOS 27.0.1 24A446 的 iPhone17,1 身份"]
 configuration = ["Format 2，madrid_ios27_defconfig 与 madrid_ios27_4k_defconfig，保留 example 保护"]
 procedure = ["在隔离的临时上游副本中解析本仓库的手机 profile，编译五个板级变体"]
@@ -29,9 +29,9 @@ result = "在隔离副本中用 UniXNU 0f59c67 和 Madrid 本地 iOS profile 解
 [[area.evidence]]
 kind = "host"
 reference = "tools/check_board.py"
-result = "defconfig、status、DTB 和临时 ADT 验证通过，缺少 RAM 的真实树拒绝 ADT 生成"
+result = "双配置、93 条有序补丁摘要、DTB 和临时 ADT 验证通过，缺少 RAM 的真实树拒绝 ADT 生成"
 command = "python3 tools/check_board.py --soc ../UniXNU-sm8975-common --upstream ../unixnu-upstream"
-revision = "a964e6489ee5f05248c3718e8d1066901cad7f6d"
+revision = "ccf33ec3aef8858c63e894fc33b666eb5ab76661"
 
 [[area]]
 id = "firmware"
@@ -279,7 +279,7 @@ paths = ["tools/inventory.py","tools/test_hardware.py","tools/check_board.py","t
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
-findings = ["21 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"]
+findings = ["21 项离线测试通过，双页大小和补丁摘要检查通过，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["补充跨启动周期的独立证据"]

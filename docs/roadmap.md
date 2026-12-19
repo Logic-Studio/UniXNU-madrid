@@ -1,6 +1,6 @@
 # Madrid · iOS 27 适配路线图
 
-2026-12-14 更新。目标为 Xiaomi 18 Pro Max（SM8975 Art v2）上的 iOS 27.0.1，构建号 24A446，iPhone17,1 / D93AP / arm64e。当前到 **v0.3.8 的 Android 只读观察和主机模拟验证**。下一步同时推进原厂交接取证和新版框架迁移。没有真机可启动镜像。
+2026-12-14 更新。目标为 Xiaomi 18 Pro Max（SM8975 Art v2）上的 iOS 27.0.1，构建号 24A446，iPhone17,1 / D93AP / arm64e。当前软件基线为 **v0.4.0**，真机取证仍停留在 v0.3.8。没有真机可启动镜像。
 
 ## 版本与证据
 
@@ -11,11 +11,11 @@
 | v0.3.0–0.3.7 | [QEMU 菜单](https://github.com/Logic-Studio/uefi-madrid/pull/7)加载只读 FAT12，运行 UniXNU 图形菜单和诊断 | 模拟 GOP 与内存盘不能证明手机能启动 |
 | v0.3.8 | [原厂 Android 采样与独立 EFI 探针](https://github.com/Logic-Studio/uefi-madrid/pull/8)分开验证。探针仅在 Unicorn 模拟服务中运行 | 真机上没有运行自编 UEFI、DarwinBoot 或 XNU |
 
-[上游 Madrid 页面](https://github.com/UniXNU/UniXNU/blob/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/docs/devices/madrid.md)取自设备库 main 的 `75637d2`，仍列 iPadOS 17.7.11。[设备 PR #3](https://github.com/Logic-Studio/UniXNU-madrid/pull/3) 包含 iOS 27 配置和运行时记录。待公共树和设备变更进入默认分支后，核对上游下一次同步的源提交、目标和证据等级。UEFI 分支的进度单独跟踪。
+[上游 Madrid 页面](https://github.com/UniXNU/UniXNU/blob/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/docs/devices/madrid.md)取自设备库 main 的 `75637d2`，仍列 iPadOS 17.7.11。[设备 PR #3](https://github.com/Logic-Studio/UniXNU-madrid/pull/3) 包含 iOS 27 配置和运行时记录。设备 PR #3 和路线图 PR #4 已合入 main，后续，核对上游下一次同步的源提交、目标和证据等级。UEFI 分支的进度单独跟踪。
 
 ## 上游变化与迁移判据
 
-保留 [46e7331](https://github.com/UniXNU/UniXNU/tree/46e733132a52b16fb92f12802cfbe244814e6f2b) 作为回归基线。候选为 [0f59c67](https://github.com/UniXNU/UniXNU/tree/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5)，公共树固定为 `5176230`。
+保留 [46e7331](https://github.com/UniXNU/UniXNU/tree/46e733132a52b16fb92f12802cfbe244814e6f2b) 作为回归基线。当前版本为 [0f59c67](https://github.com/UniXNU/UniXNU/tree/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5)，公共树固定为 `5176230`。
 
 | 上游变化 | Madrid 的验证方法 |
 | --- | --- |
@@ -24,22 +24,13 @@
 | [内核与 NativeMetal 更新](https://github.com/UniXNU/UniXNU/pull/381)、DarwinBoot 和 XnuPrelink 依赖变化 | 分开记录补丁应用、编译、预链接和执行结果。先保持 ArmDTPlatform 与 ArmCpu 最小集。示例的 Adreno 740 支持不能外推到 Art v2 的 gen8-11-1。 |
 | [输入指南](https://github.com/UniXNU/UniXNU/blob/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/docs/porting/input.md)拆分 GENI SPI 与触控协议 | 先核对总线、IRQ 和复位，再用已有主屏记录验证 Goodix GT9926 坐标。Novatek 协议不适用于此控制器。背屏仅保留显示与隔离验证，跳过背屏触控。 |
 
-### 配置试验
+### v0.4.0 迁移结果
 
-新版上游 profiles/os 中没有对应的 iPhone profile。沿用本仓库的手机配置，不能直接套用同构建号的 iPad 示例。对照基线解析出 79 条补丁路径，新版解析出 93 条。两者都保留 `example = true`。数量差异尚未逐项归因，路径存在不代表补丁能应用。
+设备库与 CI 固定到 0f59c67。沿用本仓库的 iPhone profile 和 example 保护。按[复现说明](ios27.md)运行 check_board.py。上游 active_page_size 分别返回 16384 和 4096。模拟检查 64 KiB 区间按 4 KiB 粒度拆分，未启用 GPU 或验证真实 DMA。
 
-在设备库根目录复现新版试验。准备独立的候选检出目录，保留原有 CI 固定版本。以下只在当前 Python 进程选用候选提交，调用 [配置检查](../tools/check_board.py) 的解析部分。
+[补丁清单](../evidence/patches-v2.json)按解析顺序保存文件名与换行归一化后的 SHA-256。旧版 79 条相对顺序不变，新增 14 条，包括 16K、文件系统、网络、CPU 和异常处理。另有 4 条内容更新，涉及启动容量、联合文件系统和 Darwin 26 系统调用。两种配置均逐项核对 93 条。未应用补丁或编译 XNU。
 
-```python
-import sys, tempfile
-from pathlib import Path
-sys.path.insert(0, "tools")
-import check_board as board
-board.UPSTREAM = "0f59c6709de4cab67de1e0dc5e69942ebda2d3d5"
-with tempfile.TemporaryDirectory() as tmp:
-    board.resolve(Path(tmp), Path("../out/upstream-0f59c67").resolve(),
-                  Path("../UniXNU-sm8975-common").resolve())
-```
+仅选择 ArmCpu 和 ArmDTPlatform。检查上游 Git 链接版本，DarwinBoot 和 XnuPrelink 仅锁定后续输入。UEFI 仓库单独验证模拟菜单与探针。新版 RAM Disk 驱动默认读取固定邮箱，Madrid 仅允许模拟设备树的 /chosen 路径。
 
 ## 后续里程碑与退出条件
 
@@ -48,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
 | 版本 | 工作 | 验收条件 |
 | --- | --- | --- |
 | v0.3.9 | 原厂平台验证 | 利用自然开机后可读的早期记录，跨启动比对具名动态区、initrd、FDT 边界。分别核对 EFI 内存表、入口 EL 与 x0、主屏扫描物理地址及格式、恢复路径。缺证据时保持未知，禁止分配。 |
-| v0.4.0 | 新版 UniXNU 迁移，可与 v0.3.9 并行 | 比较两版补丁清单与顺序、组件和页大小。五组 DTB、模拟 ADT、缺 RAM 拒绝测试、菜单及探针回归通过后，再用独立 PR 更新依赖。 |
+| v0.4.0 | 新版 UniXNU 迁移，设备配置已验证 | 比较两版补丁清单与顺序、组件和页大小。五组 DTB、模拟 ADT、缺 RAM 拒绝测试、菜单及探针回归通过后，再用独立 PR 更新依赖。 |
 | v0.4.1 | DarwinBoot 与载荷离线验证 | 固定子模块，验证 v4 合成载荷往返和损坏样本拒绝。用模拟 EFI 内存表验证 ADT、boot_args、内存盘与内核区间互不重叠。 |
 | v0.5.x | iOS 27 最小 XNU | 针对 24A446 复现补丁应用、arm64e 编译与 XnuPrelink，逐项解释未解析符号。另行记录模拟环境单核入口、中断、时钟与首条内核日志。 |
 | v0.6.x | 存储、显示、输入 | 内存根卷优先。离线验证 UFS 描述和 DMA 边界、主屏 GOP 像素格式与行距、主屏触控映射，确认背屏缓冲独立。 |

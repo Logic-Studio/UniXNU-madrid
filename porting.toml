@@ -11,20 +11,20 @@ id = "configuration"
 status = "host-verified"
 components = ["ArmDTPlatform","ArmCpu"]
 paths = ["board.toml",".gitignore",".gitattributes",".github/**","configs/**","feeds.toml","profiles/**","patches/**","dts/madrid.dts"]
-inputs = ["SM8975 5176230，UniXNU 46e7331，iOS 27.0.1 24A446 的 iPhone17,1 身份"]
-configuration = ["Format 2，madrid_ios27_defconfig，保留 example 保护"]
+inputs = ["SM8975 5176230，UniXNU 0f59c67，iOS 27.0.1 24A446 的 iPhone17,1 身份"]
+configuration = ["Format 2，madrid_ios27_defconfig 与 madrid_ios27_4k_defconfig，保留 example 保护"]
 procedure = ["在隔离的临时上游副本中解析本仓库的手机 profile，编译五个板级变体"]
-findings = ["五份 DTB 通过，79 个补丁路径可解析。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
+findings = ["五份 DTB 通过，16K 和 4K 两组配置均核对 93 个补丁的顺序和摘要。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
 completion = ["配置、静态树和模拟 ADT 的身份与资源检查通过"]
 limits = ["未验证常驻内存布局、固件、预链接或 arm64e 运行时 ABI"]
-next_action = ["按 docs/roadmap.md 比较 46e7331 与 0f59c67 的补丁顺序和页表配置，复验 DTB 与 ADT","并行核实固件内存图与 CPU 特性"]
+next_action = ["按 docs/roadmap.md 开展 DarwinBoot 合成交接验证","并行核实固件内存图与 CPU 特性"]
 
 [[area.evidence]]
 kind = "host"
 reference = "docs/roadmap.md"
 revision = "8819a879cafe04186fc8dd342baa2bff69c878ff"
 command = """python3 -c "import sys,tempfile,pathlib; sys.path.insert(0,'tools'); import check_board as b; b.UPSTREAM='0f59c6709de4cab67de1e0dc5e69942ebda2d3d5'; t=tempfile.TemporaryDirectory(); p=pathlib.Path; b.resolve(p(t.name),p('../out/upstream-0f59c67').resolve(),p('../UniXNU-sm8975-common').resolve())" """
-result = "在隔离副本中用 UniXNU 0f59c67 和 Madrid 本地 iOS profile 解析到 93 条补丁路径。未应用补丁，未切换构建基线。"
+result = "在隔离副本中用 UniXNU 0f59c67 和 Madrid 本地 iOS profile 解析到 93 条补丁路径。早期试验未应用补丁。"
 
 [[area.evidence]]
 kind = "host"

@@ -24,11 +24,13 @@ def verify(work, config):
         raise ValueError("expected ARM64 MH_EXECUTE")
     offset = 32
     executable = []
+    commands = set()
     pc = None
     for _ in range(count):
         cmd, length = struct.unpack_from("<II", data, offset)
         if length < 8 or length % 8 or offset + length > 32 + size:
             raise ValueError("invalid load command")
+        commands.add(cmd)
         if cmd == 0x19 and length >= 72:  # LC_SEGMENT_64
             va, vmsize, start, n, _, prot = struct.unpack_from("<4QII", data, offset + 24)
             if start + n > len(data):
@@ -39,6 +41,8 @@ def verify(work, config):
             if struct.unpack_from("<II", data, offset + 8) == (6, 68):
                 pc, = struct.unpack_from("<Q", data, offset + 16 + 32 * 8)
         offset += length
+    if not {0x1e, 0x80000034} <= commands:
+        raise ValueError("missing LC_SEGMENT_SPLIT_INFO or LC_DYLD_CHAINED_FIXUPS")
     if offset != 32 + size or pc is None or not any(a <= pc < b for a, b in executable):
         raise ValueError("missing or unmapped executable entry")
     print(config, "CPU subtype", hex(subtype), "PC", hex(pc), len(data), "bytes", sha)

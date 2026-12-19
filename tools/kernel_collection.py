@@ -51,6 +51,8 @@ def audit(work, page):
     for label, group in (("extended", full), ("crypto", roots[:2]), ("libm", roots[:1])):
         data, record = emit_images(cache, native, pairing, group, page_size=page)
         check(label, data, record, group)
+    if "--diagnose" in sys.argv:
+        return
     record = json.loads((directory / "kernel.json").read_text())
     if not record.get("candidate_written") or not check(
             "primary", (directory / "kernel.macho").read_bytes(), record, roots):

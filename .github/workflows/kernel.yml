@@ -1,4 +1,4 @@
-name: Madrid native XNU
+name: Madrid XNU and Kernel Collection
 on:
   push:
     paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*']
@@ -65,4 +65,4 @@ jobs:
           if-no-files-found: warn
           path: upstream/out/madrid/*/*/kernel/*summary.json
       - if: failure()
-        run: find upstream -name '*.log' -type f -print -exec tail -50 {} \;
+        run: find upstream/out -type f -name '*.log' -print -exec tail -30 {} \; | cut -c1-400

@@ -82,7 +82,7 @@ def check_config(tmp, stage, soc, config_name, page, revision):
           "DTS paths")
     check(state["patch_order"] and all(Path(p).is_file() for p in state["patch_order"]), "patch order")
     config = Path(state["config_path"]).read_text()
-    for option in ("BUILD_ARCHIVES", "SOURCE_CORECRYPTO14", "SOURCE_PTHREAD", "ARMCPU", "ARM_DT_PLATFORM", "NATIVE_ARCH_TIMER", "NATIVE_CS_HASH_CACHE"):
+    for option in ("KERNEL_CHAINED_FIXUPS", "BUILD_ARCHIVES", "SOURCE_CORECRYPTO14", "SOURCE_PTHREAD", "ARMCPU", "ARM_DT_PLATFORM", "NATIVE_ARCH_TIMER", "NATIVE_CS_HASH_CACHE"):
         check(f"CONFIG_XNU_{option}=y" in config, option)
     # Resolve through upstream's actual config parser, including the explicit 4K override.
     check(board["arch"]["page_size"] == 16384, "board default")

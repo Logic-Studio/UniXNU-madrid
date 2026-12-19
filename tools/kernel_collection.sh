@@ -11,6 +11,16 @@ case "$3" in
   *) exit 2 ;;
 esac
 export UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0
+git -C kits/XnuPrelink rev-parse HEAD
+git -C drivers/DarwinBoot rev-parse HEAD
 python3 scripts/build-fileset-release-reference.py --tree "$tree" --lto
-./unixnu build prelink -D "$device" --local-module "soc:sm8975=$soc" || { python3 "$device/tools/kernel_collection.py" "$work" "$page"; exit 1; }
+if ! ./unixnu build prelink -D "$device" --local-module "soc:sm8975=$soc"; then
+  if [ -f "$work/kernel/kernel.map.json" ]; then
+    python3 "$device/tools/kernel_collection.py" "$work" "$page" --diagnose
+  fi
+  exit 1
+fi
 python3 "$device/tools/kernel_collection.py" "$work" "$page"
+python3 drivers/DarwinBoot/Test/test-kernel-parser.py "$work/kernel/kernel.macho"
+python3 -m pip install --only-binary=:all: unicorn==2.1.4
+python3 "$device/tools/kernel_entry.py" "$tree/kits/XnuPrelink" "$work/kernel/kernel.macho"

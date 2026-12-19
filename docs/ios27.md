@@ -31,7 +31,7 @@ python3 tools/check_board.py --upstream ../unixnu-upstream --soc ../UniXNU-sm897
 python3 ../unixnu-upstream/scripts/porting-record.py check --device . --base origin/main
 ```
 
-验证脚本检查固定版本、公共仓库工作区和 feed，在临时目录从上游提交提取主机工具、配置和补丁，再把手机配置放入上游解析器所需的 profiles/os 路径。它显式使用固定的本地 SoC 副本，不写入上游工作区，也不要求拉取内核或驱动。使用原版上游直接运行 defconfig 会缺少该手机配置。后续完整构建仍需正式集成 profile、锁定其他依赖并验证适配。
+CI 使用 UniXNU main，上述提交用于复现基线。验证脚本记录上游提交，检查 SoC 版本、公共仓库工作区和 feed，在临时目录从上游提交提取主机工具、配置和补丁，再把手机配置放入上游解析器所需的 profiles/os 路径。它显式使用固定的本地 SoC 副本，不写入上游工作区，也不要求拉取内核或驱动。使用原版上游直接运行 defconfig 会缺少该手机配置。后续完整构建仍需正式集成 profile、锁定其他依赖并验证适配。
 
 ## 验收记录
 
@@ -40,4 +40,4 @@ python3 ../unixnu-upstream/scripts/porting-record.py check --device . --base ori
 3. 默认不选择修订。CPU0 作为离线首核，其他核心与外设保持禁用。没有物理 RAM 声明。上游 make-adt.py 必须因缺失 DRAM 拒绝转换原树。fastrpc_far_region 没有物理 reg 或 size，留在调查记录中，未构造地址。
 4. 独立临时测试加入人工内存和虚拟种子。主机生成 ADT 后独立解析其小端属性，确认 iPhone17,1、D93AP、芯片与板号、唯一首核、GIC 窗口和 timer。模拟值仅存在于测试，退出后不保留测试产物。上游转换器不将本仓库的 reserved-memory 自动转换为可用 RAM 边界。
 
-[后续真机采集](runtime.md)已核对 Art v2、运行树和 Linux 内存边界。动态分配、固件内存图、PSCI 和临时启动条件仍待确认。维持 [启动限制](bring-up.md)，保留 example 保护。禁止将模拟数据用于真机。
+[后续真机采集](runtime.md)已核对 Art v2、运行树和 Linux 内存边界。动态分配、固件内存图、PSCI 和临时启动条件仍待确认。维持 [启动限制](bring-up.md)。移除示例标记只开放主机构建，bootimg.image 描述 v4 封装格式。禁止将模拟数据用于真机。

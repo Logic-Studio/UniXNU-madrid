@@ -1,8 +1,6 @@
 schema_version = 2
 
 [board]
-# Keep the upstream build/bootimg guard until the live memory map is known.
-example = true
 name = "madrid"
 soc = "SM8975"
 soc_source = "sm8975"
@@ -28,6 +26,11 @@ include_dirs = ["soc:dts"]
 
 [package.defconfig]
 "ios-27.0.1-24A446" = "madrid_ios27_defconfig"
+
+[bootimg.image]
+header_version = 4
+embed_ramdisk_in_kernel = true
+ramdisk_compression = "uefi-chunks"
 
 [payload.adt]
 chip_id = "8140"

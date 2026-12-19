@@ -56,5 +56,13 @@ jobs:
           path: |
             upstream/out/madrid/*/*/kernel/kernel.macho
             upstream/out/madrid/*/*/kernel/kernel.json
+      - name: Build RELEASE reference and prelink D93AP
+        run: bash madrid/tools/kernel_collection.sh upstream soc "$CONFIG"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fileset-report-${{ matrix.config }}
+          if-no-files-found: warn
+          path: upstream/out/madrid/*/*/kernel/*summary.json
       - if: failure()
         run: find upstream -name '*.log' -type f -print -exec tail -50 {} \;

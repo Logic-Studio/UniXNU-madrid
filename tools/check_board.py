@@ -69,7 +69,7 @@ def check_config(tmp, stage, soc, config_name, page, revision):
     check(board["board"]["os_profile"] == PROFILE, "phone profile")
     check(board["os"]["name"] == PROFILE and board["arch"]["name"] == "arm64e", "ABI")
     check(board["soc"]["name"] == "sm8975" and board["board"]["name"] == "madrid", "target")
-    check(board["components"]["include"] == ["ArmDTPlatform", "ArmCpu", "DarwinBoot"], "component scope")
+    check(board["components"]["include"] == ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"], "component scope")
     ipsw = board["ipsw"]
     check((ipsw["product"], ipsw["device_class"], ipsw["chip_id"], ipsw["board_id"],
            ipsw["version"], ipsw["build"]) == ("iPhone17,1", "d93ap", 0x8140, 12, "27.0.1", "24A446")

@@ -30,6 +30,10 @@ def verify(work, config):
         cmd, length = struct.unpack_from("<II", data, offset)
         if length < 8 or length % 8 or offset + length > 32 + size:
             raise ValueError("invalid load command")
+        if cmd == 0x80000034:
+            start, n = struct.unpack_from("<II", data, offset + 8)
+            if n < 28 or start + n > len(data) or struct.unpack_from("<I", data, start + 16)[0]:
+                raise ValueError("invalid or externally bound chained fixups")
         commands.add(cmd)
         if cmd == 0x19 and length >= 72:  # LC_SEGMENT_64
             va, vmsize, start, n, _, prot = struct.unpack_from("<4QII", data, offset + 24)

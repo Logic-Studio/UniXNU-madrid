@@ -49,8 +49,16 @@ def audit(work, page):
     full = roots + ["com.apple.filesystems.apfs", "com.apple.driver.AppleMobileFileIntegrity",
                     "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOSurface"]
     for label, group in (("extended", full), ("crypto", roots[:2]), ("libm", roots[:1])):
-        data, record = emit_images(cache, native, pairing, group, page_size=page)
-        check(label, data, record, group)
+        try:
+            data, record = emit_images(cache, native, pairing, group, page_size=page)
+        except ValueError as exc:
+            if label != "extended" or "overlaps a retained segment" not in str(exc):
+                raise
+            failure = {"roots": group, "error": str(exc), "candidate_written": False}
+            (directory / "extended.summary.json").write_text(json.dumps(failure))
+            print("extended rejected", exc)
+        else:
+            check(label, data, record, group)
     if "--diagnose" in sys.argv:
         return
     record = json.loads((directory / "kernel.json").read_text())

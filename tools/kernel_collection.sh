@@ -14,6 +14,9 @@ export UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0
 git -C kits/XnuPrelink rev-parse HEAD
 git -C drivers/DarwinBoot rev-parse HEAD
 python3 scripts/build-fileset-release-reference.py --tree "$tree" --lto
+if [ -n "${GITHUB_ENV:-}" ]; then
+  echo "RELEASE_IMAGE=upstream/$tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf" >> "${GITHUB_ENV:-}"
+fi
 if ! ./unixnu build prelink -D "$device" --local-module "soc:sm8975=$soc"; then
   if [ -f "$work/kernel/kernel.map.json" ]; then
     python3 "$device/tools/kernel_collection.py" "$work" "$page" --diagnose

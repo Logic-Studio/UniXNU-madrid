@@ -1,4 +1,4 @@
-name: Madrid native XNU
+name: Madrid XNU and Kernel Collection
 on:
   push:
     paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*']
@@ -56,5 +56,19 @@ jobs:
           path: |
             upstream/out/madrid/*/*/kernel/kernel.macho
             upstream/out/madrid/*/*/kernel/kernel.json
+      - name: Build RELEASE reference and prelink D93AP
+        run: bash madrid/tools/kernel_collection.sh upstream soc "$CONFIG"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fileset-report-${{ matrix.config }}
+          if-no-files-found: warn
+          path: upstream/out/madrid/*/*/kernel/*summary.json
+      - uses: actions/upload-artifact@v4
+        if: failure() && env.RELEASE_IMAGE != ''
+        with:
+          name: release-reference-${{ matrix.config }}
+          retention-days: 2
+          path: ${{ env.RELEASE_IMAGE }}
       - if: failure()
-        run: find upstream -name '*.log' -type f -print -exec tail -50 {} \;
+        run: find upstream/out -type f -name '*.log' -print -exec tail -30 {} \; | cut -c1-400

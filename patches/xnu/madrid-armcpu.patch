@@ -9,7 +9,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
 +
 +/* Madrid has no deep-idle backend, legacy panel or GPU provider yet.
 + * The static kernel link needs storage even for ArmCpu's weak imports.
-+ * Keep the optional hooks unregistered and permit strong board providers.
++ * Keep sleep hooks unregistered. Madrid has no render queue in this build.
 + */
 +__attribute__((weak)) void (*arm64_platform_sleep_hook)(boolean_t) = NULL;
 +__attribute__((weak)) boolean_t (*arm64_platform_idle_enter_hook)(cpu_id_t,
@@ -19,7 +19,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
 +__attribute__((weak)) volatile uint32_t sheng_system_sleeping = 0;
 +
 +bool sheng_sched_has_active_gpu_render(void);
-+__attribute__((weak)) bool
++bool
 +sheng_sched_has_active_gpu_render(void)
 +{
 +	return false;

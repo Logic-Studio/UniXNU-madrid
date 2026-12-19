@@ -20,7 +20,7 @@ def verify(work, config):
             or record["native_sha256"] != sha or src.read_bytes() != data):
         raise ValueError("native staging mismatch")
     magic, cpu, subtype, kind, count, size = struct.unpack_from("<6I", data)
-    if (magic, cpu, kind) != (0xfeedfacf, 0x100000c, 2) or 32 + size > len(data):
+    if (magic, cpu, subtype & 255, kind) != (0xfeedfacf, 0x100000c, 2, 2) or 32 + size > len(data):
         raise ValueError("expected ARM64 MH_EXECUTE")
     offset = 32
     executable = []

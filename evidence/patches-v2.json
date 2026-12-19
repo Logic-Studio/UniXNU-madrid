@@ -6,7 +6,8 @@
     "darwin26-launch-constraint-kpi.patch",
     "vm-apple-protect-decrypt-err.patch",
     "owner-compat-inject.patch",
-    "ios-auth-compat-addon-mount.patch"
+    "ios-auth-compat-addon-mount.patch",
+    "madrid-armcpu.patch"
   ],
   "changed": [],
   "ordered_sha256_lf": {
@@ -107,6 +108,7 @@
     "darwin26-shared-region.patch": "2f936e9d87d2724f569e43e1847c13a3cd4859eb0ec0f8fbb6956ae1bd779723",
     "vm-apple-protect-decrypt-err.patch": "85af90ad85a51ca1d5d66d72ca6af4590686f2edf12a43a049a2c015853242b5",
     "owner-compat-inject.patch": "c84085f8cd3f3dc74c9f6de5476d8cb2356c811f111a1ae034e960c92cfceeab",
-    "ios-auth-compat-addon-mount.patch": "0ca847063702e683c1e436028231942a7d56714766e2c782236ddd69d69d0981"
+    "ios-auth-compat-addon-mount.patch": "0ca847063702e683c1e436028231942a7d56714766e2c782236ddd69d69d0981",
+    "madrid-armcpu.patch": "c323a61cbb1f2763778c8a7ceca1715b5c9246f8c65d19edad28187d2a39794b"
   }
 }

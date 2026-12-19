@@ -43,7 +43,7 @@ jobs:
           if [ -d /Applications/Xcode_26.6.app ]; then
             echo DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer >> "$GITHUB_ENV"
           fi
-          brew install cmake ninja bison dtc
+          brew install cmake ninja bison dtc llvm lld pkgconf zstd
           if ! command -v unifdef; then brew install unifdef; fi
           echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
       - name: Build and stage native Mach-O

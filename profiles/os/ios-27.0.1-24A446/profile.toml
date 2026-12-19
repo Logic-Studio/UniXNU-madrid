@@ -37,3 +37,10 @@ crypto-hash-method = "sha2-384"
 [adt.chosen.u32]
 board-id = 12
 security-domain = 1
+
+[[source]]
+name = "libpthread"
+kind = "refer"
+git = "https://github.com/apple-oss-distributions/libpthread.git"
+ref = "libpthread-539.100.4"
+commit = "1f4f5265b319111142f1bf3a27d4484ef5a98314"

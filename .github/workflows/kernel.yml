@@ -54,7 +54,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           path: |
-            upstream/out/madrid/kernel/kernel.macho
-            upstream/out/madrid/kernel/kernel.json
+            upstream/out/madrid/*/*/kernel/kernel.macho
+            upstream/out/madrid/*/*/kernel/kernel.json
       - if: failure()
         run: find upstream -name '*.log' -type f -print -exec tail -50 {} \;

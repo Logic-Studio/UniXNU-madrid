@@ -12,7 +12,7 @@ cp -R "$device/profiles/os/$profile" profiles/os/
 args=(-D "$device" --local-module "soc:sm8975=$soc")
 ./unixnu defconfig "$3" "${args[@]}"
 ./unixnu build kernel --skip-prelink "${args[@]}" -j "$(sysctl -n hw.ncpu)"
-work=out/madrid
+work="out/madrid/$profile/${3%_defconfig}"
 # Supply just the external type aliases. Both structures come from the build inputs.
 shim=$(mktemp -d)
 mkdir -p "$shim/pexpert/arm"

@@ -70,6 +70,10 @@ def check_config(tmp, stage, soc, config_name, page, revision):
     check(board["os"]["name"] == PROFILE and board["arch"]["name"] == "arm64e", "ABI")
     check(board["soc"]["name"] == "sm8975" and board["board"]["name"] == "madrid", "target")
     check(board["components"]["include"] == ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"], "component scope")
+    prelink = board["kernel"]["prelink"]
+    check(prelink["tool"] == "kits/XnuPrelink/emit_prelink.py" and
+          prelink["kernelcache_sha256"] == "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+          "D93AP fileset configuration")
     ipsw = board["ipsw"]
     check((ipsw["product"], ipsw["device_class"], ipsw["chip_id"], ipsw["board_id"],
            ipsw["version"], ipsw["build"]) == ("iPhone17,1", "d93ap", 0x8140, 12, "27.0.1", "24A446")

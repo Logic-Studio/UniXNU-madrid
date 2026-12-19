@@ -78,7 +78,7 @@ class ReportTests(unittest.TestCase):
     def test_inventory_is_not_a_boot_target(self):
         board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
         self.assertFalse(board["board"].get("example", False))
-        self.assertEqual(board["components"]["include"], ["ArmDTPlatform", "ArmCpu", "DarwinBoot"])
+        self.assertEqual(board["components"]["include"], ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"])
         self.assertNotIn("dram_size", board["payload"])
         self.assertNotIn("uefi_fd", board)
         self.assertEqual(board["bootimg"]["image"], dict(header_version=4,
@@ -107,6 +107,18 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(phone["ipsw"]["board_id"], phone["adt"]["chosen"]["u32"]["board-id"])
         self.assertEqual(board["kernel"]["defconfig"], board["package"]["defconfig"][name])
         self.assertRegex(phone["ipsw"]["sha256"], r"^[0-9a-f]{64}$")
+
+    def test_fileset_inputs(self):
+        profile = ROOT / "profiles/os/ios-27.0.1-24A446/profile.toml"
+        spec = tomllib.loads(profile.read_text(encoding="utf8"))["kernel"]["prelink"]
+        self.assertEqual(spec["tool"], "kits/XnuPrelink/emit_prelink.py")
+        self.assertEqual(spec["kernelcache_sha256"],
+                         "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95")
+        self.assertNotIn("slide", spec)
+        self.assertNotIn("early_security_init", spec)
+        self.assertNotIn("--allow-missing", spec["extra_args"])
+        self.assertIn("--fileset-reference", spec["extra_args"])
+        self.assertIn("com.apple.kec.Libm", spec["roots"])
 
     def test_firmware(self):
         a, b = (evidence("firmware")[v] for v in ("31", "36"))

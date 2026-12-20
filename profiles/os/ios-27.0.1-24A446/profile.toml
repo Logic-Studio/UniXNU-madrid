@@ -1,4 +1,4 @@
-# Phone identity for native kernel builds and ADT tests. No prelink or ABI qualification.
+# Phone identity for native kernel builds and ADT tests. D93AP fileset validation only.
 [os]
 name = "ios-27.0.1-24A446"
 arch = "arm64e"
@@ -10,8 +10,12 @@ xnu_revision = "ac9718fb1af618d5ce8678d0dc6e8a58f252216f"
 driverkit_tag = "xnu-12377.121.6"
 trustcache_tag = "xnu-8796.101.5"
 
-# The native stage needs only the source-linked image. No iPad cache or slide.
+# D93AP MH_FILESET, native link address. Never use iPad VA or slide values.
 [kernel.prelink]
+tool = "kits/XnuPrelink/emit_prelink.py"
+kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+roots = ["com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.iokit.IOStorageFamily"]
+extra_args = ["--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"]
 kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
 
 [ipsw]

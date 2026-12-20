@@ -1,6 +1,6 @@
 {
   "baseline": "0f59c6709de4cab67de1e0dc5e69942ebda2d3d5",
-  "upstream": "185d7baba4d5402c680982607f5dc7d68f119336",
+  "upstream": "2d8ccca90233ae45f4e100ca7e97bdf668e2db4a",
   "added": [
     "sheng-platform-power.patch",
     "darwin26-launch-constraint-kpi.patch",
@@ -109,6 +109,6 @@
     "vm-apple-protect-decrypt-err.patch": "85af90ad85a51ca1d5d66d72ca6af4590686f2edf12a43a049a2c015853242b5",
     "owner-compat-inject.patch": "c84085f8cd3f3dc74c9f6de5476d8cb2356c811f111a1ae034e960c92cfceeab",
     "ios-auth-compat-addon-mount.patch": "0ca847063702e683c1e436028231942a7d56714766e2c782236ddd69d69d0981",
-    "madrid-armcpu.patch": "c323a61cbb1f2763778c8a7ceca1715b5c9246f8c65d19edad28187d2a39794b"
+    "madrid-armcpu.patch": "b691bbdadab89bb0790bda33594e0393dfab195a344a1add0606dd6bd17d89a8"
   }
 }

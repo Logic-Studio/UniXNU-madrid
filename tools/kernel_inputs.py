@@ -1,0 +1,105 @@
+"""Build local-only XnuPrelink identities from two independently pinned inputs."""
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tomllib
+from types import SimpleNamespace
+
+
+def read_cache(profile, out):
+    from unixnu.ipsw import Ipsw, kernelcache
+
+    config = tomllib.loads(profile.read_text())
+    ctx = SimpleNamespace(board=config, out_root=out)
+    source = Ipsw(ctx, config["ipsw"]["url"])
+    # Both profiles share a build number. Give each product its own cache root.
+    raw = kernelcache(ctx, source).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != config["kernel"]["prelink"]["kernelcache_sha256"]:
+        raise ValueError("unqualified kernelcache")
+    return raw
+
+
+def imports(raw, owners):
+    from kc_image import Image
+
+    image = Image(raw)
+    kernel = Image(raw, image.entries["com.apple.kernel"][1])
+    slots = {}
+    fixups = image.fixups()
+    for owner in owners:
+        child = Image(raw, image.entries[owner][1])
+        for segment in child.segments:
+            if segment["name"] != "__DATA_CONST":
+                continue
+            for va, (target, *_) in fixups.items():
+                offset = va - segment["va"]
+                if 0 <= offset < segment["size"]:
+                    slots[owner, segment["size"], offset] = target
+    return kernel, slots
+
+
+def derive(phone, reference, fixture, owners):
+    from kc_image import scan
+
+    if hashlib.sha256(reference).hexdigest() != fixture["inputs"]["kernelcache_sha256"]:
+        raise ValueError("upstream fixture mismatch")
+    kernel, slots = imports(phone, owners)
+    other, comparison = imports(reference, owners)
+    starts = sorted(kernel.function_starts())
+    ends = dict(zip(starts, starts[1:]))
+    reviewed = {int(item["original"], 16): item for key in ("functions", "data")
+                for item in fixture[key]}
+    by_target = {}
+    for site, target in slots.items():
+        by_target.setdefault(target, set()).add(comparison.get(site))
+    result = {"inputs": {"entry": "com.apple.kernel",
+                         "kernelcache_sha256": hashlib.sha256(phone).hexdigest()},
+              "functions": [], "data": []}
+    for target, alternatives in sorted(by_target.items()):
+        if len(alternatives) != 1:
+            continue
+        origin = next(iter(alternatives))
+        item = reviewed.get(origin)
+        if item is None:
+            continue
+        row = dict(original=hex(target), native_symbol=item["native_symbol"])
+        if "original_size" in item:
+            if ends.get(target, 0) - target != item["original_size"]:
+                continue
+            code = kernel.read(target, item["original_size"])
+            baseline = other.read(origin, item["original_size"])
+            if hashlib.sha256(baseline).hexdigest() != item["original_sha256"]:
+                raise ValueError("reference function mismatch")
+            if scan(code, target)[2] != scan(baseline, origin)[2]:
+                continue
+            row.update(original_size=len(code), original_sha256=hashlib.sha256(code).hexdigest(),
+                       evidence="Same reviewed import slot and identical relocation-masked code")
+            result["functions"].append(row)
+        elif item["native_symbol"].endswith("9metaClassE") and item.get("addend") == 0:
+            row.update(addend=0, evidence="Same reviewed metaclass slot in equal-sized extension constant segments")
+            result["data"].append(row)
+    return result
+
+
+EXTENSIONS = ["com.apple.filesystems.apfs", "com.apple.driver.AppleMobileFileIntegrity",
+              "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOSurface"]
+
+
+def main(kit):
+    sys.path[:0] = [str(kit), str(Path("scripts").resolve())]
+    profile = Path("profiles/os/ios-27.0.1-24A446/profile.toml")
+    phone = read_cache(profile, Path("out"))
+    reference = read_cache(Path("profiles/os/ipados-27.0.1-24A446/profile.toml"), Path("out/reference"))
+    fixture = json.loads((kit / "fixtures/fileset-24A446-symbols.json").read_text())
+    roots = tomllib.loads(profile.read_text())["kernel"]["prelink"]["roots"]
+    from fileset_emit import Image, dependency_closure
+    image = Image(phone)
+    owners = dependency_closure(image, roots + EXTENSIONS) & image.entries.keys()
+    result = derive(phone, reference, fixture, sorted(owners))
+    print("Local function/data identities:", len(result["functions"]), len(result["data"]))
+    (kit / "fixtures/fileset-d93ap-symbols.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

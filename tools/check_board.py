@@ -69,7 +69,11 @@ def check_config(tmp, stage, soc, config_name, page, revision):
     check(board["board"]["os_profile"] == PROFILE, "phone profile")
     check(board["os"]["name"] == PROFILE and board["arch"]["name"] == "arm64e", "ABI")
     check(board["soc"]["name"] == "sm8975" and board["board"]["name"] == "madrid", "target")
-    check(board["components"]["include"] == ["ArmDTPlatform", "ArmCpu", "DarwinBoot"], "component scope")
+    check(board["components"]["include"] == ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"], "component scope")
+    prelink = board["kernel"]["prelink"]
+    check(prelink["tool"] == "kits/XnuPrelink/emit_prelink.py" and
+          prelink["kernelcache_sha256"] == "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+          "D93AP fileset configuration")
     ipsw = board["ipsw"]
     check((ipsw["product"], ipsw["device_class"], ipsw["chip_id"], ipsw["board_id"],
            ipsw["version"], ipsw["build"]) == ("iPhone17,1", "d93ap", 0x8140, 12, "27.0.1", "24A446")
@@ -78,7 +82,7 @@ def check_config(tmp, stage, soc, config_name, page, revision):
           "DTS paths")
     check(state["patch_order"] and all(Path(p).is_file() for p in state["patch_order"]), "patch order")
     config = Path(state["config_path"]).read_text()
-    for option in ("BUILD_ARCHIVES", "SOURCE_CORECRYPTO14", "SOURCE_PTHREAD", "ARMCPU", "ARM_DT_PLATFORM", "NATIVE_ARCH_TIMER", "NATIVE_CS_HASH_CACHE"):
+    for option in ("KERNEL_CHAINED_FIXUPS", "BUILD_ARCHIVES", "SOURCE_CORECRYPTO14", "SOURCE_PTHREAD", "ARMCPU", "ARM_DT_PLATFORM", "NATIVE_ARCH_TIMER", "NATIVE_CS_HASH_CACHE"):
         check(f"CONFIG_XNU_{option}=y" in config, option)
     # Resolve through upstream's actual config parser, including the explicit 4K override.
     check(board["arch"]["page_size"] == 16384, "board default")

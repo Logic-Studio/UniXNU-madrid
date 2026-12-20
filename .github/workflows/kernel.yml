@@ -77,7 +77,7 @@ jobs:
           python3 madrid/tools/qemu_entry.py --check-coretrust --seconds 12 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc
-      - name: Verify AMFI and static trust cache through lockdown in QEMU
+      - name: Verify AMFI, timer IRQ and BSD root discovery in QEMU
         run: |
           python3 madrid/tools/qemu_entry.py --amfi --seconds 12 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \

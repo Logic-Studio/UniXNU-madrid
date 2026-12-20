@@ -24,6 +24,28 @@ MILESTONES = (
 )
 
 
+# QEMU virt GICv3 and timer, verified with -machine virt,gic-version=3,dumpdtb=...
+# Replace the node inside the temporary guest tree only.
+VIRT_DTS = """
+/delete-node/ &gic;
+/ {
+ interrupt-parent = <&gic>;
+ soc {
+  gic: interrupt-controller@8000000 {
+   compatible = "arm,gic-v3";
+   unixnu,adt-name = "intc";
+   #interrupt-cells = <3>;
+   #address-cells = <0>;
+   interrupt-controller;
+   reg = <0 0x08000000 0 0x10000>, <0 0x080a0000 0 0xf60000>;
+   interrupts = <1 9 4>;
+  };
+ };
+};
+&{/timer} { interrupts = <1 13 4>, <1 14 4>, <1 11 4>, <1 10 4>; };
+"""
+
+
 def apple_handles(blob):
     out = bytearray()
     pos = 0
@@ -63,7 +85,15 @@ REGISTRATIONS = (
     "_load_static_trust_cache",
     "_OSKextRemoveKextBootstrap",
     "_machine_lockdown",
+    "_PE_lockdown_iokit",
+    "__ZN6ArmCpu6mapGicEv",
+    "__ZN6ArmCpu9enableGicEv",
+    "__ZN6ArmCpu9interruptEv",
+    "_rtclock_intr",
     "_bsd_init",
+    "_IOFindBSDRoot",
+    "_mountroot",
+    "_vfs_mountroot",
     "_IOKitBSDInit",
 )
 
@@ -133,6 +163,18 @@ def reached_amfi(seen):
     return [s for s in seen if s in expected] == expected
 
 
+def reached_root_search(seen):
+    # CPU registration and BSD initialization run on different threads.
+    # Only require ordering within each execution path.
+    bsd = ["_machine_lockdown", "_PE_lockdown_iokit", "_bsd_init",
+           "_IOKitBSDInit", "_IOFindBSDRoot"]
+    irq = ["__ZN6ArmCpu6mapGicEv", "__ZN6ArmCpu9enableGicEv",
+           "__ZN6ArmCpu9interruptEv", "_rtclock_intr"]
+    return "_panic" not in seen and all(
+        [s for s in seen if s in path] == path for path in (bsd, irq)
+    )
+
+
 def probe(args, p):
     work = args.work.resolve()
     tree = work / "tree"
@@ -150,6 +192,8 @@ def probe(args, p):
     config = merge(tomllib.loads(profile.read_text()), cfg)
     # Report the real virtual environment here only, never in board data.
     config["adt"].setdefault("defaults", {}).setdefault("u32", {})["vmm-present"] = 1
+    # XNU DEVELOPMENT requires a declared CTRR state. virt has no Apple CTRR.
+    config["adt"]["chosen"]["u32"]["kernel-ctrr-to-be-enabled"] = 0
     spec = config["kernel"]["prelink"]
     stem = work / "kernel" / ("amfi" if args.amfi else "kernel")
     b = stem.with_suffix(".macho").read_bytes()
@@ -186,7 +230,7 @@ def probe(args, p):
         owned_memory_size=mem, loader_inputs=True, owned_memory_outside_ranges=16
     )
     (p / "guest.dts").write_text(
-        f'/include/ "madrid.dts"\n/ {{ memory@{pa:x} {{ device_type = "memory"; reg = <0 0x{pa:x} 0 0x10000000>; }}; }};\n'
+        f'/include/ "madrid.dts"\n/ {{ memory@{pa:x} {{ device_type = "memory"; reg = <0 0x{pa:x} 0 0x10000000>; }}; }};\n' + VIRT_DTS
     )
     dtb = p / "guest.dtb"
     subprocess.run(
@@ -206,8 +250,10 @@ def probe(args, p):
         ],
         check=True,
     )
+    # This direct-entry guest has no RAM disk. An empty RAMDisk descriptor
+    # would send IOFindBSDRoot to physical address zero.
     adt = apple_handles(
-        generate(dtb, config, unique_chip_id="1", data=True, trust=True)
+        generate(dtb, config, unique_chip_id="1", data=False, trust=True)
     )
     f = p / "guest.bin"
     with f.open("wb") as out:
@@ -259,7 +305,7 @@ def probe(args, p):
         "-icount",
         "shift=0,align=off,sleep=off",
         "-cpu",
-        "max",
+        "max,cntfrq=19200000",
         "-m",
         "768M",
         "-smp",
@@ -315,6 +361,8 @@ def probe(args, p):
             print("::warning::CoreTrust entry observed. Guest panicked at Image4 initialization.")
             return
         raise SystemExit("guest panic, inspect panic_reason")
+    if args.amfi and not reached_root_search(seen):
+        raise SystemExit("incomplete GIC, timer or BSD root discovery trace")
 
 
 if __name__ == "__main__":

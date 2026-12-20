@@ -135,6 +135,19 @@ class GuestTests(unittest.TestCase):
         events[2], events[3] = events[3], events[2]
         self.assertFalse(reached_amfi(events))
 
+    def test_require_bsd_and_irq_paths(self):
+        from qemu_entry import reached_root_search
+        events = ["_machine_lockdown", "_PE_lockdown_iokit", "__ZN6ArmCpu6mapGicEv",
+                  "_bsd_init", "_IOKitBSDInit", "_IOFindBSDRoot",
+                  "__ZN6ArmCpu9enableGicEv", "__ZN6ArmCpu9interruptEv", "_rtclock_intr"]
+        self.assertTrue(reached_root_search(events))
+        self.assertTrue(reached_root_search(events[:3] + events[6:] + events[3:6]))
+        self.assertFalse(reached_root_search(events + ["_panic"]))
+        for i in range(len(events)):
+            self.assertFalse(reached_root_search(events[:i] + events[i+1:]))
+        events[3], events[4] = events[4], events[3]
+        self.assertFalse(reached_root_search(events))
+
     def test_platform_policy(self):
         profile = ROOT / "profiles/os/ios-26.5-23F77/profile.toml"
         self.assertEqual(tomllib.loads(profile.read_text())["adt"]["chosen"]["u32"]["amfi-only-platform-code"], 1)

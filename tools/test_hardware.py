@@ -55,10 +55,35 @@ class GuestTests(unittest.TestCase):
 
     def test_guest_trace_exact_entry_and_stop(self):
         from qemu_entry import trace
-        symbols = {4: ["_arm_init"], 8: ["_panic"], 12: ["_arm_vm_init"]}
-        log = ["pc=0x18:", "0x15:", "0x14:", "0x14:", "0x18:", "0x1c:"]
-        self.assertEqual(trace(log, symbols, {"old": "10", "new": "20"}),
-                         ["_arm_init", "_panic"])
+        from unittest.mock import Mock
+        image = Mock()
+        image.read.return_value = b"image4 interface not available @%s:%d"
+        log = ["0x18:", " PC=15 X00=0", " PC=14 X00=0", " PC=14 X00=0",
+               " PC=18 X00=ff", " PC=1c X00=22"]
+        points = {20: "_arm_init", 24: "_panic", 28: "_arm_vm_init"}
+        self.assertEqual(trace(log, points, image),
+                         (["_arm_init", "_panic"], "image4 interface not available"))
+        image.read.assert_called_once_with(255, 64)
+        image.read.return_value = b"private guest text"
+        self.assertEqual(trace(log, points, image)[1], "unknown")
+
+    def test_watchpoints_require_unique_symbols(self):
+        from qemu_entry import MILESTONES, REGISTRATIONS, watchpoints
+        layout = {"old": "10", "new": "20"}
+        symbols = {i: [s] for i, s in enumerate(MILESTONES + REGISTRATIONS)}
+        self.assertEqual(watchpoints(symbols, layout)[16], "_arm_init")
+        symbols[99] = ["_panic"]
+        with self.assertRaises(ValueError):
+            watchpoints(symbols, layout)
+        with self.assertRaises(ValueError):
+            watchpoints({}, layout)
+
+    def test_coretrust_before_trust_cache(self):
+        from qemu_entry import MILESTONES, reached_coretrust
+        self.assertFalse(reached_coretrust(MILESTONES))
+        registration = "_coretrust_interface_register"
+        self.assertTrue(reached_coretrust([*MILESTONES[:4], registration, *MILESTONES[4:]]))
+        self.assertFalse(reached_coretrust([*MILESTONES, registration]))
 
     def test_provider_targets_counted_once(self):
         from qemu_dependencies import counts
@@ -165,6 +190,7 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("--allow-missing", spec["extra_args"])
         self.assertIn("--fileset-reference", spec["extra_args"])
         self.assertIn("com.apple.kec.Libm", spec["roots"])
+        self.assertIn("com.apple.kext.CoreTrust", spec["roots"])
 
     def test_firmware(self):
         a, b = (evidence("firmware")[v] for v in ("31", "36"))

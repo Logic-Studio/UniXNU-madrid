@@ -1,7 +1,7 @@
 name: Madrid XNU and Kernel Collection
 on:
   push:
-    paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*']
+    paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*', 'tools/qemu_entry.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -64,3 +64,9 @@ jobs:
           name: fileset-report-${{ matrix.config }}
           if-no-files-found: warn
           path: upstream/out/madrid/*/*/kernel/*summary.json
+      - name: Observe CoreTrust entry in QEMU (not a boot qualification)
+        run: |
+          brew install qemu
+          python3 madrid/tools/qemu_entry.py --check-coretrust --seconds 12 \
+            --work "upstream/out/madrid/ios-27.0.1-24A446/${CONFIG%_defconfig}" \
+            --upstream upstream --soc soc

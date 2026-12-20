@@ -21,6 +21,26 @@ def evidence(name):
     return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
 
 
+class RegistrationTests(unittest.TestCase):
+    def test_reviewed_offset_changes_only(self):
+        from kernel_inputs import offset_match
+        name = "_proc_parent"
+        base = [0xb9400000, 0xb9400001]
+        moved = [word + 1024 for word in base]
+        self.assertTrue(offset_match(name, moved, base))
+        self.assertFalse(offset_match("_unknown", moved, base))
+        for changed in ([moved[0], moved[1] + 1024], [moved[0] + 1, moved[1]],
+                        [moved[0], base[1]], moved + [0]):
+            self.assertFalse(offset_match(name, changed, base))
+
+    def test_registration_rejects_changed_control_flow(self):
+        from kernel_registration import same_body
+        self.assertTrue(same_body([0x39000400], [0x39000000]))
+        self.assertFalse(same_body([0x94000400], [0x94000000]))
+        self.assertFalse(same_body([0x39000401], [0x39000000]))
+        self.assertFalse(same_body([0x39000400] * 4, [0x39000000] * 4))
+
+
 class GuestTests(unittest.TestCase):
     def test_apple_phandle_alias(self):
         from qemu_entry import apple_handles

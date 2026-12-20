@@ -55,12 +55,16 @@ def audit(work, page):
     from kernel_inputs import EXTENSIONS
     full = roots + EXTENSIONS
     from kernel_layout import extended_layout
+    from kernel_registration import initializer, verify
+    init = initializer(source, work.parents[3])
     with extended_layout():
-        data, record = emit_images(cache, native, pairing, full, page_size=page)
+        data, record = emit_images(cache, native, pairing, full, page_size=page,
+                                   early_security_init=init)
+    verify(Image(data), init, int(record["collection_slide"], 16))
     check("extended", data, record, full)
     # Never substitute this diagnostic output for the strict primary file.
     gaps = sum(sum(t.values()) for t in record["missing"].values())
-    if gaps > {4096: 71, 16384: 65}[page] or record["stubbed"]:
+    if gaps > {4096: 61, 16384: 55}[page] or record["stubbed"]:
         raise ValueError("extended collection mapping regression")
     if "--diagnose" in sys.argv:
         return

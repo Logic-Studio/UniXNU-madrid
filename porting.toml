@@ -325,3 +325,10 @@ reference = "docs/collection.md"
 revision = "0640fb04e4c76d432495d6bf361a55bf646d3044"
 command = "python3 tools/qemu_entry.py --work WORK --upstream UPSTREAM --soc SOC"
 result = "本地 16 KiB 与 4 KiB 模拟均进入 CoreTrust 注册函数，随后 panic。两组 X0 指向同一 Image4 接口缺失提示。未验证真机引导。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/ios26.md"
+revision = "90372655bea0cab00673a9a28fb34633a50bc208"
+command = "GitHub Actions 50595921580"
+result = "UniXNU f6d2ecb。23F77 两组主集合 7 个条目、零缺失零桩。QEMU 均到达 Image4 注册入口，随后 AMFI 接口不可用。"

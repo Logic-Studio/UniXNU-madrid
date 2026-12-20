@@ -64,11 +64,3 @@ jobs:
           name: fileset-report-${{ matrix.config }}
           if-no-files-found: warn
           path: upstream/out/madrid/*/*/kernel/*summary.json
-      - uses: actions/upload-artifact@v4
-        if: failure() && env.RELEASE_IMAGE != ''
-        with:
-          name: release-reference-${{ matrix.config }}
-          retention-days: 2
-          path: ${{ env.RELEASE_IMAGE }}
-      - if: failure()
-        run: find upstream/out -type f -name '*.log' -print -exec tail -30 {} \; | cut -c1-400

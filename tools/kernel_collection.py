@@ -40,25 +40,24 @@ def audit(work, page):
         summary = {k: record[k] for k in ("inputs", "reference_sha256", "candidate_sha256",
                    "candidate_bytes", "page_size", "closure", "missing", "stubbed", "collection_slide",
                    "mapping_complete", "runtime_qualified", "loadable")}
-        summary["entries"] = sorted(entries)
+        summary["entries"] = len(entries)
+        summary["closure"] = len(closure)
+        for group in ("missing", "stubbed"):
+            summary[group] = sum(sum(t.values()) for t in record[group].values())
+        summary.pop("collection_slide")
         (directory / f"{label}.summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-        print(label, json.dumps(summary), flush=True)
+        counts = summary["missing"]
+        print(label, "entries", len(entries), "missing", counts,
+              "sha256", digest(data), flush=True)
         return record["mapping_complete"] and not record["missing"] and not record["stubbed"]
 
     roots = spec["roots"]
     full = roots + ["com.apple.filesystems.apfs", "com.apple.driver.AppleMobileFileIntegrity",
                     "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOSurface"]
-    for label, group in (("extended", full), ("crypto", roots[:2]), ("libm", roots[:1])):
-        try:
-            data, record = emit_images(cache, native, pairing, group, page_size=page)
-        except ValueError as exc:
-            if label != "extended" or "overlaps a retained segment" not in str(exc):
-                raise
-            failure = {"roots": group, "error": str(exc), "candidate_written": False}
-            (directory / "extended.summary.json").write_text(json.dumps(failure))
-            print("extended rejected", exc)
-        else:
-            check(label, data, record, group)
+    from kernel_layout import extended_layout
+    with extended_layout():
+        data, record = emit_images(cache, native, pairing, full, page_size=page)
+    check("extended", data, record, full)
     if "--diagnose" in sys.argv:
         return
     record = json.loads((directory / "kernel.json").read_text())

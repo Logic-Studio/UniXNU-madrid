@@ -64,6 +64,13 @@ jobs:
           name: fileset-report-${{ matrix.config }}
           if-no-files-found: warn
           path: upstream/out/madrid/*/*/kernel/*summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-reference-${{ matrix.config }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: upstream/out/madrid/*/*/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf
       - name: Observe CoreTrust entry in QEMU (not a boot qualification)
         run: |
           brew install qemu

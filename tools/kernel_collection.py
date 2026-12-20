@@ -62,6 +62,17 @@ def audit(work, page):
                                    early_security_init=init)
     verify(Image(data), init, int(record["collection_slide"], 16))
     check("extended", data, record, full)
+    from kernel_registration import AMFI
+    from qemu_dependencies import counts
+    providers = dependency_closure(source, [AMFI])
+    if AMFI not in providers or not providers <= set(record["closure"]):
+        raise ValueError("incomplete AMFI dependency audit")
+    gaps_by_provider = counts(record["missing"], providers)
+    print("AMFI dependency gaps", gaps_by_provider, flush=True)
+    (directory / "amfi.summary.json").write_text(json.dumps({
+        "page_size": page, "candidate": False, "unresolved": gaps_by_provider,
+        "native_sha256": digest(native), "reference_sha256": digest(reference),
+    }, indent=2) + "\n")
     # Never substitute this diagnostic output for the strict primary file.
     gaps = sum(sum(t.values()) for t in record["missing"].values())
     # 23F77 first measured 584/561 unresolved uses in the expanded audit.

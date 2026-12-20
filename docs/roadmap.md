@@ -52,7 +52,8 @@ v0.4.0 仅选择 ArmCpu 和 ArmDTPlatform。DarwinBoot 和 XnuPrelink 随上游�
 | v0.4.0 | 新版 UniXNU 迁移，设备配置已验证 | 比较两版补丁清单与顺序、组件和页大小。五组 DTB、模拟 ADT、缺 RAM 拒绝测试、菜单及探针回归通过后，再用独立 PR 更新依赖。 |
 | v0.4.1 | DarwinBoot 与载荷离线验证 | QEMU 两条路径均通过，8 个损坏的 v4 样本被拒绝。真机环境与 XNU 待验证。 |
 | v0.5.0 | [XNU Kernel Build](kernel.md) | 原生编译、boot_args 布局、双页大小、Mach-O 入口和摘要。 |
-| v0.5.1 及以后 | iOS 27 最小 XNU | 针对 24A446 复现补丁应用、arm64e 编译与 XnuPrelink，逐项解释未解析符号。另行记录模拟环境单核入口、中断、时钟与首条内核日志。 |
+| v0.5.1 | [XnuPrelink 与 Kernel Collection](collection.md) | 24A446 最小集合双页大小严格预链接通过。扩展集合仍缺 65 / 71 处引用。 |
+| v0.5.2 | 单核模拟启动 | 已进入内核启动线程。先解决 Image4、AMFI 的依赖和注册，再验证时钟、中断、控制台及只读根卷交接。 |
 | v0.6.x | 存储、显示、输入 | 内存根卷优先。离线验证 UFS 描述和 DMA 边界、主屏 GOP 像素格式与行距、主屏触控映射，确认背屏缓冲独立。 |
 | v0.7.x | 用户空间 | 依次验证只读根卷、launchd、图形服务和 SpringBoard。每一步留可复现日志，区分内核启动和桌面可交互。 |
 | v0.8.x 以后 | 外设与稳定性 | 按[上游移植顺序](https://github.com/UniXNU/UniXNU/blob/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/docs/porting/steps.md)分项验证 GPU、网络、USB、音视频、基带、安全服务与功耗。每项独立验收，记录不支持项。 |

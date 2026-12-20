@@ -21,6 +21,32 @@ def evidence(name):
     return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
 
 
+class GuestTests(unittest.TestCase):
+    def test_apple_phandle_alias(self):
+        from qemu_entry import apple_handles
+        parent = struct.pack("<II", 0, 1)
+        child = struct.pack("<II32sII", 1, 0, b"phandle", 4, 17)
+        data = apple_handles(parent + child)
+        self.assertEqual(data[8:12], struct.pack("<I", 2))
+        self.assertTrue(data.endswith(struct.pack("<32sII", b"AAPL,phandle", 4, 17)))
+        self.assertEqual(apple_handles(data), data)
+        with self.assertRaises(ValueError):
+            apple_handles(data + b"x")
+
+    def test_guest_trace_exact_entry_and_stop(self):
+        from qemu_entry import trace
+        symbols = {4: ["_arm_init"], 8: ["_panic"], 12: ["_arm_vm_init"]}
+        log = ["pc=0x18:", "0x15:", "0x14:", "0x14:", "0x18:", "0x1c:"]
+        self.assertEqual(trace(log, symbols, {"old": "10", "new": "20"}),
+                         ["_arm_init", "_panic"])
+
+    def test_provider_targets_counted_once(self):
+        from qemu_dependencies import counts
+        gaps = {"a": {"x": 2}, "b": {"x": 1}, "c": {"y": 1}}
+        self.assertEqual(counts(gaps, {"a", "b"}),
+                         {"references": 3, "targets": 1, "owners": {"a": 2, "b": 1}})
+
+
 class ParserTests(unittest.TestCase):
     def test_unknown_input_never_creates_output(self):
         with tempfile.TemporaryDirectory() as tmp:

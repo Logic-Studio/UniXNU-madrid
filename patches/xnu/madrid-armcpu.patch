@@ -1,7 +1,7 @@
 diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
 --- a/osfmk/arm64/machine_routines.c
 +++ b/osfmk/arm64/machine_routines.c
-@@ -1410,7 +1410,25 @@ ml_get_boot_cluster_type(void)
+@@ -1410,7 +1410,26 @@ ml_get_boot_cluster_type(void)
  {
  	return topology_info.boot_cluster->cluster_type;
  }
@@ -16,6 +16,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
 +    boolean_t, boolean_t (*)(void)) = NULL;
 +__attribute__((weak)) void (*arm64_platform_idle_resume_hook)(cpu_id_t) = NULL;
 +__attribute__((weak)) volatile uint32_t native_legacy_panel_off = 0;
++__attribute__((weak)) volatile uint32_t native_external_display_active = 0;
 +__attribute__((weak)) volatile uint32_t sheng_system_sleeping = 0;
 +
 +bool sheng_sched_has_active_gpu_render(void);

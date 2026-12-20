@@ -1,8 +1,8 @@
 # Phone identity for native kernel builds and ADT tests. D93AP fileset validation only.
 [os]
-name = "ios-27.0.1-24A446"
+name = "ios-26.5-23F77"
 arch = "arm64e"
-ios_version = "27.0"
+ios_version = "26.0"
 darwin = "25.5.0"
 # Provisional upstream arm64e development baseline, not the iPhone kernelcache ABI.
 xnu_version = "12377.121.6"
@@ -13,20 +13,20 @@ trustcache_tag = "xnu-8796.101.5"
 # D93AP MH_FILESET, native link address. Never use iPad VA or slide values.
 [kernel.prelink]
 tool = "kits/XnuPrelink/emit_prelink.py"
-kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+kernelcache_sha256 = "68abc4f433d537034b1db928f2dc860bf9127c598f29b49020d49c61543db712"
 roots = ["com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.iokit.IOStorageFamily", "com.apple.kext.CoreTrust"]
 extra_args = ["--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"]
 kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
 
 [ipsw]
-url = "https://updates.cdn-apple.com/2026FallFCS/59ffd938-75b6-41e5-af04-f4295ee8aeb3/iPhone17,1_27.0.1_24A446_Restore.ipsw"
+url = "https://updates.cdn-apple.com/2026SpringFCS/fullrestores/122-75601/BB8D0F8A-1430-4123-8782-563C2005AF64/iPhone17,1_26.5_23F77_Restore.ipsw"
 product = "iPhone17,1"
-version = "27.0.1"
-build = "24A446"
+version = "26.5"
+build = "23F77"
 device_class = "d93ap"
 chip_id = 33088
 board_id = 12
-sha256 = "9db5b0f66889580d20cb650dd729a48a665ec2d0985eb8b753a70618627f832a"
+sha256 = "1fa79bcc111120c53cb36f441ff6cdcc9a5f146a1cf0c8aae990a7297e68bdda"
 fetch = ["KernelCache", "DeviceTree", "StaticTrustCache"]
 
 [adt.root.string]

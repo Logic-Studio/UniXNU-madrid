@@ -16,9 +16,9 @@ def audit(work, page):
     sys.path.insert(0, str(tree / "kits/XnuPrelink"))
     from fileset_emit import Image, dependency_closure, emit_images
 
-    profile = Path(__file__).resolve().parents[1] / "profiles/os/ios-27.0.1-24A446/profile.toml"
+    profile = Path(__file__).resolve().parents[1] / "profiles/os/ios-26.5-23F77/profile.toml"
     spec = tomllib.loads(profile.read_text())["kernel"]["prelink"]
-    cache = (work.parents[2] / "ipsw/24A446/kernelcache.decompressed").read_bytes()
+    cache = (work.parents[2] / "ipsw/23F77/kernelcache.decompressed").read_bytes()
     native = (tree / spec["kernel"]).read_bytes()
     reference = (tree / spec["extra_args"][1]).read_bytes()
     if digest(cache) != spec["kernelcache_sha256"]:

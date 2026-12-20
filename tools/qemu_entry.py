@@ -58,7 +58,6 @@ def apple_handles(blob):
 REGISTRATIONS = (
     "_coretrust_interface_register",
     "_img4_interface_register",
-    "_image4_v2_interface_register",
     "_amfi_interface_register",
 )
 
@@ -287,7 +286,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for path in ("work", "upstream", "soc"):
         parser.add_argument("--" + path, required=True, type=Path)
-    parser.add_argument("--ipsw", help="local 24A446 IPSW or profile URL by default")
+    parser.add_argument("--ipsw", help="local 23F77 IPSW or profile URL by default")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--seconds", type=int, choices=range(1, 31), default=6)
     parser.add_argument("--check-coretrust", action="store_true",

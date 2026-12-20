@@ -6,7 +6,7 @@ cd "$1"
 git log -1 --format="UniXNU %H"
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
-profile=ios-27.0.1-24A446
+profile=ios-26.5-23F77
 test ! -e "profiles/os/$profile"
 cp -R "$device/profiles/os/$profile" profiles/os/
 args=(-D "$device" --local-module "soc:sm8975=$soc")

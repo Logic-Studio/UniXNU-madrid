@@ -12,7 +12,6 @@ from kernel_collection import digest
 PROVIDERS = {
     "com.apple.kext.CoreTrust": "_coretrust_interface_register",
     "com.apple.security.AppleImage4": "_img4_interface_register",
-    "com.apple.security.Image4": "_image4_v2_interface_register",
     "com.apple.driver.AppleMobileFileIntegrity": "_amfi_interface_register",
 }
 
@@ -48,9 +47,9 @@ def audit(work):
     from kernel_layout import extended_layout
 
     board = Path(__file__).resolve().parents[1]
-    profile = board / "profiles/os/ios-27.0.1-24A446/profile.toml"
+    profile = board / "profiles/os/ios-26.5-23F77/profile.toml"
     spec = tomllib.loads(profile.read_text())["kernel"]["prelink"]
-    cache = (work.parents[2] / "ipsw/24A446/kernelcache.decompressed").read_bytes()
+    cache = (work.parents[2] / "ipsw/23F77/kernelcache.decompressed").read_bytes()
     native = (tree / spec["kernel"]).read_bytes()
     report = json.loads((work / "kernel/kernel.json").read_bytes())
     pairing = json.loads((work / "kernel/kernel.map.json").read_bytes())
@@ -83,7 +82,7 @@ def audit(work):
         verified[label] = check_slots(before, after, pairing["functions"], symbols, layout, providers)
     full = dependency_closure(image, roots)
     results = {"extended": counts(record["missing"], full)}
-    for root in ("com.apple.security.AppleImage4", "com.apple.security.Image4",
+    for root in ("com.apple.security.AppleImage4",
                  "com.apple.driver.AppleMobileFileIntegrity"):
         closure = dependency_closure(image, [root])
         if root not in closure or not closure <= full:

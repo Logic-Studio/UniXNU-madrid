@@ -13,7 +13,7 @@ def read_cache(profile, out):
     config = tomllib.loads(profile.read_text())
     ctx = SimpleNamespace(board=config, out_root=out)
     source = Ipsw(ctx, config["ipsw"]["url"])
-    # Both profiles share a build number. Give each product its own cache root.
+    # Keep the 23F84 comparison separate from 23F77. Give each product its own cache root.
     raw = kernelcache(ctx, source).read_bytes()
     if hashlib.sha256(raw).hexdigest() != config["kernel"]["prelink"]["kernelcache_sha256"]:
         raise ValueError("unqualified kernelcache")
@@ -112,10 +112,10 @@ EXTENSIONS = ["com.apple.filesystems.apfs", "com.apple.driver.AppleMobileFileInt
 
 def main(kit):
     sys.path[:0] = [str(kit), str(Path("scripts").resolve())]
-    profile = Path("profiles/os/ios-27.0.1-24A446/profile.toml")
+    profile = Path("profiles/os/ios-26.5-23F77/profile.toml")
     phone = read_cache(profile, Path("out"))
-    reference = read_cache(Path("profiles/os/ipados-27.0.1-24A446/profile.toml"), Path("out/reference"))
-    fixture = json.loads((kit / "fixtures/fileset-24A446-symbols.json").read_text())
+    reference = read_cache(Path("profiles/os/ipados-26.5.2-23F84/profile.toml"), Path("out/reference"))
+    fixture = json.loads((kit / "fixtures/fileset-23F84-symbols.json").read_text())
     roots = tomllib.loads(profile.read_text())["kernel"]["prelink"]["roots"]
     from fileset_emit import Image, dependency_closure
     image = Image(phone)

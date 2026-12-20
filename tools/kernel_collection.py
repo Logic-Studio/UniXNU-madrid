@@ -52,12 +52,16 @@ def audit(work, page):
         return record["mapping_complete"] and not record["missing"] and not record["stubbed"]
 
     roots = spec["roots"]
-    full = roots + ["com.apple.filesystems.apfs", "com.apple.driver.AppleMobileFileIntegrity",
-                    "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOSurface"]
+    from kernel_inputs import EXTENSIONS
+    full = roots + EXTENSIONS
     from kernel_layout import extended_layout
     with extended_layout():
         data, record = emit_images(cache, native, pairing, full, page_size=page)
     check("extended", data, record, full)
+    # Never substitute this diagnostic output for the strict primary file.
+    gaps = sum(sum(t.values()) for t in record["missing"].values())
+    if gaps > {4096: 71, 16384: 65}[page] or record["stubbed"]:
+        raise ValueError("extended collection mapping regression")
     if "--diagnose" in sys.argv:
         return
     record = json.loads((directory / "kernel.json").read_text())

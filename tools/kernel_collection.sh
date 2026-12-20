@@ -28,4 +28,4 @@ fi
 python3 "$device/tools/kernel_collection.py" "$work" "$page"
 python3 drivers/DarwinBoot/Test/test-kernel-parser.py "$work/kernel/kernel.macho"
 python3 -m pip install --only-binary=:all: unicorn==2.1.4
-python3 "$device/tools/kernel_entry.py" "$tree/kits/XnuPrelink" "$work/kernel/kernel.macho"
+python3 "$device/tools/kernel_entry.py" "$tree/kits/XnuPrelink" "$work/kernel/kernel.macho" "$page"

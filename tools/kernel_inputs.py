@@ -82,6 +82,10 @@ def derive(phone, reference, fixture, owners):
     return result
 
 
+EXTENSIONS = ["com.apple.filesystems.apfs", "com.apple.driver.AppleMobileFileIntegrity",
+              "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOSurface"]
+
+
 def main(kit):
     sys.path[:0] = [str(kit), str(Path("scripts").resolve())]
     profile = Path("profiles/os/ios-27.0.1-24A446/profile.toml")
@@ -89,7 +93,10 @@ def main(kit):
     reference = read_cache(Path("profiles/os/ipados-27.0.1-24A446/profile.toml"), Path("out/reference"))
     fixture = json.loads((kit / "fixtures/fileset-24A446-symbols.json").read_text())
     roots = tomllib.loads(profile.read_text())["kernel"]["prelink"]["roots"]
-    result = derive(phone, reference, fixture, roots)
+    from fileset_emit import Image, dependency_closure
+    image = Image(phone)
+    owners = dependency_closure(image, roots + EXTENSIONS) & image.entries.keys()
+    result = derive(phone, reference, fixture, sorted(owners))
     print("Local function/data identities:", len(result["functions"]), len(result["data"]))
     (kit / "fixtures/fileset-d93ap-symbols.json").write_text(json.dumps(result, indent=2) + "\n")
 

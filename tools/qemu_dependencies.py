@@ -74,7 +74,7 @@ def audit(work):
     symbols = Image(native).symbols()
     verified = {}
     for label, data, meta, providers in (
-        ("primary", primary, report, {"com.apple.kext.CoreTrust": "_coretrust_interface_register"}),
+        ("primary", primary, report, {k: PROVIDERS[k] for k in ("com.apple.kext.CoreTrust", "com.apple.security.AppleImage4")}),
         ("extended", expanded, record, PROVIDERS),
     ):
         after = imports(data, providers)[1]

@@ -17,7 +17,7 @@ python3 scripts/build-fileset-release-reference.py --tree "$tree" --lto
 # Add the phone identities to a clean copy, leaving the upstream checkout untouched.
 kit=$(mktemp -d "$PWD/$work/XnuPrelink.XXXXXX")
 git -C kits/XnuPrelink archive HEAD | tar -x -C "$kit"
-python3 "$device/tools/kernel_inputs.py" "$kit"
+python3 "$device/tools/kernel_inputs.py" "$kit" "$tree"
 (cd "$kit" && python3 -m unittest discover)
 if ! ./unixnu build prelink -D "$device" --local-module "soc:sm8975=$soc" --local-module "kit:XnuPrelink=$kit"; then
   if [ -f "$work/kernel/kernel.map.json" ]; then

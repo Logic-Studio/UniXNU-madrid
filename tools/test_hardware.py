@@ -33,6 +33,18 @@ class RegistrationTests(unittest.TestCase):
                         [moved[0], base[1]], moved + [0]):
             self.assertFalse(offset_match(name, changed, base))
 
+    def test_kprintf_only_allows_one_store_offset(self):
+        from kernel_inputs import offset_match
+        base = [0xb9000000] * 100
+        shifted = base.copy()
+        shifted[10] += 1024
+        self.assertTrue(offset_match("_kprintf", shifted, base))
+        shifted[11] += 1024
+        self.assertFalse(offset_match("_kprintf", shifted, base))
+        shifted[10] = base[10]
+        shifted[11] += 1
+        self.assertFalse(offset_match("_kprintf", shifted, base))
+
     def test_registration_rejects_changed_control_flow(self):
         from kernel_registration import same_body
         self.assertTrue(same_body([0x39000400], [0x39000000]))
@@ -209,6 +221,7 @@ class ReportTests(unittest.TestCase):
         self.assertIn("--fileset-reference", spec["extra_args"])
         self.assertIn("com.apple.kec.Libm", spec["roots"])
         self.assertIn("com.apple.kext.CoreTrust", spec["roots"])
+        self.assertIn("com.apple.security.AppleImage4", spec["roots"])
 
     def test_firmware(self):
         a, b = (evidence("firmware")[v] for v in ("31", "36"))

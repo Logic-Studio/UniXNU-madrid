@@ -85,6 +85,20 @@ class GuestTests(unittest.TestCase):
         self.assertTrue(reached_coretrust([*MILESTONES[:4], registration, *MILESTONES[4:]]))
         self.assertFalse(reached_coretrust([*MILESTONES, registration]))
 
+    def test_registration_slot_requires_name_and_relocated_target(self):
+        from qemu_dependencies import check_slots
+        site = ("provider", 8, 0)
+        functions = {"0x1": {"name": "_register", "native": "0x30"}}
+        layout = {"old": "10", "new": "20"}
+        expected = {"provider": "_register"}
+        def check(after, names):
+            return check_slots({site: 1}, after, functions, {48: names}, layout, expected)
+        self.assertEqual(check({site: 64}, ["_register"]), expected)
+        with self.assertRaises(ValueError):
+            check({site: 48}, ["_register"])
+        with self.assertRaises(ValueError):
+            check({site: 64}, ["_other"])
+
     def test_provider_targets_counted_once(self):
         from qemu_dependencies import counts
         gaps = {"a": {"x": 2}, "b": {"x": 1}, "c": {"y": 1}}

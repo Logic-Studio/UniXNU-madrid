@@ -184,6 +184,8 @@ def main(kit, tree):
     native = (tree / spec["kernel"]).read_bytes()
     pairing = match_images(phone, native, reference_data=(tree / spec["extra_args"][1]).read_bytes())
     complete_imports(phone, native, pairing, sorted(owners), result)
+    from kernel_providers import extend
+    extend(phone, reference, native, pairing, result)
     print("Local function/data identities:", len(result["functions"]), len(result["data"]))
     (kit / "fixtures/fileset-d93ap-symbols.json").write_text(json.dumps(result, indent=2) + "\n")
 

@@ -111,6 +111,36 @@ class GuestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check({site: 64}, ["_other"])
 
+    def test_unique_provider_interval(self):
+        from kernel_providers import locate
+        slots = {("driver", 64, i * 8): address for i, address in enumerate([10, 20, 30])}
+        names = {10: "left", 30: "right"}
+        self.assertEqual(locate(slots, names, "driver", "left", "right", 1),
+                         [("driver", 64, 8)])
+        with self.assertRaises(ValueError):
+            locate(slots, names, "driver", "left", "other", 1)
+        slots.update({("driver", 64, 32 + i * 8): a for i, a in enumerate([10, 40, 30])})
+        with self.assertRaises(ValueError):
+            locate(slots, names, "driver", "left", "right", 1)
+
+    def test_amfi_requires_return_from_static_load(self):
+        from qemu_entry import reached_amfi
+        events = ["_coretrust_interface_register", "_img4_interface_register", "AMFI wrapper",
+                  "_amfi_interface_register", "_amfi_core_entitlements_register",
+                  "_trust_cache_runtime_init", "_load_static_trust_cache",
+                  "_OSKextRemoveKextBootstrap", "_machine_lockdown"]
+        self.assertTrue(reached_amfi(events))
+        self.assertFalse(reached_amfi(events[:-1] + ["_panic"]))
+        self.assertFalse(reached_amfi(events[:1] + events[2:]))
+        events[2], events[3] = events[3], events[2]
+        self.assertFalse(reached_amfi(events))
+
+    def test_platform_policy(self):
+        profile = ROOT / "profiles/os/ios-26.5-23F77/profile.toml"
+        self.assertEqual(tomllib.loads(profile.read_text())["adt"]["chosen"]["u32"]["amfi-only-platform-code"], 1)
+        for source in (profile, ROOT / "board.toml"):
+            self.assertNotIn("vmm-present", source.read_text())
+
     def test_provider_targets_counted_once(self):
         from qemu_dependencies import counts
         gaps = {"a": {"x": 2}, "b": {"x": 1}, "c": {"y": 1}}

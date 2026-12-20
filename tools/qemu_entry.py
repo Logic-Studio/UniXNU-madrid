@@ -59,6 +59,12 @@ REGISTRATIONS = (
     "_coretrust_interface_register",
     "_img4_interface_register",
     "_amfi_interface_register",
+    "_amfi_core_entitlements_register",
+    "_load_static_trust_cache",
+    "_OSKextRemoveKextBootstrap",
+    "_machine_lockdown",
+    "_bsd_init",
+    "_IOKitBSDInit",
 )
 
 
@@ -119,6 +125,14 @@ def reached_coretrust(seen):
     return [s for s in seen if s in expected] == expected
 
 
+def reached_amfi(seen):
+    expected = ["_coretrust_interface_register", "_img4_interface_register", "AMFI wrapper",
+                "_amfi_interface_register", "_amfi_core_entitlements_register",
+                "_trust_cache_runtime_init", "_load_static_trust_cache",
+                "_OSKextRemoveKextBootstrap", "_machine_lockdown"]
+    return [s for s in seen if s in expected] == expected
+
+
 def probe(args, p):
     work = args.work.resolve()
     tree = work / "tree"
@@ -134,10 +148,13 @@ def probe(args, p):
     cfg = tomllib.loads((board / "board.toml").read_text())
     profile = board / "profiles/os" / cfg["board"]["os_profile"] / "profile.toml"
     config = merge(tomllib.loads(profile.read_text()), cfg)
+    # Report the real virtual environment here only, never in board data.
+    config["adt"].setdefault("defaults", {}).setdefault("u32", {})["vmm-present"] = 1
     spec = config["kernel"]["prelink"]
-    b = (work / "kernel/kernel.macho").read_bytes()
+    stem = work / "kernel" / ("amfi" if args.amfi else "kernel")
+    b = stem.with_suffix(".macho").read_bytes()
     native = (tree / spec["kernel"]).read_bytes()
-    record = json.loads((work / "kernel/kernel.json").read_bytes())
+    record = json.loads(stem.with_suffix(".json").read_bytes())
     if (
         not record["candidate_written"]
         or not record["mapping_complete"]
@@ -150,6 +167,12 @@ def probe(args, p):
         raise ValueError("expected matching, complete D93AP prelink inputs")
     tc, cry = trust_caches(config, work.parents[2], args.ipsw)
     image = Image(b)
+    if args.amfi:
+        from kernel_registration import AMFI, verify
+        if AMFI not in image.entries:
+            raise ValueError("missing AMFI component")
+        init = {AMFI: int(record["early_security_init"][AMFI], 16)}
+        verify(image, init, int(record["collection_slide"], 16))
     pc = next(
         struct.unpack_from("<Q", b, off + 272)[0]
         for cmd, off, n in image.commands
@@ -207,6 +230,10 @@ def probe(args, p):
         boot_args = bytearray(0x480)
         struct.pack_into("<HH4x4Q", boot_args, 0, 2, 2, base, pa, mem, top)
         struct.pack_into("<QI", boot_args, 96, base + off + 16384, len(adt))
+        if args.amfi and record["page_size"] == 4096:
+            # Native __TEXT shares the prelink region. Keep page attributes
+            # consistent when XNU tightens the enclosing range at lockdown.
+            struct.pack_into("1024s", boot_args, 0x6C, b"use_contiguous_hint=0")
         struct.pack_into("<QQ", boot_args, 0x470, 0, mem)
         out.seek(off)
         out.write(boot_args)
@@ -221,6 +248,8 @@ def probe(args, p):
     points = watchpoints(
         Image(native).symbols(), record["statistics"]["segment_layout"]["__TEXT_EXEC"]
     )
+    if args.amfi:
+        points[(init[AMFI] + int(record["collection_slide"], 16)) % (1 << 64)] = "AMFI wrapper"
     cmd = [
         args.qemu,
         "-machine",
@@ -275,6 +304,9 @@ def probe(args, p):
     )
     if not reached_coretrust(seen):
         raise SystemExit("incomplete early boot trace through CoreTrust registration")
+    if args.amfi:
+        if not reached_amfi(seen):
+            raise SystemExit("AMFI registration or trust cache initialization incomplete")
     if "_panic" in seen:
         if args.check_coretrust and reason == "amfi interface not available" and "_img4_interface_register" in seen:
             print("::warning::Image4 registration entry observed. Guest panicked at AMFI initialization.")
@@ -292,8 +324,11 @@ if __name__ == "__main__":
     parser.add_argument("--ipsw", help="local 23F77 IPSW or profile URL by default")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--seconds", type=int, choices=range(1, 31), default=6)
+    parser.add_argument("--amfi", action="store_true", help="run the separate strict AMFI collection")
     parser.add_argument("--check-coretrust", action="store_true",
                         help="test only the CoreTrust milestone, reporting Image4 or AMFI initialization stops")
     options = parser.parse_args()
+    if options.amfi and options.check_coretrust:
+        parser.error("use distinct control and AMFI runs")
     with tempfile.TemporaryDirectory() as temp:
         probe(options, Path(temp))

@@ -69,16 +69,15 @@ def audit(work, page):
         raise ValueError("incomplete AMFI dependency audit")
     gaps_by_provider = counts(record["missing"], providers)
     print("AMFI dependency gaps", gaps_by_provider, flush=True)
-    (directory / "amfi.summary.json").write_text(json.dumps({
+    (directory / "amfi-gaps.summary.json").write_text(json.dumps({
         "page_size": page, "candidate": False, "unresolved": gaps_by_provider,
         "native_sha256": digest(native), "reference_sha256": digest(reference),
     }, indent=2) + "\n")
     # Never substitute this diagnostic output for the strict primary file.
     gaps = sum(sum(t.values()) for t in record["missing"].values())
-    # 23F77 first measured 584/561 unresolved uses in the expanded audit.
-    # Require elimination of at least 400 uses and complete primary providers.
-    baseline = {4096: 584, 16384: 561}[page]
-    if (gaps > baseline - 400 or record["stubbed"]
+    # Keep the 23F77 AMFI closure complete even in the extended audit.
+    baseline = {4096: 78, 16384: 68}[page]
+    if (gaps > baseline or gaps_by_provider["references"] or record["stubbed"]
             or set(roots).intersection(record["missing"])):
         raise ValueError("extended collection mapping regression")
     if "--diagnose" in sys.argv:
@@ -87,6 +86,21 @@ def audit(work, page):
     if not record.get("candidate_written") or not check(
             "primary", (directory / "kernel.macho").read_bytes(), record, roots):
         raise ValueError("primary collection is incomplete")
+
+    # Keep the seven-entry control image independent of the optional AMFI run.
+    from fileset_emit import write_candidate
+    from kernel_inputs import imports
+    from qemu_dependencies import PROVIDERS, check_slots
+    with extended_layout():
+        image, trial = emit_images(cache, native, pairing, roots + [AMFI],
+                                   page_size=page, early_security_init=init)
+    if not check("amfi", image, trial, roots + [AMFI]):
+        raise ValueError("incomplete AMFI trial")
+    verify(Image(image), init, int(trial["collection_slide"], 16))
+    check_slots(imports(cache, PROVIDERS)[1], imports(image, PROVIDERS)[1],
+                pairing["functions"], Image(native).symbols(),
+                trial["statistics"]["segment_layout"]["__TEXT_EXEC"], PROVIDERS)
+    write_candidate(image, trial, directory / "amfi.macho", directory / "amfi.json")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Madrid · iOS 26.5 适配路线图
 
-当前目标为 Xiaomi 18 Pro Max（SM8975 Art v2）上的 [iOS 26.5 / 23F77](ios26.md)，iPhone17,1 / D93AP / arm64e。主集合预链接通过，当前优先核对 AMFI 依赖及实际注册。24A446 的结果仅供历史对照。真机取证停留在 v0.3.8。没有真机可启动镜像。
+当前目标为 Xiaomi 18 Pro Max（SM8975 Art v2）上的 [iOS 26.5 / 23F77](ios26.md)，iPhone17,1 / D93AP / arm64e。AMFI 实验集合已进入 BSD 根设备查询，当前优先核对 APFS 依赖及只读根卷。24A446 的结果仅供历史对照。真机取证停留在 v0.3.8。没有真机可启动镜像。
 
 ## 版本与证据
 
@@ -55,6 +55,8 @@ v0.4.0 仅选择 ArmCpu 和 ArmDTPlatform。DarwinBoot 和 XnuPrelink 随上游�
 | v0.5.1 | [XnuPrelink 与 Kernel Collection](collection.md) | 24A446 最小集合双页大小严格预链接通过。扩展集合仍缺 65 / 71 处引用。 |
 | v0.5.2 | 单核模拟启动 | 历史 24A446 两组均进入 CoreTrust 注册函数。扩展集合剩余 55 / 61 处引用，AppleImage4 依赖集剩两处。继续核对 Image4、AMFI 的依赖和注册，再验证时钟、中断、控制台及只读根卷交接。 |
 | 26.5 迁移 | [23F77 / XNU 12377](ios26.md) | 两组主集合各 7 项、零缺失、零桩。QEMU 均经过 Image4 注册，停在 AMFI 检查。扩展集合缺失 135 / 158 处。 |
+| v0.5.3 | [AMFI、时钟与根设备查询](ios26.md) | 两组 13 项实验集合均零缺失、零桩。验证真实注册顺序、虚拟中断、空白 md0 的位置和长度，跟踪至 VFS 打开设备。 |
+| v0.5.4 | 文件系统依赖与只读根卷 | 核对 APFS 及依赖的每个导入，分别验证严格预链接、驱动初始化、有效卷只读挂载和无效输入拒绝。 |
 | v0.6.x | 存储、显示、输入 | 内存根卷优先。离线验证 UFS 描述和 DMA 边界、主屏 GOP 像素格式与行距、主屏触控映射，确认背屏缓冲独立。 |
 | v0.7.x | 用户空间 | 依次验证只读根卷、launchd、图形服务和 SpringBoard。每一步留可复现日志，区分内核启动和桌面可交互。 |
 | v0.8.x 以后 | 外设与稳定性 | 按[上游移植顺序](https://github.com/UniXNU/UniXNU/blob/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/docs/porting/steps.md)分项验证 GPU、网络、USB、音视频、基带、安全服务与功耗。每项独立验收，记录不支持项。 |

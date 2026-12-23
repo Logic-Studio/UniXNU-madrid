@@ -28,7 +28,7 @@ python3 UniXNU-madrid/tools/qemu_entry.py --work "$work" --upstream unixnu-upstr
 
 [首轮构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/50580271815) 两组主集合各缺 123 处引用。根据同一导入槽的函数长度和指令检查 kprintf，核对元类指针的间接目标，并用相邻六个虚方法和七个槽描述核对 IOSubMemoryDescriptor::redirect。主集合严格要求零缺失、零桩。AppleImage4 依赖 IOCryptoAcceleratorFamily，23F77 不包含独立的 Image4 v2 扩展。
 
-扩展诊断使用 `python3 UniXNU-madrid/tools/qemu_dependencies.py --work "$work"`。其统计与 24A446 不可直接通用。23F77 首轮 16 KiB 和 4 KiB 分别缺 561 / 584 处，CI 要求两组分别至少消除 400 处且主组件没有缺失。诊断命令存在任何未解析引用均返回失败。
+扩展诊断使用 `python3 UniXNU-madrid/tools/qemu_dependencies.py --work "$work"`。其统计与 24A446 不可直接通用。23F77 首轮 16 KiB 和 4 KiB 分别缺 561 / 584 处，v0.5.3 将未解析引用上限收紧至 68 / 78 处，并要求 AMFI 依赖零缺失。诊断命令存在任何未解析引用均返回失败。
 
 CI 的 `--check-coretrust` 只检查 CoreTrust 执行顺序，已知 Image4 或 AMFI 初始化中止会报警。默认 QEMU 命令遇到 panic 会失败。模拟环境不验证真实固件交接、SM8975 物理内存或手机启动。
 
@@ -43,4 +43,21 @@ CI 的 `--check-coretrust` 只检查 CoreTrust 执行顺序，已知 Image4 或 
 
 两组均通过 71 项 XnuPrelink 测试、DarwinBoot 解析、EL1 参数和 TTBR0/TTBR1 检查。主集合包含内核、Libm、corecrypto、IOStorageFamily、CoreTrust、IOCryptoAcceleratorFamily、AppleImage4。扩展集合共 20 项，AMFI 注册元数据重定位通过，尚未加入可执行主集合。
 
-QEMU 依次观察到 CoreTrust、Image4 注册入口和信任缓存初始化，随后两组都因 `amfi interface not available` 中止。下一步优先核对 AMFI 依赖并验证注册调用。两组 runtime_qualified 均为 false。
+QEMU 依次观察到 CoreTrust、Image4 注册入口和信任缓存初始化，随后两组都因 `amfi interface not available` 中止。此结果保留为 7 项对照组。两组 runtime_qualified 均为 false。
+
+## v0.5.3 · AMFI、时钟和根设备查询
+
+[双配置构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/50603055995)通过。保留主集合，另以 AMFI 为根增加依赖。13 个 fileset 条目属于 19 个依赖节点，两个页大小均无缺失和桩。组合镜像、映射与原厂数据只保留在构建环境中。
+
+在上面的构建目录下分别运行以下两项。第一项省略 RAMDisk，第二项仅提供空白内存盘。
+
+```sh
+python3 UniXNU-madrid/tools/qemu_entry.py --amfi --seconds 12 --work "$work" --upstream unixnu-upstream --soc UniXNU-sm8975-common
+python3 UniXNU-madrid/tools/qemu_entry.py --amfi --probe-md0 --seconds 12 --work "$work" --upstream unixnu-upstream --soc UniXNU-sm8975-common
+```
+
+- 两组均按顺序执行 CoreTrust、Image4、AMFI 包装函数及接口注册、核心权限注册、信任缓存初始化和静态加载，随后到达 `machine_lockdown` 和 `PE_lockdown_iokit`。注册导入槽需与原生符号对应。
+- 模拟环境使用 QEMU virt 的 GICv3、19.2 MHz 计数器及虚拟机标记，声明虚拟机没有 Apple CTRR。4 KiB 实验使用 XNU 的 `use_contiguous_hint=0`，并在预链接区首个空隙放置常量段，避免收紧权限时拆分活动块。保留 XNU 断言。虚拟地址和中断资源仅用于 QEMU。
+- 观察到 ArmCpu 中断、`rtclock_intr`、`bsd_init`、`IOKitBSDInit` 和 `IOFindBSDRoot`。不传盘时省略描述符，避免物理地址零被当作有效盘。
+- [内存盘验证](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51287455684)使用 4 MiB 空白盘，检查 `mdevadd` 收到的地址、长度和标志，两组都按 4 KiB 单位传参。跟踪 `mdevlookup(0)`、`vfs_mountroot` 和 `mdevopen` 入口。没有文件系统，未验证挂载成功、用户空间或真机。
+- 扩展集合 20 项，在 16 KiB / 4 KiB 下分别缺 68 / 78 处引用。其中 APFS 依赖分别缺 42 / 45 处，涉及 5 / 6 个不同目标，含 AppleARMWatchdogTimer 一处。仅输出汇总。

@@ -303,7 +303,7 @@ procedure = ["python3 tools/test_hardware.py -v"]
 findings = ["23F77 RestoreRamDisk 在 QEMU 双配置中以相同栈指针返回挂载结果 0，进入动态加载器路径并各观察到 48 次 EL0 SVC。检查 vfs_fsadd 返回地址属于 APFS 可执行段，以及 mdevstrategy 入口。4 MiB 空白模拟盘在两种页大小下均以 4 KiB 单位传给 mdevadd，核对设备号、长度和地址，进入 vfs_mountroot 与 mdevopen。没有挂载文件系统。QEMU virt 使用虚拟 GICv3、定时器和实际 CTRR 状态，省略未提供的 RAMDisk。双配置观察到 BSD 根设备查询和时钟中断。追踪 AMFI 包装入口、信任缓存加载与 OSKextRemoveKextBootstrap。增加 23F77 内核日志函数单一存储偏移回归。23F77 只跟踪 AppleImage4，原厂不含独立 Image4 v2 扩展。此前 30 项回归。核对主集合与扩展集合的注册导入槽、原生符号和重定位目标。QEMU 通过 PC 和 X0 确认两组都进入 CoreTrust 注册入口，随后报告 Image4 接口不可用。测试覆盖导入偏移与 AMFI 调用目标检查。QEMU virt 中两组内核进入 trust_cache_runtime_init 后 panic。模拟 ADT 补充 AAPL,phandle。检查 D93AP 摘要、chained fixups 和 XnuPrelink 组件，归档上游 OS 补丁依赖，检查 DarwinBoot 组件和 v4 封装配置，记录上游提交，基线强校验补丁顺序和摘要，新提交报告差异，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
-next_action = ["验证只读根卷和控制台，再补充跨启动周期的独立证据"]
+next_action = ["核对 AppleImage4 等待条件和控制台，再补充跨启动周期的独立证据"]
 
 [[area.evidence]]
 kind = "host"
@@ -332,3 +332,10 @@ reference = "docs/ios26.md"
 revision = "90372655bea0cab00673a9a28fb34633a50bc208"
 command = "GitHub Actions 50595921580"
 result = "UniXNU f6d2ecb。23F77 两组主集合 7 个条目、零缺失零桩。QEMU 均到达 Image4 注册入口，随后 AMFI 接口不可用。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/ios26.md"
+revision = "74afefdeed542959a14f0b10ea83ec467e5f8d53"
+command = "python3 tools/qemu_entry.py --restore-md0 --seconds 20 --work WORK --upstream UPSTREAM --soc SOC"
+result = "复用 23F77 双配置原生构建，XnuPrelink 0ac4483。恢复盘挂载返回 0，EL0 SVC 各 48 次，另观察到 AppleImage4 等待。空白盘返回 19，AppOS 因缺少根快照中止。"

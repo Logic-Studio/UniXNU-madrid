@@ -61,3 +61,28 @@ python3 UniXNU-madrid/tools/qemu_entry.py --amfi --probe-md0 --seconds 12 --work
 - 观察到 ArmCpu 中断、`rtclock_intr`、`bsd_init`、`IOKitBSDInit` 和 `IOFindBSDRoot`。不传盘时省略描述符，避免物理地址零被当作有效盘。
 - [内存盘验证](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51287455684)使用 4 MiB 空白盘，检查 `mdevadd` 收到的地址、长度和标志，两组都按 4 KiB 单位传参。跟踪 `mdevlookup(0)`、`vfs_mountroot` 和 `mdevopen` 入口。没有文件系统，未验证挂载成功、用户空间或真机。
 - 扩展集合 20 项，在 16 KiB / 4 KiB 下分别缺 68 / 78 处引用。其中 APFS 依赖分别缺 42 / 45 处，涉及 5 / 6 个不同目标，含 AppleARMWatchdogTimer 一处。仅输出汇总。
+
+## v0.5.4 · APFS 与恢复环境用户态
+
+[PR #13](https://github.com/Logic-Studio/UniXNU-madrid/pull/13) 在 13 项 AMFI 集合之外生成独立的 `apfs.macho`。它含 17 个条目、23 个依赖节点，包括 APFS 及 AppleFSCompression。两组均零缺失、零桩。另行统计的 20 项扩展诊断仍缺 26 / 33 处，两个集合的组件选择不同。
+
+本地实验复用 [23F77 原生内核](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/50595921580) 与[源码 RELEASE 参考](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/50599786685)，采用 UniXNU `6a8a3639b16b2bae452034e3701b03d8d9a4b111` 的模拟脚本与 XnuPrelink `0ac4483f0ae82dda136c6fb831e43ddeb7924c30`。该上游新增 native-rodata-segment 补丁，板级检查各解析 93 项。[全量重建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51294129611)单独验收，不假定与复用内核的结果相同。
+
+| 本地 QEMU virt 输入 | 16 KiB | 4 KiB |
+| --- | --- | --- |
+| 4 MiB 空白盘 | VFS 返回 19 | VFS 返回 19 |
+| 原厂 Cryptex1,AppOS | 缺少根快照，panic | 缺少根快照，panic |
+| 原厂 RestoreRamDisk | VFS 返回 0，48 次 EL0 SVC | VFS 返回 0，48 次 EL0 SVC |
+
+在完成本页内核和集合构建后，按两种 defconfig 分别运行。恢复盘测试从同一 IPSW 按需读取，先校验 BuildManifest 和固定 SHA-384，再检查容器几何。也可使用 `--disk-component` 指向本地 IPSW 原始成员。AppOS 负例预期返回非零。临时虚拟机没有网络、手机连接或外部块设备，介质只复制到模拟内存。
+
+```sh
+python3 UniXNU-madrid/tools/qemu_entry.py --apfs --probe-md0 --seconds 12 --work "$work" --upstream unixnu-upstream --soc UniXNU-sm8975-common
+python3 UniXNU-madrid/tools/qemu_entry.py --restore-md0 --seconds 20 --work "$work" --upstream unixnu-upstream --soc UniXNU-sm8975-common
+```
+
+- 核对 `vfs_fsadd` 的调用来自 APFS 可执行段，且有 `mdevstrategy` 请求。XNU 源码 `bsd/vfs/vfs_subr.c` 初始化根挂载标志为 `MNT_RDONLY | MNT_ROOTFS`。在 `bsd_init` 的直接调用点核对返回地址、同一栈指针和返回值。没有独立读取挂载后的标志。
+- 原先按函数顺序匹配的两个 gate 内部函数将锁当作 gate 使用。根据 23F77 和 23F84 中经第二个参数读取 gate 标签的指令，改为 `lck_rw_gate_close` 和 `lck_rw_gate_destroy`，并验证输出集合中两个导入槽。保留锁断言。
+- 加入压缩文件支持前，读取压缩启动文件时 PID 1 执行失败。加入后观察到 `load_init_program`、解压读取、Mach-O 与动态加载器路径，以及 EL1 返回 EL0 后的 SVC。CI 要求出现用户态调用，不固定次数。
+- 独立定位时，在模拟器观察 EL0 的 sysctl 查询名，以及 `lck_mtx_gate_wait` 的调用方。两组最后查询 `security.mac.img4.ignition_blob`，第 48 次 SVC 后的等待调用来自 AppleImage4 可执行段。16 KiB 还读到 libignition 的启动信息。观察期内未确认该请求返回。未修改 Image4 或伪造认证输入。
+- 仅验证恢复环境。未确认系统卷、launchd 主入口、持续服务或 SpringBoard。未通过真机 UEFI、固件交接或物理存储验证，`runtime_qualified` 保持 false。

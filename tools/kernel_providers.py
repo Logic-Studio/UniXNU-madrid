@@ -4,6 +4,7 @@ import hashlib
 from kernel_registration import AMFI
 
 APFS = "com.apple.filesystems.apfs"
+COMPRESSION = "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib"
 WATCHDOG = "com.apple.driver.AppleARMWatchdogTimer"
 ARM = "com.apple.driver.AppleARMPlatform"
 PMGR = "com.apple.driver.ApplePMGR"
@@ -137,6 +138,19 @@ def compare(symbol, phone, reference, original, other, size, ref_size):
         and not (i ^ j) & ~0x3ffc00 for i, j in changes)
 
 
+GATE_ABI = (
+    ("_lck_rw_gate_close", "_gate_close", 284, 6),
+    ("_lck_rw_gate_destroy", "_gate_destroy_internal", 312, 4),
+)
+
+
+def verify_gate_abi(words, index):
+    # LDR W8,[X1,#16] reads the gate type from argument 2. The internal
+    # single-argument helper would instead treat the lock in X0 as a gate.
+    if words[index:index+3] != [0xb9401028, 0x52a000c9, 0x6a28013f]:
+        raise ValueError("unexpected APFS rw-gate calling convention")
+
+
 def extend(phone, reference, native, pairing, result):
     from kc_image import Image, scan
     from kernel_inputs import imports
@@ -201,6 +215,27 @@ def extend(phone, reference, native, pairing, result):
         sites = locate(slots, names, owner, left, right, len(group))
         for site, (symbol, size) in zip(sites, group):
             add(site, symbol, size, f"23F77 and 23F84 {owner} import group between {left} and {right}")
+
+    # Optimized RELEASE wrappers inline the helper. Function order alone
+    # therefore selected two DEVELOPMENT helpers with incompatible arguments.
+    gates = locate(slots, names, APFS, "_lck_rw_free", "_lck_rw_gate_init", 2)
+    for site, (wrapper, helper, length, index) in zip(gates, GATE_ABI):
+        address = slots[site]
+        if names.get(address) not in (None, helper, wrapper):
+            raise ValueError("conflicting APFS gate identity")
+        words = scan(kernel.read(address, length), address)[2]
+        verify_gate_abi(words, index)
+        # A reference fixture can already contain the inlined helper's
+        # name. Resolve this exact slot before passing records to XnuPrelink,
+        # where the first reviewed binding takes precedence.
+        prior = [row for row in result["functions"] if int(row["original"], 16) == address]
+        if prior:
+            if len(prior) != 1 or prior[0]["native_symbol"] not in (helper, wrapper):
+                raise ValueError("conflicting reviewed gate import")
+            result["functions"].remove(prior[0])
+        if names.get(address) == helper:
+            del names[address]
+        add(site, wrapper, length, "APFS rw-gate import order, gate tag load via x1 and matching 23F84 code")
 
     original_fixups = Image(phone).fixups()
     for name, size in VIRTUAL.items():

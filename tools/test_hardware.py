@@ -125,6 +125,32 @@ class GuestTests(unittest.TestCase):
         self.assertFalse(reached_apfs(seen[:-1], True))
         self.assertFalse(reached_apfs(seen + ["_panic"], True))
 
+    def test_gate_abi_requires_second_argument(self):
+        from kernel_providers import verify_gate_abi
+        verify_gate_abi([0xb9401028, 0x52a000c9, 0x6a28013f], 0)
+        with self.assertRaises(ValueError):
+            verify_gate_abi([0xb9401008, 0x52a000c9, 0x6a28013f], 0)
+
+    def test_mount_return_requires_caller_and_stack(self):
+        from qemu_mount import mount_result
+        points = {1: "_vfs_mountroot", 2: "vfs_mountroot return", 3: "_panic"}
+        entry = [" PC=1 X00=00", "X30=2  SP=40"]
+        self.assertIsNone(mount_result(entry + [" PC=3 X00=ff"], points))
+        for status in (0, 19):
+            lines = entry + [f" PC=2 X00={status:x}", "X30=1  SP=40"]
+            self.assertEqual(mount_result(lines, points), status)
+            for index, bad in [(1, "X30=4 SP=40"), (3, "X30=1 SP=50")]:
+                with self.assertRaises(ValueError):
+                    mount_result(lines[:index] + [bad] + lines[index+1:], points)
+
+    def test_el0_supervisor_calls(self):
+        from qemu_mount import user_calls
+        svc = "Taking exception 2 [SVC] on CPU 0"
+        ret = "Exception return from AArch64 EL1 to AArch64 EL0 PC 0x4"
+        origin = "...from EL0 to EL1"
+        self.assertEqual(user_calls([svc, origin, ret, svc, "...from EL1 to EL1"]), 0)
+        self.assertEqual(user_calls([ret, svc, origin, ret, svc, origin]), 2)
+
     def test_free_import_wrapper(self):
         from kernel_providers import same_free_body
         for args in ([0xaa1603e1], [0xaa0103e0, 0xaa1603e1]):

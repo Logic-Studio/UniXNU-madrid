@@ -101,10 +101,10 @@ def audit(work, page):
     from fileset_emit import write_candidate
     from kernel_inputs import imports
     from qemu_dependencies import PROVIDERS, check_slots
-    from kernel_providers import APFS
+    from kernel_providers import APFS, COMPRESSION, GATE_ABI
     before = imports(cache, PROVIDERS)[1]
     symbols = Image(native).symbols()
-    for label, selected in (("amfi", roots + [AMFI]), ("apfs", roots + [AMFI, APFS])):
+    for label, selected in (("amfi", roots + [AMFI]), ("apfs", roots + [AMFI, APFS, COMPRESSION])):
         with extended_layout():
             image, trial = emit_images(cache, native, pairing, selected,
                                        page_size=page, early_security_init=init)
@@ -113,6 +113,14 @@ def audit(work, page):
         verify(Image(image), init, int(trial["collection_slide"], 16))
         check_slots(before, imports(image, PROVIDERS)[1], pairing["functions"], symbols,
                     trial["statistics"]["segment_layout"]["__TEXT_EXEC"], PROVIDERS)
+        if label == "apfs":
+            if not {APFS, COMPRESSION} <= Image(image).entries.keys():
+                raise ValueError("missing APFS or compression driver")
+            for wrapper, _, _, _ in GATE_ABI:
+                driver = {APFS: wrapper}
+                check_slots(imports(cache, driver)[1], imports(image, driver)[1],
+                            pairing["functions"], symbols,
+                            trial["statistics"]["segment_layout"]["__TEXT_EXEC"], driver)
         write_candidate(image, trial, directory / f"{label}.macho", directory / f"{label}.json")
 
 

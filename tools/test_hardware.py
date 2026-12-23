@@ -135,6 +135,34 @@ class GuestTests(unittest.TestCase):
         events[2], events[3] = events[3], events[2]
         self.assertFalse(reached_amfi(events))
 
+    def test_memory_disk_bounds(self):
+        from qemu_entry import MD_BYTES, memory_disk
+        tag = struct.pack("<32sI16x", b"RAMDisk", 16)
+        adt = bytearray(tag)
+        top = 0x8000
+        end = top + MD_BYTES
+        self.assertEqual(memory_disk(adt, top, end), end)
+        self.assertEqual(struct.unpack_from("<QQ", adt, 36), (top, MD_BYTES))
+        for data, start, limit in [(adt, top, end), (tag, top, end-1), (tag, top-1, end),
+                                   (tag, 0, end), (tag*2, top, end), (b"", top, end)]:
+            with self.assertRaises(ValueError):
+                memory_disk(bytearray(data), start, limit)
+
+    def test_memory_disk_trace(self):
+        from qemu_entry import trace, reached_md0
+        order = ["_IOFindBSDRoot", "_mdevadd", "_mdevlookup", "_vfs_mountroot", "_mdevopen"]
+        points = dict(enumerate(order))
+        log = ["PC=0 X00=0", "PC=1 X00=ffffffff X01=80", "X02=400 X03=0",
+               "PC=2 X00=0", "PC=3 X00=0", "PC=4 X00=2000000"]
+        seen, _ = trace(log, points, None, 0x80000)
+        self.assertTrue(reached_md0(seen))
+        self.assertFalse(reached_md0(seen[:-1]))
+        self.assertFalse(reached_md0(seen + ["_panic"]))
+        for index, bad in [(1, "PC=1 X00=ffffffff X01=81"), (2, "X02=100 X03=0"),
+                           (3, "PC=2 X00=1")]:
+            with self.assertRaises(ValueError):
+                trace(log[:index] + [bad] + log[index+1:], points, None, 0x80000)
+
     def test_require_bsd_and_irq_paths(self):
         from qemu_entry import reached_root_search
         events = ["_machine_lockdown", "_PE_lockdown_iokit", "__ZN6ArmCpu6mapGicEv",

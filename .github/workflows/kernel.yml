@@ -82,3 +82,8 @@ jobs:
           python3 madrid/tools/qemu_entry.py --amfi --seconds 12 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc
+      - name: Verify a blank virtual md0 through VFS device open
+        run: |
+          python3 madrid/tools/qemu_entry.py --amfi --probe-md0 --seconds 12 \
+            --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
+            --upstream upstream --soc soc

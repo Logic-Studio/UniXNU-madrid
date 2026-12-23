@@ -73,6 +73,15 @@ def audit(work, page):
         "page_size": page, "candidate": False, "unresolved": gaps_by_provider,
         "native_sha256": digest(native), "reference_sha256": digest(reference),
     }, indent=2) + "\n")
+    fs = dependency_closure(source, ["com.apple.filesystems.apfs"])
+    if not fs <= set(record["closure"]):
+        raise ValueError("APFS missing from extended audit")
+    gaps_fs = counts(record["missing"], fs)
+    print("APFS dependency gaps", gaps_fs, flush=True)
+    (directory / "apfs-gaps.summary.json").write_text(json.dumps({
+        "page_size": page, "candidate": False, "unresolved": gaps_fs,
+        "native_sha256": digest(native), "reference_sha256": digest(reference),
+    }, indent=2) + "\n")
     # Never substitute this diagnostic output for the strict primary file.
     gaps = sum(sum(t.values()) for t in record["missing"].values())
     # Keep the 23F77 AMFI closure complete even in the extended audit.

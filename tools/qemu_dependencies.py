@@ -82,7 +82,7 @@ def audit(work):
         verified[label] = check_slots(before, after, pairing["functions"], symbols, layout, providers)
     full = dependency_closure(image, roots)
     results = {"extended": counts(record["missing"], full)}
-    for root in ("com.apple.security.AppleImage4",
+    for root in ("com.apple.filesystems.apfs", "com.apple.security.AppleImage4",
                  "com.apple.driver.AppleMobileFileIntegrity"):
         closure = dependency_closure(image, [root])
         if root not in closure or not closure <= full:

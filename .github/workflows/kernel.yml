@@ -1,7 +1,7 @@
 name: Madrid XNU and Kernel Collection
 on:
   push:
-    paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*', 'tools/qemu_entry.py', 'tools/qemu_mount.py']
+    paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*', 'tools/qemu_entry.py', 'tools/qemu_mount.py', 'tools/qemu_ignition.py']
   workflow_dispatch:
 permissions:
   contents: read

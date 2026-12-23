@@ -70,7 +70,7 @@ def mount_result(lines, points):
     return None
 
 
-def user_calls(lines):
+def counted_lines(lines):
     """Count only supervisor calls originating at EL0 after an EL1 return."""
     entered = False
     pending = False
@@ -81,4 +81,11 @@ def user_calls(lines):
         if entered and pending and line.strip() == "...from EL0 to EL1":
             count += 1
         pending = "Taking exception 2 [SVC] on CPU 0" in line
+        yield line, count
+
+
+def user_calls(lines):
+    count = 0
+    for _, count in counted_lines(lines):
+        pass
     return count

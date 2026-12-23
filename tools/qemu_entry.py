@@ -387,13 +387,18 @@ def probe(args, p):
             "<4I2Q", 0x58000080, 0x580000A1, 0xD61F0020, 0xD503201F, x0, pa + pc - base
         )
     )
-    points = watchpoints(
-        Image(native).symbols(), record["statistics"]["segment_layout"]["__TEXT_EXEC"]
-    )
+    symbols = Image(native).symbols()
+    layout = record["statistics"]["segment_layout"]["__TEXT_EXEC"]
+    points = watchpoints(symbols, layout)
     if args.amfi:
         points[(init[AMFI] + int(record["collection_slide"], 16)) % (1 << 64)] = "AMFI wrapper"
     if args.apfs and args.probe_md0:
         points[return_site(image, points)] = "vfs_mountroot return"
+    addresses = set(points)
+    if disk_name == "RestoreRamDisk":
+        from qemu_ignition import locate, observe
+        sites = locate(image, symbols, layout)
+        addresses.update(sites.addresses())
     cmd = [
         args.qemu,
         "-machine",
@@ -425,7 +430,7 @@ def probe(args, p):
         "-d",
         "cpu,int" if disk_name == "RestoreRamDisk" else "cpu",
         "-dfilter",
-        ",".join(f"{pc:#x}+4" for pc in sorted(points)),
+        ",".join(f"{pc:#x}+4" for pc in sorted(addresses)),
         "-D",
         "trace.txt",
     ]
@@ -442,6 +447,10 @@ def probe(args, p):
             result = mount_result(log, points)
         log.seek(0)
         calls = user_calls(log) if disk_name == "RestoreRamDisk" else None
+        ignition = None
+        if disk_name == "RestoreRamDisk":
+            log.seek(0)
+            ignition = observe(log, sites)
     print(
         json.dumps(
             {
@@ -449,6 +458,7 @@ def probe(args, p):
                 "collection": stem.name,
                 "md0": disk_name,
                 "el0_svc_count": calls,
+                "image4": ignition,
                 "vfs_mountroot_result": result,
                 "executed_blocks": seen,
                 "panic_reason": reason,

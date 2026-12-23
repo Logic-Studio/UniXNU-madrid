@@ -57,7 +57,7 @@ v0.4.0 仅选择 ArmCpu 和 ArmDTPlatform。DarwinBoot 和 XnuPrelink 随上游�
 | 26.5 迁移 | [23F77 / XNU 12377](ios26.md) | 两组主集合各 7 项、零缺失、零桩。QEMU 均经过 Image4 注册，停在 AMFI 检查。扩展集合缺失 135 / 158 处。 |
 | v0.5.3 | [AMFI、时钟与根设备查询](ios26.md) | 两组 13 项实验集合均零缺失、零桩。验证真实注册顺序、虚拟中断、空白 md0 的位置和长度，跟踪至 VFS 打开设备。 |
 | v0.5.4 | [APFS 与恢复环境用户态](ios26.md) | 17 项严格预链接通过。两组均以只读根卷标志请求挂载恢复盘，返回 0，观察到 EL0 调用。空白盘返回 19，缺少根快照的 AppOS 被拒绝。 |
-| v0.5.5 | Image4 初始化与系统卷 | 查明原始启动输入、服务就绪条件及 SystemOS 卷依赖。要求观察真实 Image4 请求返回，再单独确认 launchd 主入口与服务存活。保留认证和失败路径。 |
+| v0.5.5 | [Image4 初始化与系统卷](ios26.md) | 进行中。两组均观察到 IOAESAccelerator 服务等待及 ignition_blob 的 gate 等待。下一步核实 23F77 服务提供者和系统卷输入。要求观察真实 Image4 请求返回，再单独确认 launchd 主入口与服务存活。保留认证和失败路径。 |
 | v0.6.x | 存储、显示、输入 | 内存根卷优先。离线验证 UFS 描述和 DMA 边界、主屏 GOP 像素格式与行距、主屏触控映射，确认背屏缓冲独立。 |
 | v0.7.x | 用户空间 | 依次验证只读根卷、launchd、图形服务和 SpringBoard。每一步留可复现日志，区分内核启动和桌面可交互。 |
 | v0.8.x 以后 | 外设与稳定性 | 按[上游移植顺序](https://github.com/UniXNU/UniXNU/blob/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/docs/porting/steps.md)分项验证 GPU、网络、USB、音视频、基带、安全服务与功耗。每项独立验收，记录不支持项。 |

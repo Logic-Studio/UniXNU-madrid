@@ -111,6 +111,30 @@ class GuestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check({site: 64}, ["_other"])
 
+    def test_apfs_registration_caller_and_disk_io(self):
+        from qemu_entry import reached_apfs, trace
+        points = {1: "_vfs_fsadd", 2: "_vfs_mountroot", 3: "_mdevopen", 4: "_mdevstrategy"}
+        disk = ["PC=2 X00=0", "PC=3 X00=0", "PC=4 X00=0"]
+        def observe(lines):
+            return trace(lines, points, None, apfs_text=range(32, 64))[0]
+        other = ["PC=1 X00=0", "X30=40"]
+        self.assertFalse(reached_apfs(observe(other + disk), True))
+        self.assertFalse(reached_apfs(observe(["PC=1 X00=0", *disk, "X30=20"]), True))
+        seen = observe(other + ["PC=1 X00=0", "X30=20"] + disk)
+        self.assertTrue(reached_apfs(seen, True))
+        self.assertFalse(reached_apfs(seen[:-1], True))
+        self.assertFalse(reached_apfs(seen + ["_panic"], True))
+
+    def test_free_import_wrapper(self):
+        from kernel_providers import same_free_body
+        for args in ([0xaa1603e1], [0xaa0103e0, 0xaa1603e1]):
+            phone = [1, *args, 0x94000000, 2]
+            reference = [1, 0xd503419f, *args, 0x94000000, 0xd503409f, 2]
+            self.assertTrue(same_free_body(phone, reference))
+            self.assertFalse(same_free_body(phone, reference[:-2] + [2]))
+            self.assertFalse(same_free_body(phone, [0] + reference[1:]))
+            self.assertFalse(same_free_body(phone, reference[:2] + [3] + reference[3:]))
+
     def test_unique_provider_interval(self):
         from kernel_providers import locate
         slots = {("driver", 64, i * 8): address for i, address in enumerate([10, 20, 30])}

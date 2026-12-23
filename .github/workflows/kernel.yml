@@ -87,3 +87,8 @@ jobs:
           python3 madrid/tools/qemu_entry.py --amfi --probe-md0 --seconds 12 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc
+      - name: Observe APFS registration and block I/O against blank md0
+        run: |
+          python3 madrid/tools/qemu_entry.py --apfs --probe-md0 --seconds 12 \
+            --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
+            --upstream upstream --soc soc

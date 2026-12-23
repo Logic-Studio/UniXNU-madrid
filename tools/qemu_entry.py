@@ -97,6 +97,8 @@ REGISTRATIONS = (
     "_mdevopen",
     "_mountroot",
     "_vfs_mountroot",
+    "_vfs_fsadd",
+    "_mdevstrategy",
     "_IOKitBSDInit",
 )
 
@@ -157,14 +159,29 @@ def reached_md0(seen):
     return "_panic" not in seen and [s for s in seen if s in expected] == expected
 
 
-def trace(log, points, image, disk_va=None):
+def reached_apfs(seen, md0):
+    expected = ["APFS vfs_fsadd caller"]
+    if md0:
+        expected += ["_vfs_mountroot", "_mdevopen", "_mdevstrategy"]
+    return "_panic" not in seen and [s for s in seen if s in expected] == expected
+
+
+def trace(log, points, image, disk_va=None, apfs_text=None):
     log = iter(log)
     seen = []
+    pending = False
     for line in log:
+        if pending:
+            lr = re.search(r"\bX30=([0-9a-fA-F]+)\b", line)
+            if lr:
+                pending = False
+                if int(lr[1], 16) in apfs_text and "APFS vfs_fsadd caller" not in seen:
+                    seen.append("APFS vfs_fsadd caller")
         match = re.match(r"^\s*PC=([0-9a-fA-F]+)\s+X00=([0-9a-fA-F]+)\b", line)
         if not match:
             continue
         name = points.get(int(match[1], 16))
+        pending = name == "_vfs_fsadd" and apfs_text is not None
         if name and name not in seen:
             if disk_va is not None:
                 check_disk_call(name, line, log, disk_va)
@@ -232,7 +249,7 @@ def probe(args, p):
     # XNU DEVELOPMENT requires a declared CTRR state. virt has no Apple CTRR.
     config["adt"]["chosen"]["u32"]["kernel-ctrr-to-be-enabled"] = 0
     spec = config["kernel"]["prelink"]
-    stem = work / "kernel" / ("amfi" if args.amfi else "kernel")
+    stem = work / "kernel" / ("apfs" if args.apfs else "amfi" if args.amfi else "kernel")
     b = stem.with_suffix(".macho").read_bytes()
     native = (tree / spec["kernel"]).read_bytes()
     record = json.loads(stem.with_suffix(".json").read_bytes())
@@ -248,8 +265,16 @@ def probe(args, p):
         raise ValueError("expected matching, complete D93AP prelink inputs")
     tc, cry = trust_caches(config, work.parents[2], args.ipsw)
     image = Image(b)
+    apfs_text = None
     if args.amfi:
         from kernel_registration import AMFI, verify
+        from kernel_providers import APFS
+        if (APFS in image.entries) != args.apfs:
+            raise ValueError("unexpected filesystem component selection")
+        if args.apfs:
+            driver = Image(b, image.entries[APFS][1])
+            code, = [s for s in driver.segments if s["name"] == "__TEXT_EXEC"]
+            apfs_text = range(code["va"], code["va"] + code["filesize"])
         if AMFI not in image.entries:
             raise ValueError("missing AMFI component")
         init = {AMFI: int(record["early_security_init"][AMFI], 16)}
@@ -382,11 +407,12 @@ def probe(args, p):
         pass
 
     with (p / "trace.txt").open(errors="replace") as log:
-        seen, reason = trace(log, points, image, disk_va)
+        seen, reason = trace(log, points, image, disk_va, apfs_text)
     print(
         json.dumps(
             {
                 "page_size": record["page_size"],
+                "collection": stem.name,
                 "blank_md0": args.probe_md0,
                 "executed_blocks": seen,
                 "panic_reason": reason,
@@ -411,6 +437,8 @@ def probe(args, p):
         raise SystemExit("incomplete GIC, timer or BSD root discovery trace")
     if args.probe_md0 and not reached_md0(seen):
         raise SystemExit("missing blank md0 registration, root selection or device open")
+    if args.apfs and not reached_apfs(seen, args.probe_md0):
+        raise SystemExit("missing APFS registration call or memory disk I/O")
 
 
 if __name__ == "__main__":
@@ -421,11 +449,15 @@ if __name__ == "__main__":
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--seconds", type=int, choices=range(1, 31), default=6)
     parser.add_argument("--amfi", action="store_true", help="run the separate strict AMFI collection")
+    parser.add_argument("--apfs", action="store_true",
+                        help="include APFS in the AMFI experiment")
     parser.add_argument("--probe-md0", action="store_true",
                         help="test a blank memory disk in virt, without a filesystem")
     parser.add_argument("--check-coretrust", action="store_true",
                         help="test only the CoreTrust milestone, reporting Image4 or AMFI initialization stops")
     options = parser.parse_args()
+    if options.apfs:
+        options.amfi = True
     if options.probe_md0 and not options.amfi:
         parser.error("--probe-md0 requires --amfi")
     if options.amfi and options.check_coretrust:

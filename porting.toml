@@ -339,3 +339,10 @@ reference = "docs/ios26.md"
 revision = "74afefdeed542959a14f0b10ea83ec467e5f8d53"
 command = "python3 tools/qemu_entry.py --restore-md0 --seconds 20 --work WORK --upstream UPSTREAM --soc SOC"
 result = "复用 23F77 双配置原生构建，XnuPrelink 0ac4483。恢复盘挂载返回 0，EL0 SVC 各 48 次，另观察到 AppleImage4 等待。空白盘返回 19，AppOS 因缺少根快照中止。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/ios26.md"
+revision = "1824230a2e9632929f519e0860c31c6f5b914520"
+command = "python3 tools/qemu_entry.py --disk-component RESTORE --seconds 20 --work WORK --upstream UPSTREAM --soc SOC"
+result = "23F77 双配置各观察到 48 次 EL0 SVC。IOAESAccelerator 服务等待和 ignition_blob 的 gate 等待均未观察到返回。另独立跟踪 OSMetaClass 构造，两组 IOCryptoAccelerator 为 136 字节，IOAESAccelerator 为 288 字节，确认父类关系。未验证服务发布。"

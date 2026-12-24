@@ -1,0 +1,70 @@
+name: UniXNU QEMU reference
+on:
+  push:
+    paths: ['.github/workflows/qemu.yml', 'tools/reference-qemu.sh']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      JOBS: '8'
+      CLANG_BIN: /usr/lib/llvm-18/bin/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: madrid
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: main
+          persist-credentials: false
+          path: upstream
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/mu_basecore
+          ref: 6500085b307d2ff2b3631d58a53a48e6719a3a32
+          persist-credentials: false
+          path: mu
+      - name: Prepare the common package toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 uuid-dev nasm acpica-tools qemu-system-arm qemu-system-gui qemu-efi-aarch64 device-tree-compiler mtools dosfstools python3-regex python3-antlr4
+          git -C mu submodule update --init --depth 1 MdePkg/Library/BaseFdtLib/libfdt MdePkg/Library/MipiSysTLib/mipisyst BaseTools/Source/C/BrotliCompress/brotli
+          echo "UNIXNU_EDK2=$PWD/mu" >> "$GITHUB_ENV"
+      - name: Common UEFI and ArmVirt ADT
+        working-directory: upstream
+        run: |
+          mkdir -p build
+          {
+            git rev-parse HEAD
+            git -C "$UNIXNU_EDK2" rev-parse HEAD
+            git -C "$UNIXNU_EDK2" submodule status
+            qemu-system-aarch64 --version
+            dtc --version
+            dpkg-query -W qemu-efi-aarch64 mtools
+          } | tee build/versions.txt
+          python3 scripts/qemu-entry/make-dt.py --armvirt --armcpu --smp 2 \
+            --owned-memory-size 0x20000000 --output build/qemu-test.adt
+          bash package/Scripts/smoke.sh | tee build/smoke.txt
+          cd package/Build/Smoke
+          test -s menu.png
+          test -s portrait.png
+          grep -F 'UNIXNU-HELLO: RESULT PASS 1 passed 0 failed' slice.clean.log
+          if grep -F 'skipped:' ../../../build/smoke.txt; then exit 1; fi
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unixnu-qemu
+          path: |
+            upstream/build/*.txt
+            upstream/build/qemu-test.adt
+            upstream/package/Build/Out/AARCH64-DEBUG/*.efi
+            upstream/package/Build/Smoke/*.log
+            upstream/package/Build/Smoke/*.png
+            upstream/package/Build/Smoke/esp/
+          retention-days: 14

@@ -171,3 +171,17 @@ APFS 报告找不到命名根快照（81）后挂载了卷。另有信任缓存�
 本地 QEMU 11.2，UniXNU 6a8a363，XnuPrelink 0ac4483。主卷采样 25 秒，恢复盘采样 14 秒。两组页面配置的三个类大小分别为 136、136、288 字节，父类链与预链接一致。四次测试均观察到 IOService 计数 26，IOCryptoAccelerator 和 IOAESAccelerator 均为 0。IOAESAccelerator 的类已加载，采样时未见活动实例。不能由单个时刻推断整个启动期间均无实例。
 
 上游 scripts/audit-aes-interface.py 固定检查另一份内核的来源摘要，并依赖 KDK 参考符号及 4 KiB 运行时记录。本地没有该符号文件。当前检查仅描述 D93AP 观测结果，未替代上游驱动绑定审核。
+
+#### 服务提供者构建审查
+
+UniXNU 6a8a363 的组件清单指定 SoftwareAES f0a7489 和 build-arm-driver.py。支持目标未列 23F77。检查官方设备记录后，对下列仓库的 board.toml 和 package/SoftwareAesProbe.cpp 做静态审查，未运行第三方代码。
+
+| 仓库及审查版本 | 目标 | 适用性 |
+| --- | --- | --- |
+| [KMUIPRO/UniXNU-iceland](https://github.com/KMUIPRO/UniXNU-iceland/tree/541e892903f6f54b3ddadb331697264b7bbb3964) | macOS 26C5035r | 使用专用绑定和独立服务探针，不能复用其系统布局 |
+| [jcs66/UniXNU-liuqin-ipados27](https://github.com/jcs66/UniXNU-liuqin-ipados27/tree/fe6b6f3808751a1d5d5b11ebfb5d01cca143e231) | iPadOS 24A446 | 仓库包含自有驱动副本，未采用 |
+| [Mrioosts/UniXNU-fuxi](https://github.com/Mrioosts/UniXNU-fuxi/tree/f959840017b5c4c93ae399975bcb80faebe5a75c) | V57AP 24A446 | 板级探针依赖 NativeAES 类和特定编译器初始化符号 |
+
+三份探针都会显式分配 NativeAES，检查 attach 和 start。只有父类元数据时这条路径不成立。其人工初始化顺序与目标布局未经 D93AP 验证，不引入第三方探针或地址数据。
+
+在 macOS 完成原生构建后运行 `bash madrid/tools/kernel_provider.sh upstream "$CONFIG"`。脚本将同一上游提交对应的组件和构建工具导出到独立目录，使用本次 IOKit 编译记录。检查 arm64e 目标、入口、方法表和父类引用。失败时仍运行原有预链接和恢复盘对照，最终工作流保留失败结果。产物不进入发布集合。该步骤不能证明服务已注册。

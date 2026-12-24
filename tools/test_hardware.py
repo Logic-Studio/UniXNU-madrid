@@ -306,6 +306,54 @@ class PlatformInitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(samples)
 
+    def test_block_inheritance(self):
+        from storage_contract import inheritance, OVERRIDES, PURE
+        parent = [(i, 1, 0, i, 1) for i in range(168)]
+        symbols = {i: [f"method_{i}"] for i in range(168)}
+        symbols[200] = ["___cxa_pure_virtual"]
+        local = [*OVERRIDES, 171, 182, 183, 185, 186, 187, 188, 189]
+        starts = {300 + i for i in local}
+        rows = [(200 if i in PURE else 300 + i if i in local else i, 1, 0, i, 1) for i in range(190)]
+        methods, found = inheritance(rows, parent, symbols, starts)
+        self.assertEqual(found, local)
+        self.assertEqual(methods.count(None), 14)
+        self.assertEqual(methods.count("___cxa_pure_virtual"), 14)
+        for index, target in ((0, 0), (10, 11), (168, 11), (171, 299)):
+            wrong = rows.copy()
+            wrong[index] = (target, *wrong[index][1:])
+            with self.assertRaises(ValueError):
+                inheritance(wrong, parent, symbols, starts)
+        wrong = rows.copy()
+        wrong[20] = (20, 1, 0, 21, 1)
+        with self.assertRaises(ValueError):
+            inheritance(wrong, parent, symbols, starts)
+
+    def test_child_destructor_calls(self):
+        from storage_contract import child_destructor
+        complete = [(10, 21, False)]
+        deleting = [(30, 21, True), (40, 50, False)]
+        self.assertEqual(child_destructor(complete, deleting), 21)
+        for wrong in (deleting[:1], [(30, 22, True), deleting[1]], [(30, 21, False), deleting[1]],
+                      [deleting[0], (40, 21, False)]):
+            with self.assertRaises(ValueError):
+                child_destructor(complete, wrong)
+
+    def test_recorded_block_contract(self):
+        from storage_contract import OVERRIDES, PURE
+        from storage_metadata import KERNEL
+        data = evidence("kernel-runtime")
+        record = data["storage_contract"]
+        profile = tomllib.loads((ROOT / "os-profiles/ios-27.0.1-24A446/profile.toml").read_text("utf8"))
+        self.assertEqual(record["stock"], profile["kernel"]["prelink"]["kernelcache_sha256"])
+        inputs = [*data["controls"], *data["candidates"], data["rebuild_4k"]["candidate"]]
+        self.assertEqual(record["inputs"], {row["sha256"][KERNEL]: row["page"] for row in inputs})
+        self.assertEqual(record["block_table"], data["storage_metadata"]["vtable"])
+        self.assertEqual(record["overrides"], list(OVERRIDES))
+        self.assertEqual(record["pure_slots"], PURE)
+        self.assertEqual(record["inherited"] + len(record["local_slots"]) + len(PURE), 190)
+        self.assertEqual(len({record[key] for key in ("base_ctor", "base_dtor", "child_ctor",
+                                                     "child_complete", "child_deleting")}), 5)
+
     def test_virtio_windows(self):
         from block_activity import virtio_windows
         root = "/device-tree"

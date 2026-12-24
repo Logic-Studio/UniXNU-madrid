@@ -119,6 +119,18 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 
 三个停点均只有 `/device-tree/arm-io/virtio-mmio-31` 报告块设备。QEMU 物理地址为 `0x0a003e00`，标识为 `0x74726976`，版本和设备类型均为 2。容量为 32768 个 512 字节扇区，与附加的 16 MiB 空盘一致。三个停点的设备状态寄存器均为 0，未看到 DRIVER_OK。读取寄存器的是模拟器调试器，不能据此认定 XNU 驱动已映射寄存器或读取扇区。以上地址只适用于该 QEMU 对照。
 
+### 原始 IOBlockStorageDevice 的基类调用
+
+分别传入 24A446 D93AP 原厂集合、两份 4 KiB 候选以及 v0.5.7 的 16 KiB 和 4 KiB 对照。每个候选或对照旁需有同名预链接 JSON。检查只读输入，在新的 `CONTRACT` 文件记录摘要和函数位置。
+
+```sh
+python3 tools/storage_contract.py --upstream UPSTREAM --phone D93AP --kernel FIRST --kernel REBUILD --kernel OLD16 --kernel OLD4 --out CONTRACT
+```
+
+四份集合的 IOStorageFamily 可执行段共用同一份 116868 字节内容，逐字节匹配原厂集合。IOBlockStorageDevice 表的 190 项中，162 项直接继承自 IOService，14 项是纯虚方法，14 项位于 IOStorageFamily 内。后者包含覆盖父类的 0、1、7、21、33、44 号槽。工具也核对父类前 168 个槽的重定位属性。
+
+原厂子类 IOUserBlockStorageDevice 的元类初始化和访问器共同确认其父类。子类构造函数调用基类构造函数，后者再调用 IOService 的构造函数。子类的完整析构和删除析构分别通过尾调用和直接调用指向同一基类析构函数，后者再转入 IOService 的 D2。基类虚表的前两项为抽象析构陷阱。这里按真实调用关系区分这三个入口，未用函数位置相邻关系推断。静态结果不能证明新驱动的导入已绑定或执行。
+
 ### 单独编译 QEMU 块驱动
 
 [存储 ABI 作业](../.github/workflows/storage-abi.yml)使用独立设备目录，在组件列表和归档顺序中加入 [VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block)。原 Madrid 配置保持不变。上游按 4 KiB XNU 编译记录生成驱动对象与归档。作业不设置 `XNU_NATIVE_VIRTIO_BLOCK`，不把驱动链接进内核，不生成启动包。macOS 主机可从同级的 `madrid`、`upstream`、`soc` 三个检出目录复现。

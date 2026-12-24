@@ -776,6 +776,67 @@
       "monitor_services_verified": false
     }
   ],
+  "storage_contract": {
+    "stock": "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+    "text_sha256": "d4e7ff65bd05d57e3dd1faca6f7efe0b978888be93f676d4ec5cd1e4f1cfda65",
+    "text_bytes": 116868,
+    "inputs": {
+      "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819": 4096,
+      "7430a4b60f50c96acc0d6c5a38c2ba288e8a93b71026e1a40ac22db3b4959f51": 4096,
+      "33947c7b727133cbd4918f6e20842ba9c4765b0e7e72b71242f32b1ad55f51ed": 16384,
+      "fc92aaaa7589fc4280ef0f5d76c98348152f798d8533197fa3c7ee765bb9d164": 4096
+    },
+    "block_table": "0xfffffff008314d88",
+    "child_table": "0xfffffff008314058",
+    "child_meta": "0xfffffff00b978b60",
+    "child_ctor": "0xfffffff00a308834",
+    "child_complete": "0xfffffff00a308874",
+    "child_deleting": "0xfffffff00a30887c",
+    "base_ctor": "0xfffffff00a30bc68",
+    "base_dtor": "0xfffffff00a30bca0",
+    "inherited": 162,
+    "overrides": [
+      0,
+      1,
+      7,
+      21,
+      33,
+      44
+    ],
+    "local_slots": [
+      0,
+      1,
+      7,
+      21,
+      33,
+      44,
+      171,
+      182,
+      183,
+      185,
+      186,
+      187,
+      188,
+      189
+    ],
+    "pure_slots": [
+      168,
+      169,
+      170,
+      172,
+      173,
+      174,
+      175,
+      176,
+      177,
+      178,
+      179,
+      180,
+      181,
+      184
+    ],
+    "methods_sha256": "7836a5e766c1d0c4d1a9cfe7850c453938acd20e59a68525006a5ae6db27db66"
+  },
   "storage_metadata": {
     "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
     "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",

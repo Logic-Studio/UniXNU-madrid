@@ -64,10 +64,8 @@ def publication(memory, ranges):
                 table_sha256=hashlib.sha256(table).hexdigest(), ranges=list(ranges))
 
 
-def dispatch(family, fixups, symbols):
-    segments = {s["name"]: s for s in family.segments}
-    const, text = segments["__DATA_CONST"], segments["__TEXT_EXEC"]
-    tables = []
+def family_tables(family, fixups):
+    const = next(s for s in family.segments if s["name"] == "__DATA_CONST")
     for site in fixups:
         if not const["va"] + 16 <= site <= const["va"] + const["filesize"] - 190 * 8:
             continue
@@ -76,16 +74,22 @@ def dispatch(family, fixups, symbols):
         rows = [fixups.get(site + 8 * i) for i in range(190)]
         if not all(row and row[1] for row in rows):
             continue
-        targets = [row[0] for row in rows]
+        yield site - 16, [row[0] for row in rows]
+
+
+def dispatch(family, fixups, symbols):
+    text = next(s for s in family.segments if s["name"] == "__TEXT_EXEC")
+    tables = []
+    for table, targets in family_tables(family, fixups):
         local = [v for v in targets if text["va"] <= v < text["va"] + text["filesize"]]
         pure = [i for i, v in enumerate(targets) if "___cxa_pure_virtual" in symbols.get(v, [])]
         if pure == PURE and len(local) == 14 and sum(v in symbols for v in targets) == 176:
-            tables.append((site - 16, targets[7]))
+            tables.append((table, targets[7]))
     require(len(tables) == 1, "expected one authenticated D93AP block dispatch table")
     return tables[0]
 
 
-def identify(family, fixups, getter, service):
+def identify(family, fixups, getter, service, classes=CLASSES):
     from kc_image import scan
     # arm64e adds BTI c before the getter. Resolve addresses using XnuPrelink.
     _, refs, shape = scan(family.read(getter, 16), getter)
@@ -106,9 +110,9 @@ def identify(family, fixups, getter, service):
         if len(args) != 3 or len(calls) != 1:
             continue
         name = family.cstring(args[1][1])
-        if name not in CLASSES:
+        if name not in classes:
             continue
-        parent, size = CLASSES[name]
+        parent, size = classes[name]
         load = 0xf9400042 if parent == "IOService" else 0x91000042
         if shape != [0x90000000, 0x91000000, 0x90000001, 0x91000021,
                      0x90000002, load, 0x52800003 | (size << 5), 0x94000000]:
@@ -118,10 +122,10 @@ def identify(family, fixups, getter, service):
         addr = fixups[ref][0] if parent == "IOService" else ref
         found[name] = (args[0][1], addr, start, calls[0][1])
     addresses = {name: row[0] for name, row in found.items()} | {"IOService": service}
-    require(found.keys() == CLASSES.keys() and len(set(addresses.values())) == len(addresses)
+    require(found.keys() == classes.keys() and len(set(addresses.values())) == len(addresses)
             and len({row[3] for row in found.values()}) == 1
             and addresses["IOBlockStorageDevice"] == meta
-            and all(found[name][1] == addresses[parent] for name, (parent, _) in CLASSES.items()),
+            and all(found[name][1] == addresses[parent] for name, (parent, _) in classes.items()),
             "storage class initializer, getter or parent mismatch")
     return addresses, found["IOBlockStorageDevice"][2]
 

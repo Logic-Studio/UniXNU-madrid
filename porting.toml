@@ -366,7 +366,7 @@ result = "boot 内核体相同，vendor_boot DTB 偏移有差异"
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
+paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/storage_contract.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
@@ -374,6 +374,13 @@ findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异�
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，并获取 16 KiB 候选实测。核对 NativeVirtioBlock 的 arm64e 基类接口及构建依赖，验证节点匹配和首读。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/storage_contract.py --upstream UPSTREAM --phone D93AP --kernel FIRST --kernel REBUILD --kernel OLD16 --kernel OLD4 --out CONTRACT"
+result = "两组 4 KiB 候选和两个 v0.5.7 对照的 IOStorageFamily 可执行段与 D93AP 一致。IOBlockStorageDevice 继承 162 个 IOService 方法，子类的两个析构路径均指向同一基类析构，再转入 IOServiceD2。只读静态检查，尚未执行新驱动。"
 
 [[area.evidence]]
 kind = "host"

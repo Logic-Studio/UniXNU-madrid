@@ -39,3 +39,16 @@ jobs:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y device-tree-compiler
       - run: python3 madrid/tools/check_board.py --upstream upstream --soc soc
+      - name: Check upstream GOP display methods on host
+        working-directory: upstream
+        env:
+          CXX: clang++
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          git submodule update --init -- drivers/GopFramebuffer
+          git log -1 --format='UniXNU %H'
+          cd drivers/GopFramebuffer
+          git log -1 --format='GopFramebuffer %H'
+          for test in console-handoff color-matrix scaled-swap fence-wait multilayer; do
+            python3 "Test/check-$test.py"
+          done

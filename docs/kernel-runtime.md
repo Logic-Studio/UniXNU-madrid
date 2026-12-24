@@ -192,6 +192,18 @@ python3 madrid/tools/storage_abi.py --tree upstream/out/madrid/ios-27.0.1-24A446
 
 `madrid_qemu_storage_phase` 依次记录已选实验、平台匹配、原厂扩展加载、基类核对、类注册、目录接受。即便到达 6，也只能确认目录接受匹配项。需要另外核对上游驱动首读停点、容量、扇区摘要、设备状态与 QMP 读取增量。实验只用于无有效卷的只读 QEMU 空盘。系统卷仍须遵循[上游验证策略要求](https://unixnu.com/drivers/virtio-mmio-block)。
 
+### 原生内核的源码存储链接
+
+[隔离构建 51658889161](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51658889161/job/159682960020) 在提交 `878fe50` 生成 4 KiB DEVELOPMENT 内核，大小为 24,539,552 字节。`qemu-storage-native4` 压缩包 SHA-256 为 `141530bd47381009f3a3910caaf8d00c7b235a347b6b1939406029217802d627`。对解包目录和[编译器对象报告](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51655902347/job/159673076881)运行以下命令。
+
+```sh
+python3 tools/storage_link.py --upstream UPSTREAM --artifact NATIVE_DIR --objects storage-abi.json --out linked.json
+```
+
+`storage_link` 记录独立核对结果。驱动的 202 个导入名在原生内核中均有唯一同名定义，包括此前仅在存储基类中找到的 11 项。沿链接后的 chained fixups 检查基类和驱动的两张表，各 190 项的实际目标及认证重定位属性均与编译器报告一致。原生内核的 101 个自动初始化项中没有两份延迟构造函数。
+
+在 `bsd_init` 的偏移 `0x488`、`0x48c` 依次找到对 `vfsinit` 和实验入口的调用。入口内有扩展加载、元类注册前后钩子和两份构造函数的直接调用点。目录发布函数有对 `IOCatalogue::addDrivers` 的调用，驱动 `start` 的偏移 `0x234` 有对上游首读检查点的调用。静态检查不能证明调用实际发生。提供同一原生内核产生的诊断集合时可追加 `--collection KERNEL`，按各自内核的 `__DATA_CONST` 相对偏移复核两张表。
+
 ## 五个导入槽
 
 按 [UniXNU 24A446 策略](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)核对 J820AP 对照。严格重放读取同一组镜像与配对文件，移除报告函数参数，核对输入摘要、闭包、页大小、初始化表、匹配器签名和缺项。重放仅写报告。有缺项就以非零退出。上游诊断集合保留报告入口断点，不能作为可加载或已获运行资格的镜像交付。

@@ -98,6 +98,69 @@ class StorageAbiTests(unittest.TestCase):
             self.assertEqual((dest / "patches/xnu" / selected[-1]).read_bytes(),
                              (ROOT / "tools/qemu_storage/start.patch").read_bytes())
 
+    def test_linked_storage_methods(self):
+        from storage_link import methods
+        table = 0x10000
+        names = {f"method{i}": [0x40000 + 4 * i] for i in range(190)}
+        slots = [(key, 11) for key in names]
+        attributes = [[1, 0, i, 1] for i in range(190)]
+        fixups = {table + 16 + 8 * i: (pc, *attributes[i]) for i, (pc,) in enumerate(names.values())}
+        methods(table, fixups, names, slots, attributes)
+        first = table + 16
+        target = fixups[first][0]
+        for changes in ({first: (target + 4, *attributes[0])}, {first: (target, *attributes[1])},
+                        {first + 190 * 8: fixups[first]}, {first: (target, 0, 0, 0, 1)}):
+            with self.assertRaises(ValueError):
+                methods(table, fixups | changes, names, slots, attributes)
+        with self.assertRaises(ValueError):
+            methods(table, fixups, names | {"method0": [target, 0x50000]}, slots, attributes)
+
+    def test_storage_direct_calls(self):
+        from storage_link import call_sites
+        calls = [(8, 100, True), (20, 120, True)]
+        names = {"init": [100], "publish": [120]}
+        order = ("init", "publish")
+        self.assertEqual(call_sites(calls, names, order), [8, 20])
+        for edges in (calls[:1], calls + [calls[1]], [(8, 100, False), calls[1]], [(24, 100, True), calls[1]]):
+            with self.assertRaises(ValueError):
+                call_sites(edges, names, order)
+        with self.assertRaises(ValueError):
+            call_sites(calls, names | {"init": [100, 140]}, order)
+
+    def test_storage_constructor_isolation(self):
+        from storage_link import automatic
+        first = dict(name="__mod_init_func", va=0x1000, size=8)
+        second = first | {"va": 0x3000}
+        kernel = Mock(sections=[first, second])
+        fixups = {0x1000: (10,), 0x3000: (20,)}
+        self.assertEqual(automatic(kernel, fixups, {30, 40}), 2)
+        for sections in ([], [second, second], [first, second | {"size": 7}], [first, {"name": "__init_offsets"}]):
+            with self.assertRaises(ValueError):
+                automatic(Mock(sections=sections), fixups, {30})
+        with self.assertRaisesRegex(ValueError, "automatically"):
+            automatic(kernel, fixups, {20})
+        with self.assertRaises(ValueError):
+            automatic(kernel, {0x1000: (10,)}, {30})
+
+    def test_storage_link_record(self):
+        data = evidence("kernel-runtime")
+        record = data["storage_link"]
+        linked = record["linked"]
+        inventory = data["storage_import_check"]
+        self.assertEqual(record["objects"], inventory["source_comparison"]["report_sha256"])
+        self.assertEqual(len(inventory["storage_imports"]), 11)
+        self.assertEqual(linked["unique_import_names"], inventory["import_count"])
+        self.assertEqual(linked["methods_per_table"], 190)
+        self.assertEqual(linked["automatic_initializers"], 101)
+        self.assertEqual(linked["bsd_init_offsets"], [0x488, 0x48c])
+        self.assertEqual(linked["registration_offsets"], [44, 328, 456, 468, 472, 480, 500])
+        self.assertEqual(linked["add_drivers_offset"], 0x1fc)
+        self.assertEqual(linked["read_checkpoint_offset"], 0x234)
+        self.assertEqual(record["patches"], 104)
+        for key in ("native", "manifest", "archive", "status", "objects"):
+            self.assertRegex(record[key], r"^[0-9a-f]{64}$")
+        self.assertFalse(record["runtime_verified"])
+
     def test_storage_import_inventory(self):
         import hashlib
         from storage_contract import compare_imports

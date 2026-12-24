@@ -210,19 +210,26 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json", "tools/storage_abi.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**"]
 inputs = ["UFS 与应用 SMMU"]
 configuration = ["只记录 std、mcq、ice", "QEMU 的 arm64e 对象检查在单独的 4 KiB 设备目录选择 VirtioMmioBlock，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
-findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 VirtioMmioBlock 排在第六项。主机测试检查解析、拒绝错误槽位与配置隔离。独立归档不启用内核块驱动。"]
+findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 VirtioMmioBlock 排在第六项。主机测试检查解析、拒绝错误槽位与配置隔离。独立归档不启用内核块驱动。另一个 QEMU 专用内核已链接源码传输驱动。"]
 completion = ["RAM 根卷隔离与无持久化写入经核实"]
-limits = ["未启用任何存储驱动", "源码编译检查不能代替与 D93AP 集合的 ABI 核对和实际读盘"]
+limits = ["常规设备配置未启用块传输驱动", "独立 QEMU 原生内核的静态链接结果不能证明实际读盘或根卷挂载"]
 next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "在专用模拟构建中复核原厂类加载、延迟注册、常规匹配及只读首读，保持系统卷独立验收"]
 
 [[area.evidence]]
 kind = "source"
 reference = "evidence/hardware.json"
 result = "apps SMMU 在 0x2e00000，SID 为 0x60"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/storage_link.py"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/storage_link.py --upstream UPSTREAM --artifact NATIVE_DIR --objects storage-abi.json --out linked.json"
+result = "隔离 4 KiB DEVELOPMENT 原生内核的 202 个导入各有唯一同名定义。基类和驱动各 190 个链接方法的实际目标、认证重定位属性与编译器报告吻合。101 个自动初始化项均未指向这两份延迟构造函数。可见注册和首读调用点，运行结果另验。"
 
 [[area.evidence]]
 kind = "host"
@@ -423,6 +430,13 @@ reference = "evidence/kernel-runtime.json"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py -k storage_import_inventory"
 result = "核对五份 D93AP 集合的 190 个方法重定位属性摘要。负对照拒绝属性错位、缺失导入、重复符号和抽象析构调用。仅凭同名符号不能确认可用绑定。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py -k storage"
+result = "检查独立 4 KiB 原生内核的链接摘要，负对照覆盖方法目标、认证属性、自动构造函数指针和调用顺序。"
 
 [[area.evidence]]
 kind = "host"

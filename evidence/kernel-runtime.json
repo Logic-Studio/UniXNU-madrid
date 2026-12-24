@@ -950,6 +950,40 @@
       "monitor_services_verified": false
     }
   ],
+  "storage_link": {
+    "native": "fe3d9368a3c7b7e1213febe3b94d7ce42c45284c544062688bad24b853f2340b",
+    "native_bytes": 24539552,
+    "manifest": "f357c84f93b11e758dc44f82c3486744da5bbaa9232f814016d306195b2a7cf3",
+    "archive": "910848014dd792248c5cf78826fadbd836222c75c5fc08972f5ef7fe5520ff19",
+    "status": "7be54a08431ab07423a6d115b7d70773d4bc90cec7e197e1b648edf520c22bda",
+    "patches": 104,
+    "objects": "8bb0015887053faea987a06c660c77ffda87587e802bbb55539d2ffd2f6b5583",
+    "linked": {
+      "data_const_offsets": {
+        "base": "0xcc0b8",
+        "driver": "0xcc758"
+      },
+      "methods_per_table": 190,
+      "unique_import_names": 202,
+      "automatic_initializers": 101,
+      "bsd_init_offsets": [
+        1160,
+        1164
+      ],
+      "registration_offsets": [
+        44,
+        328,
+        456,
+        468,
+        472,
+        480,
+        500
+      ],
+      "add_drivers_offset": 508,
+      "read_checkpoint_offset": 564
+    },
+    "runtime_verified": false
+  },
   "storage_import_check": {
     "import_count": 202,
     "imports_sha256": "6a1c09366278593d242a6399d48f86fd9c025de1afc71b0d8048ab78e6166b91",

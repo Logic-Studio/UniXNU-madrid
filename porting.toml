@@ -379,6 +379,13 @@ next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟
 kind = "host"
 reference = "evidence/kernel-runtime.json"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/storage_metadata.py --upstream UPSTREAM --runtime RESULT --kernel KERNEL --virtio-fdt FDT --catalogue --out STORAGE"
+result = "默认 16 KiB 与独立重建 4 KiB 在根查询、挂载失败两处均缺少 NativeVirtioBlock 匹配项，五个存储类实例都为零。第 31 个窗口有块设备但状态为 0，22 次读取共 17408 字节全部发生在 XNU 入口之前。未验证系统卷。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py -k default_and_4k_runtime_pairs"
 result = "默认 16 KiB 的诊断集合经只读 ESP、菜单和 DarwinBoot 启动，实测两条完整内核参数日志、两次 PE 返回、五处地址转换和第 17 次 PPI 27 返回。双核计数 15 和 2，两段调度 35/340 和 22/352。严格重放仍缺四个 Image4 服务，根卷未挂载。"
 

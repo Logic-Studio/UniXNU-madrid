@@ -21,7 +21,7 @@
 | 4 KiB | 14 / 3 | 220 / 156 | 206 / 169 | 完整 | 4 |
 | 4 KiB 独立重建 | 15 / 2 | 210 / 235 | 214 / 228 | 完整 | 4 |
 
-[独立重建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51641351762/job/159624558514) 使用 Xcode 26.6 与 [UniXNU d87c345](https://github.com/UniXNU/UniXNU/compare/5bb9d48...d87c345)，上游变动仅涉及 macOS 工作流。同一作业的 DEVELOPMENT 与 RELEASE 生成了另一份诊断集合。与首组相比，ESP 中只有内核集合和 ADT 摘要发生变化。逐属性比较 ADT，仅 `/device-tree/chosen` 下的 256 字节 `random-seed` 不同。独立重建也通过五处地址转换、双方注册和参数日志检查，严格重放仍报告同四个 Image4 服务未绑定。该组记录在 `rebuild_4k`，以下空盘和重复启动实测沿用首组集合。
+[独立重建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51641351762/job/159624558514) 使用 Xcode 26.6 与 [UniXNU d87c345](https://github.com/UniXNU/UniXNU/compare/5bb9d48...d87c345)，上游变动仅涉及 macOS 工作流。同一作业的 DEVELOPMENT 与 RELEASE 生成了另一份诊断集合。与首组相比，ESP 中只有内核集合和 ADT 摘要发生变化。逐属性比较 ADT，仅 `/device-tree/chosen` 下的 256 字节 `random-seed` 不同。独立重建也通过五处地址转换、双方注册和参数日志检查，严格重放仍报告同四个 Image4 服务未绑定。该组记录在 `rebuild_4k`，下文先记录首组 4 KiB 的空盘和重复启动实测，再对同版上游的两种页大小做独立对照。
 
 [默认 16 KiB 构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51641351762/job/159640966697)在 x86_64 主机上用 Xcode 26.6、iPhoneOS SDK 26.5 和 UniXNU d87c345 交叉编译。核对同一作业的原生内核、配置和 RELEASE 参考归档摘要，生成 93667328 字节的 D93AP 诊断集合。只读 ESP 经菜单、DarwinBoot 到达物理入口 `0x4cd71490`。两次 PE 调用均返回，五处地址转换正确，两个 CPU 节点和硬件计数器均为 62.5 MHz。两次内核参数日志完整。根设备查询仍在等待 IOMedia。
 
@@ -123,6 +123,26 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 同一个 `--catalogue` 实验还会在 XNU 物理入口、根查询和根挂载失败三个停点，按 [QEMU ADT 生成规则](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/qemu-entry/make-dt.py)核对总线范围、32 个窗口的偏移、长度及 DMA 一致性属性。使用模拟器调试器的物理读取模式，按 [VirtioMmioBlock 的识别条件](https://github.com/UniXNU/VirtioMmioBlock/blob/4e1013eb8c45077b57f8d38d61b389fe899ea1c3/NativeVirtioBlock.cpp)读取标识与容量，随后恢复调试器地址模式。
 
 三个停点均只有 `/device-tree/arm-io/virtio-mmio-31` 报告块设备。QEMU 物理地址为 `0x0a003e00`，标识为 `0x74726976`，版本和设备类型均为 2。容量为 32768 个 512 字节扇区，与附加的 16 MiB 空盘一致。三个停点的设备状态寄存器均为 0，未看到 DRIVER_OK。读取寄存器的是模拟器调试器，不能据此认定 XNU 驱动已映射寄存器或读取扇区。以上地址只适用于该 QEMU 对照。
+
+### 同版上游的双配置空盘对照
+
+使用 [UniXNU d87c345](https://github.com/UniXNU/UniXNU/commit/d87c345bbbb7e47f686d7463ad8489bd9a0138e0) 的默认 16 KiB 与独立重建 4 KiB。每组各启动一次，在同次停止中读取 IOCatalogue、六个元类的计数、MMIO 设备信息及 QMP 后端计数。两个内核均在 `_IOFindBSDRoot.cold.6` 报告根设备挂载失败。以下数字为两个内核各自测得的相同结果。
+
+| 观察点 | 空盘累计读取 | VirtIO 设备状态 | IOService 实例 | 五个存储类实例 |
+| --- | --- | --- | --- | --- |
+| XNU 物理入口 | 22 次，共 17408 字节 | 0 | 未采样 | 未采样 |
+| 根设备查找 | 22 次，共 17408 字节 | 0 | 21 | 各为 0 |
+| 根设备挂载失败 | 22 次，共 17408 字节 | 0 | 22 | 各为 0 |
+
+两份内核在根查询和挂载失败时都看到了 6 个提供者组和 11 条匹配记录。`IOPlatformDevice` 下只有 ArmCpu。与[上游驱动匹配表](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/patches/xnu-12377/native-aes-personality.patch)对照，缺少 NativeVirtioBlock。两个页大小下的第 31 个窗口均有 32768 个扇区，XNU 入口后均无空盘后端新增读取。没有观察到驱动启动或块设备实例。空盘本身不包含根文件系统，这组负对照不能证明接入驱动后即可挂载系统卷。
+
+`RESULT` 与 `KERNEL` 必须来自同一组运行，`FDT` 为上文导出的 QEMU virt 设备树。对两组分别传入独立的空输出路径。
+
+```sh
+python3 tools/storage_metadata.py --upstream UPSTREAM --runtime RESULT --kernel KERNEL --virtio-fdt FDT --catalogue --out STORAGE
+```
+
+工具保留原始 ESP，在新目录通过上游 `make-dt.py` 生成 ADT。逐项检查 32 个新增节点、总线与根节点的地址和长度单元以及随机种子长度，其余属性保持一致。读取 IOCatalogue 前按实际 TCR_EL1 分别检查 16 KiB 的 39 位和 4 KiB 的 38 位内核虚拟地址布局及两个转换粒度。此处用 QEMU 停机读数。上游 `--inspect-kernel-range` 的 4 KiB 页表遍历只用于原有 4 KiB 元类检查。完整对照摘要位于 `paired_block_activity`。
 
 ### 原始 IOBlockStorageDevice 的基类调用
 

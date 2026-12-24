@@ -1,4 +1,4 @@
-"""Read the stopped D93AP 4 KiB guest's IOCatalogue provider dictionary."""
+"""Read a stopped D93AP QEMU guest's IOCatalogue provider dictionary."""
 import struct
 import xml.etree.ElementTree as ET
 
@@ -43,9 +43,11 @@ def verify_layout(kernel, symbols):
             "string layout changed")
 
 
-def providers(read, symbols, tcr):
+def providers(read, symbols, tcr, page=4096):
     bits = 64 - ((tcr >> 16) & 63)
-    require(bits == 38 and (tcr >> 30) & 3 == 2, "expected the 4 KiB guest TTBR1 layout")
+    layout = bits, (tcr >> 14) & 3, (tcr >> 30) & 3
+    require(layout == {4096: (38, 0, 2), 16384: (39, 2, 1)}.get(page),
+            "TCR does not match the recorded guest page size")
 
     def pointer(data, offset=0):
         # Map an arm64e field to a debugger VA only. No guest calls or writes.
@@ -99,7 +101,7 @@ def providers(read, symbols, tcr):
     return dict(generation=generation, providers=groups, tcr_el1=hex(tcr))
 
 
-def snapshot(packet, symbols, raw):
+def snapshot(packet, symbols, raw, page=4096, addresses=None):
     def read(addr, size):
         require(0xfffffff000000000 <= addr and addr + size <= 1 << 64 and 0 < size <= 4096
                 and len(raw) < 1024, "unexpected catalogue read")
@@ -110,4 +112,10 @@ def snapshot(packet, symbols, raw):
             raw[key] = value
         return bytes.fromhex(raw[key])
 
-    return providers(read, symbols, tcr_el1(packet))
+    result = providers(read, symbols, tcr_el1(packet), page)
+    if addresses:
+        from storage_metadata import counts
+        for address in addresses.values():
+            read(address, 80)
+        result["instance_counts"] = counts({"memory": raw}, addresses)
+    return result

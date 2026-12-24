@@ -377,6 +377,7 @@ class PlatformInitTests(unittest.TestCase):
 
     def test_virtio_windows(self):
         from block_activity import virtio_windows
+        from storage_metadata import check_control_tree
         root = "/device-tree"
         bus = root + "/arm-io"
         nodes = {root: dict(compatible=b"linux,dummy-virt\0", model=b"iPhone17,1\0"),
@@ -391,6 +392,18 @@ class PlatformInitTests(unittest.TestCase):
                 virtio_windows(nodes | {path: nodes[path] | {key: value}})
         with self.assertRaises(ValueError):
             virtio_windows(nodes | {bus: dict(ranges=bytes(24))})
+        chosen = root + "/chosen"
+        cells = {name: struct.pack("<I", 2) for name in ("#address-cells", "#size-cells")}
+        original = {root: nodes[root], bus: nodes[bus], chosen: {"random-seed": bytes(256)}}
+        control = {root: nodes[root] | cells, bus: nodes[bus] | cells, chosen: {"random-seed": b"A" * 256}}
+        for key in nodes.keys() - {root, bus}:
+            nodes[key]["name"] = key.rsplit("/", 1)[1].encode() + b"\0"
+        control = nodes | control
+        check_control_tree(original, control)
+        for extra in ({root: nodes[root]}, {chosen: {"random-seed": bytes(255)}}, {"/extra": {}},
+                      {path: nodes[path] | {"name": b"wrong\0"}}, {path: nodes[path] | {"other": b""}}):
+            with self.assertRaises(ValueError):
+                check_control_tree(original, control | extra)
 
     def test_virtio_registers(self):
         from block_activity import virtio_registers
@@ -568,7 +581,14 @@ class PlatformInitTests(unittest.TestCase):
             self.assertEqual(len(memory[addr]), size)
             return memory[addr]
 
-        self.assertEqual(providers(read, symbols, tcr)["providers"]["IOPlatformDevice"], ["ArmCpu"])
+        actual = providers(read, symbols, tcr)["providers"]
+        self.assertEqual(actual["IOPlatformDevice"], ["ArmCpu"])
+        default = 0x800226519a511
+        self.assertEqual(providers(read, symbols, default, 16384)["providers"], actual)
+        for value, page in ((default, 4096), (tcr, 16384), (default ^ 1 << 16, 16384),
+                            (default ^ 1 << 14, 16384), (tcr ^ 1 << 30, 4096), (default, 8192)):
+            with self.assertRaisesRegex(ValueError, "TCR"):
+                providers(read, symbols, value, page)
         with self.assertRaises(ValueError):
             providers(read, symbols, 0)
         saved = memory[root]
@@ -593,6 +613,33 @@ class PlatformInitTests(unittest.TestCase):
         self.assertEqual(groups["IOBlockStorageDevice"], ["IOBlockStorageDriver"])
         self.assertIn("IOMediaBSDClient", groups["IOMedia"])
         self.assertFalse(any("NativeVirtioBlock" in items for items in groups.values()))
+
+    def test_paired_block_activity(self):
+        from storage_metadata import CLASSES, KERNEL
+        data = evidence("kernel-runtime")
+        original = data["block_activity"]
+        default, small = data["paired_block_activity"]
+        self.assertEqual(default["fdt_sha256"], small["fdt_sha256"])
+        self.assertEqual(len({r["qmp_sha256"] for r in (original, default, small)}), 3)
+        for probe, runtime in ((default, data["candidates"][0]), (small, data["rebuild_4k"]["candidate"])):
+            self.assertEqual(probe["kernel"], runtime["sha256"][KERNEL])
+            self.assertEqual(probe["page"], runtime["page"])
+            self.assertEqual(probe["upstream"], runtime["upstream"])
+            self.assertEqual(probe["stops"]["entry"], runtime["physical_entry"])
+            self.assertEqual(probe["esp"], runtime["sha256"] | {KERNEL + ".adt": probe["adt_sha256"]})
+            self.assertNotEqual(probe["adt_sha256"], runtime["sha256"][KERNEL + ".adt"])
+            for key in ("disk_sha256", "checkpoints", "virtio_mmio", "counters"):
+                self.assertEqual(probe[key], original[key])
+            self.assertEqual(probe["failure"]["kernel"], probe["kernel"])
+            self.assertEqual(probe["failure"]["caller"], "_IOFindBSDRoot.cold.6")
+            self.assertEqual(probe["failure"]["pc"], probe["stops"]["_panic"])
+            for stop, count in (("_IOFindBSDRoot", 21), ("_panic", 22)):
+                state = probe["catalogue"][stop]
+                self.assertEqual(state["providers"], original["catalogue"][stop]["providers"])
+                self.assertEqual(state["instance_counts"], dict.fromkeys(CLASSES, 0) | {"IOService": count})
+                tcr = int(state["tcr_el1"], 16)
+                self.assertEqual((64 - (tcr >> 16 & 63), tcr >> 14 & 3, tcr >> 30 & 3),
+                                 (39, 2, 1) if probe["page"] == 16384 else (38, 0, 2))
 
     def test_storage_translation(self):
         from storage_metadata import physical_address

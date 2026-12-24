@@ -111,7 +111,8 @@ def virtio_registers(packet, windows, disk_bytes, raw):
         require(packet("Qqemu.PhyMemMode:" + old) == "OK", "cannot restore debugger address mode")
 
 
-def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, catalogue=False):
+def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, catalogue=False,
+            page=4096, addresses=None):
     """Use upstream GDB packets for breakpoints and QMP for per-device snapshots."""
     from gdb_packets import Packets
     if catalogue:
@@ -184,7 +185,7 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, cata
                         transports[name] = virtio_registers(packet, windows, disk.stat().st_size, raw[name]["mmio"])
                     if catalogue and name in ("_IOFindBSDRoot", "_panic"):
                         memory = {}
-                        registry[name] = storage_catalogue.snapshot(packet, symbols, memory)
+                        registry[name] = storage_catalogue.snapshot(packet, symbols, memory, page, addresses)
                         raw[name].update(catalogue=registry[name], memory=memory)
                     require(packet(f"z1,{pc:x},4") == "OK", "cannot retire checkpoint")
         finally:

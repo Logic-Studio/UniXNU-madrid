@@ -1090,6 +1090,380 @@
       }
     }
   },
+  "paired_block_activity": [
+    {
+      "kernel": "5adcfee72d581f74cf37bf4ea005714b2a50fefa854facffb9b8bcb78fe9e1f8",
+      "qemu": {
+        "micro": 0,
+        "minor": 2,
+        "major": 11
+      },
+      "checkpoints": [
+        "prelaunch",
+        "entry",
+        "_arm_init",
+        "_IOFindBSDRoot",
+        "_panic"
+      ],
+      "stops": {
+        "entry": "0x4cd71490",
+        "_arm_init": "0xfffffff00b43034c",
+        "_IOFindBSDRoot": "0xfffffff00b35bd14",
+        "_panic": "0xfffffff00b3f546c"
+      },
+      "counters": {
+        "esp": {
+          "rd_operations": [
+            0,
+            44,
+            44,
+            44,
+            44
+          ],
+          "rd_bytes": [
+            0,
+            94107136,
+            94107136,
+            94107136,
+            94107136
+          ]
+        },
+        "offline-block": {
+          "rd_operations": [
+            0,
+            22,
+            22,
+            22,
+            22
+          ],
+          "rd_bytes": [
+            0,
+            17408,
+            17408,
+            17408,
+            17408
+          ]
+        }
+      },
+      "failure": {
+        "kernel": "5adcfee72d581f74cf37bf4ea005714b2a50fefa854facffb9b8bcb78fe9e1f8",
+        "pc": "0xfffffff00b3f546c",
+        "lr": "0xfffffff00b4a68c8",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      },
+      "qmp_sha256": "b186c64fa938db64d17a08295a4b31cbe482fb0d762c5b0420acc4a707d3703a",
+      "uart_sha256": "fcae816a0e988ccf6403cf816a7ff22a6c861544a02fb32346e57365d4e8d194",
+      "catalogue": {
+        "_IOFindBSDRoot": {
+          "generation": 2,
+          "providers": {
+            "IOPlatformExpertDevice": [
+              "ArmDTPlatform",
+              "ArmVirtPlatform",
+              "IOPanicPlatform"
+            ],
+            "IOPlatformDevice": [
+              "ArmCpu"
+            ],
+            "IOService": [
+              "IOExclaveProxy"
+            ],
+            "IOBlockStorageDevice": [
+              "IOBlockStorageDriver"
+            ],
+            "IOMedia": [
+              "IOApplePartitionScheme",
+              "IOFDiskPartitionScheme",
+              "IOGUIDPartitionScheme",
+              "IOMediaBSDClient"
+            ],
+            "IOResources": [
+              "AppleMobileFileIntegrity"
+            ]
+          },
+          "tcr_el1": "0x800226519a511",
+          "instance_counts": {
+            "IOBlockStorageDevice": 0,
+            "IOBlockStorageDriver": 0,
+            "IOMedia": 0,
+            "IOMediaBSDClient": 0,
+            "IOStorage": 0,
+            "IOService": 21
+          }
+        },
+        "_panic": {
+          "generation": 2,
+          "providers": {
+            "IOPlatformExpertDevice": [
+              "ArmDTPlatform",
+              "ArmVirtPlatform",
+              "IOPanicPlatform"
+            ],
+            "IOPlatformDevice": [
+              "ArmCpu"
+            ],
+            "IOService": [
+              "IOExclaveProxy"
+            ],
+            "IOBlockStorageDevice": [
+              "IOBlockStorageDriver"
+            ],
+            "IOMedia": [
+              "IOApplePartitionScheme",
+              "IOFDiskPartitionScheme",
+              "IOGUIDPartitionScheme",
+              "IOMediaBSDClient"
+            ],
+            "IOResources": [
+              "AppleMobileFileIntegrity"
+            ]
+          },
+          "tcr_el1": "0x800226519a511",
+          "instance_counts": {
+            "IOBlockStorageDevice": 0,
+            "IOBlockStorageDriver": 0,
+            "IOMedia": 0,
+            "IOMediaBSDClient": 0,
+            "IOStorage": 0,
+            "IOService": 22
+          }
+        }
+      },
+      "virtio_mmio": {
+        "entry": {
+          "path": "/device-tree/arm-io/virtio-mmio-31",
+          "address": "0xa003e00",
+          "magic": "0x74726976",
+          "version": 2,
+          "device_id": 2,
+          "status": 0,
+          "generation": 0,
+          "sectors": 32768
+        },
+        "_IOFindBSDRoot": {
+          "path": "/device-tree/arm-io/virtio-mmio-31",
+          "address": "0xa003e00",
+          "magic": "0x74726976",
+          "version": 2,
+          "device_id": 2,
+          "status": 0,
+          "generation": 0,
+          "sectors": 32768
+        },
+        "_panic": {
+          "path": "/device-tree/arm-io/virtio-mmio-31",
+          "address": "0xa003e00",
+          "magic": "0x74726976",
+          "version": 2,
+          "device_id": 2,
+          "status": 0,
+          "generation": 0,
+          "sectors": 32768
+        }
+      },
+      "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+      "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+      "adt_sha256": "fc2c56ee1f4ef66f14b67ed8aa8b7a9a95c0cb7fd856558cc47e307b9828c2b9",
+      "page": 16384,
+      "fdt_sha256": "5d038cd8e042081ef9b4f62afe017228a41cd49b208541a5adc4c15f7cb0882f",
+      "esp": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "5adcfee72d581f74cf37bf4ea005714b2a50fefa854facffb9b8bcb78fe9e1f8",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "fc2c56ee1f4ef66f14b67ed8aa8b7a9a95c0cb7fd856558cc47e307b9828c2b9",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+        "EFI/UniXNU/unixnu.toml": "e58cd2bd03f409ea0f01f39a57a336acbc280e739ef05b2f992124f4bd492c1f"
+      }
+    },
+    {
+      "kernel": "7430a4b60f50c96acc0d6c5a38c2ba288e8a93b71026e1a40ac22db3b4959f51",
+      "qemu": {
+        "micro": 0,
+        "minor": 2,
+        "major": 11
+      },
+      "checkpoints": [
+        "prelaunch",
+        "entry",
+        "_arm_init",
+        "_IOFindBSDRoot",
+        "_panic"
+      ],
+      "stops": {
+        "entry": "0x4cd82490",
+        "_arm_init": "0xfffffff00b44a0e4",
+        "_IOFindBSDRoot": "0xfffffff00b3747a0",
+        "_panic": "0xfffffff00b40e144"
+      },
+      "counters": {
+        "esp": {
+          "rd_operations": [
+            0,
+            44,
+            44,
+            44,
+            44
+          ],
+          "rd_bytes": [
+            0,
+            94107136,
+            94107136,
+            94107136,
+            94107136
+          ]
+        },
+        "offline-block": {
+          "rd_operations": [
+            0,
+            22,
+            22,
+            22,
+            22
+          ],
+          "rd_bytes": [
+            0,
+            17408,
+            17408,
+            17408,
+            17408
+          ]
+        }
+      },
+      "failure": {
+        "kernel": "7430a4b60f50c96acc0d6c5a38c2ba288e8a93b71026e1a40ac22db3b4959f51",
+        "pc": "0xfffffff00b40e144",
+        "lr": "0xfffffff00b4c066c",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      },
+      "qmp_sha256": "37b03477154d17d6a58cb78d805d090ff8100ab73b459c70102ba9187698c060",
+      "uart_sha256": "df3fde1174d4621979144c8ee72e97e0689d3aed1bbba5c9bc71d4463a80440c",
+      "catalogue": {
+        "_IOFindBSDRoot": {
+          "generation": 2,
+          "providers": {
+            "IOBlockStorageDevice": [
+              "IOBlockStorageDriver"
+            ],
+            "IOService": [
+              "IOExclaveProxy"
+            ],
+            "IOPlatformDevice": [
+              "ArmCpu"
+            ],
+            "IOResources": [
+              "AppleMobileFileIntegrity"
+            ],
+            "IOPlatformExpertDevice": [
+              "ArmDTPlatform",
+              "ArmVirtPlatform",
+              "IOPanicPlatform"
+            ],
+            "IOMedia": [
+              "IOApplePartitionScheme",
+              "IOFDiskPartitionScheme",
+              "IOGUIDPartitionScheme",
+              "IOMediaBSDClient"
+            ]
+          },
+          "tcr_el1": "0x80022a51a251a",
+          "instance_counts": {
+            "IOBlockStorageDevice": 0,
+            "IOBlockStorageDriver": 0,
+            "IOMedia": 0,
+            "IOMediaBSDClient": 0,
+            "IOStorage": 0,
+            "IOService": 21
+          }
+        },
+        "_panic": {
+          "generation": 2,
+          "providers": {
+            "IOBlockStorageDevice": [
+              "IOBlockStorageDriver"
+            ],
+            "IOService": [
+              "IOExclaveProxy"
+            ],
+            "IOPlatformDevice": [
+              "ArmCpu"
+            ],
+            "IOResources": [
+              "AppleMobileFileIntegrity"
+            ],
+            "IOPlatformExpertDevice": [
+              "ArmDTPlatform",
+              "ArmVirtPlatform",
+              "IOPanicPlatform"
+            ],
+            "IOMedia": [
+              "IOApplePartitionScheme",
+              "IOFDiskPartitionScheme",
+              "IOGUIDPartitionScheme",
+              "IOMediaBSDClient"
+            ]
+          },
+          "tcr_el1": "0x80022a51a251a",
+          "instance_counts": {
+            "IOBlockStorageDevice": 0,
+            "IOBlockStorageDriver": 0,
+            "IOMedia": 0,
+            "IOMediaBSDClient": 0,
+            "IOStorage": 0,
+            "IOService": 22
+          }
+        }
+      },
+      "virtio_mmio": {
+        "entry": {
+          "path": "/device-tree/arm-io/virtio-mmio-31",
+          "address": "0xa003e00",
+          "magic": "0x74726976",
+          "version": 2,
+          "device_id": 2,
+          "status": 0,
+          "generation": 0,
+          "sectors": 32768
+        },
+        "_IOFindBSDRoot": {
+          "path": "/device-tree/arm-io/virtio-mmio-31",
+          "address": "0xa003e00",
+          "magic": "0x74726976",
+          "version": 2,
+          "device_id": 2,
+          "status": 0,
+          "generation": 0,
+          "sectors": 32768
+        },
+        "_panic": {
+          "path": "/device-tree/arm-io/virtio-mmio-31",
+          "address": "0xa003e00",
+          "magic": "0x74726976",
+          "version": 2,
+          "device_id": 2,
+          "status": 0,
+          "generation": 0,
+          "sectors": 32768
+        }
+      },
+      "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+      "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+      "adt_sha256": "59ac01efed61cccf101bca9bd2f5e5a03d9aad8dcef3518608d95125bdbe4d92",
+      "page": 4096,
+      "fdt_sha256": "5d038cd8e042081ef9b4f62afe017228a41cd49b208541a5adc4c15f7cb0882f",
+      "esp": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "7430a4b60f50c96acc0d6c5a38c2ba288e8a93b71026e1a40ac22db3b4959f51",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "59ac01efed61cccf101bca9bd2f5e5a03d9aad8dcef3518608d95125bdbe4d92",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+        "EFI/UniXNU/unixnu.toml": "426d07400e6a94e2dbb04cab93d81b285b4da0f20b5549aecdb0ca9e706553a8"
+      }
+    }
+  ],
   "block_activity": {
     "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
     "qemu": {

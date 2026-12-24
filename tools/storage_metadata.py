@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
 import sys
 
@@ -184,11 +185,52 @@ def physical_address(report, address, slide):
     return hex(pa + (address - va))
 
 
+def check_control_tree(original, control):
+    from block_activity import virtio_windows
+    windows = virtio_windows(control)
+    require(control.keys() - original.keys() == windows.keys() and original.keys() <= control.keys(),
+            "expected only 32 supplemental MMIO nodes")
+    for name, props in original.items():
+        expected = props.copy()
+        if name in ("/device-tree", "/device-tree/arm-io"):
+            expected.update({"#address-cells": struct.pack("<I", 2), "#size-cells": struct.pack("<I", 2)})
+        if name == "/device-tree/chosen":
+            seed = control[name]["random-seed"]
+            require(len(seed) == len(props["random-seed"]) == 256, "unexpected seed size")
+            expected["random-seed"] = seed
+        require(control[name] == expected, "changed baseline ADT node " + name)
+    for path in windows:
+        props = control[path]
+        require(props.keys() == {"name", "reg", "compatible", "dma-coherent"}
+                and props["name"] == path.rsplit("/", 1)[1].encode() + b"\0", "invalid VirtIO node")
+
+
+def stage_control(upstream, fdt, original, out, hz):
+    from check_board import unpack_adt
+    from official_boot import WINDOW
+    from platform_init import check_frequency, qemu_dt
+    require(not out.is_relative_to(original), "stage the control outside the input ESP")
+    sys.path.insert(0, str(upstream / "scripts"))
+    adt = out / "control.adt"
+    run(upstream / "scripts/qemu-entry/make-dt.py", "--armvirt", "--armcpu", "--smp", 2,
+        "--owned-memory-size", hex(WINDOW), "--dram-size", "0x40000000", "--trust-cache",
+        "--nvram-proxy", "--qemu-vmm-present", "--crypto-hash-method", "sha2-384",
+        "--amfi-platform-only", "--virtio-mmio-fdt", fdt, "--output", adt)
+    check_frequency(qemu_dt(adt, runtime=True), hz)
+    check_control_tree(unpack_adt((original / (KERNEL + ".adt")).read_bytes()), unpack_adt(adt.read_bytes()))
+    esp = out / "esp"
+    shutil.copytree(original, esp)
+    shutil.copyfile(adt, esp / (KERNEL + ".adt"))
+    return esp, sha(adt)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("upstream", "kernel", "runtime", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--empty-disk-esp", type=Path, help="Use the recorded 32-window control with a fresh blank disk")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--empty-disk-esp", type=Path, help="Use the recorded 4 KiB ESP with a fresh blank disk")
+    source.add_argument("--virtio-fdt", type=Path, help="Stage a new MMIO ADT for --catalogue from QEMU's FDT")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--at-panic", action="store_true", help="Observe the expected root failure in the blank control")
     mode.add_argument("--block-activity", action="store_true", help="Compare per-device QMP counters across one boot")
@@ -196,7 +238,9 @@ def main():
     mode.add_argument("--publication-native", type=Path, metavar="NATIVE",
                       help="Compare the native kernel's built-in IOKit table with the collection and live memory")
     args = parser.parse_args()
-    if (args.at_panic or args.block_activity or args.catalogue) and not args.empty_disk_esp:
+    if args.virtio_fdt and not args.catalogue:
+        parser.error("--virtio-fdt requires --catalogue")
+    if (args.at_panic or args.block_activity or args.catalogue) and not (args.empty_disk_esp or args.virtio_fdt):
         parser.error("a blank disk observation requires --empty-disk-esp")
     upstream = args.upstream.resolve()
     sys.path.insert(0, str(upstream / "kits/XnuPrelink"))
@@ -205,21 +249,25 @@ def main():
     record = json.loads((args.runtime / "platform.json").read_bytes())
     plan = json.loads(args.kernel.with_suffix(".json").read_bytes())
     diagnostic_policy(plan, {"com.apple.security.Image4": TRAPS["com.apple.security.Image4"]})
-    image, targets = inspect_kernel(args.kernel, 4096, expected_traps=plan["stubbed"])
+    page = record["page"]
+    require(page == plan["page_size"] and (page == 4096 or (page == 16384 and args.virtio_fdt)),
+            "16 KiB supported only with the independent QMP catalogue probe")
+    image, targets = inspect_kernel(args.kernel, page, expected_traps=plan["stubbed"])
     digest = plan["candidate_sha256"]
     expected = record["sha256"].copy()
-    if args.empty_disk_esp:
+    if args.empty_disk_esp or args.virtio_fdt:
         control = json.loads((DEVICE / "evidence/kernel-runtime.json").read_bytes())["read_only_empty_disk"]
+    if args.empty_disk_esp:
         expected[KERNEL + ".adt"] = control["esp"][KERNEL + ".adt"]
         require(expected[KERNEL + ".adt"] != record["sha256"][KERNEL + ".adt"], "expected supplemental MMIO")
 
-    def verify_esp():
+    def verify_esp(esp, expected):
         hashes = {p.relative_to(esp).as_posix(): sha(p) for p in esp.rglob("*") if p.is_file()}
-        require(record["page"] == 4096 and record["runtime"]["model"] == "iPhone17,1"
-                and hashes == expected and hashes[KERNEL] == digest,
-                "expected unchanged 4 KiB runtime ESP")
+        require(record["runtime"]["model"] == "iPhone17,1" and hashes == expected and hashes[KERNEL] == digest,
+                "expected unchanged D93AP runtime ESP")
 
-    verify_esp()
+    require(sha(args.kernel) == digest, "wrong prelink input")
+    verify_esp(esp, expected)
     family = Image(image.data, image.entries["com.apple.iokit.IOStorageFamily"][1])
     kernel = Image(image.data, image.entries["com.apple.kernel"][1])
     symbols, fixups = kernel.symbols(), image.fixups()
@@ -241,7 +289,11 @@ def main():
         ranges = publication_ranges(args.publication_native, plan["inputs"]["native_sha256"], image, kernel, names)
         for key in ranges:
             options.extend(["--read-memory", key])
-    if args.empty_disk_esp:
+    if args.virtio_fdt:
+        original, fdt_digest = esp, sha(args.virtio_fdt)
+        esp, expected[KERNEL + ".adt"] = stage_control(upstream, args.virtio_fdt, esp, out, record["counter_hz"])
+        verify_esp(esp, expected)
+    if args.empty_disk_esp or args.virtio_fdt:
         disk = out / "empty.raw"
         with disk.open("xb") as stream:
             stream.write(bytes(16 << 20))
@@ -250,10 +302,14 @@ def main():
             from block_activity import capture
             sys.path.insert(0, str(upstream / "scripts/qemu-entry"))
             result = capture(out, esp, disk, kernel, names, digest, image.base, targets["entry"],
-                             int(record["physical_entry"], 16), catalogue=args.catalogue)
-            verify_esp()
+                             int(record["physical_entry"], 16), catalogue=args.catalogue, page=page, addresses=addresses)
+            verify_esp(esp, expected)
             require(sha(disk) == control["disk_sha256"], "test disk changed")
             result.update(upstream=revision(upstream), disk_sha256=sha(disk), adt_sha256=expected[KERNEL + ".adt"])
+            if args.virtio_fdt:
+                verify_esp(original, record["sha256"])
+                require(sha(args.virtio_fdt) == fdt_digest, "changed QEMU FDT")
+                result.update(page=page, fdt_sha256=fdt_digest, esp=expected)
             (out / "activity.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
             print(json.dumps(result))
             return
@@ -268,7 +324,7 @@ def main():
         "--timeout", 110 if args.at_panic else 65, "--qemu-accel", "tcg", "--smp", 2, "--gic-version", 3,
         "--qemu-ramfb", "--qemu-memory-mib", 1024, "--inspect-kernel-range", f"{meta:x}:50",
         "--inspect-kernel-range", f"{service:x}:50", *options)
-    verify_esp()
+    verify_esp(esp, expected)
     pa, _, _ = handoff((out / "gdb-uart.log").read_text("utf8", errors="replace"), image.base, targets["entry"])
     path = out / "gdb-stop.json"
     report = json.loads(path.read_bytes())

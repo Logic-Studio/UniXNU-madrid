@@ -21,6 +21,8 @@
 
 4 KiB 的 AppleARMPlatform 调用槽从报告入口变为 `0xfffffff00b35eba0`，与集合内 `_madrid_platform_rpc` 一致。严格重放独立确认该槽不在缺项中。16 KiB 默认配置尚待同等验证。
 
+**重复启动仍有失败。** 同一 4 KiB 候选另一次 GDB 观察在第 16 次中断后进入 `_panic`。已按返回地址和报错格式串定位到 `_IOFindBSDRoot.cold.6`。XNU 在 9.435557 秒等待 IOMedia，69.440831 秒仍未找到根设备，符合[原版 XNU 的根设备等待路径](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/bsddev/IOKitBSDInit.cpp#L907-L939)。没有关闭看门狗或延长根设备超时。保留失败报告，不把单次达标当成可重复稳定运行。
+
 [原始测量摘要](../evidence/kernel-runtime.json) 记录每组 ESP 摘要、时基、定时器、调度和严格重放结果。表内一对数字依次为 CPU0 与 CPU1。
 
 | v0.5.7 对照内核 | 第 17 次返回时的两核计数 | TCG 前半段线程调度 | TCG 后半段线程调度 | XNU 参数打印 | 未绑定 |

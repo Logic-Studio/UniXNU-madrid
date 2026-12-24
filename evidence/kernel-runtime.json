@@ -463,5 +463,20 @@
     "result": "failed",
     "reason": "CPU1 timers only in first half, _panic after 17th IRQ during no-root-disk run",
     "firmware": "official read-only ESP"
-  }
+  },
+  "failed_repeats": [
+    {
+      "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+      "pc": "0xfffffff00b40e144",
+      "lr": "0xfffffff00b4c066c",
+      "skipped_hits": 16,
+      "reason": "Failed to mount root device",
+      "caller": "_IOFindBSDRoot.cold.6",
+      "messages": [
+        "[    9.435557]: Waiting on <dict ID=\"0\"><key>IOProviderClass</key><string ID=\"1\">IOMedia</string><key>Content</key><string ID=\"2\">Apple_HFS</string></dict>",
+        "[   69.440831]: Still waiting for root device"
+      ],
+      "gdb_sha256": "2bdc414d430b6854866a92367dd693b358dfab092976f037ccaf590da6bfb5ed"
+    }
+  ]
 }

@@ -92,6 +92,20 @@ def check_progress(counts):
     return cores
 
 
+def failure_record(d, symbols, kernel):
+    pc = int(d["pc"], 16)
+    if pc not in (symbols["_panic"], symbols[TRAP]):
+        return None
+    record = dict(kernel=d["kernel_sha256"], pc=d["pc"], lr=d["x30"],
+                  skipped_hits=d["skipped_target_hits"], reason="reporting trap" if pc == symbols[TRAP] else "panic")
+    if pc == symbols["_panic"]:
+        start = symbols.get("_IOFindBSDRoot.cold.6")
+        reason = b"Failed to mount root device @%s:%d\0"
+        if start and 0 < int(d["x30"], 16) - start < 256 and kernel.read(int(d["x0"], 16), len(reason)) == reason:
+            record.update(reason="Failed to mount root device", caller="_IOFindBSDRoot.cold.6")
+    return record
+
+
 def check_return(d, address):
     require(int(d["finished_function_entry"], 16) == address and d["function_return_stack_matched"]
             and d["pc"] == d["function_return_target"] and d["sp"] == d["function_entry_stack"],
@@ -210,10 +224,14 @@ def verify(args):
         placed = handoff(log, image.base, targets["entry"])
         require(d["boot_path"] == "uefi-unixnu-darwinboot" and d["kernel_sha256"] == meta["candidate_sha256"]
                 and not d["bounded_timeout_interrupted"] and d["stop"].startswith("T05")
-                and d["skipped_target_hits"] == skip and "DARWINBOOT: command line: " + (ipi_command if ipi else command) in log,
+                and "DARWINBOOT: command line: " + (ipi_command if ipi else command) in log,
                 "unexpected boot or timeout " + name)
+        failure = failure_record(d, symbols, kernel)
+        if failure:
+            (directory / "failure.json").write_text(json.dumps(failure, indent=2) + "\n", encoding="utf8")
+            raise ValueError(f"{name}: {failure['reason']}")
+        require(d["skipped_target_hits"] == skip, "wrong target count " + name)
         pc = int(d["pc"], 16)
-        require(pc not in (symbols["_panic"], symbols[TRAP]), "panic or reporting trap " + name)
         if finish:
             check_return(d, symbols[function])
         else:

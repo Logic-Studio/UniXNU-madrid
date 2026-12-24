@@ -79,6 +79,19 @@ DARWINBOOT: inputs validated; exiting boot services"""
 
 
 class PlatformInitTests(unittest.TestCase):
+    def test_runtime_failure(self):
+        from platform_init import failure_record, TRAP
+        symbols = {"_panic": 0x10, TRAP: 0x20, "_IOFindBSDRoot.cold.6": 0x1000}
+        d = dict(pc="0x10", x30="0x1068", x0="0x123", kernel_sha256="kernel", skipped_target_hits=16)
+        kernel = Mock()
+        kernel.read.return_value = b"Failed to mount root device @%s:%d\0"
+        self.assertEqual(failure_record(d, symbols, kernel)["reason"], "Failed to mount root device")
+        self.assertEqual(failure_record({**d, "pc": "0x20"}, symbols, kernel)["reason"], "reporting trap")
+        self.assertEqual(failure_record({**d, "x30": "0x2000"}, symbols, kernel)["reason"], "panic")
+        kernel.read.return_value = b"Different panic"
+        self.assertEqual(failure_record(d, symbols, kernel)["reason"], "panic")
+        self.assertIsNone(failure_record({**d, "pc": "0x30"}, symbols, kernel))
+
     def test_rpc_relocation(self):
         from kernel_platform import linked_rpc, RPC, RPC_SLOT
         native, linked, image = Mock(), Mock(), Mock()

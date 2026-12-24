@@ -335,6 +335,84 @@ class StorageAbiTests(unittest.TestCase):
                 compare_source(report | dict(base=wrong, driver=concrete), test)
 
 
+class StoragePartitionTests(unittest.TestCase):
+    def test_gpt_layout(self):
+        import uuid
+        import zlib
+        import storage_partition as part
+        disk = part.test_disk(True)
+        last = len(disk) // 512 - 1
+        self.assertEqual((len(disk), disk[450], disk[510:512]), (16 << 20, 0xee, b"\x55\xaa"))
+        self.assertEqual(struct.unpack_from("<II", disk, 454), (1, last))
+        self.assertFalse(any(disk[2048*512:30720*512]))
+        tables = []
+        for lba, alternate, start in ((1, last, 2), (last, 1, last - 32)):
+            header = bytearray(disk[512*lba:512*lba + 92])
+            self.assertEqual(header[:8], b"EFI PART")
+            crc, = struct.unpack_from("<I", header, 16)
+            header[16:20] = bytes(4)
+            self.assertEqual(zlib.crc32(header), crc)
+            self.assertEqual(struct.unpack_from("<4Q", header, 24), (lba, alternate, 34, last - 33))
+            self.assertEqual(header[56:72], uuid.UUID(part.DISK_ID).bytes_le)
+            table = disk[512*start:512*(start + 32)]
+            self.assertEqual(struct.unpack_from("<QIII", header, 72), (start, 128, 128, zlib.crc32(table)))
+            self.assertEqual(table[:32], uuid.UUID(part.BASIC_DATA).bytes_le + uuid.UUID(part.PART_ID).bytes_le)
+            self.assertEqual(struct.unpack_from("<QQ", table, 32), (2048, 30719))
+            self.assertFalse(any(table[128:]))
+            tables.append(table)
+        self.assertEqual(*tables)
+
+    def test_partition_publication(self):
+        import storage_partition as part
+        def prop(entry, key, value):
+            return dict(entry=hex(0xfffffff000000000 + entry), caller="0x1004", key=key, value=value)
+
+        events = [prop(1, "Content", "GUID_partition_scheme"), prop(2, "UUID", part.DISK_ID),
+                  prop(3, "UUID", part.PART_ID), prop(3, "Content", part.BASIC_DATA),
+                  prop(3, "Content Hint", part.BASIC_DATA), prop(1, "BSD Name", "disk0"),
+                  prop(3, "BSD Name", "disk0s1")]
+        def inspect(items, exhausted=False):
+            report = dict(registry_string_events=items, registry_string_log_exhausted=exhausted)
+            return part.publication(report, 0x1000, 0x2000, True)
+
+        self.assertEqual(inspect(events)["disk0s1"]["UUID"], part.PART_ID)
+        for i in range(len(events)):
+            with self.assertRaises(ValueError):
+                inspect(events[:i] + events[i+1:])
+        for change in (dict(entry=events[1]["entry"]), dict(caller="0x1000"), dict(value="disk0")):
+            with self.assertRaises(ValueError):
+                inspect(events[:-1] + [events[-1] | change])
+        with self.assertRaises(ValueError):
+            inspect(events, exhausted=True)
+
+    def test_partition_record(self):
+        import hashlib
+        import storage_partition as part
+        data = evidence("kernel-runtime")
+        result = data["partition_control"]
+        self.assertEqual(result["kernel"], data["source_storage"]["collection"])
+        self.assertEqual(result["esp"][part.KERNEL], result["kernel"])
+        self.assertEqual(result["esp"][part.CONFIG], data["source_storage"]["enabled"]["menu_sha256"])
+        self.assertEqual(result["page"], 4096)
+        self.assertFalse(result["apfs_in_collection"])
+        for key, reads in (("blank", 5), ("gpt", 7)):
+            row = result[key]
+            disk = part.test_disk(key == "gpt")
+            self.assertEqual(row["disk"], hashlib.sha256(disk).hexdigest())
+            self.assertEqual(row["sector"], hashlib.sha256(disk[:512]).hexdigest())
+            self.assertEqual((row["reads"], row["failures"]), (reads, 0))
+            self.assertEqual(row["failure"]["reason"], "Failed to mount root device")
+            self.assertEqual(row["failure"]["kernel"], result["kernel"])
+            self.assertEqual(row["failure"]["caller"], "_IOFindBSDRoot.cold.6")
+            self.assertEqual(row["instances"]["IOMedia"], len(row["media"]))
+            self.assertEqual(row["instances"]["IOMediaBSDClient"], len(row["media"]))
+            self.assertEqual(sorted(row["media"]), ["disk0", "disk0s1"] if key == "gpt" else ["disk0"])
+            for field in ("report", "uart"):
+                self.assertRegex(row[field], r"^[0-9a-f]{64}$")
+        self.assertEqual(result["gpt"]["media"]["disk0s1"]["UUID"], part.PART_ID)
+        self.assertEqual(result["gpt"]["media"]["disk0s1"]["Content"], part.BASIC_DATA)
+
+
 class StorageReadTests(unittest.TestCase):
     def test_source_menu(self):
         from storage_read import CONFIG, configure

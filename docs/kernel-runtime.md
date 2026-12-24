@@ -230,6 +230,23 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 
 根查找在首读之前开始。当时 IOMedia 实例为 0，后续在挂载失败时已增至 1。这解释了为什么只看根查找入口会漏掉驱动后续进展。每次最终均在 `_IOFindBSDRoot.cold.6` 报告根设备挂载失败。空盘没有分区和系统卷，尚未通过[官方 Stage 6](https://unixnu.com/porting/bring-up)。结果见 `source_storage`，不外推到默认 16 KiB、物理 UFS 或真机。
 
+### 4 KiB 的 GPT 分区和 BSD 设备名
+
+依照 [IOGUIDPartitionScheme 的分区检查和属性设置](https://github.com/apple-oss-distributions/IOStorageFamily/blob/e45fbe30a7879e0b16e26dddb78538f1b00e0bff/IOGUIDPartitionScheme.cpp)，使用[上游 gdb-stop.py](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/qemu-entry/gdb-stop.py)记录 `IORegistryEntry::setProperty(char const*, char const*)` 调用。两次冷启动共用同一份启用源码驱动的只读 ESP 和 ADT。工具只在新目录创建两个 16 MiB 普通文件，QEMU 只读挂接。一个全零，另一个包含保护性 MBR、主备 GPT 和一个未格式化的基本数据分区。分区范围是 LBA 2048 至 30719。两者均无文件系统。
+
+```sh
+python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --virtio-fdt FDT --out PARTITIONS
+```
+
+| 4 KiB 对照 | 全零盘 | 单分区 GPT |
+| --- | --- | --- |
+| 驱动读取请求 / 失败 | 5 / 0 | 7 / 0 |
+| 最终 IOMedia 和 IOMediaBSDClient | 各 1 | 各 2 |
+| BSD 名称 | `disk0` | `disk0`、`disk0s1` |
+| 根设备挂载 | 失败 | 失败 |
+
+核对 IOStorageFamily 的调用地址和实际注册表对象，排除探测期间临时出现的分区类型。`disk0s1` 对应的对象同时给出测试分区 UUID、类型和内容提示。整盘上最终选中了 GUID 分区方案。此处 UUID 由测试输入指定，只用于判定分区归属。驱动首扇区摘要、只读输入和运行后的文件内容均通过核对。两次启动都在 `_IOFindBSDRoot.cold.6` 报告挂载失败。当前诊断集合没有 `com.apple.filesystems.apfs`，也没有提供系统卷。按[官方 Stage 6](https://unixnu.com/porting/bring-up) 仍需单独证明目标卷发布、根卷 UUID 匹配、挂载和 launchd 启动。证据见 `partition_control`。
+
 ## 五个导入槽
 
 按 [UniXNU 24A446 策略](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)核对 J820AP 对照。严格重放读取同一组镜像与配对文件，移除报告函数参数，核对输入摘要、闭包、页大小、初始化表、匹配器签名和缺项。重放仅写报告。有缺项就以非零退出。上游诊断集合保留报告入口断点，不能作为可加载或已获运行资格的镜像交付。

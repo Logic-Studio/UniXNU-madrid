@@ -210,14 +210,14 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**"]
 inputs = ["UFS 与应用 SMMU"]
 configuration = ["只记录 std、mcq、ice", "单独的 QEMU arm64e 构建选择 VirtioMmioBlock，默认 16 KiB，可手动选择 4 KiB，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
 findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 VirtioMmioBlock 排在第六项。主机测试检查解析、拒绝错误槽位与配置隔离。独立归档不启用内核块驱动。独立的 QEMU 4 KiB 内核在两个开启组都观察到首次读取和 IOMedia 实例。"]
 completion = ["RAM 根卷隔离与无持久化写入经核实"]
-limits = ["常规设备配置未启用块传输驱动", "4 KiB 读盘仅验证 QEMU 全零空盘，系统卷、16 KiB 驱动和真机 UFS 均未验证"]
-next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "用只读模拟分区表验证分区识别，保持系统卷独立验收"]
+limits = ["常规设备配置未启用块传输驱动", "4 KiB 验证了 QEMU 全零盘与单分区 GPT，系统卷、16 KiB 驱动和真机 UFS 均未验证"]
+next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "检查 D93AP 系统卷依赖和根卷匹配条件，保持存储验证策略"]
 
 [[area.evidence]]
 kind = "source"
@@ -230,6 +230,13 @@ reference = "tools/qemu_storage/build.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py -k qemu_storage_page_mode"
 result = "用实际构建目录名与 XNU 页模式文件核对 16 KiB 和 4 KiB，拒绝反向配置和无效标记。两个页大小分别记录归档和实际编译记录摘要。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/storage_partition.py"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --virtio-fdt FDT --out PARTITIONS"
+result = "4 KiB 只读模拟盘对照中，空盘发布 disk0，单分区 GPT 同时发布 disk0s1。IOStorageFamily 的属性调用确认分区 UUID 和类型。均未挂载根卷。"
 
 [[area.evidence]]
 kind = "host"
@@ -429,11 +436,18 @@ procedure = ["python3 tools/test_hardware.py -v"]
 findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异常与重定位对照、XNU 消息缓冲区和真实定时器中断已核对。","QEMU 从只读 ESP 经 UniXNU 菜单和 DarwinBoot 加载 24A446 严格预链接集合。16K 与 4K 均在物理入口、_arm_init 和 _PE_init_platform 停止，并核对内存指令和寄存器。","仅 QEMU 主卷使用 256 MiB 压缩池和 64 MiB 内存压力临界值。两种页大小在旧内核上均到达 APFS，主卷 9439281152 字节被截断成 849346560 字节。", "只读 virtio-blk 装入已核对的 23F77 镜像。SystemOS 对照卷为 5244977152 字节，旧内核只报告 950009856 字节。", "D93AP 通过 AppleImage4 的 sysctl_oid 和重定位后的 XNU 调用点区分 IOAESAccelerator 服务等待、同一把锁与 gate 的等待、系统调用处理函数返回。两种页大小下服务等待均早于首个 EL0 SVC，第 48 次 SVC 进入 ignition_blob。", "23F77 RestoreRamDisk 在 QEMU 双配置中以相同栈指针返回挂载结果 0，进入动态加载器路径并各观察到 48 次 EL0 SVC。检查 vfs_fsadd 返回地址属于 APFS 可执行段，以及 mdevstrategy 入口。4 MiB 空白模拟盘在两种页大小下均以 4 KiB 单位传给 mdevadd，核对设备号、长度和地址，进入 vfs_mountroot 与 mdevopen。没有挂载文件系统。QEMU virt 使用虚拟 GICv3、定时器和实际 CTRR 状态，省略未提供的 RAMDisk。双配置观察到 BSD 根设备查询和时钟中断。追踪 AMFI 包装入口、信任缓存加载与 OSKextRemoveKextBootstrap。增加 23F77 内核日志函数单一存储偏移回归。23F77 只跟踪 AppleImage4，原厂不含独立 Image4 v2 扩展。此前 30 项回归。核对主集合与扩展集合的注册导入槽、原生符号和重定位目标。QEMU 通过 PC 和 X0 确认两组都进入 CoreTrust 注册入口，随后报告 Image4 接口不可用。测试覆盖导入偏移与 AMFI 调用目标检查。QEMU virt 中两组内核进入 trust_cache_runtime_init 后 panic。模拟 ADT 补充 AAPL,phandle。检查 D93AP 摘要、chained fixups 和 XnuPrelink 组件，归档上游 OS 补丁依赖，检查 DarwinBoot 组件和 v4 封装配置，记录上游提交，基线强校验补丁顺序和摘要，新提交报告差异，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
-next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。在只读 QEMU 对照中继续核对分区识别和媒体发布。"]
+next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。已核对 4 KiB 的 GPT 分区与媒体发布，继续核对默认页模式及根卷依赖。"]
 
 [[area.evidence]]
 kind = "host"
 reference = "evidence/kernel-runtime.json"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py StoragePartitionTests"
+result = "核对主备 GPT、分区表 CRC 和媒体记录，拒绝截断日志、错误调用来源和串用注册对象。根设备挂载失败保留在两份实测记录。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/block_activity.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py StorageReadTests"
 result = "源码块设备开关对照允许 4 KiB 和 16 KiB 两种配置，仍需独立 ESP、有效 FDT、内核集合与运行报告页大小一致。目录读取按实际 TCR 区分页模式。此项只验证主机工具。"

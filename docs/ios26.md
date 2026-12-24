@@ -86,3 +86,32 @@ python3 UniXNU-madrid/tools/qemu_entry.py --restore-md0 --seconds 20 --work "$wo
 - 加入压缩文件支持前，读取压缩启动文件时 PID 1 执行失败。加入后观察到 `load_init_program`、解压读取、Mach-O 与动态加载器路径，以及 EL1 返回 EL0 后的 SVC。CI 要求出现用户态调用，不固定次数。
 - 独立定位时，在模拟器观察 EL0 的 sysctl 查询名，以及 `lck_mtx_gate_wait` 的调用方。两组最后查询 `security.mac.img4.ignition_blob`，第 48 次 SVC 后的等待调用来自 AppleImage4 可执行段。16 KiB 还读到 libignition 的启动信息。观察期内未确认该请求返回。未修改 Image4 或伪造认证输入。
 - 仅验证恢复环境。未确认系统卷、launchd 主入口、持续服务或 SpringBoard。未通过真机 UEFI、固件交接或物理存储验证，`runtime_qualified` 保持 false。
+
+### v0.5.5 进行中 · Image4 服务与恢复环境
+
+沿用上方恢复盘命令。使用 UniXNU `6a8a3639b16b2bae452034e3701b03d8d9a4b111`、XnuPrelink `0ac4483f0ae82dda136c6fb831e43ddeb7924c30` 和 v0.5.4 的本地 17 项集合。两组各运行 20 秒。输出中的 `image4` 只报告本次启动，`null` 表示没有对应的观测，不能当作返回 0。
+
+| QEMU 事件 | 16 KiB | 4 KiB |
+| --- | --- | --- |
+| 进入 IOAESAccelerator 服务等待时已发生的 EL0 SVC | 0 | 0 |
+| 服务等待返回非空对象 | 未观察到返回 | 未观察到返回 |
+| 进入 ignition_blob 时已发生的 EL0 SVC | 48 | 48 |
+| 与 Image4 关闭时相同的锁和 gate | 是 | 是 |
+| gate 等待返回、处理函数返回 | 均未观察到 | 均未观察到 |
+
+1. 从集合中定位 AppleImage4 的字符串、sysctl_oid 重定位和处理函数。对照 XNU 原生符号和重排后的代码段，跟踪 `sysctl_root` 的间接调用。只有 OID、调用返回地址和栈指针相符才记录处理函数的 errno。该值与用户态系统调用最终返回值分开判断。
+2. 对 `serviceMatching` 检查服务名指针和调用方，再把返回字典与 `waitForMatchingService` 的参数、调用点和栈指针对齐。跟踪首个匹配请求。另核对 Image4 的 gate 关闭与等待使用的两个参数、调用位置以及处理函数栈帧。两条等待同时存在，尚不能认定服务就绪足以完成整个初始化。
+3. D93AP 原始集合的 `AppleS8000AESAccelerator` 由 `AppleARMIODevice` 和 `aes,s8000` 匹配。模拟集合保留 IOCryptoAcceleratorFamily，未装入该硬件驱动。QEMU virt 未提供这个硬件节点。两份原生 XNU 中均未找到 NativeAES 符号。上游 SoftwareAES `f0a7489` 的组件清单未列 23F77，23F84 参考符号表也没有 IOAESAccelerator 具名条目。下一步须核实目标接口和原生服务注册，再复测两处返回。未移植其他平台的固定地址、伪造设备或修改认证结果。
+4. 根据 23F77 D93AP 的 BuildManifest 与 IPSW 目录，`OS`（8,120,172,544 字节）与 `Cryptex1,SystemOS`（2,013,265,920 字节）为独立 AEA 成员。前者对应 SystemVolume 和 StaticTrustCache，后者对应 Cryptex1,SystemTrustCache。本轮仅核对目录、清单和恢复环境使用的信任缓存，未加载这两个系统镜像。系统根卷、launchd 主入口和服务持续运行均待验证。
+
+#### 元类构造与服务可用性
+
+在上述两份集合的独立 QEMU 运行中，逐段核对已装入的内核内容与 `apfs.macho`。从匹配的原生符号表定位 `__ZN11OSMetaClassC2EPKcPKS_j` 并按代码段偏移重定位。仅在这个入口记录 CPU 状态，按 IOCryptoAcceleratorFamily 的 `__cstring` 内类名地址筛选 X1，核对 X30 指向该模块对应调用的下一条指令。比较 X2 父类指针和父类构造时的 X0，以 X3 读取对象大小。
+
+| 构造函数参数 | 16 KiB | 4 KiB | 上游 SoftwareAES 的 OriginalAESABI.h |
+| --- | --- | --- | --- |
+| IOCryptoAccelerator 实例大小 | 136 字节 | 136 字节 | 136 字节 |
+| IOAESAccelerator 实例大小 | 288 字节 | 288 字节 | 288 字节 |
+| IOAESAccelerator 的父类 | IOCryptoAccelerator | IOCryptoAccelerator | IOCryptoAccelerator |
+
+这些结果证明两组来宾都执行了相应的元类构造。尚未验证虚函数表、子类链接、服务发布或请求完成。原生构建中没有 NativeAES，不能依据对象大小相同直接启用驱动。静态注册信息与运行时服务结果分别记录。

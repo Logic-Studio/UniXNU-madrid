@@ -21,6 +21,58 @@ def evidence(name):
     return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
 
 
+class IgnitionTests(unittest.TestCase):
+    def setUp(self):
+        from qemu_ignition import Sites
+        self.sites = Sites(oid=1, handler=2, frame_size=16, dispatch_return=3,
+                           close=4, close_return=5, gate=6, gate_return=7,
+                           service_name=8, match=9, service=10, pairs={11: 12, 13: 14})
+        self.svc = ["Exception return from AArch64 EL1 to AArch64 EL0 PC 0x4",
+                    "Taking exception 2 [SVC] on CPU 0", "...from EL0 to EL1"]
+
+    @staticmethod
+    def frame(pc, x0=0, x1=0, lr=0, sp=64):
+        return [f" PC={pc:x} X00={x0:x} X01={x1:x}", f"X30={lr:x} SP={sp:x}"]
+
+    def test_matching_dictionary_and_return(self):
+        from qemu_ignition import observe
+        f = self.frame
+        match = f(9, 8, lr=11) + f(11, 55)
+        for wrong in (f(10, 56, lr=12), f(10, 55, lr=14), f(10, 55, lr=12, sp=80)):
+            self.assertIsNone(observe(match + wrong, self.sites)["ioaes_wait_svc"])
+        waiting = match + f(10, 55, lr=12) + f(12, 3, sp=80)
+        report = observe(waiting, self.sites)
+        self.assertEqual(report["ioaes_wait_svc"], 0)
+        self.assertIsNone(report["ioaes_return_nonnull"])
+        for value in (0, 9):
+            self.assertIs(observe(waiting + f(12, value), self.sites)["ioaes_return_nonnull"],
+                          bool(value))
+
+    def test_gate_and_handler_have_separate_returns(self):
+        from qemu_ignition import observe
+        f = self.frame
+        waiting = (f(4, 10, 11, 5) + self.svc + f(2, 1, lr=3)
+                   + f(6, 10, 11, 7, 48) + f(7, sp=64) + f(3, sp=48))
+        report = observe(waiting, self.sites)
+        self.assertEqual(report["ignition_svc"], 1)
+        self.assertTrue(report["same_gate_wait"])
+        self.assertFalse(report["gate_return"])
+        self.assertIsNone(report["handler_errno"])
+        done = observe(waiting + f(7, sp=48) + f(3, 13), self.sites)
+        self.assertTrue(done["gate_return"])
+        self.assertEqual(done["handler_errno"], 13)
+
+    def test_reject_unrelated_sysctl_and_gate(self):
+        from qemu_ignition import observe
+        f = self.frame
+        for entry in (f(2, 9, lr=3), f(2, 1, lr=9), f(2, 1, lr=3, sp=0)):
+            self.assertIsNone(observe(self.svc + entry + f(3), self.sites)["handler_errno"])
+        before = f(4, 10, 11, 5) + self.svc + f(2, 1, lr=3)
+        for gate in (f(6, 10, 12, 7, 48), f(6, 12, 11, 7, 48), f(6, 10, 11, 8, 48),
+                     f(6, 10, 11, 7, 32), f(6, 10, 11, 7, 48)[:1] + f(0)):
+            self.assertFalse(observe(before + gate, self.sites)["same_gate_wait"])
+
+
 class RegistrationTests(unittest.TestCase):
     def test_reviewed_offset_changes_only(self):
         from kernel_inputs import offset_match

@@ -42,8 +42,14 @@ def verify_layout(kernel, symbols):
     require(kernel.read(pc, 20) == struct.pack("<5I", 0xd503245f, 0xb9400c08, 0x530e7d08, 0x51000500, 0xd65f03c0),
             "string layout changed")
 
+    for name, code in (("__ZNK15IORegistryEntry16getPropertyTableEv", "5f2403d5001040f9c0035fd6"),
+                       ("__ZNK6OSData9getLengthEv", "5f2403d5000c40b9c0035fd6"),
+                       ("__ZNK6OSData14getBytesNoCopyEv", "5f2403d5080c40b9a8010034108c41f8")):
+        pattern = bytes.fromhex(code)
+        require(kernel.read(symbols[name], len(pattern)) == pattern, "unexpected registry layout " + name)
 
-def providers(read, symbols, tcr, page=4096):
+
+def containers(read, symbols, tcr, page):
     bits = 64 - ((tcr >> 16) & 63)
     layout = bits, (tcr >> 14) & 3, (tcr >> 30) & 3
     require(layout == {4096: (38, 0, 2), 16384: (39, 2, 1)}.get(page),
@@ -78,6 +84,69 @@ def providers(read, symbols, tcr, page=4096):
         require(value[-1] == 0 and b"\0" not in value[:-1], "invalid catalogue string")
         return value[:-1].decode("ascii")
 
+    return pointer, obj, members, string
+
+
+def platform_nubs(read, symbols, tcr, page):
+    """Resolve the two live planes from the XNU registry root, independently of the ADT file."""
+    pointer, obj, members, string = containers(read, symbols, tcr, page)
+
+    def properties(addr, offset=32):
+        # IORegistryEntry stores fRegistryTable immediately before fPropertyTable.
+        pairs = members(pointer(read(addr, 40), offset), "OSDictionary")
+        fields = {string(key): value for key, value in pairs}
+        require(len(fields) == len(pairs), "repeated registry property")
+        return fields
+
+    def children(addr, plane="IOService"):
+        key = plane + "ChildLinks"
+        links = properties(addr, 24)
+        require(key in links, "missing child links for " + plane)
+        values = [value for value, in members(links[key], "OSArray")]
+        require(len(values) == len(set(values)), "repeated registry child")
+        return values
+
+    def instances(entries, name):
+        table = symbols[f"__ZTV{len(name)}{name}"] + 16
+        return [addr for addr in entries if pointer(read(addr, 40)) == table]
+
+    def data(addr):
+        item = obj(addr, 32, "OSData")
+        length, = struct.unpack_from("<I", item, 12)
+        require(length <= 256, "oversized registry data")
+        return read(pointer(item, 24), length) if length else b""
+
+    root = pointer(read(symbols["__ZL13gRegistryRoot"], 8))
+    obj(root, 40, "IORegistryEntry")
+    device, = children(root, "IODeviceTree")
+    expert, = instances(children(root), "IOPlatformExpertDevice")
+    require(device == expert and data(properties(device)["compatible"]) == b"linux,dummy-virt\0",
+            "unexpected QEMU registry root")
+    platform, = instances(children(expert), "ArmDTPlatform")
+    nodes = children(platform)
+    devices = instances(nodes, "IOPlatformDevice")
+    slots = {}
+    for addr in devices:
+        props = properties(addr)
+        if "compatible" not in props or data(props["compatible"]) != b"virtio,mmio\0":
+            continue
+        links = properties(addr, 24)
+        require("dma-coherent" in props and "IODeviceTreeParentLinks" in links and
+                (platform,) in members(links["IOServiceParentLinks"], "OSArray"), "missing nub relationship")
+        reg = data(props["reg"])
+        require(len(reg) == 16, "invalid nub reg size")
+        offset, size = struct.unpack("<QQ", reg)
+        slot, remainder = divmod(offset - 0x02000000, 0x200)
+        require(remainder == 0 and size == 0x200 and 0 <= slot < 32 and slot not in slots,
+                "invalid or duplicate VirtIO nub")
+        slots[slot] = addr
+    require(len(slots) == 32, "incomplete VirtIO nubs")
+    return dict(platform_children=len(nodes), platform_devices=len(devices), virtio_devices=len(slots),
+                slot_31_nub=hex(slots[31]), platform=hex(platform), expert=hex(expert))
+
+
+def providers(read, symbols, tcr, page=4096):
+    pointer, obj, members, string = containers(read, symbols, tcr, page)
     catalog = obj(pointer(read(symbols["_gIOCatalogue"], 8)), 40, "IOCatalogue")
     generation = struct.unpack_from("<I", catalog, 24)[0]
     key = pointer(read(symbols["_gIOClassKey"], 8))
@@ -101,7 +170,7 @@ def providers(read, symbols, tcr, page=4096):
     return dict(generation=generation, providers=groups, tcr_el1=hex(tcr))
 
 
-def snapshot(packet, symbols, raw, page=4096, addresses=None):
+def snapshot(packet, symbols, raw, page=4096, addresses=None, *, nubs=False):
     def read(addr, size):
         require(0xfffffff000000000 <= addr and addr + size <= 1 << 64 and 0 < size <= 4096
                 and len(raw) < 1024, "unexpected catalogue read")
@@ -112,7 +181,10 @@ def snapshot(packet, symbols, raw, page=4096, addresses=None):
             raw[key] = value
         return bytes.fromhex(raw[key])
 
-    result = providers(read, symbols, tcr_el1(packet), page)
+    tcr = tcr_el1(packet)
+    result = providers(read, symbols, tcr, page)
+    if nubs:
+        result["platform_nubs"] = platform_nubs(read, symbols, tcr, page)
     if addresses:
         from storage_metadata import counts
         for address in addresses.values():

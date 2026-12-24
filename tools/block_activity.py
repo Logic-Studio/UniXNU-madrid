@@ -185,7 +185,8 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, cata
                         transports[name] = virtio_registers(packet, windows, disk.stat().st_size, raw[name]["mmio"])
                     if catalogue and name in ("_IOFindBSDRoot", "_panic"):
                         memory = {}
-                        registry[name] = storage_catalogue.snapshot(packet, symbols, memory, page, addresses)
+                        registry[name] = storage_catalogue.snapshot(
+                            packet, symbols, memory, page, addresses, nubs=name == "_IOFindBSDRoot")
                         raw[name].update(catalogue=registry[name], memory=memory)
                     require(packet(f"z1,{pc:x},4") == "OK", "cannot retire checkpoint")
         finally:

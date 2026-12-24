@@ -645,10 +645,9 @@ class PlatformInitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tcr_el1(replies.__getitem__)
 
-    def test_catalogue_providers(self):
-        from storage_catalogue import providers
+    @staticmethod
+    def registry_fixture():
         symbols, memory = {}, {}
-        tcr = 0x80022a51a251a
 
         def alloc(data):
             addr = 0xfffffff000000000 + 256 * len(memory)
@@ -665,6 +664,57 @@ class PlatformInitTests(unittest.TestCase):
         def collection(cls, items):
             data = b"".join(struct.pack("<" + "Q" * len(item), *item) for item in items)
             return alloc(struct.pack("<Q12xII4xQ", table(cls), len(items), len(items), alloc(data)))
+
+        return symbols, memory, alloc, table, string, collection
+
+    def test_platform_nubs(self):
+        from storage_catalogue import platform_nubs
+        symbols, memory, alloc, table, string, collection = self.registry_fixture()
+
+        def fields(**values):
+            return collection("OSDictionary", [(string(key), value) for key, value in values.items()])
+
+        def links(*items):
+            return collection("OSArray", [(value,) for value in items])
+
+        def data(value):
+            return alloc(struct.pack("<Q4xI8xQ", table("OSData"), len(value), alloc(value)))
+
+        def node(cls, registry, props=0):
+            return struct.pack("<Q16xQQ", table(cls), registry, props)
+
+        platform = alloc(None)
+        parent = links(platform)
+        connection = fields(IOServiceParentLinks=parent, IODeviceTreeParentLinks=links(platform))
+        compat = data(b"virtio,mmio\0")
+        regs, nubs = [], []
+        for index in range(32):
+            regs.append(data(struct.pack("<QQ", 0x02000000 + index * 0x200, 0x200)))
+            props = fields(compatible=compat, reg=regs[-1], **{"dma-coherent": data(b"")})
+            nubs.append(alloc(node("IOPlatformDevice", connection, props)))
+        memory[platform] = node("ArmDTPlatform", fields(IOServiceChildLinks=links(*nubs)))
+        expert = alloc(node("IOPlatformExpertDevice", fields(IOServiceChildLinks=links(platform)),
+                            fields(compatible=data(b"linux,dummy-virt\0"))))
+        root = alloc(node("IORegistryEntry", fields(IODeviceTreeChildLinks=links(expert),
+                                                   IOServiceChildLinks=links(expert))))
+        symbols["__ZL13gRegistryRoot"] = alloc(struct.pack("<Q", root))
+
+        def check():
+            return platform_nubs(lambda a, n: memory[a][:n], symbols, 0x80022a51a251a, 4096)
+
+        self.assertEqual(check()["slot_31_nub"], hex(nubs[-1]))
+        for address, replacement in ((regs[-1], memory[regs[0]]), (regs[0], memory[data(bytes(8))]),
+                                     (compat, memory[data(b"virtio,mmio")]), (parent, memory[links(root)])):
+            saved = memory[address]
+            memory[address] = replacement
+            with self.assertRaises(ValueError):
+                check()
+            memory[address] = saved
+
+    def test_catalogue_providers(self):
+        from storage_catalogue import providers
+        symbols, memory, alloc, table, string, collection = self.registry_fixture()
+        tcr = 0x80022a51a251a
 
         key, provider = string("IOClass"), string("IOProviderClass")
         symbols["_gIOClassKey"] = alloc(struct.pack("<Q", key))
@@ -741,6 +791,29 @@ class PlatformInitTests(unittest.TestCase):
                 tcr = int(state["tcr_el1"], 16)
                 self.assertEqual((64 - (tcr >> 16 & 63), tcr >> 14 & 3, tcr >> 30 & 3),
                                  (39, 2, 1) if probe["page"] == 16384 else (38, 0, 2))
+
+    def test_recorded_platform_nubs(self):
+        data = evidence("kernel-runtime")
+        rows = data["platform_nubs"]
+        self.assertEqual([item["page"] for item in rows], [16384, 4096])
+        for row, control in zip(rows, data["paired_block_activity"], strict=True):
+            for key in ("page", "kernel", "disk_sha256", "fdt_sha256", "upstream", "failure", "stops"):
+                self.assertEqual(row[key], control[key])
+            for key in ("qmp_sha256", "uart_sha256", "adt_sha256"):
+                self.assertRegex(row[key], r"^[0-9a-f]{64}$")
+            self.assertNotEqual(row["qmp_sha256"], control["qmp_sha256"])
+            self.assertEqual(row["disk"], control["virtio_mmio"]["_IOFindBSDRoot"])
+            self.assertTrue(row["disk"]["path"].endswith("/virtio-mmio-31"))
+            self.assertEqual(row["counts"], control["counters"]["offline-block"])
+            state = row["lookup"].copy()
+            nubs = state.pop("platform_nubs")
+            self.assertEqual(state, control["catalogue"]["_IOFindBSDRoot"])
+            self.assertEqual((nubs["platform_children"], nubs["platform_devices"], nubs["virtio_devices"]),
+                             (46, 44, 32))
+            addresses = {nubs[key] for key in ("expert", "platform", "slot_31_nub")}
+            self.assertEqual(len(addresses), 3)
+            for value in addresses:
+                self.assertRegex(value, r"^0xfffffff[0-9a-f]{9}$")
 
     def test_storage_translation(self):
         from storage_metadata import physical_address

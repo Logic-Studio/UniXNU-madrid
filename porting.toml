@@ -414,6 +414,13 @@ result = "默认 16 KiB 与独立重建 4 KiB 在根查询、挂载失败两处�
 kind = "host"
 reference = "evidence/kernel-runtime.json"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py -k platform_nubs"
+result = "两种页大小再次使用只读 ESP 在 QEMU 启动。根查询时沿 IORegistry 的两个平面核对平台，46 个子对象中有 44 个 IOPlatformDevice，32 个 VirtIO 控制器均已发布。第 31 号窗口属性符合预期，基线依然没有驱动读盘。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py -k storage_import_inventory"
 result = "核对五份 D93AP 集合的 190 个方法重定位属性摘要。负对照拒绝属性错位、缺失导入、重复符号和抽象析构调用。仅凭同名符号不能确认可用绑定。"
 

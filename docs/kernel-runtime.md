@@ -144,6 +144,12 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --runtime RESULT --kernel 
 
 工具保留原始 ESP，在新目录通过上游 `make-dt.py` 生成 ADT。逐项检查 32 个新增节点、总线与根节点的地址和长度单元以及随机种子长度，其余属性保持一致。读取 IOCatalogue 前按实际 TCR_EL1 分别检查 16 KiB 的 39 位和 4 KiB 的 38 位内核虚拟地址布局及两个转换粒度。此处用 QEMU 停机读数。上游 `--inspect-kernel-range` 的 4 KiB 页表遍历只用于原有 4 KiB 元类检查。完整对照摘要位于 `paired_block_activity`。
 
+### 根查询时的 IORegistry 设备
+
+为核实 [ArmDTPlatform 的设备发布逻辑](https://github.com/UniXNU/ArmDTPlatform/blob/8491e9868afb0571385a875a9c1a4cb3f0dadd18/ArmDTPlatform.cpp)，两组基线各重新启动一次。上述 `--catalogue` 命令现在还会在 `_IOFindBSDRoot` 从注册表根分别查找 IODeviceTree 与 IOService 的子节点。按本次 XNU 的访问器核对属性表和 OSData 布局，再检查对象类型、父子关系和属性值。结果见 `platform_nubs`，对应的是尚未接入源码块驱动的内核。
+
+两种页大小下，两个平面均指向同一个 IOPlatformExpertDevice，根属性为 `linux,dummy-virt`。ArmDTPlatform 直接连接 46 个子对象，其中 44 个是 IOPlatformDevice。32 个 VirtIO 节点的 `compatible`、`reg` 和 `dma-coherent` 均符合实验条件。只有第 31 号窗口对应相对地址 `0x02003e00`、长度 `0x200`，与模拟器中块设备的物理地址 `0x0a003e00` 一致。这排除了两次根查询时平台未发布该控制器的可能。IOCatalogue 仍缺少块传输匹配项，不能由节点存在推断驱动已启动。
+
 ### 原始 IOBlockStorageDevice 的基类调用
 
 分别传入 24A446 D93AP 原厂集合、默认 16 KiB 候选、两份 4 KiB 候选以及 v0.5.7 的 16 KiB 和 4 KiB 对照。每个候选或对照旁需有同名预链接 JSON。检查只读输入，在新的 `CONTRACT` 文件记录摘要和函数位置。

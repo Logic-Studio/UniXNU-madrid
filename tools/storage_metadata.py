@@ -188,10 +188,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--at-panic", action="store_true", help="Observe the expected root failure in the blank control")
     mode.add_argument("--block-activity", action="store_true", help="Compare per-device QMP counters across one boot")
+    mode.add_argument("--catalogue", action="store_true", help="Observe the live IOCatalogue during block activity")
     mode.add_argument("--publication-native", type=Path, metavar="NATIVE",
                       help="Compare the native kernel's built-in IOKit table with the collection and live memory")
     args = parser.parse_args()
-    if (args.at_panic or args.block_activity) and not args.empty_disk_esp:
+    if (args.at_panic or args.block_activity or args.catalogue) and not args.empty_disk_esp:
         parser.error("a blank disk observation requires --empty-disk-esp")
     upstream = args.upstream.resolve()
     sys.path.insert(0, str(upstream / "kits/XnuPrelink"))
@@ -241,11 +242,11 @@ def main():
         with disk.open("xb") as stream:
             stream.write(bytes(16 << 20))
         require(sha(disk) == control["disk_sha256"], "unexpected blank disk")
-        if args.block_activity:
+        if args.block_activity or args.catalogue:
             from block_activity import capture
             sys.path.insert(0, str(upstream / "scripts/qemu-entry"))
             result = capture(out, esp, disk, kernel, names, digest, image.base, targets["entry"],
-                             int(record["physical_entry"], 16))
+                             int(record["physical_entry"], 16), catalogue=args.catalogue)
             verify_esp()
             require(sha(disk) == control["disk_sha256"], "test disk changed")
             result.update(upstream=revision(upstream), disk_sha256=sha(disk), adt_sha256=expected[KERNEL + ".adt"])

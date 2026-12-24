@@ -740,8 +740,68 @@
       "reason": "Failed to mount root device",
       "caller": "_IOFindBSDRoot.cold.6"
     },
-    "qmp_sha256": "fec032ece3a3796727ff696e9f17b65a9545b79cb40808320e8b3ab585ba62cf",
+    "qmp_sha256": "6e721de75ef58700ec0895b5372d39f13a248da4bc2a249c29b3f4340be58a91",
     "uart_sha256": "df3fde1174d4621979144c8ee72e97e0689d3aed1bbba5c9bc71d4463a80440c",
+    "catalogue": {
+      "_IOFindBSDRoot": {
+        "generation": 2,
+        "providers": {
+          "IOPlatformDevice": [
+            "ArmCpu"
+          ],
+          "IOMedia": [
+            "IOApplePartitionScheme",
+            "IOFDiskPartitionScheme",
+            "IOGUIDPartitionScheme",
+            "IOMediaBSDClient"
+          ],
+          "IOService": [
+            "IOExclaveProxy"
+          ],
+          "IOResources": [
+            "AppleMobileFileIntegrity"
+          ],
+          "IOPlatformExpertDevice": [
+            "ArmDTPlatform",
+            "ArmVirtPlatform",
+            "IOPanicPlatform"
+          ],
+          "IOBlockStorageDevice": [
+            "IOBlockStorageDriver"
+          ]
+        },
+        "tcr_el1": "0x80022a51a251a"
+      },
+      "_panic": {
+        "generation": 2,
+        "providers": {
+          "IOPlatformDevice": [
+            "ArmCpu"
+          ],
+          "IOMedia": [
+            "IOApplePartitionScheme",
+            "IOFDiskPartitionScheme",
+            "IOGUIDPartitionScheme",
+            "IOMediaBSDClient"
+          ],
+          "IOService": [
+            "IOExclaveProxy"
+          ],
+          "IOResources": [
+            "AppleMobileFileIntegrity"
+          ],
+          "IOPlatformExpertDevice": [
+            "ArmDTPlatform",
+            "ArmVirtPlatform",
+            "IOPanicPlatform"
+          ],
+          "IOBlockStorageDevice": [
+            "IOBlockStorageDriver"
+          ]
+        },
+        "tcr_el1": "0x80022a51a251a"
+      }
+    },
     "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
     "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
     "adt_sha256": "f000bf6ad9f27fbec0bf3d033dce174d6ac5e9855eff14fc2a6c39f1816ceb7f"

@@ -100,6 +100,16 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 
 本次 4 KiB 候选在 XNU 入口之前已有空盘读取。之后直至根挂载失败，QEMU 的空盘后端未计入任何新增读取。不能将引导阶段的读取算作 XNU 驱动首读。计数无法显示尚未到达后端的请求，也不能区分具体哪个固件组件读取了磁盘。
 
+### 运行时 IOCatalogue
+
+以下命令在同一次只读空盘启动中记录上述 QMP 计数，并分别在 `_IOFindBSDRoot` 和根挂载失败的 `_panic` 入口暂停虚拟机，读取 [XNU 12377 的 IOCatalogue](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/Kernel/IOCatalogue.cpp)。本次记录同时保存两个停点的目录和块计数。工具核对集合的计数与容量访问器、字符串长度访问器、目录版本访问器和各对象虚表地址，按来宾 TCR_EL1 指示的 38 位虚拟地址读取数据。按 IOProviderClass 遍历各组，逐项核对提供者与 IOClass 键。仅在本地输出目录保留原始读取记录。
+
+```sh
+python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --empty-disk-esp DISK_ESP --catalogue --out CATALOGUE
+```
+
+两次均读到第 2 代目录，共 6 个提供者类别、11 个匹配项。IOPlatformDevice 仅匹配 ArmCpu，所有组均未见 NativeVirtioBlock。IOBlockStorageDevice 已有 IOBlockStorageDriver 匹配项，IOMedia 已有三种分区方案和 IOMediaBSDClient。结合上面的零实例快照与读取计数，下一步应先让块传输驱动产生可用的 IOBlockStorageDevice。匹配项不能证明驱动已经启动。两次快照也不能排除中途注册后移除的条目，或绕过目录直接启动的服务。
+
 ## 五个导入槽
 
 按 [UniXNU 24A446 策略](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)核对 J820AP 对照。严格重放读取同一组镜像与配对文件，移除报告函数参数，核对输入摘要、闭包、页大小、初始化表、匹配器签名和缺项。重放仅写报告。有缺项就以非零退出。上游诊断集合保留报告入口断点，不能作为可加载或已获运行资格的镜像交付。

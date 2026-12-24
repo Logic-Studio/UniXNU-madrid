@@ -61,9 +61,12 @@ def summarize(samples):
     return summary
 
 
-def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical):
+def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, catalogue=False):
     """Use upstream GDB packets for breakpoints and QMP for per-device snapshots."""
     from gdb_packets import Packets
+    if catalogue:
+        import storage_catalogue
+        storage_catalogue.verify_layout(kernel, symbols)
     binary = Path(shutil.which("qemu-system-aarch64")).resolve()
     share = binary.parent.parent / "share/qemu"
     uart, nvram = out / "uart.log", out / "vars.fd"
@@ -80,7 +83,7 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical):
            "-drive", f"if=pflash,format=raw,file={nvram}",
            "-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{esp}",
            "-device", "virtio-blk-pci,drive=esp", "-qmp", "stdio", "-gdb", "tcp:127.0.0.1:0", "-S"]
-    samples, raw = {}, {}
+    samples, raw, registry = {}, {}, {}
     stops = {"entry": physical, **{n: symbols[n] for n in CHECKPOINTS[2:]}}
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as guest:
         def query(name):
@@ -123,6 +126,10 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical):
                     expected = kernel.read(entry if name == "entry" else pc, 16)
                     require(bytes.fromhex(packet(f"m{pc:x},10")) == expected, "wrong instruction bytes at " + name)
                     snapshot(name, regs)
+                    if catalogue and name in ("_IOFindBSDRoot", "_panic"):
+                        memory = {}
+                        registry[name] = storage_catalogue.snapshot(packet, symbols, memory)
+                        raw[name].update(catalogue=registry[name], memory=memory)
                     require(packet(f"z1,{pc:x},4") == "OK", "cannot retire checkpoint")
         finally:
             timeout.cancel()
@@ -134,5 +141,8 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical):
     require(failure and failure["reason"] == "Failed to mount root device", "expected root mount failure")
     path = out / "qmp.json"
     path.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf8")
-    return dict(kernel=digest, qemu=version, checkpoints=list(CHECKPOINTS), stops={k: hex(v) for k, v in stops.items()},
-                counters=summarize(samples), failure=failure, qmp_sha256=sha(path), uart_sha256=sha(uart))
+    result = dict(kernel=digest, qemu=version, checkpoints=list(CHECKPOINTS), stops={k: hex(v) for k, v in stops.items()},
+                  counters=summarize(samples), failure=failure, qmp_sha256=sha(path), uart_sha256=sha(uart))
+    if catalogue:
+        result["catalogue"] = registry
+    return result

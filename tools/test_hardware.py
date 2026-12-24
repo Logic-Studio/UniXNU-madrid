@@ -333,6 +333,79 @@ class PlatformInitTests(unittest.TestCase):
         count = platform["device_count"] + disk["probe_mmio"] - disk["original_mmio"]
         self.assertEqual(second, first | {"armdt_platform": platform | {"device_count": count}})
 
+    def test_catalogue_register(self):
+        from storage_catalogue import tcr_el1
+        replies = {"qXfer:features:read:target.xml:0,1000": 'l<target><xi:include href="sys"/></target>',
+                   "qXfer:features:read:sys:0,1000": 'l<feature><reg name="TCR_EL1" regnum="90"/></feature>',
+                   "p5a": "1a251aa502080000"}
+        self.assertEqual(tcr_el1(replies.__getitem__), 0x802a51a251a)
+        replies["p5a"] = "00"
+        with self.assertRaises(ValueError):
+            tcr_el1(replies.__getitem__)
+
+    def test_catalogue_providers(self):
+        from storage_catalogue import providers
+        symbols, memory = {}, {}
+        tcr = 0x80022a51a251a
+
+        def alloc(data):
+            addr = 0xfffffff000000000 + 256 * len(memory)
+            memory[addr] = data
+            return addr
+
+        def table(cls):
+            return symbols.setdefault(f"__ZTV{len(cls)}{cls}", 0xfffffff010000000 + len(symbols) * 256) + 16
+
+        def string(text):
+            raw = text.encode() + b"\0"
+            return alloc(struct.pack("<Q4xIQ", table("OSSymbol"), len(raw) << 14, alloc(raw)))
+
+        def collection(cls, items):
+            data = b"".join(struct.pack("<" + "Q" * len(item), *item) for item in items)
+            return alloc(struct.pack("<Q12xII4xQ", table(cls), len(items), len(items), alloc(data)))
+
+        key, provider = string("IOClass"), string("IOProviderClass")
+        symbols["_gIOClassKey"] = alloc(struct.pack("<Q", key))
+        symbols["_gIOProviderClassKey"] = alloc(struct.pack("<Q", provider))
+        groups = []
+        for label, driver in (("IOPlatformDevice", "ArmCpu"), ("IOPlatformExpertDevice", "ArmDTPlatform")):
+            name = string(label)
+            props = collection("OSDictionary", [(key, string(driver)), (provider, name)])
+            groups.append((name, collection("OSArray", [(props,)])))
+        root = collection("OSDictionary", groups)
+        catalog = alloc(struct.pack("<Q16xI4xQ", table("IOCatalogue"), 2, root))
+        symbols["_gIOCatalogue"] = alloc(struct.pack("<Q", catalog))
+
+        def read(addr, size):
+            self.assertEqual(len(memory[addr]), size)
+            return memory[addr]
+
+        self.assertEqual(providers(read, symbols, tcr)["providers"]["IOPlatformDevice"], ["ArmCpu"])
+        with self.assertRaises(ValueError):
+            providers(read, symbols, 0)
+        saved = memory[root]
+        for offset, value in ((0, bytes(8)), (20, struct.pack("<I", 3))):
+            memory[root] = saved[:offset] + value + saved[offset + len(value):]
+            with self.assertRaises(ValueError):
+                providers(read, symbols, tcr)
+        memory[root] = saved
+        entries, = struct.unpack_from("<Q", memory[props], 32)
+        memory[entries] = memory[entries][:-8] + struct.pack("<Q", groups[0][0])
+        with self.assertRaises(ValueError):
+            providers(read, symbols, tcr)
+
+    def test_recorded_catalogue(self):
+        activity = evidence("kernel-runtime")["block_activity"]
+        first, last = (activity["catalogue"][key] for key in ("_IOFindBSDRoot", "_panic"))
+        self.assertEqual(first, last)
+        self.assertEqual(first["generation"], 2)
+        groups = first["providers"]
+        self.assertEqual((len(groups), sum(map(len, groups.values()))), (6, 11))
+        self.assertEqual(groups["IOPlatformDevice"], ["ArmCpu"])
+        self.assertEqual(groups["IOBlockStorageDevice"], ["IOBlockStorageDriver"])
+        self.assertIn("IOMediaBSDClient", groups["IOMedia"])
+        self.assertFalse(any("NativeVirtioBlock" in items for items in groups.values()))
+
     def test_storage_translation(self):
         from storage_metadata import physical_address
         probe = evidence("kernel-runtime")["storage_metadata"]

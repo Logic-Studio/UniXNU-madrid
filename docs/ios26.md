@@ -185,3 +185,11 @@ UniXNU 6a8a363 的组件清单指定 SoftwareAES f0a7489 和 build-arm-driver.py
 三份探针都会显式分配 NativeAES，检查 attach 和 start。只有父类元数据时这条路径不成立。其人工初始化顺序与目标布局未经 D93AP 验证，不引入第三方探针或地址数据。
 
 在 macOS 完成原生构建后运行 `bash madrid/tools/kernel_provider.sh upstream "$CONFIG"`。脚本将同一上游提交对应的组件和构建工具导出到独立目录，使用本次 IOKit 编译记录。检查 arm64e 目标、入口、方法表和父类引用。失败时仍运行原有预链接和恢复盘对照，最终工作流保留失败结果。产物不进入发布集合。该步骤不能证明服务已注册。
+
+#### 23F77 编译及运行对照
+
+[Actions 51544659056 的 16 KiB 作业](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51544659056/job/159301708127) 使用 UniXNU 6a8a363 和 SoftwareAES f0a7489。官方工具通过 arm64e-apple-ios26.0 对象检查，nm 确认 NativeAES::start 与虚函数表均已定义，另有 11 个 IOAESAccelerator 父类导入。原生内核和现有 APFS 集合的符号表未提供这些具名定义。缺少符号名不意味着代码不存在，不能据此认定链接已完成。
+
+复用 51532812522 的基线集合做独立 QEMU 诊断。以各自原生符号和集合段布局定位 g_crypto_funcs，在主卷运行 20 秒后仅查看指针是否非空。16 KiB 和 4 KiB 均非空，IOCryptoAccelerator 和 IOAESAccelerator 实例计数均为 0。未验证具体回调和 NativeAES 自检。16 KiB CI 恢复盘也仍在第 48 次 EL0 SVC 进入 ignition_blob 等待。
+
+后续核对 UniXNU 0c125dcbc14713d484c1af0867b30b2981103e51。该提交只更新 GopFramebuffer 子模块，未改变 SoftwareAES 或 XnuPrelink。两组各 94 个补丁、5 个 DTB 和模拟 ADT 通过。未对显示交接作运行时认定。

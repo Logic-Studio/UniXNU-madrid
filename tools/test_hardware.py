@@ -21,6 +21,32 @@ def evidence(name):
     return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
 
 
+class ServiceTests(unittest.TestCase):
+    def test_inherited_slots(self):
+        from kernel_service import check_tables
+        service = [(i, 1, 0, i + 1, 1) for i in range(168)]
+        crypto = service + [(168, 1, 0, 169, 1)]
+        aes = crypto + [(i, 1, 0, i + 1, 1) for i in range(169, 181)]
+        for table, changes in ((crypto, (0, 1, 7)), (aes, (0, 1, 7, 86, 111, 117, 168))):
+            for i in changes:
+                table[i] = (len(table) * 100 + i, *table[i][1:])
+        check_tables(service, crypto, aes)
+        for i, bad in ((168, crypto[168]), (168, (aes[168][0], 1, 0, 42, 1)),
+                       (50, (1000, *aes[50][1:]))):
+            with self.assertRaises(ValueError):
+                check_tables(service, crypto, aes[:i] + [bad] + aes[i + 1:])
+        with self.assertRaises(ValueError):
+            check_tables(service, crypto, aes[:-1])
+
+    def test_constructor_uses_argument_registers(self):
+        from kernel_service import constructor_matches
+        words = [0x90000000, 0x91000000, 0x90000001, 0x91000021,
+                 0x90000002, 0x91000042, 0x52802403]
+        self.assertTrue(constructor_matches(struct.pack("<7I", *words), 288))
+        words[3] += 1
+        self.assertFalse(constructor_matches(struct.pack("<7I", *words), 288))
+
+
 class LargeDiskTests(unittest.TestCase):
     def test_large_disk_panic_diagnostic(self):
         from qemu_entry import panic_reason

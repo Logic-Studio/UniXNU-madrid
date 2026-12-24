@@ -149,3 +149,15 @@ XNU 12377.121.6 的 bsd/dev/memdev.c 在 32 位页数上左移 12 位。madrid-m
 | IOAESAccelerator 返回、ignition_blob 返回 | 未观察到 | 未观察到 |
 
 APFS 报告找不到命名根快照（81）后挂载了卷。另有信任缓存查询类型 3 报错。以上只证明完整 OS 容器进入用户态初始化，不证明命名快照认证、SystemOS 搭载、launchd 主入口或 SpringBoard 就绪。未修改 Image4、AMFI 或 APFS 验证。
+
+#### D93AP 服务接口核对
+
+对主卷使用的 17 项 APFS 集合运行 `tools/kernel_collection.py` 时，`kernel_service.py` 检查原生 IOService 和 IOCryptoAcceleratorFamily 的派生类。按本次预链接的段布局解析元类构造、父类引用、实例大小及 getMetaClass 返回对象，随后核对继承槽的重定位属性和覆盖位置。只检查生成物，不写入方法地址。使用 5165bd7 两种页大小的原生内核，结果一致。
+
+| 类 | 方法槽数 | 相对于父类覆盖的槽（从 0 开始） |
+| --- | --- | --- |
+| IOService | 168 | 基准 |
+| IOCryptoAccelerator | 169 | 0、1、7 |
+| IOAESAccelerator | 181 | 0、1、7、86、111、117、168 |
+
+第 168 槽已由父类声明，子类覆盖该槽。上游 SoftwareAES f0a7489 的 OriginalAESABI.h 对 getAlgorithmName 有两种声明方式，默认分支只在子类声明。单凭槽位无法证明方法名或整个 C++ 接口兼容。当前版本未链接 NativeAES。下一步需要同版本的接口符号和编译验证，不能采用其他设备的地址表，也不能从这项检查推断服务已发布。

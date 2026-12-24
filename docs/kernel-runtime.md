@@ -76,6 +76,20 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 - AppleARMPlatform `0x18b18` 的六参数字典 RPC 参考了[经审查的 shennong 实现](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/profiles/os/ios-27.0.1-24A446-iphone16pro/patches/xnu/shennong-platform-rpc.patch)和 [Apple IORPC 定义](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/IOKit/IORPC.h)。核对 D93AP 的 480 字节函数摘要、调用槽认证字段、消息标识、请求 140 字节和带尾部的接收空间 152 字节。拒绝旧的同名五参数平台调用。集合中按独立移动的可执行段检查最终目标。主机测试覆盖直接派发、Invoke、错误回复、空对象、对象类型和引用释放，尚无远端服务实际应答证据。
 - Image4 `0x3140` 至 `0x3158` 四个入口分别为 32、24、108、120 字节。逐槽核对两套 24A446 输入的函数长度和规范化指令。[上游 macOS 27.3 兼容补丁](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)在没有监控服务时报告失败。[同机型的其他移植记录](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/porting.toml)也未给出经验证的 iOS 服务实现。缺少适用于 D93AP 的服务契约和后端证据，保留未绑定状态。
 
+### Image4 注册与服务
+
+严格重放同时读取每个内核的 `__LINKINFO,__symbolsets`，分别核对两份原厂集合、原生 XNU 和最终集合中的 XNU。D93AP 和 J820AP 的这段数据完全相同。24A446 的 `com.apple.kpi.private` 27.0.0 声明六个 Image4 V2 名称。当前 XNU 的 `com.apple.kpi.libkern` 25.5.0 只声明注册入口，原生内核与预链接后也只有该入口具备同名定义。检查按所属内核的段和节取数，全文件字符串搜索会混入原厂遗留数据。
+
+相差的五个名称是 `_image4_v2_evaluate`、`_image4_v2_load_diavlo_root_ca`、`_image4_v2_load_local_policy`、`_image4_v2_roll_nonce` 和 `_image4_v2_set_nonce_digest`。接口目录不含调用地址或参数签名，不能按名称顺序给四个导入槽赋值。实际缺项按严格重放计数，候选仍有四个。上游 [Darwin 26 KPI 补丁](https://github.com/UniXNU/UniXNU/blob/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66/patches/xnu-12377/darwin26-kpi.patch)单独提供 V2 注册和指针保存逻辑。
+
+复用一次完成的运行目录 `RESULT` 以及对应的预链接 `KERNEL`，输出到新目录 `IMAGE4`。旧对照追加 `--control`。
+
+```sh
+python3 tools/image4_registration.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --out IMAGE4
+```
+
+工具核对 V2 注册槽 `0x3138` 的重定位目标与认证字段、内核初始空指针及 ESP 前后摘要。QEMU 在只读 ESP 下经 UniXNU 菜单和 DarwinBoot 启动，分别跟踪 AppleImage4 和 Image4 的注册入口，按调用者代码段和参数常量段判定来源。在 `_IOFindBSDRoot` 读取内核保存值。两个旧对照和 4 KiB 候选的 V2 参数与保存值均为 `0xfffffff0083ac7f8`。候选的旧版注册参数为 `0xfffffff008068080`。本次验证覆盖注册路径，未验证四项监控服务应答，也未获得新版 16 KiB 的运行结果。
+
 ## 复现
 
 从设备仓库执行。上游工作树要带有对应的 XnuPrelink，QEMU 固件使用与上游脚本相同的 share/qemu 布局。每次选用新的输出目录。两个页大小分别使用同一次构建的原生文件、相邻的 kernel.json 和 RELEASE 参考文件。手机与平板原始输入单独校验，平板只参与交叉核对。

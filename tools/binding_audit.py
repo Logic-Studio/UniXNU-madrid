@@ -1,7 +1,9 @@
 """Replay a D93AP collection without reporting traps. Never write the replay image."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import plistlib
 import shutil
 import sys
 import tempfile
@@ -12,6 +14,38 @@ from kernel_platform import RPC_OWNER, linked_rpc
 from kernel_registration import AMFI
 from official_boot import DEVICE, PROFILE, require, sha
 from platform_init import TRAPS, TRAP
+
+
+def image4_kpi(image):
+    """Read declarations from this kernel's section, never from residual fileset strings."""
+    sections = [s for s in image.sections if (s["segment"], s["name"]) == ("__LINKINFO", "__symbolsets")]
+    require(len(sections) == 1, "expected one kernel symbol set section")
+    section, = sections
+    blob = image.read(section["va"], section["size"])
+    declarations = {}
+    for group in plistlib.loads(blob)["SymbolsSets"]:
+        for entry in group["Symbols"]:
+            name = entry.get("SymbolName", "")
+            if name.startswith("_image4_v2_"):
+                require(name not in declarations, "ambiguous Image4 V2 declaration")
+                declarations[name] = (group["CFBundleIdentifier"], group["CFBundleVersion"])
+    require("_image4_v2_interface_register" in declarations, "missing Image4 V2 registration declaration")
+    return dict(sha256=hashlib.sha256(blob).hexdigest(), declarations=declarations)
+
+
+def compare_image4_kpi(phone, tablet, native, emitted):
+    stock, source = image4_kpi(phone), image4_kpi(native)
+    require(stock == image4_kpi(tablet), "D93AP and J820AP KPI declarations differ")
+    require(source == image4_kpi(emitted), "native symbol sets changed in the collection")
+    # This measures name availability. A declaration has no import address or ABI.
+    names = set(stock["declarations"])
+    def defined(image):
+        return {s for group in image.symbols().values() for s in group if s in names}
+    available = defined(native)
+    require(available == defined(emitted) and "_image4_v2_interface_register" in available,
+            "Image4 V2 registration lost in the collection")
+    return dict(stock=stock, source=source, defined=sorted(available),
+                absent_definitions=sorted(names - available))
 
 
 def check_replay(original, strict):
@@ -45,6 +79,10 @@ def audit(args):
     raw = args.phone.read_bytes()
     kernel, sites = imports(raw, TRAPS)
     other, reference = imports(args.tablet.read_bytes(), TRAPS)
+    native = Image(args.native.read_bytes())
+    collection = Image(args.kernel.read_bytes())
+    emitted = Image(collection.data, collection.entries["com.apple.kernel"][1])
+    kpi = compare_image4_kpi(kernel, other, native, emitted)
     ends = {}
     for image in (kernel, other):
         starts = sorted(image.function_starts())
@@ -53,7 +91,7 @@ def audit(args):
     init = {key: int(addr, 16) for key, addr in meta["early_security_init"].items()}
     require(set(init) == {AMFI}, "unexpected registration set")
     with extended_layout(PlatformLayout):
-        _, strict = emit_images(raw, args.native.read_bytes(), pairs, [*spec["roots"], AMFI],
+        _, strict = emit_images(raw, native.data, pairs, [*spec["roots"], AMFI],
                                 early_security_init=init, page_size=meta["page_size"])
     check_replay(meta, strict)
     require(int(strict["collection_slide"], 16) == 0, "expected native D93AP addresses")
@@ -70,7 +108,7 @@ def audit(args):
         require(same, "different 24A446 wrappers")
         unresolved = strict["missing"].get(owner, {}).get(hex(target), 0)
         if owner == RPC_OWNER and not unresolved:
-            address = linked_rpc(Image(args.native.read_bytes()), Image(args.kernel.read_bytes()))
+            address = linked_rpc(native, collection)
             require(hex(address) == meta["platform_probe"]["rpc"], "RPC symbol mismatch")
         rows.append(dict(owner=owner, offset=hex(offset), d93ap=hex(target), j820ap=hex(peer),
                          same_masked_code=same, bytes=size, unresolved=unresolved))
@@ -78,7 +116,7 @@ def audit(args):
             sum(r["unresolved"] for r in rows) == sum(sum(v.values()) for v in strict["missing"].values()),
             "unexpected strict import list")
     return dict(page=meta["page_size"], candidate=meta["candidate_sha256"],
-                strict_mapping_complete=strict["mapping_complete"], slots=rows)
+                strict_mapping_complete=strict["mapping_complete"], slots=rows, image4_kpi=kpi)
 
 
 if __name__ == "__main__":

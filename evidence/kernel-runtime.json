@@ -479,6 +479,127 @@
       "gdb_sha256": "2bdc414d430b6854866a92367dd693b358dfab092976f037ccaf590da6bfb5ed"
     }
   ],
+  "image4_kpi": {
+    "stock": {
+      "sha256": "52193429540da9e011a0ee7209ad173a00f35962532561b41916020050c64e85",
+      "declarations": {
+        "_image4_v2_evaluate": [
+          "com.apple.kpi.private",
+          "27.0.0"
+        ],
+        "_image4_v2_interface_register": [
+          "com.apple.kpi.private",
+          "27.0.0"
+        ],
+        "_image4_v2_load_diavlo_root_ca": [
+          "com.apple.kpi.private",
+          "27.0.0"
+        ],
+        "_image4_v2_load_local_policy": [
+          "com.apple.kpi.private",
+          "27.0.0"
+        ],
+        "_image4_v2_roll_nonce": [
+          "com.apple.kpi.private",
+          "27.0.0"
+        ],
+        "_image4_v2_set_nonce_digest": [
+          "com.apple.kpi.private",
+          "27.0.0"
+        ]
+      }
+    },
+    "source": {
+      "sha256": "10f46cad9fbf1c9fed39cacf2f519eba80324d84084756d5bd7dea83d33a51ea",
+      "declarations": {
+        "_image4_v2_interface_register": [
+          "com.apple.kpi.libkern",
+          "25.5.0"
+        ]
+      }
+    },
+    "defined": [
+      "_image4_v2_interface_register"
+    ],
+    "absent_definitions": [
+      "_image4_v2_evaluate",
+      "_image4_v2_load_diavlo_root_ca",
+      "_image4_v2_load_local_policy",
+      "_image4_v2_roll_nonce",
+      "_image4_v2_set_nonce_digest"
+    ]
+  },
+  "image4_registrations": [
+    {
+      "registrations": {
+        "com.apple.security.AppleImage4": {
+          "entry": "0xfffffff00b2792e8",
+          "caller": "0xfffffff008fd5424",
+          "argument": "0xfffffff008068080"
+        },
+        "com.apple.security.Image4": {
+          "entry": "0xfffffff00b279354",
+          "caller": "0xfffffff00a8697fc",
+          "argument": "0xfffffff0083ac7f8"
+        }
+      },
+      "stored_v2": "0xfffffff0083ac7f8",
+      "root_lookup": "0xfffffff00b35bb50",
+      "page": 16384,
+      "control": true,
+      "kernel": "33947c7b727133cbd4918f6e20842ba9c4765b0e7e72b71242f32b1ad55f51ed",
+      "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
+      "gdb_sha256": "2d67bff4fc905e6b6114703a987ceabf3b27741c85e7c1ffb90f8ae4b8725a61",
+      "v2_state": "0xfffffff00739ad38",
+      "monitor_services_verified": false
+    },
+    {
+      "registrations": {
+        "com.apple.security.AppleImage4": {
+          "entry": "0xfffffff00b2904f4",
+          "caller": "0xfffffff008fd5424",
+          "argument": "0xfffffff008068080"
+        },
+        "com.apple.security.Image4": {
+          "entry": "0xfffffff00b290560",
+          "caller": "0xfffffff00a8697fc",
+          "argument": "0xfffffff0083ac7f8"
+        }
+      },
+      "stored_v2": "0xfffffff0083ac7f8",
+      "root_lookup": "0xfffffff00b3745dc",
+      "page": 4096,
+      "control": true,
+      "kernel": "fc92aaaa7589fc4280ef0f5d76c98348152f798d8533197fa3c7ee765bb9d164",
+      "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
+      "gdb_sha256": "8784b64e4df2fa306a1447d1be4a0a1da709205498508190fa3ef09a11117752",
+      "v2_state": "0xfffffff007c7bd30",
+      "monitor_services_verified": false
+    },
+    {
+      "registrations": {
+        "com.apple.security.AppleImage4": {
+          "entry": "0xfffffff00b2904d4",
+          "caller": "0xfffffff008fd5424",
+          "argument": "0xfffffff008068080"
+        },
+        "com.apple.security.Image4": {
+          "entry": "0xfffffff00b290540",
+          "caller": "0xfffffff00a8697fc",
+          "argument": "0xfffffff0083ac7f8"
+        }
+      },
+      "stored_v2": "0xfffffff0083ac7f8",
+      "root_lookup": "0xfffffff00b3747a0",
+      "page": 4096,
+      "control": false,
+      "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+      "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
+      "gdb_sha256": "8a2d81fcb4358ab437b96b530e50568bff2268472ce4798ca2809a045330d81f",
+      "v2_state": "0xfffffff007c7bd30",
+      "monitor_services_verified": false
+    }
+  ],
   "storage_metadata": {
     "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
     "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",

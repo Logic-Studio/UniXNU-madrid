@@ -345,14 +345,21 @@ result = "boot 内核体相同，vendor_boot DTB 偏移有差异"
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/storage_metadata.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
+paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
 findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异常与重定位对照、XNU 消息缓冲区和真实定时器中断已核对。","QEMU 从只读 ESP 经 UniXNU 菜单和 DarwinBoot 加载 24A446 严格预链接集合。16K 与 4K 均在物理入口、_arm_init 和 _PE_init_platform 停止，并核对内存指令和寄存器。","仅 QEMU 主卷使用 256 MiB 压缩池和 64 MiB 内存压力临界值。两种页大小在旧内核上均到达 APFS，主卷 9439281152 字节被截断成 849346560 字节。", "只读 virtio-blk 装入已核对的 23F77 镜像。SystemOS 对照卷为 5244977152 字节，旧内核只报告 950009856 字节。", "D93AP 通过 AppleImage4 的 sysctl_oid 和重定位后的 XNU 调用点区分 IOAESAccelerator 服务等待、同一把锁与 gate 的等待、系统调用处理函数返回。两种页大小下服务等待均早于首个 EL0 SVC，第 48 次 SVC 进入 ignition_blob。", "23F77 RestoreRamDisk 在 QEMU 双配置中以相同栈指针返回挂载结果 0，进入动态加载器路径并各观察到 48 次 EL0 SVC。检查 vfs_fsadd 返回地址属于 APFS 可执行段，以及 mdevstrategy 入口。4 MiB 空白模拟盘在两种页大小下均以 4 KiB 单位传给 mdevadd，核对设备号、长度和地址，进入 vfs_mountroot 与 mdevopen。没有挂载文件系统。QEMU virt 使用虚拟 GICv3、定时器和实际 CTRR 状态，省略未提供的 RAMDisk。双配置观察到 BSD 根设备查询和时钟中断。追踪 AMFI 包装入口、信任缓存加载与 OSKextRemoveKextBootstrap。增加 23F77 内核日志函数单一存储偏移回归。23F77 只跟踪 AppleImage4，原厂不含独立 Image4 v2 扩展。此前 30 项回归。核对主集合与扩展集合的注册导入槽、原生符号和重定位目标。QEMU 通过 PC 和 X0 确认两组都进入 CoreTrust 注册入口，随后报告 Image4 接口不可用。测试覆盖导入偏移与 AMFI 调用目标检查。QEMU virt 中两组内核进入 trust_cache_runtime_init 后 panic。模拟 ADT 补充 AAPL,phandle。检查 D93AP 摘要、chained fixups 和 XnuPrelink 组件，归档上游 OS 补丁依赖，检查 DarwinBoot 组件和 v4 封装配置，记录上游提交，基线强校验补丁顺序和摘要，新提交报告差异，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
-next_action = ["核对 arm64e 存储构造、析构和驱动发布，跟踪首次块读取。另行核验默认页大小、24A446 的 Image4 服务和根卷挂载。"]
+next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，并获取 16 KiB 候选实测。另行跟踪存储驱动发布、首次块读取与根卷挂载。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66"
+command = "python3 tools/image4_registration.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --out IMAGE4"
+result = "4 KiB 候选和两个旧对照均经菜单与 DarwinBoot 到达根设备查找，AppleImage4 与 Image4 分别调用注册入口。V2 传入值和内核保存值相同。4 KiB 候选严格重放仍缺四个服务入口，不能用注册结果替代。"
 
 [[area.evidence]]
 kind = "host"

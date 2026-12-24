@@ -369,6 +369,76 @@ class PlatformInitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "translation mismatch"):
             query(0x3000)
 
+    def test_image4_kpi(self):
+        import plistlib
+        from binding_audit import compare_image4_kpi, image4_kpi
+        from image4_registration import REGISTER
+
+        def kernel(names):
+            image = Mock()
+            blob = plistlib.dumps({"SymbolsSets": [dict(CFBundleIdentifier="com.apple.kpi.private",
+                                  CFBundleVersion="27.0.0", Symbols=[dict(SymbolName=n) for n in names])]},
+                                  fmt=plistlib.FMT_BINARY)
+            image.sections = [dict(segment="__LINKINFO", name="__symbolsets", va=0x1050, size=len(blob))]
+            image.read.return_value = blob
+            image.symbols.return_value = {0x2000: [REGISTER]}
+            return image
+
+        other = "_image4_v2_evaluate"
+        stock, source = kernel([REGISTER, other]), kernel([REGISTER])
+        result = compare_image4_kpi(stock, stock, source, source)
+        self.assertEqual(result["absent_definitions"], [other])
+        stock.read.assert_called_with(0x1050, stock.sections[0]["size"])
+        for bad in (kernel([REGISTER, REGISTER]), kernel([other])):
+            with self.assertRaises(ValueError):
+                image4_kpi(bad)
+        for inputs in ((stock, source, source, source), (stock, stock, source, stock)):
+            with self.assertRaises(ValueError):
+                compare_image4_kpi(*inputs)
+        source.symbols.return_value = {}
+        with self.assertRaises(ValueError):
+            compare_image4_kpi(stock, stock, source, source)
+
+    def test_image4_observation(self):
+        from image4_registration import LEGACY, REGISTER, STATE, V2, registration
+        modules = {LEGACY: Mock(), V2: Mock()}
+        for i, module in enumerate(modules.values(), 1):
+            regions = {i * 256: dict(segment="__TEXT_EXEC", name="__text"),
+                       i * 256 + 64: dict(segment="__DATA_CONST", name="__const")}
+            module.section.side_effect = regions.get
+        symbols = {"_IOFindBSDRoot": 0x600, "_img4_interface_register": 0x300, REGISTER: 0x400, STATE: 0x500}
+        events = [dict(pc="0x300", lr="0x104", x0="0x140"), dict(pc="0x400", lr="0x204", x0="0x240")]
+        report = dict(boot_path="uefi-unixnu-darwinboot", qemu_accelerator="tcg", pc="0x600",
+                      bounded_timeout_interrupted=False, trace_events=events,
+                      memory={"500:8": struct.pack("<Q", 0x240).hex()})
+        self.assertEqual(registration(report, symbols, modules)["stored_v2"], "0x240")
+        for change in (dict(bounded_timeout_interrupted=True), dict(pc="0x400"),
+                       dict(trace_events=events[:1]), dict(trace_events=[events[0]] * 2),
+                       dict(trace_events=[events[0], events[1] | dict(lr="0x104")]),
+                       dict(trace_events=[events[0], events[1] | dict(x0="0x140")]),
+                       dict(memory={"500:8": struct.pack("<Q", 0x140).hex()})):
+            with self.assertRaises(ValueError):
+                registration(report | change, symbols, modules)
+
+    def test_recorded_image4(self):
+        from image4_registration import LEGACY, PAYLOAD, REGISTER, V2
+        data = evidence("kernel-runtime")
+        kpi = data["image4_kpi"]
+        self.assertEqual(kpi["defined"], [REGISTER])
+        self.assertEqual(set(kpi["source"]["declarations"]), {REGISTER})
+        self.assertEqual(set(kpi["stock"]["declarations"]), {REGISTER, *kpi["absent_definitions"]})
+        self.assertEqual(len(kpi["absent_definitions"]), 5)
+        rows = data["image4_registrations"]
+        self.assertEqual(len({r["gdb_sha256"] for r in rows}), len(rows))
+        expected = {(neg, r["page"]): r["sha256"][PAYLOAD]
+                    for neg, inputs in ((True, data["controls"]), (False, data["candidates"])) for r in inputs}
+        self.assertEqual({(r["control"], r["page"]): r["kernel"] for r in rows}, expected)
+        for row in rows:
+            self.assertFalse(row["monitor_services_verified"])
+            self.assertEqual(row["stored_v2"], row["registrations"][V2]["argument"])
+            self.assertNotEqual(row["stored_v2"], row["registrations"][LEGACY]["argument"])
+            self.assertNotEqual(int(row["stored_v2"], 16), 0)
+
     def test_strict_replay(self):
         from binding_audit import check_replay
         from platform_init import TRAPS

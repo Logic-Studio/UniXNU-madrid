@@ -3,6 +3,7 @@ import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
+import re
 import sys
 import tomllib
 
@@ -102,17 +103,37 @@ def verify(kernel, fixups, probe):
                 read_checkpoint_offset=calls(DRIVER_START, (READ,))[0])
 
 
+def configuration(status):
+    from qemu_storage.build import PAGES
+    name = status["configuration"].removesuffix("_defconfig")
+    require(name in PAGES and status["configuration"] == name + "_defconfig"
+            and status["output"].endswith(f"/madrid/{PROFILE}/{name}"), "unexpected source kernel configuration")
+    return name, PAGES[name]
+
+
+def archive_build(archive, digest, page, evidence):
+    require(archive["page"] == page, "archive and configuration page sizes differ")
+    # Only the recorded first 4 KiB build predates the compile record digest.
+    if page == 4096 and digest == evidence["storage_link"]["manifest"]:
+        return {}
+    record = archive.get("compile_record")
+    require(isinstance(record, str) and re.fullmatch("[0-9a-f]{64}", record)
+            and archive.get("attributes_sha256") == evidence["storage_contract"]["attributes_sha256"],
+            "missing compile record or wrong archive method attributes")
+    return dict(page=page, compile_record=record)
+
+
 def audit(artifact, objects, collection=None):
     from kc_image import Image
     status_path = artifact / "status.json"
-    work = artifact / "madrid" / PROFILE / "madrid_ios27_4k"
+    status = json.loads(status_path.read_bytes())
+    config, page = configuration(status)
+    work = artifact / "madrid" / PROFILE / config
     source = work / "kernel/kernel.macho"
     manifest = work / "tree/build/madrid-qemu-storage/archive.json"
-    status = json.loads(status_path.read_bytes())
     board = tomllib.loads((DEVICE / "board.toml").read_text("utf8"))
     archives = board["kernel"]["archives"] + ["component:VirtioMmioBlock", "device:tools/qemu_storage/build.py --archive"]
-    require(status["configuration"] == "madrid_ios27_4k_defconfig" and
-            status["board"]["kernel"]["archives"] == archives and
+    require(status["board"]["kernel"]["archives"] == archives and
             status["patch_order"][-1] == status["device"] + "/patches/xnu/madrid-qemu-storage.patch",
             "unexpected QEMU source configuration")
     archive = json.loads(manifest.read_bytes())
@@ -122,7 +143,7 @@ def audit(artifact, objects, collection=None):
     require((compare_source(probe, evidence["storage_contract"]) | {"report_sha256": sha(objects)}) == reference,
             "wrong unlinked compiler report")
     require(archive["driver_imports"] == probe["driver_imports"] and archive["overrides"] == probe["overrides"]
-            and archive["page"] == 4096 and archive["method_count"] == 190 and not archive["runtime_verified"]
+            and archive["method_count"] == 190 and not archive["runtime_verified"]
             and set(archive["inputs"]) == {"IOBlockStorageDevice.late.o", "NativeVirtioBlock.late.o", "MadridQemuStorage.o"},
             "archive differs from the reference objects")
     meta = json.loads(source.with_suffix(".json").read_bytes())
@@ -130,13 +151,15 @@ def audit(artifact, objects, collection=None):
     require(meta["mode"] == "native-only" and meta["prelink_skipped"] and not meta["boot_verified"]
             and meta["native_sha256"] == meta["candidate_sha256"] == digest
             and meta["candidate_bytes"] == source.stat().st_size, "unverified native input")
-    require(f"/{PROFILE}/madrid_ios27_4k/" in meta["native"] and not meta["kernelcache_kexts_added"],
-            "not a standalone 4 KiB native build")
+    require(meta["native"].startswith(status["output"] + "/tree/build/xnu/") and not meta["kernelcache_kexts_added"],
+            "expected a standalone native build from the selected configuration")
+    manifest_digest = sha(manifest)
+    build = archive_build(archive, manifest_digest, page, evidence)
     native = Image(source.read_bytes())
     require(native.kind == 2 and native.data[8] == 2, "expected arm64e executable")
-    result = dict(native=digest, native_bytes=source.stat().st_size, manifest=sha(manifest), archive=archive["archive"],
+    result = dict(native=digest, native_bytes=source.stat().st_size, manifest=manifest_digest, archive=archive["archive"],
                   status=sha(status_path), patches=len(status["patch_order"]), objects=sha(objects),
-                  linked=verify(native, native.fixups(), probe), runtime_verified=False)
+                  linked=verify(native, native.fixups(), probe), runtime_verified=False, **build)
     if collection:
         from official_boot import inspect_kernel
         from kernel_platform import diagnostic_policy
@@ -144,7 +167,7 @@ def audit(artifact, objects, collection=None):
         plan = json.loads(collection.with_suffix(".json").read_bytes())
         diagnostic_policy(plan, {"com.apple.security.Image4": TRAPS["com.apple.security.Image4"]})
         require(plan["inputs"]["native_sha256"] == digest, "collection built from different native input")
-        image, _ = inspect_kernel(collection, 4096, expected_traps=plan["stubbed"])
+        image, _ = inspect_kernel(collection, page, expected_traps=plan["stubbed"])
         inner = Image(image.data, image.entries["com.apple.kernel"][1])
         installed = verify(inner, image.fixups(), probe)
         require(installed == result["linked"], "storage link changed in collection")

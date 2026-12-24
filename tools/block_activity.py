@@ -146,7 +146,7 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, cata
     stops = {"entry": physical, **{n: symbols[n] for n in CHECKPOINTS[2:]}}
     if source_args is not None:
         import storage_read
-        require(catalogue and page == 4096, "source storage requires the 4 KiB catalogue control")
+        require(catalogue and page in (4096, 16384), "source storage requires a supported catalogue control")
         stops.update({name: symbols[name] for name in storage_read.STAGES})
         require(set(stops.values()) - {physical} <= set(kernel.function_starts()), "missing driver function entry")
     reverse = {pc: label for label, pc in stops.items()}

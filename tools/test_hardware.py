@@ -94,6 +94,33 @@ class StorageAbiTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             build_page(work)
 
+    def test_storage_link_configuration(self):
+        from official_boot import PROFILE
+        from storage_link import configuration
+        for name, page in (("madrid_ios27", 16384), ("madrid_ios27_4k", 4096)):
+            status = dict(configuration=name + "_defconfig", output=f"/out/madrid/{PROFILE}/{name}")
+            self.assertEqual(configuration(status), (name, page))
+            for bad in (dict(configuration=name), dict(configuration="../" + name + "_defconfig"),
+                        dict(output=status["output"] + "_other"), dict(configuration="other_defconfig")):
+                with self.assertRaises(ValueError):
+                    configuration(status | bad)
+
+    def test_storage_link_manifest(self):
+        from storage_link import archive_build
+        data = evidence("kernel-runtime")
+        legacy = data["storage_link"]["manifest"]
+        self.assertEqual(archive_build(dict(page=4096), legacy, 4096, data), {})
+        for page in (16384, 4096):
+            info = dict(page=page, compile_record="a" * 64)
+            manifest = dict(info, attributes_sha256=data["storage_contract"]["attributes_sha256"])
+            self.assertEqual(archive_build(manifest, "b" * 64, page, data), info)
+            for bad in (dict(page=4096 if page == 16384 else 16384), dict(compile_record=None), dict(compile_record="x" * 64),
+                        dict(compile_record="0" * 63), dict(attributes_sha256="c" * 64)):
+                with self.assertRaises(ValueError):
+                    archive_build(manifest | bad, "b" * 64, page, data)
+            with self.assertRaises(ValueError):
+                archive_build(dict(page=page), legacy if page == 16384 else "b" * 64, page, data)
+
     def test_qemu_source_storage_stage(self):
         from qemu_storage.build import RECIPE, prepare
         original = tomllib.loads((ROOT / "board.toml").read_text("utf8"))

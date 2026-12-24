@@ -232,7 +232,7 @@ def main():
     source.add_argument("--empty-disk-esp", type=Path, help="Use the recorded 4 KiB ESP with a fresh blank disk")
     source.add_argument("--virtio-fdt", type=Path, help="Stage a new MMIO ADT for --catalogue from QEMU's FDT")
     parser.add_argument("--source-block", choices=("on", "off"),
-                        help="Observe the 4 KiB source driver with or without its boot argument")
+                        help="Observe the source driver with or without its boot argument")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--at-panic", action="store_true", help="Observe the expected root failure in the blank control")
     mode.add_argument("--block-activity", action="store_true", help="Compare per-device QMP counters across one boot")
@@ -300,7 +300,7 @@ def main():
     source_args = None
     if args.source_block:
         from storage_read import CONFIG, configure
-        require(page == 4096 and not args.empty_disk_esp, "expected the isolated 4 KiB blank-disk control")
+        require(args.virtio_fdt and not args.empty_disk_esp, "expected a separately staged source driver ESP")
         source_args = configure(esp, record["boot_args"], args.source_block == "on")
         expected[CONFIG] = sha(esp / CONFIG)
         verify_esp(esp, expected)

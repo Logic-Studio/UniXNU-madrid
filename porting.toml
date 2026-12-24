@@ -242,6 +242,13 @@ result = "4 KiB 诊断集合通过菜单和 DarwinBoot 进入 XNU。开启组第
 kind = "host"
 reference = "tools/storage_link.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py -k storage_link"
+result = "检查两组配置、输出路径和归档页大小。仅按已记录摘要兼容首版 4 KiB 清单。实测 4 KiB 原生内核和同组集合复核通过，混入另一组集合被拒绝。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/storage_link.py"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/storage_link.py --upstream UPSTREAM --artifact NATIVE_DIR --objects storage-abi.json --out linked.json"
 result = "隔离 4 KiB DEVELOPMENT 原生内核的 202 个导入各有唯一同名定义。基类和驱动各 190 个链接方法的实际目标、认证重定位属性与编译器报告吻合。101 个自动初始化项均未指向这两份延迟构造函数。可见注册和首读调用点，运行结果另验。"
 
@@ -423,6 +430,13 @@ findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异�
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。在只读 QEMU 对照中继续核对分区识别和媒体发布。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py StorageReadTests"
+result = "源码块设备开关对照允许 4 KiB 和 16 KiB 两种配置，仍需独立 ESP、有效 FDT、内核集合与运行报告页大小一致。目录读取按实际 TCR 区分页模式。此项只验证主机工具。"
 
 [[area.evidence]]
 kind = "host"

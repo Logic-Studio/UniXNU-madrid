@@ -194,6 +194,8 @@ python3 madrid/tools/storage_abi.py --tree upstream/out/madrid/ios-27.0.1-24A446
 
 ### 原生内核的源码存储链接
 
+链接检查从 `status.json` 核对配置名称和输出目录，再比对归档页大小及原生内核路径。只有下述已记录摘要的旧 4 KiB 清单不含编译记录摘要。新清单必须提供该字段并与已审查的方法属性摘要相符。两种页大小均以既有 4 KiB 对象报告为方法表和导入基准，实际目标取自各自的链接产物。追加 `--collection KERNEL` 时，集合须来自同一个原生内核，且集合页大小与配置相符。两种页大小都可以使用下文的首读对照命令，各自传入配套的集合和运行目录。
+
 [隔离构建 51658889161](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51658889161/job/159682960020) 在提交 `878fe50` 生成 4 KiB DEVELOPMENT 内核，大小为 24,539,552 字节。`qemu-storage-native4` 压缩包 SHA-256 为 `141530bd47381009f3a3910caaf8d00c7b235a347b6b1939406029217802d627`。对解包目录和[编译器对象报告](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51655902347/job/159673076881)运行以下命令。
 
 ```sh

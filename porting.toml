@@ -21,6 +21,13 @@ next_action = ["复核 5 个报告未绑定调用的入口。独立核实固件�
 
 [[area.evidence]]
 kind = "host"
+reference = "os-profiles/ios-27.0.1-24A446/patches/xnu/madrid-platform-rpc.patch"
+revision = "3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3"
+command = "git -C ../out/xnu-12377 apply --check ../../UniXNU-madrid/os-profiles/ios-27.0.1-24A446/patches/xnu/madrid-platform-rpc.patch"
+result = "D93AP AppleARMPlatform 的 0x18b18 槽指向 480 字节的 IORPC 调用。按 140 字节请求和 84 字节回复实现字典消息，补丁可应用到 ac9718f。"
+
+[[area.evidence]]
+kind = "host"
 reference = "patches/xnu/madrid-qemu-log.patch"
 revision = "3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3"
 command = "git -C ../out/xnu-12377 apply --check ../../UniXNU-madrid/patches/xnu/madrid-qemu-log.patch"

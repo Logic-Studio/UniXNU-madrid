@@ -1,0 +1,90 @@
+diff --git a/iokit/Kernel/IOUserServer.cpp b/iokit/Kernel/IOUserServer.cpp
+--- a/iokit/Kernel/IOUserServer.cpp
++++ b/iokit/Kernel/IOUserServer.cpp
+@@ -230,3 +230,86 @@
++// iPhone17,1 24A446 DriverKit dictionary request (not the legacy platform call).
++// The remote method receives the target, name, input and a wait flag.
++#pragma pack(push, 4)
++struct MadridPlatformRequest {
++	IORPCMessageMach transport;
++	mach_msg_port_descriptor_t provider;
++	mach_msg_ool_descriptor_t parameters[2];
++	IORPCMessage message;
++	OSObjectRef objects[3];
++	bool wait;
++	uint8_t padding[7];
++};
++struct MadridPlatformReply {
++	IORPCMessageMach transport;
++	mach_msg_ool_descriptor_t payload;
++	IORPCMessage message;
++	OSObject *value;
++};
++#pragma pack(pop)
++
++static_assert(sizeof(MadridPlatformRequest) == 140, "D93AP request");
++static_assert(sizeof(MadridPlatformReply) == 84, "D93AP reply");
++static_assert(__builtin_offsetof(MadridPlatformRequest, message) == 84, "D93AP content");
++static_assert(__builtin_offsetof(MadridPlatformRequest, wait) == 132, "D93AP wait");
++
++extern "C" kern_return_t madrid_platform_rpc(IOService *, OSString *, bool,
++    OSDictionary *, OSDictionary **, OSDispatchMethod);
++
++extern "C" __attribute__((noinline, used)) kern_return_t
++madrid_platform_rpc(IOService *provider, OSString *selector, bool wait,
++    OSDictionary *properties, OSDictionary **result, OSDispatchMethod dispatch)
++{
++	if (provider == nullptr || result == nullptr) {
++		return kIOReturnBadArgument;
++	}
++	*result = nullptr;
++	constexpr uint64_t method = 0xbf66f4287c60ef85ULL;
++	union {
++		MadridPlatformRequest send;
++		MadridPlatformReply receive;
++		uint8_t bytes[sizeof(MadridPlatformReply) + sizeof(mach_msg_max_trailer_t)];
++	} wire = {};
++	auto &request = wire.send;
++	request.transport.msgh.msgh_size = sizeof(request);
++	request.transport.msgh.msgh_id = kIORPCVersion190615;
++	request.transport.msgh_body.msgh_descriptor_count = 3;
++	request.provider.type = MACH_MSG_PORT_DESCRIPTOR;
++	for (unsigned i = 0; i != 2; ++i) {
++		auto &item = request.parameters[i];
++		item.type = MACH_MSG_OOL_DESCRIPTOR;
++		item.copy = MACH_MSG_VIRTUAL_COPY;
++		const uintptr_t offset = sizeof(IORPCMessage) + (i + 1) * sizeof(OSObjectRef);
++		item.address = reinterpret_cast<void *>(offset);
++	}
++	request.message.msgid = method;
++	request.message.flags = 0x100;
++	request.message.objectRefs = 3;
++	request.objects[0] = reinterpret_cast<OSObjectRef>(provider);
++	request.objects[1] = reinterpret_cast<OSObjectRef>(selector);
++	request.objects[2] = reinterpret_cast<OSObjectRef>(properties);
++	request.wait = wait;
++	IORPC call = { &request.transport, &wire.receive.transport,
++	               sizeof(request), sizeof(wire.bytes), &request.message };
++	kern_return_t status = dispatch ? dispatch(provider, call) : provider->Invoke(call);
++	if (status != kIOReturnSuccess) {
++		return status;
++	}
++	const auto &reply = wire.receive;
++	if (reply.message.msgid != method || reply.message.objectRefs != 1 ||
++	    reply.transport.msgh_body.msgh_descriptor_count != 1 ||
++	    reply.transport.msgh.msgh_size != sizeof(reply)) {
++		return kIOReturnIPCError;
++	}
++	if (reply.value != nullptr) {
++		*result = OSDynamicCast(OSDictionary, reply.value);
++		if (*result == nullptr) {
++			reply.value->release();
++			return kIOReturnBadArgument;
++		}
++	}
++	return kIOReturnSuccess;
++}
++
+ kern_return_t
+ IOService::GetRegistryEntryID_Impl(
+ 	uint64_t * registryEntryID)

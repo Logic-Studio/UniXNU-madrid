@@ -56,6 +56,10 @@ jobs:
           path: |
             upstream/out/madrid/*/*/kernel/kernel.macho
             upstream/out/madrid/*/*/kernel/kernel.json
+      - name: Compile upstream SoftwareAES against the staged IOKit ABI
+        id: provider
+        continue-on-error: true
+        run: bash madrid/tools/kernel_provider.sh upstream "$CONFIG"
       - name: Build RELEASE reference and prelink D93AP
         run: bash madrid/tools/kernel_collection.sh upstream soc "$CONFIG"
       - uses: actions/upload-artifact@v4
@@ -97,3 +101,6 @@ jobs:
           python3 madrid/tools/qemu_entry.py --restore-md0 --service-snapshot --seconds 20 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc
+      - name: Require the isolated provider build
+        if: steps.provider.outcome == 'failure'
+        run: exit 1

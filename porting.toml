@@ -457,7 +457,7 @@ result = "boot 内核体相同，vendor_boot DTB 偏移有差异"
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/storage_contract.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/root_stop.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
+paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/storage_contract.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/timer_timeline.py","tools/root_stop.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
@@ -472,6 +472,13 @@ reference = "evidence/kernel-runtime.json"
 revision = "68ce043acc774480778e968da1fb05d04cf8dd6b"
 command = "python3 tools/test_hardware.py StoragePrelinkTests StoragePartitionTests"
 result = "核对严格预链接后保留的五项 IOStorageFamily 和七项 APFS 配置。检查两种页大小的 GUID 对照、无文件系统的空白分区、主备表和 CRC。仍有四个 Image4 服务缺失。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/timer_timeline.py"
+revision = "05f072f7f908975a5ac302588f08e2759a978f8c"
+command = "python3 tools/test_hardware.py TimerTimelineTests"
+result = "两次独立 TCG 观测均在根挂载失败时停止。16 KiB 第二窗 CPU 1 有 207 次分派和 207 次定时器设定请求，206 对同窗相邻请求均早于前次期限，没有时钟中断入口，保留原分窗不合格结论。4 KiB 两个窗口均有双核时钟中断。"
 
 [[area.evidence]]
 kind = "host"

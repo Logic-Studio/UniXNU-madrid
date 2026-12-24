@@ -84,7 +84,7 @@ def capture(upstream, directory, esp, names):
         "--qemu-accel", "tcg", "--smp", 2, "--gic-version", 3, "--qemu-ramfb", "--qemu-memory-mib", 1024, *options)
 
 
-def observe(args):
+def inputs(args):
     from kc_image import Image
     baseline = (args.runtime / "esp").resolve()
     esp = args.esp.resolve() if args.esp else baseline
@@ -108,6 +108,12 @@ def observe(args):
     kernel = Image(image.data, image.entries["com.apple.kernel"][1])
     names = {n: pc for pc, labels in kernel.symbols().items() for n in labels}
     require({names[n] for n in TRACE} <= set(kernel.function_starts()), "invalid trace symbol")
+    return baseline, esp, record, expected, image, kernel, targets, names
+
+
+def observe(args):
+    baseline, esp, record, expected, image, kernel, targets, names = inputs(args)
+    command, page = record["boot_args"], record["page"]
     directory = (args.capture or args.replay).resolve()
     if args.capture:
         require(not directory.is_relative_to(esp) and not directory.is_relative_to(baseline), "capture outside the ESP")

@@ -335,6 +335,83 @@ class StorageAbiTests(unittest.TestCase):
                 compare_source(report | dict(base=wrong, driver=concrete), test)
 
 
+class TimerTimelineTests(unittest.TestCase):
+    def test_interleaved_headers_and_first_stop(self):
+        from timer_timeline import ORDER, WRITE, parse
+
+        def header(cpu, pc):
+            return f"Trace {cpu}: 123 [0/{pc:x}/0/0]\n"
+
+        def dump(pc):
+            fields = [f"{name}={pc if name == 'PC' else 0:016x}" for name in ORDER]
+            return " " + "\n".join(" ".join(fields[i:i+3]) for i in range(0, 33, 3)) + "\nPSTATE=0 EL1t\n"
+
+        addresses = {4: WRITE, 8: "_panic", 12: "_unixnu_fileset_unmapped"}
+        leading = header(0, 4) + header(1, 4) + dump(4)*2
+        stop = header(0, 8) + dump(8)
+        events, values, overlaps = parse(leading + stop + header(1, 4), addresses)
+        self.assertEqual(events, [(0, WRITE), (1, WRITE), (0, "_panic")])
+        self.assertEqual(values[2]["PC"], 8)
+        self.assertEqual(overlaps, [(0, 1)])
+        for text in (leading, stop.replace(" EL1", " EL0"), stop.replace("X30", "X29"),
+                     header(2, 8) + dump(8), header(0, 4) + stop, header(0, 12) + dump(12) + stop,
+                     header(0, 16) + dump(16), header(0, 8) + dump(4), header(0, 8) + stop):
+            with self.assertRaises(ValueError):
+                parse(text, addresses)
+
+    def test_cpu_assignment(self):
+        from timer_timeline import WRITE, assign_decrementers
+        events = [(0, WRITE), (1, WRITE)] * 3
+        frames = {i: {"X20": p} for i, p in enumerate((11, 22, 11, 22, 22, 11))}
+        ordered, touched, info = assign_decrementers(events, frames, [(4, 5)])
+        self.assertEqual(info, dict(isolated=[2, 2], concurrent=1, reordered=1))
+        self.assertEqual(touched, {4, 5})
+        self.assertEqual([ordered[i]["X20"] for i in range(6)], [11, 22]*3)
+        for idx, ptr in ((0, 0), (2, 22), (4, 11), (5, 99)):
+            with self.assertRaises(ValueError):
+                assign_decrementers(events, frames | {idx: {"X20": ptr}}, [(4, 5)])
+
+    def test_deadline_boundaries(self):
+        from timer_timeline import WRITE, TIMER, deadlines
+        events = [(1, WRITE), (0, TIMER), (1, WRITE), (1, TIMER), (1, WRITE), (1, WRITE), (1, TIMER), (1, WRITE)]
+        regs = {i: {"X00": 10, "X08": target} for i, target in ((0, 20), (2, 25), (4, 35), (5, 46), (7, 48))}
+        self.assertEqual(deadlines(events, regs, {2}, 1, 0, 8), dict(requests=5, earlier=2, due=2,
+                         concurrent_pairs=2, earlier_with_irq=1, due_without_irq=1))
+        self.assertEqual(deadlines(events, regs, set(), 1, 4, 6)["due"], 1)
+        for delay, target in ((0, 15), (11, 10), (10, 19), (0x80000000, 0x80000001)):
+            with self.assertRaises(ValueError):
+                deadlines(events, regs | {2: {"X00": delay, "X08": target}}, set(), 1, 0, 8)
+
+    def test_timeline_records(self):
+        from scheduler_trace import TIMER, check_windows
+        data = evidence("kernel-runtime")
+        runs = data["timer_timeline"]
+        self.assertEqual([row["page"] for row in runs], [4096, 16384])
+        for row, original in zip(runs, data["no_disk_stop"]):
+            for key in ("page", "kernel", "adt", "failure"):
+                self.assertEqual(row[key], original[key])
+            self.assertFalse(row["qualified"])
+            self.assertLess(row["root_index"], row["first_stop"])
+            self.assertLess(row["first_timer"], row["midpoint"])
+            self.assertLess(row["midpoint"], row["first_stop"])
+            self.assertRegex(row["trace"], r"^[a-f0-9]{64}$")
+            self.assertGreater(min(row["assignment"]["isolated"]), 0)
+            self.assertEqual(len(row["timing"]), 2)
+            for group in row["timing"]:
+                self.assertEqual(len(group), 2)
+                for cpu in group:
+                    self.assertEqual(cpu["requests"] - 1, cpu["earlier"] + cpu["due"])
+                    self.assertEqual((cpu["earlier_with_irq"], cpu["due_without_irq"]), (0, 0))
+        check_windows(runs[0]["windows"])
+        self.assertIsNone(runs[0]["window_rejection"])
+        with self.assertRaisesRegex(ValueError, TIMER):
+            check_windows(runs[1]["windows"])
+        self.assertIn(TIMER, runs[1]["window_rejection"])
+        self.assertEqual(runs[1]["windows"][1][TIMER], [7, 0])
+        self.assertEqual(runs[1]["timing"][1][1]["earlier"], 206)
+        self.assertEqual(runs[1]["assignment"]["reordered"], 1)
+
+
 class RootStopTests(unittest.TestCase):
     def test_no_disk_contract(self):
         from root_stop import TRACE, calls, media_check

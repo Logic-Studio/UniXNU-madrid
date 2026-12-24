@@ -80,6 +80,24 @@ def translations(guest, symbols, base, physical):
     return result
 
 
+def tcg_command(directory, esp, addresses, *, registers=False):
+    """Mirror the upstream TCG boot command, limiting logging to selected entry points."""
+    trace, uart = directory / "trace.log", directory / "uart.log"
+    binary = Path(shutil.which("qemu-system-aarch64")).resolve()
+    share = binary.parent.parent / "share/qemu"
+    nvram = directory / "vars.fd"
+    shutil.copyfile(share / "edk2-arm-vars.fd", nvram)
+    return [str(binary), "-M", "virt,virtualization=off,secure=off,gic-version=3",
+           "-accel", "tcg", "-cpu", "cortex-a710", "-m", "1024", "-smp", "2",
+           "-display", "none", "-monitor", "none", "-nic", "none", "-no-reboot",
+           "-serial", f"file:{uart}", "-device", "ramfb",
+           "-drive", f"if=pflash,format=raw,readonly=on,file={share}/edk2-aarch64-code.fd",
+           "-drive", f"if=pflash,format=raw,file={nvram}",
+           "-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{esp.resolve()}",
+           "-device", "virtio-blk-pci,drive=esp", "-d", "exec,nochain,cpu" if registers else "exec,nochain",
+           "-dfilter", ",".join(f"{pc:#x}+1" for pc in addresses), "-D", str(trace)]
+
+
 def observe(out, symbols, base, entry, placement, command, digest):
     esp = out / "esp"
     require(sha(esp / "EFI/UniXNU/Payloads/kernel.macho") == digest, "changed ESP kernel")
@@ -88,21 +106,7 @@ def observe(out, symbols, base, entry, placement, command, digest):
     trace, uart = directory / "trace.log", directory / "uart.log"
     addresses = {symbols[n]: n for n in (*SCHEDULER, ROOT, *STOP)}
     require(len(addresses) == 7, "aliased TCG observation points")
-    binary = Path(shutil.which("qemu-system-aarch64")).resolve()
-    share = binary.parent.parent / "share/qemu"
-    nvram = directory / "vars.fd"
-    shutil.copyfile(share / "edk2-arm-vars.fd", nvram)
-    # Mirror scripts/qemu-entry/gdb-stop.py without a debugger. Restrict exec
-    # tracing to seven entry PCs. No chaining ensures repeated visits are logged.
-    cmd = [str(binary), "-M", "virt,virtualization=off,secure=off,gic-version=3",
-           "-accel", "tcg", "-cpu", "cortex-a710", "-m", "1024", "-smp", "2",
-           "-display", "none", "-monitor", "none", "-nic", "none", "-no-reboot",
-           "-serial", f"file:{uart}", "-device", "ramfb",
-           "-drive", f"if=pflash,format=raw,readonly=on,file={share}/edk2-aarch64-code.fd",
-           "-drive", f"if=pflash,format=raw,file={nvram}",
-           "-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{esp.resolve()}",
-           "-device", "virtio-blk-pci,drive=esp", "-d", "exec,nochain",
-           "-dfilter", ",".join(f"{pc:#x}+1" for pc in addresses), "-D", str(trace)]
+    cmd = tcg_command(directory, esp, addresses)
     mapping = None
     with subprocess.Popen([*cmd, "-qmp", "stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as guest:
         try:

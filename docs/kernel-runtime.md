@@ -284,6 +284,31 @@ python3 tools/root_stop.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT 
 
 时间来自各自的 XNU 消息缓冲区。两次均请求 `IOMedia` 的 `Content=Apple_HFS`，在首次 `_panic` 停止，返回地址落在 `_IOFindBSDRoot.cold.6`，原因为 `Failed to mount root device`。这和上面的空白 GPT 分区实验有相同的根匹配条件。两次都记录到 `_timer_resync_deadlines`、`_setPop`、`_ml_set_decrementer`、线程分派、维护、根查询与 `_rtclock_intr` 的首次进入，未观察到 `_timer_set_deadline`。停止时 IRQ 阶段为 0，ID 为 1023。累计值无法证明每个窗口都有双核定时器中断，也不能据此解释此前另一次 TCG 观测的 panic。保留原分窗判据和失败记录。
 
+### 同一次 TCG 冷启动中的定时器重设与根挂载失败
+
+按 [上游 ArmCpu 中的 PPI 27 处理](https://github.com/UniXNU/ArmCpu/blob/13a27d44b1693cfe9073af6ab6264f8a307eccf7/ArmCpu.cpp#L1308-L1314) 和 [XNU 12377.121.6 的 rtclock.c](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/arm/rtclock.c) 核对定时器入口与设定时刻，并审查 [sheng 的组件选择](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/board.toml)。沿用 Madrid 原始 ESP、虚拟 CPU 和启动参数。主机跟踪到 `05f072f`，新增变更仅更新 GopFramebuffer 引用，两个原生内核仍构建于 `d87c345`。
+
+```sh
+python3 tools/timer_timeline.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --capture NEW_TRACES --out TIMING.json
+```
+
+参数同上一个实验，16 KiB 指定首次调度实验的 `--esp`。用 `--replay TRACES` 可重放。首次试采加入高频空闲入口，日志超限，已舍弃。正式观察只跟踪选定的函数入口。记录原始 TCG 事件和寄存器，按首个停止点截断。工具保存失败记录后退出 1。常规调度验证的停点、分窗及合格阈值不变。
+
+两个新样本中，`_panic` 的 X0 均指向根挂载失败字符串，X30 对应 `_IOFindBSDRoot.cold.6` 调用点。两次都在 CPU 0 停止。以下窗口从第一笔定时器事件起，将原调度观察点的事件按数量平分。额外观察点不改变分界。两个窗口的时长可能不同。
+
+| 页大小与窗口 | 两核定时器入口 | 两核线程分派 | CPU 1 重设请求 | CPU 1 在前次期限前再次请求 | CPU 1 已到前次期限 |
+| --- | --- | --- | ---: | ---: | ---: |
+| 4 KiB 第一窗 | 10 / 3 | 188 / 324 | 330 | 326 | 3 |
+| 4 KiB 第二窗 | 7 / 1 | 191 / 317 | 318 | 316 | 1 |
+| 16 KiB 第一窗 | 9 / 3 | 293 / 215 | 222 | 218 | 3 |
+| 16 KiB 第二窗 | 7 / 0 | 297 / 207 | 207 | 206 | 0 |
+
+核对 `_timer_resync_deadlines → _setPop → _ml_set_decrementer` 的直接调用，以及 ArmCpu 到 `_rtclock_intr`、再到 `_timer_intr` 的分支与实际返回地址。对两个集合分别核实 `_setPop` 读取时间后的指令，调用 `_ml_set_decrementer` 时 X8 是计算出的期限，X0 是延时。X8 减 X0 还原本次采样时刻。只比较同核同窗的相邻请求，所以每窗可比较数比请求数少一。
+
+两个核同时进入相同地址时，TCG 的寄存器块与事件头可能异序。先在未重叠的样本中核对从当前线程读取的 CPU 数据指针 X20 在核内唯一、核间不同，然后按该指针配对。4 KiB 有一组并发请求，16 KiB 有两组，其中一组顺序相反。第二个 16 KiB 窗口的 CPU 1 有 204 对无需重排即可判断，另外两对涉及这组异序记录。
+
+16 KiB 第二窗仍未满足双核定时器判据。CPU 1 有 207 次分派和 98 次调度维护，206 对相邻请求均在前次期限前采样。两个样本内所有可比较的已到期对之间均有时钟中断入口。没有覆盖跨窗请求、各窗最后一个请求之后的期限或硬件实际写入时刻。现有证据不足以判定丢中断、长期稳定或推断更早一次失败的原因。两次启动均无法挂载根卷。
+
 ### APFS 依赖的严格预链接
 
 先用 [UniXNU 的依赖闭包和重定位实现](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/kits/XnuPrelink/fileset_emit.py)核对 D93AP 24A446 的原始依赖，再审查 [sheng 的存储启动次序](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)。这里只在离线重放时增加 `com.apple.filesystems.apfs` 根项，它同时引入 AppleARMWatchdogTimer 和 AppleEffaceableStorage。未执行其他设备的存储初始化。

@@ -1,8 +1,57 @@
-# Madrid · iOS 26.5 适配路线图
+# Madrid · iOS 26.5 移植路线图
 
-当前目标为 Xiaomi 18 Pro Max（SM8975 Art v2）上的 [iOS 26.5 / 23F77](ios26.md)，iPhone17,1 / D93AP / arm64e。QEMU 已进入 23F77 恢复环境用户态。当前跟踪 Image4 初始化等待和系统卷依赖。24A446 的结果仅供历史对照。真机取证停留在 v0.3.8。没有真机可启动镜像。
+目标是 Xiaomi 18 Pro Max（SM8975 Art v2），采用 [iPhone17,1 / D93AP、23F77 与 XNU 12377.121.6](ios26.md)。这是 Madrid 自行维护的手机 profile。[上游 arm64e 配置](https://unixnu.com/porting/arm64e)中的 iPadOS 26.5.2 是 23F84，不能互换 IPSW、ABI 或预链接输入。默认 CPU 16 KiB、GPU 4 KiB，CPU 4 KiB 只作对照。
 
-## 版本与证据
+**当前优先复现官方启动链。** [通用 QEMU 验证](qemu.md)使用上游测试包。旧 v0.5.2–v0.5.5 直接装载实验保留作故障对照。恢复盘 EL0、Image4 和 IOAESAccelerator 等待均来自这条旧路径，不能据此判定完整系统卷、launchd 或图形桌面已启动。Madrid 真机仍只有原厂 Android 的只读观察。
+
+## 按官方八步推进
+
+按[迁移指南](https://unixnu.com/porting/migration)复核既有仓库，再按[移植步骤](https://unixnu.com/porting/steps)逐项记录结果。下表版本号是 Madrid 的计划，官网步骤与启动检查点分别验收。
+
+| 官方步骤 | Madrid 当前证据与交付要求 |
+| --- | --- |
+| 1. 收集输入 | [两版 OTA](hardware.md)与[真机采样](runtime.md)确认 Art v2 和双屏合成参数。补齐动态保留区、固件内存图、启动 EL、显示扫描地址和恢复依据。缺失值保留未知。 |
+| 2. 选择共享支持 | 复核 [SM8975 固定提交](../feeds.toml)、arm64e、页表、组件依赖与 23F77 ABI。先审阅 UniXNU 实现，再审阅其他移植者源码，最后处理板级差异。QEMU 的 ArmVirtPlatform 与手机的 ArmDTPlatform 分开。 |
+| 3. 完成设备库 | 逐项检查 [Format 2 清单](https://unixnu.com/porting/device-repository#completion)。已有板级配置、DTS、defconfig、移植记录。仍需补齐本地配置示例、固件来源及摘要、板级 package、打包脚本与工作流。 |
+| 4. 解析并检查 | 在单独的主框架工作树加入 Madrid 的 23F77 profile，按下方命令解析、获取并核对锁文件、组件路径、补丁顺序和输出树。现有 check_board.py 的隔离检查只覆盖部分要求。 |
+| 5. 硬件与固件 | 单独核对转 XNU ADT 的板级 DTS 和封装启动镜像的固件 DTB。按[固件指南](https://unixnu.com/porting/uefi-firmware)审查 Mu-Silicium DSC/FDF、UniXNU、UniXNUDxe、DarwinBoot、UniXNURamDiskDxe、DiskIoDxe、FAT 和日志导出。 |
+| 6. 驱动 | 按[驱动依赖](https://unixnu.com/porting/drivers)依次验证平台、内存与页表、存储、显示与亮度、输入、GPU、Wi-Fi、蓝牙、USB、音频、视频、基带、安全与 Apple 服务、电源与热管理。每项记录编译配方、板级接入和可观测结果。主屏先行，背屏触控继续跳过。 |
+| 7. 构建与启动 | 按[构建指南](https://unixnu.com/building)准备匹配的 SDK、IPSW 和本地输入。依次检查 kernel、package、firmware、根卷与 payload、bootimg 的依赖和报告。先做下方独立 QEMU 测试，再按真机条件决定后续。 |
+| 8. 完成与发布 | 审查并提交实际生成的 unixnu.lock，核对文件完整性、unixnu 主题、移植记录 CI、上游目录及双语页面。同一提交记录版本、复现命令和失败项，未验证的硬件功能不列入发布能力。 |
+
+### 步骤 4 的复核命令
+
+从新的 UniXNU 主仓库根目录执行。设备自有 profile 只在独立工作树补入，遇到同名上游配置须先对比，不能覆盖。另用 4K defconfig 重复检查。命令为后续验收步骤，公共 QEMU 测试无需设备输入。
+
+```sh
+set -e
+device=../UniXNU-madrid
+profile=ios-26.5-23F77
+test ! -e "profiles/os/$profile"
+cp -R "$device/profiles/os/$profile" profiles/os/
+./unixnu defconfig madrid_ios26_defconfig -D "$device"
+./unixnu fetch -D "$device"
+./unixnu status --json -D "$device"
+./unixnu tree -D "$device"
+python3 scripts/porting-record.py check --device "$device"
+```
+
+## 启动检查点与版本
+
+依据[官方启动顺序](https://unixnu.com/porting/bring-up)，在每个环境独立记录输入提交、最后成功标记、失败或超时和日志。合成入口只能验证交接。GOP 菜单、XNU、完整系统与手机分别取证。
+
+| Madrid 计划 | 检查点 | 退出条件 |
+| --- | --- | --- |
+| v0.5.5 重新建立基线 | QEMU 公共测试 | 上游六组场景、日志、截图与 ArmVirt ADT。单列原版失败和兼容复核。另测合成 DarwinBoot 交接。 |
+| v0.5.6 | 1 UEFI → 2 UniXNU → 3 Payload | 在对应环境记录 UEFI 入口、配置路径、菜单与驱动计数。核对 xnu 条目、文件摘要及载荷卷。通用 HelloPayload 不包含 Madrid 内核。 |
+| v0.5.7 | 4 DarwinBoot → 5 XNU | 通过同一 ESP 提供匹配的 ARM64 内核、ADT sidecar、信任缓存和 DarwinBoot。记录输入验证、ExitBootServices、内核版本、参数、平台专家、时钟和中断。拒绝样本应保留固件控制权。 |
+| v0.6.x | 6 存储与根卷 | 分别验证模拟块设备与 Madrid UFS。对照分区容量、OS/SystemOS 窗口、根 UUID、只读挂载返回及首个进程。若复现服务等待，先核对上游驱动选择、链接与注册证据。 |
+| v0.7.x | 7 用户态 | 记录来自根卷的 launchd、Data 挂载、首个可见进程与显示服务，另验 SpringBoard 和主屏输入。 |
+| v0.8.x 至 RC | 硬件回归与发布 | 逐项补齐步骤 6 的驱动证据，按步骤 8 复核源码、可复现构建、启动日志、恢复路径和已知限制。 |
+
+**真机准入单独判断。** 在[交接与恢复条件](bring-up.md)核实前只允许离线实验与原厂 Android 只读观察。禁止使用模拟地址、Linux 空洞或显示 IOVA 分配固件内存。禁止刷写 UEFI/XBL、切槽、删除或重分区、修改 persist。无法保障正常启动和下次开机时，不尝试临时启动或交付真机镜像。
+
+## 历史证据
 
 | 阶段 | 已有结果 | 仍缺什么 |
 | --- | --- | --- |
@@ -11,7 +60,6 @@
 | v0.3.0–0.3.7 | [QEMU 菜单](https://github.com/Logic-Studio/uefi-madrid/pull/7)加载只读 FAT12，运行 UniXNU 图形菜单和诊断 | 模拟 GOP 与内存盘不能证明手机能启动 |
 | v0.3.8 | [原厂 Android 采样与独立 EFI 探针](https://github.com/Logic-Studio/uefi-madrid/pull/8)分开验证。探针仅在 Unicorn 模拟服务中运行 | 真机上没有运行自编 UEFI、DarwinBoot 或 XNU |
 
-[上游 Madrid 页面](https://github.com/UniXNU/UniXNU/blob/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/docs/devices/madrid.md)取自设备库 main 的 `75637d2`，仍列 iPadOS 17.7.11。[设备 PR #3](https://github.com/Logic-Studio/UniXNU-madrid/pull/3) 包含 iOS 27 配置和运行时记录。设备 PR #3 和路线图 PR #4 已合入 main，后续，核对上游下一次同步的源提交、目标和证据等级。UEFI 分支的进度单独跟踪。
 
 ## 上游变化与迁移判据
 
@@ -42,9 +90,9 @@ v0.4.0 仅选择 ArmCpu 和 ArmDTPlatform。DarwinBoot 和 XnuPrelink 随上游�
 
 [macOS 双配置构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/50506372654)通过。两份原生 arm64e 内核均已完成最终链接和入口检查。[构建记录](kernel.md)包含文件摘要、八个链接符号的处理和平台限制。下一步独立验收 XnuPrelink 和运行时交接。
 
-## 后续里程碑与退出条件
+## 旧实验记录
 
-以下为 Madrid 的计划版本。每项记录输入提交、测试环境、结果与未决问题。模拟通过和真机通过分开登记。
+以下版本保留此前的实验范围。后续验收以上方检查点为准。
 
 | 版本 | 工作 | 验收条件 |
 | --- | --- | --- |
@@ -57,9 +105,4 @@ v0.4.0 仅选择 ArmCpu 和 ArmDTPlatform。DarwinBoot 和 XnuPrelink 随上游�
 | 26.5 迁移 | [23F77 / XNU 12377](ios26.md) | 两组主集合各 7 项、零缺失、零桩。QEMU 均经过 Image4 注册，停在 AMFI 检查。扩展集合缺失 135 / 158 处。 |
 | v0.5.3 | [AMFI、时钟与根设备查询](ios26.md) | 两组 13 项实验集合均零缺失、零桩。验证真实注册顺序、虚拟中断、空白 md0 的位置和长度，跟踪至 VFS 打开设备。 |
 | v0.5.4 | [APFS 与恢复环境用户态](ios26.md) | 17 项严格预链接通过。两组均以只读根卷标志请求挂载恢复盘，返回 0，观察到 EL0 调用。空白盘返回 19，缺少根快照的 AppOS 被拒绝。 |
-| v0.5.5 | [Image4 初始化与系统卷](ios26.md) | 进行中。两组均观察到 IOAESAccelerator 服务等待及 ignition_blob 的 gate 等待。下一步核实 23F77 服务提供者和系统卷输入。要求观察真实 Image4 请求返回，再单独确认 launchd 主入口与服务存活。保留认证和失败路径。 |
-| v0.6.x | 存储、显示、输入 | 内存根卷优先。离线验证 UFS 描述和 DMA 边界、主屏 GOP 像素格式与行距、主屏触控映射，确认背屏缓冲独立。 |
-| v0.7.x | 用户空间 | 依次验证只读根卷、launchd、图形服务和 SpringBoard。每一步留可复现日志，区分内核启动和桌面可交互。 |
-| v0.8.x 以后 | 外设与稳定性 | 按[上游移植顺序](https://github.com/UniXNU/UniXNU/blob/0f59c6709de4cab67de1e0dc5e69942ebda2d3d5/docs/porting/steps.md)分项验证 GPU、网络、USB、音视频、基带、安全服务与功耗。每项独立验收，记录不支持项。 |
-
-**真机条件独立于版本号。** 在[引导与恢复条件](bring-up.md)全部满足前，仅做离线实验和原厂 Android 只读观察。Linux 空洞、显示 IOVA、FDT 大小匹配均不能授权物理地址。禁止刷写 UEFI 或 XBL、切槽、删除或重分区、改动 persist。未能保证当前、重启和下次开机正常时，不尝试临时启动，也不交付真机镜像。
+| v0.5.5 | [Image4 与系统卷](ios26.md) | 旧模拟路径曾观察到服务等待，完整根卷和 launchd 待复核。 |

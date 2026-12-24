@@ -1,7 +1,7 @@
 name: UniXNU QEMU reference
 on:
   push:
-    paths: ['.github/workflows/qemu.yml', 'tools/reference-qemu.sh']
+    paths: ['.github/workflows/qemu.yml', 'tools/reference-qemu.sh', 'tools/qemu-fixture.patch']
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,6 +52,13 @@ jobs:
           export PATH="$CLANG_BIN:$PATH"
           bash ../madrid/tools/reference-qemu.sh
         shell: bash
+      - name: Save the synthetic disk for host replay
+        if: always()
+        working-directory: upstream
+        run: |
+          if test -s package/Build/Smoke/gpt-disk.img; then
+            gzip -1c package/Build/Smoke/gpt-disk.img > build/gpt-disk.img.gz
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,6 +66,8 @@ jobs:
           path: |
             upstream/build/*.txt
             upstream/build/qemu-test.adt
+            upstream/build/gpt-disk.img.gz
+            upstream/build/darwinboot-build.log
             upstream/build/handoff/
             upstream/build/fixture.*/build/darwinboot-test-gop/*.log
             upstream/package/Build/Out/AARCH64-DEBUG/*.efi

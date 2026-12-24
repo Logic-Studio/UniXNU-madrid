@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run from the root of a clean UniXNU checkout. Use its standalone package.
 set -euo pipefail
+tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export JOBS=${JOBS:-8}
 ROOT=$PWD/package
 OUT=$ROOT/Build/Out/AARCH64-DEBUG
@@ -31,6 +32,7 @@ else
   sed -n '/^echo "== scenario 4:/,$p' package/Scripts/smoke.sh > build/remaining.sh
   grep -q '^echo "== scenario 6:' build/remaining.sh
   source build/remaining.sh > build/remaining.txt
+  test "$(grep -c '^SMOKE PASS$' build/remaining.txt)" = 17
   cat build/remaining.txt
   echo "Upstream smoke FAILED scenario 3. Separate four-action check and scenarios 4-6 passed." > build/result.txt
 fi
@@ -42,15 +44,29 @@ cat build/result.txt
 
 # The standalone checkout has a CLI file named unixnu. The upstream fixture
 # expects unixnu/Scripts in its assembled tree. Give it that layout separately.
-bash scripts/build-darwinboot.sh
+bash scripts/build-darwinboot.sh > build/darwinboot-build.log
 fixture=$(mktemp -d "$PWD/build/fixture.XXXXXXXX")
 mkdir "$fixture/scripts"
 cp scripts/test-darwinboot.py "$fixture/scripts/"
 ln -s "$PWD/scripts/unixnu" "$fixture/scripts/unixnu"
 ln -s "$ROOT" "$fixture/unixnu"
 ln -s "$ROOT" "$fixture/package"
-ln -s "$PWD/drivers" "$fixture/drivers"
+mkdir -p "$fixture/drivers/DarwinBoot"
+cp -r drivers/DarwinBoot/Test "$fixture/drivers/DarwinBoot/"
 mkdir "$fixture/build"
 ln -s "$PWD/build/DarwinBoot" "$fixture/build/DarwinBoot"
-python3 "$fixture/scripts/test-darwinboot.py" --gop
+if python3 "$fixture/scripts/test-darwinboot.py" --gop; then
+  echo "Upstream GOP fixture passed" >> build/result.txt
+else
+  # 28bf7ae raised the window limit to 16 GiB and rounds RAM disks to 16 KiB.
+  # Keep the failing serial log and change only the standalone test inputs.
+  cp "$fixture/build/darwinboot-test-gop/qemu.clean.log" build/original-gop.txt
+  test "$(git -C drivers/DarwinBoot rev-parse HEAD)" = 28bf7aead2e1aa5db8433c58db5d3c9bad8bc71d
+  grep -Fq 'DARWINBOOT-VALIDATION: FAIL' build/original-gop.txt
+  grep -Fq 'DARWINBOOT-FIXTURE: FAIL' build/original-gop.txt
+  echo "::warning::Original DarwinBoot fixture failed. Rechecking with separate 16 KiB and 16 GiB test inputs."
+  patch -p1 -d "$fixture/drivers/DarwinBoot/Test" < "$tools/qemu-fixture.patch"
+  python3 "$fixture/scripts/test-darwinboot.py" --gop
+  echo "Upstream GOP fixture FAILED. Separate aligned test inputs passed." >> build/result.txt
+fi
 cp -r "$fixture/build/darwinboot-test-gop/." build/handoff/

@@ -114,6 +114,9 @@ def audit(work, page):
         check_slots(before, imports(image, PROVIDERS)[1], pairing["functions"], symbols,
                     trial["statistics"]["segment_layout"]["__TEXT_EXEC"], PROVIDERS)
         if label == "apfs":
+            from kernel_service import audit as audit_service
+            print("D93AP service slots", audit_service(
+                Image(image), symbols, trial["statistics"]["segment_layout"]))
             if not {APFS, COMPRESSION} <= Image(image).entries.keys():
                 raise ValueError("missing APFS or compression driver")
             for wrapper, _, _, _ in GATE_ABI:

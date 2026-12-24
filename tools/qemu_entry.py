@@ -407,7 +407,7 @@ def probe(args, p):
         points[return_site(image, points)] = "vfs_mountroot return"
     addresses = set(points)
     if disk_name in ("RestoreRamDisk", "OS"):
-        from qemu_ignition import locate, observe
+        from qemu_ignition import locate, observe, ignition_status
         sites = locate(image, symbols, layout)
         addresses.update(sites.addresses())
     loaders = ["-device", "loader,file=jump.bin,addr=0x41000000,force-raw=on,cpu-num=0"]
@@ -447,10 +447,16 @@ def probe(args, p):
         "-D",
         "trace.txt",
     ]
-    try:
-        subprocess.run(cmd, cwd=p, timeout=args.seconds, check=True)
-    except subprocess.TimeoutExpired:
-        pass
+    counts = None
+    if getattr(args, "service_snapshot", False):
+        from kernel_service import service_layout, snapshot
+        classes = service_layout(image, symbols, record["statistics"]["segment_layout"])
+        counts = snapshot(cmd, p, args.seconds, classes, base, pa, off)
+    else:
+        try:
+            subprocess.run(cmd, cwd=p, timeout=args.seconds, check=True)
+        except subprocess.TimeoutExpired:
+            pass
 
     with (p / "trace.txt").open(errors="replace") as log:
         seen, reason = trace(log, points, image, disk_va, apfs_text, disk_size)
@@ -460,10 +466,11 @@ def probe(args, p):
             result = mount_result(log, points)
         log.seek(0)
         calls = user_calls(log) if disk_name in ("RestoreRamDisk", "OS") else None
-        ignition = None
+        ignition = status = None
         if disk_name in ("RestoreRamDisk", "OS"):
             log.seek(0)
             ignition = observe(log, sites)
+            status = ignition_status(ignition)
     print(
         json.dumps(
             {
@@ -472,6 +479,8 @@ def probe(args, p):
                 "md0": disk_name,
                 "el0_svc_count": calls,
                 "image4": ignition,
+                "image4_status": status,
+                "class_instance_counts": counts,
                 "vfs_mountroot_result": result,
                 "executed_blocks": seen,
                 "panic_reason": reason,
@@ -508,6 +517,8 @@ def probe(args, p):
             raise SystemExit("incomplete disk exec or EL0 trace")
     if args.apfs and not reached_apfs(seen, args.probe_md0):
         raise SystemExit("missing APFS registration call or memory disk I/O")
+    if getattr(args, "require_ignition", False) and status != "handler-succeeded":
+        raise SystemExit(f"Image4 verification incomplete: {status}")
 
 
 if __name__ == "__main__":
@@ -532,11 +543,19 @@ if __name__ == "__main__":
                         help="test a blank memory disk in virt, without a filesystem")
     parser.add_argument("--check-coretrust", action="store_true",
                         help="test only the CoreTrust milestone, reporting Image4 or AMFI initialization stops")
+    parser.add_argument("--service-snapshot", action="store_true",
+                        help="sample IOKit class counts at the end of an APFS trial")
+    parser.add_argument("--require-ignition", action="store_true",
+                        help="require a matched service and successful ignition handler return")
     options = parser.parse_args()
+    if options.require_ignition and not (options.system_disk or options.restore_md0 or options.disk_component):
+        parser.error("--require-ignition requires an OS or restore input")
     if options.disk_component or options.restore_md0 or options.system_disk:
         if options.probe_md0:
             parser.error("choose a blank disk or an IPSW member")
         options.apfs = options.probe_md0 = True
+    if options.service_snapshot and not options.apfs:
+        parser.error("--service-snapshot requires an APFS collection")
     if options.apfs:
         options.amfi = True
     if options.probe_md0 and not options.amfi:

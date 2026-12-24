@@ -8,11 +8,17 @@ on:
         description: Run the historical 23F77 collection and direct-load experiments
         type: boolean
         default: false
+      arm_host:
+        description: Use the Apple silicon build host instead of the Intel cross-build host
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26
+    # Both hosts cross-compile the same arm64e target. Keep the historical
+    # QEMU and 23F77 experiments on the Apple silicon image.
+    runs-on: ${{ (inputs.arm_host || inputs.legacy) && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -44,6 +50,7 @@ jobs:
           python-version: '3.13'
       - name: Select SDK and build tools
         run: |
+          uname -m
           ls -d /Applications/Xcode*.app
           if [ -d /Applications/Xcode_26.6.app ]; then
             echo DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer >> "$GITHUB_ENV"

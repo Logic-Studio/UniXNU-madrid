@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tomllib
 
@@ -49,6 +50,29 @@ IMPORTS = {
     },
 }
 TRAP = "_unixnu_fileset_unmapped"
+RPC = "_madrid_platform_rpc"
+RPC_TARGET = 0xfffffff00b2ab224
+RPC_SLOT = 0xfffffff007f0c090
+RPC_OWNER = "com.apple.driver.AppleARMPlatform"
+RPC_SHA = "3f21607e62db53e169f450e71e5709d99c453f12a5b7660017fe5b0217d36d94"
+
+
+def rpc_address(kernel):
+    matches = [a for a, names in kernel.symbols().items() if RPC in names]
+    require(len(matches) == 1 and matches[0] in kernel.function_starts(), "missing or ambiguous platform RPC")
+    return matches[0]
+
+
+def verify_rpc(image, address):
+    require(image.fixups().get(RPC_SLOT) == (address, 1, 0, 0, 1), "wrong platform RPC fixup")
+
+
+def review_rpc(phone, kernel, target, size):
+    require(target == RPC_TARGET and size == 480 and
+            hashlib.sha256(kernel.read(target, size)).hexdigest() == RPC_SHA, "unknown RPC implementation")
+    verify_rpc(phone, target)
+    require(kernel.read(0xfffffff00700ffa0, 16) == struct.pack("<QQ", 0xbf66f4287c60ef85, 0x100)
+            and kernel.read(0xfffffff00700e700, 8) == struct.pack("<II", 140, 152), "changed RPC constants")
 
 
 def diagnostic_policy(report, allowed):
@@ -59,7 +83,7 @@ def diagnostic_policy(report, allowed):
     require(not report["runtime_qualified"] and not report["loadable"], "diagnostic only")
 
 
-def identities(phone, tablet, kit, upstream, roots):
+def identities(phone, tablet, kit, upstream, roots, *, platform_rpc=False):
     from fileset_emit import dependency_closure
 
     fixtures = kit / "fixtures"
@@ -81,9 +105,12 @@ def identities(phone, tablet, kit, upstream, roots):
         origin = reference.get(site)
         if origin is None:
             continue
-        if hex(origin) in policy["stubbed"].get(owner, {}):
+        bind_rpc = platform_rpc and owner == RPC_OWNER and offset == 0x18b18
+        if bind_rpc:
+            review_rpc(phone, kernel, target, length[target])
+        elif hex(origin) in policy["stubbed"].get(owner, {}):
             allowed.setdefault(owner, {})[hex(target)] = policy["stubbed"][owner][hex(origin)]
-        symbol = IMPORTS.get(short, {}).get(offset)
+        symbol = RPC if bind_rpc else IMPORTS.get(short, {}).get(offset)
         if not symbol:
             continue
         require(known.get(origin, symbol) == symbol, "upstream identity changed")
@@ -97,7 +124,7 @@ def identities(phone, tablet, kit, upstream, roots):
             size = length[target]
             record["functions"].append(dict(row, original_size=size,
                 original_sha256=hashlib.sha256(kernel.read(target, size)).hexdigest()))
-    require(len(found) == sum(map(len, IMPORTS.values())), "missing D93AP import slots")
+    require(len(found) == sum(map(len, IMPORTS.values())) + platform_rpc, "missing D93AP import slots")
     (fixtures / "fileset-d93ap-symbols.json").write_text(json.dumps(record, indent=2) + "\n",
                                                         encoding="utf8", newline="\n")
     return allowed
@@ -108,6 +135,7 @@ def main():
     for key in ("upstream", "native", "reference", "phone", "tablet", "out"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--page", type=int, choices=(4096, 16384), required=True)
+    parser.add_argument("--platform-rpc", action="store_true", help="Require the 24A446 dictionary RPC")
     args = parser.parse_args()
     root, out = args.upstream.resolve(), args.out.resolve()
     spec = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))["kernel"]["prelink"]
@@ -134,7 +162,9 @@ def main():
     require(native.kind == 2 and native.fixups(), "need a fully linked arm64e source executable")
     phone, tablet = Image(args.phone.read_bytes()), Image(args.tablet.read_bytes())
     roots = list(dict.fromkeys([*spec["roots"], AMFI]))
-    allowed = identities(phone, tablet, kit, root, roots)
+    if args.platform_rpc:
+        address = rpc_address(native)
+    allowed = identities(phone, tablet, kit, root, roots, platform_rpc=args.platform_rpc)
     owner, value = ref["early_security_init"].split("=")
     require(owner == AMFI, "wrong registration owner")
     init = matched_initializer(phone, tablet, int(value, 16), words=8, edges=16)
@@ -146,6 +176,10 @@ def main():
     verify(Image(result), init, int(report["collection_slide"], 16))
     diagnostic_policy(report, allowed)
     report["platform_probe"] = {"profile": PROFILE, "reference_cache": ref["kernelcache_sha256"]}
+    if args.platform_rpc:
+        require(int(report["collection_slide"], 16) == 0, "unexpected D93AP slide")
+        verify_rpc(Image(result), address)
+        report["platform_probe"]["rpc"] = hex(address)
     write_candidate(result, report, out / "kernel.macho", out / "kernel.json")
 
 

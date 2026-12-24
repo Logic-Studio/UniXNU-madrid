@@ -21,6 +21,13 @@ next_action = ["复核 5 个报告未绑定调用的入口。独立核实固件�
 
 [[area.evidence]]
 kind = "host"
+reference = "tools/kernel_platform.py"
+revision = "3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3"
+command = "python3 tools/kernel_platform.py --platform-rpc --upstream UPSTREAM --native NATIVE --reference RELEASE --phone D93AP --tablet J820AP --page PAGE --out OUT"
+result = "24A446 对照集合在两种页大小下的 0xfffffff007f0c090 均指向报告函数。新模式要求 RPC 符号唯一且输出槽的认证字段一致。Actions 51623265660 未分到 macOS ARM 主机，增加 Intel 主机交叉构建，保留原主机选项。"
+
+[[area.evidence]]
+kind = "host"
 reference = "os-profiles/ios-27.0.1-24A446/patches/xnu/madrid-platform-rpc.patch"
 revision = "3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3"
 command = "git -C ../out/xnu-12377 apply --check ../../UniXNU-madrid/os-profiles/ios-27.0.1-24A446/patches/xnu/madrid-platform-rpc.patch"

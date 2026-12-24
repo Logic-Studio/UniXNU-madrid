@@ -14,10 +14,10 @@ paths = ["board.toml",".gitignore",".gitattributes",".github/**","tools/kernel*"
 inputs = ["SM8975 5176230，UniXNU c452a4f，iOS 26.5 23F77 的 iPhone17,1 身份"]
 configuration = ["Format 2，madrid_ios26_defconfig 与 madrid_ios26_4k_defconfig，主机构建使用上游 v4 内嵌载荷格式"]
 procedure = ["在隔离的临时上游副本中解析本仓库的手机 profile，编译五个板级变体"]
-findings = ["XNU 12377 的 mdSize 按 4 KiB 页计数，先转 64 位再计算字节范围和扇区数。保留原 mdevadd ABI 与认证路径。", "v0.5.4 新增 17 项 APFS 与 AppleFSCompression 验证集合，核对两个读写锁 gate 包装函数使用第二个参数，核对簇 I/O、vnode、释放函数、uiomove 和看门狗调试回调。UniXNU 6a8a363 两种页大小各解析 93 个补丁，五组 DTB 和模拟 ADT 验证通过。v0.5.3 记录 APFS 依赖缺口，验证虚拟 GIC、定时器和 BSD 根设备查询。对照 23F77 与 23F84 的导入槽、代码及虚方法，单独生成 AMFI 集合。按依赖单独统计 AMFI 未解析引用，保留开源 RELEASE 参考构建供复核。主集合纳入 AppleImage4 与 IOCryptoAcceleratorFamily。检查 23F77 的 kprintf、元类间接指针及 redirect 虚函数表。切换到 23F77 和 XNU 12377.121.6，移除 27 专用补丁。历史 v0.5.2 主集合加入 CoreTrust，五个条目零缺失零桩。在扩展诊断中核验 AMFI 入口及重定位元数据，限定八个经核对的导入只允许重复的加载存储偏移差异。构建机根据公开上游 fixture 与两份按摘要核验的输入临时生成 D93AP 映射，归档只包含汇总。按 DarwinBoot 的 32 MiB 放置规则验证首核页表。为 KC 启用 chained fixups 和分段重定位。集成 iPhone17,1 XnuPrelink 和双页大小 fileset 检查。ArmCpu 的六个弱变量（ArmCpu 13a27d4 新增外接显示活动状态）及无 GPU 配置的活动查询在本地绑定，原生模式使用源码初始化。使用上游 corecrypto 与 libpthread 归档配方。增加 iPhone 24A446 原生内核双页大小构建，独立于预链接。CI 跟踪上游 main。基线五份 DTB 通过，16K 和 4K 两组配置均核对 99 个补丁的顺序和摘要。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
+findings = ["内核工作流在两种页大小的 APFS 预链接时核对服务方法表，并在恢复盘来宾结束前用 --service-snapshot 校验运行中元类的大小与父类关系。只记录实例计数，不要求固定数量。", "两种页大小下 D93AP 主卷集合的 IOService、IOCryptoAccelerator 和 IOAESAccelerator 方法表分别有 168、169、181 槽。第 168 槽由父类声明并由子类覆盖。尚未验证驱动链接和服务发布。","XNU 12377 的 mdSize 按 4 KiB 页计数，先转 64 位再计算字节范围和扇区数。保留原 mdevadd ABI 与认证路径。", "v0.5.4 新增 17 项 APFS 与 AppleFSCompression 验证集合，核对两个读写锁 gate 包装函数使用第二个参数，核对簇 I/O、vnode、释放函数、uiomove 和看门狗调试回调。UniXNU 6a8a363 两种页大小各解析 93 个补丁，五组 DTB 和模拟 ADT 验证通过。v0.5.3 记录 APFS 依赖缺口，验证虚拟 GIC、定时器和 BSD 根设备查询。对照 23F77 与 23F84 的导入槽、代码及虚方法，单独生成 AMFI 集合。按依赖单独统计 AMFI 未解析引用，保留开源 RELEASE 参考构建供复核。主集合纳入 AppleImage4 与 IOCryptoAcceleratorFamily。检查 23F77 的 kprintf、元类间接指针及 redirect 虚函数表。切换到 23F77 和 XNU 12377.121.6，移除 27 专用补丁。历史 v0.5.2 主集合加入 CoreTrust，五个条目零缺失零桩。在扩展诊断中核验 AMFI 入口及重定位元数据，限定八个经核对的导入只允许重复的加载存储偏移差异。构建机根据公开上游 fixture 与两份按摘要核验的输入临时生成 D93AP 映射，归档只包含汇总。按 DarwinBoot 的 32 MiB 放置规则验证首核页表。为 KC 启用 chained fixups 和分段重定位。集成 iPhone17,1 XnuPrelink 和双页大小 fileset 检查。ArmCpu 的六个弱变量（ArmCpu 13a27d4 新增外接显示活动状态）及无 GPU 配置的活动查询在本地绑定，原生模式使用源码初始化。使用上游 corecrypto 与 libpthread 归档配方。增加 iPhone 24A446 原生内核双页大小构建，独立于预链接。CI 跟踪上游 main。基线五份 DTB 通过，16K 和 4K 两组配置均核对 99 个补丁的顺序和摘要。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
 completion = ["配置、静态树和模拟 ADT 的身份与资源检查通过"]
 limits = ["最小集合预链接通过。未验证常驻内存布局、固件或 arm64e 运行时 ABI"]
-next_action = ["核对 APFS 依赖的 ABI 与只读挂载","并行核实固件内存图与 CPU 特性"]
+next_action = ["核对 D93AP 服务提供者接口与 SystemOS 联合挂载条件","并行核实固件内存图与 CPU 特性"]
 
 [[area.evidence]]
 kind = "host"
@@ -300,10 +300,10 @@ paths = ["tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
-findings = ["仅 QEMU 主卷使用 256 MiB 压缩池和 64 MiB 内存压力临界值。两种页大小在旧内核上均到达 APFS，主卷 9439281152 字节被截断成 849346560 字节。", "只读 virtio-blk 装入已核对的 23F77 镜像。SystemOS 对照卷为 5244977152 字节，旧内核只报告 950009856 字节。", "D93AP 通过 AppleImage4 的 sysctl_oid 和重定位后的 XNU 调用点区分 IOAESAccelerator 服务等待、同一把锁与 gate 的等待、系统调用处理函数返回。两种页大小下服务等待均早于首个 EL0 SVC，第 48 次 SVC 进入 ignition_blob。", "23F77 RestoreRamDisk 在 QEMU 双配置中以相同栈指针返回挂载结果 0，进入动态加载器路径并各观察到 48 次 EL0 SVC。检查 vfs_fsadd 返回地址属于 APFS 可执行段，以及 mdevstrategy 入口。4 MiB 空白模拟盘在两种页大小下均以 4 KiB 单位传给 mdevadd，核对设备号、长度和地址，进入 vfs_mountroot 与 mdevopen。没有挂载文件系统。QEMU virt 使用虚拟 GICv3、定时器和实际 CTRR 状态，省略未提供的 RAMDisk。双配置观察到 BSD 根设备查询和时钟中断。追踪 AMFI 包装入口、信任缓存加载与 OSKextRemoveKextBootstrap。增加 23F77 内核日志函数单一存储偏移回归。23F77 只跟踪 AppleImage4，原厂不含独立 Image4 v2 扩展。此前 30 项回归。核对主集合与扩展集合的注册导入槽、原生符号和重定位目标。QEMU 通过 PC 和 X0 确认两组都进入 CoreTrust 注册入口，随后报告 Image4 接口不可用。测试覆盖导入偏移与 AMFI 调用目标检查。QEMU virt 中两组内核进入 trust_cache_runtime_init 后 panic。模拟 ADT 补充 AAPL,phandle。检查 D93AP 摘要、chained fixups 和 XnuPrelink 组件，归档上游 OS 补丁依赖，检查 DarwinBoot 组件和 v4 封装配置，记录上游提交，基线强校验补丁顺序和摘要，新提交报告差异，另有五组板级 DTB 和模拟 ADT 检查"]
+findings = ["QEMU 运行时从当前集合的三个元类各读 40 字节，核对实例大小、父类和实例计数。主卷和恢复盘在两种页大小下均为 IOService 26、IOCryptoAccelerator 0、IOAESAccelerator 0。", "仅 QEMU 主卷使用 256 MiB 压缩池和 64 MiB 内存压力临界值。两种页大小在旧内核上均到达 APFS，主卷 9439281152 字节被截断成 849346560 字节。", "只读 virtio-blk 装入已核对的 23F77 镜像。SystemOS 对照卷为 5244977152 字节，旧内核只报告 950009856 字节。", "D93AP 通过 AppleImage4 的 sysctl_oid 和重定位后的 XNU 调用点区分 IOAESAccelerator 服务等待、同一把锁与 gate 的等待、系统调用处理函数返回。两种页大小下服务等待均早于首个 EL0 SVC，第 48 次 SVC 进入 ignition_blob。", "23F77 RestoreRamDisk 在 QEMU 双配置中以相同栈指针返回挂载结果 0，进入动态加载器路径并各观察到 48 次 EL0 SVC。检查 vfs_fsadd 返回地址属于 APFS 可执行段，以及 mdevstrategy 入口。4 MiB 空白模拟盘在两种页大小下均以 4 KiB 单位传给 mdevadd，核对设备号、长度和地址，进入 vfs_mountroot 与 mdevopen。没有挂载文件系统。QEMU virt 使用虚拟 GICv3、定时器和实际 CTRR 状态，省略未提供的 RAMDisk。双配置观察到 BSD 根设备查询和时钟中断。追踪 AMFI 包装入口、信任缓存加载与 OSKextRemoveKextBootstrap。增加 23F77 内核日志函数单一存储偏移回归。23F77 只跟踪 AppleImage4，原厂不含独立 Image4 v2 扩展。此前 30 项回归。核对主集合与扩展集合的注册导入槽、原生符号和重定位目标。QEMU 通过 PC 和 X0 确认两组都进入 CoreTrust 注册入口，随后报告 Image4 接口不可用。测试覆盖导入偏移与 AMFI 调用目标检查。QEMU virt 中两组内核进入 trust_cache_runtime_init 后 panic。模拟 ADT 补充 AAPL,phandle。检查 D93AP 摘要、chained fixups 和 XnuPrelink 组件，归档上游 OS 补丁依赖，检查 DarwinBoot 组件和 v4 封装配置，记录上游提交，基线强校验补丁顺序和摘要，新提交报告差异，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
-next_action = ["核对 D93AP 的 IOAESAccelerator 服务提供者及接口，观察真实的服务与 Image4 返回值，再核验 launchd 主入口"]
+next_action = ["核实第 168 槽对应的声明与提供者编译结果，观察真实的服务与 Image4 返回值，再核验 launchd 主入口"]
 
 [[area.evidence]]
 kind = "host"
@@ -353,3 +353,10 @@ reference = "docs/ios26.md"
 revision = "5165bd7c173ac68b1587705db0c691fee9b3a775"
 command = "python3 tools/qemu_entry.py --system-disk OS --clang clang --seconds 60 --work WORK --upstream UPSTREAM --soc SOC"
 result = "新原生内核与前一轮 RELEASE 参考文件配对，调整模拟内存参数。两种页大小下完整 23F77 主卷各识别 18436096 个扇区，挂载返回 0，出现 Darwin Ignition，各 48 次 EL0 SVC。命名根快照、Image4 等待、SystemOS 和桌面仍未通过。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/ios26.md"
+revision = "5165bd7c173ac68b1587705db0c691fee9b3a775"
+command = "python3 tools/qemu_entry.py --system-disk OS --clang clang --service-snapshot --seconds 25 --work WORK --upstream UPSTREAM --soc SOC"
+result = "Actions 51532812522 双配置内核和配套 RELEASE 参考重新预链接，APFS 集合与实测及 CI 摘要一致。主卷与恢复盘四次均挂载返回 0，EL0 SVC 48 次，元类父子关系和大小吻合，两个加速器类计数为 0。采样时未观察到 Image4 等待返回。"

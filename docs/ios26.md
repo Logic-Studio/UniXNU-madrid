@@ -138,7 +138,7 @@ XNU 12377.121.6 的 bsd/dev/memdev.c 在 32 位页数上左移 12 位。madrid-m
 
 #### 主系统卷启动结果
 
-使用 5165bd7 的 CI 原生内核和上一轮同页大小的 RELEASE 参考文件做本地对照，输入为完整 23F77 OS 镜像。两组 APFS 集合各 17 项，缺失和桩均为零。QEMU 详细输出和运行轨迹如下。
+使用 5165bd7 的 CI 原生内核和完整 23F77 OS 镜像。首次复用上一轮同页大小的 RELEASE 参考文件，再用 Actions 51532812522 的配套参考文件重新预链接。两种页大小各自的 APFS 集合逐字节一致，SHA-256 也与 CI 记录一致。两组 APFS 集合各 17 项，缺失和桩均为零。QEMU 详细输出和运行轨迹如下。
 
 | 观测 | 16 KiB | 4 KiB |
 | --- | --- | --- |
@@ -149,3 +149,25 @@ XNU 12377.121.6 的 bsd/dev/memdev.c 在 32 位页数上左移 12 位。madrid-m
 | IOAESAccelerator 返回、ignition_blob 返回 | 未观察到 | 未观察到 |
 
 APFS 报告找不到命名根快照（81）后挂载了卷。另有信任缓存查询类型 3 报错。以上只证明完整 OS 容器进入用户态初始化，不证明命名快照认证、SystemOS 搭载、launchd 主入口或 SpringBoard 就绪。未修改 Image4、AMFI 或 APFS 验证。
+
+将 Cryptex1,SystemOS 单独传给 16 KiB 模拟器作负例，APFS 识别 10,244,096 个 512 字节扇区。缺少命名根快照时该密封卷拒绝作为根卷启动。这个测试不代表联合挂载。
+
+#### D93AP 服务接口核对
+
+对主卷使用的 17 项 APFS 集合运行 `tools/kernel_collection.py` 时，`kernel_service.py` 检查原生 IOService 和 IOCryptoAcceleratorFamily 的派生类。按本次预链接的段布局解析元类构造、父类引用、实例大小及 getMetaClass 返回对象，随后核对继承槽的重定位属性和覆盖位置。只检查生成物，不写入方法地址。使用 5165bd7 两种页大小的原生内核，结果一致。
+
+| 类 | 方法槽数 | 相对于父类覆盖的槽（从 0 开始） |
+| --- | --- | --- |
+| IOService | 168 | 基准 |
+| IOCryptoAccelerator | 169 | 0、1、7 |
+| IOAESAccelerator | 181 | 0、1、7、86、111、117、168 |
+
+第 168 槽已由父类声明，子类覆盖该槽。上游 SoftwareAES f0a7489 的 OriginalAESABI.h 对 getAlgorithmName 有两种声明方式，默认分支只在子类声明。单凭槽位无法证明方法名或整个 C++ 接口兼容。当前版本未链接 NativeAES。下一步需要同版本的接口符号和编译验证，不能采用其他设备的地址表，也不能从这项检查推断服务已发布。
+
+#### QEMU 运行时实例计数
+
+主卷或恢复盘命令增加 `--service-snapshot`。在运行时间结束时，QEMU 通过本机临时 QMP 连接暂停，仅从当前集合映射的三个元类各读取 40 字节，随即退出。按 XNU 12377 的 OSMetaClass 布局核对父类、名称指针和实例大小，只输出 `class_instance_counts`。instanceCount 包含活跃直接子类的贡献，不能视为匹配服务数量。
+
+本地 QEMU 11.2，UniXNU 6a8a363，XnuPrelink 0ac4483。主卷采样 25 秒，恢复盘采样 14 秒。两组页面配置的三个类大小分别为 136、136、288 字节，父类链与预链接一致。四次测试均观察到 IOService 计数 26，IOCryptoAccelerator 和 IOAESAccelerator 均为 0。IOAESAccelerator 的类已加载，采样时未见活动实例。不能由单个时刻推断整个启动期间均无实例。
+
+上游 scripts/audit-aes-interface.py 固定检查另一份内核的来源摘要，并依赖 KDK 参考符号及 4 KiB 运行时记录。本地没有该符号文件。当前检查仅描述 D93AP 观测结果，未替代上游驱动绑定审核。

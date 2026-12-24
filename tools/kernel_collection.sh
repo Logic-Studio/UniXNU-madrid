@@ -19,7 +19,7 @@ kit=$(mktemp -d "$PWD/$work/XnuPrelink.XXXXXX")
 git -C kits/XnuPrelink archive HEAD | tar -x -C "$kit"
 python3 "$device/tools/kernel_inputs.py" "$kit" "$tree"
 (cd "$kit" && python3 -m unittest discover)
-if ! ./unixnu build prelink -D "$device" --local-module "soc:sm8975=$soc" --local-module "kit:XnuPrelink=$kit"; then
+if ! ./unixnu build prelink --os ios-26.5-23F77 -D "$device" --local-module "soc:sm8975=$soc" --local-module "kit:XnuPrelink=$kit"; then
   if [ -f "$work/kernel/kernel.map.json" ]; then
     python3 "$device/tools/kernel_collection.py" "$work" "$page" --diagnose
   fi

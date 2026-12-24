@@ -429,13 +429,13 @@ class ReportTests(unittest.TestCase):
     def test_phone_profile(self):
         board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
         name = board["board"]["os_profile"]
-        self.assertEqual(name, "ios-26.5-23F77")
-        phone = tomllib.loads((ROOT / "profiles/os" / name / "profile.toml").read_text(encoding="utf8"))
+        self.assertEqual(name, "ios-27.0.1-24A446")
+        phone = tomllib.loads((ROOT / "os-profiles" / name / "profile.toml").read_text(encoding="utf8"))
         self.assertEqual(phone["os"]["arch"], "arm64e")
         self.assertEqual(phone["os"]["xnu_version"], "12377.121.6")
         self.assertEqual(phone["os"]["darwin"], "25.5.0")
-        self.assertEqual(phone["os"]["ios_version"], "26.0")
-        self.assertEqual((phone["ipsw"]["version"], phone["ipsw"]["build"]), ("26.5", "23F77"))
+        self.assertEqual(phone["os"]["ios_version"], "27.0")
+        self.assertEqual((phone["ipsw"]["version"], phone["ipsw"]["build"]), ("27.0.1", "24A446"))
         self.assertEqual(phone["ipsw"]["product"], "iPhone17,1")
         self.assertEqual(phone["adt"]["root"]["string"]["compatible"], "D93AP")
         self.assertEqual(int(board["payload"]["adt"]["chip_id"], 16), phone["ipsw"]["chip_id"])

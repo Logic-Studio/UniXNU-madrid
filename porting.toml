@@ -3,18 +3,18 @@ schema_version = 1
 [device]
 name = "madrid"
 soc = "SM8975"
-os_profile = "ios-26.5-23F77"
-summary = "iOS 26.5 适配。Madrid Art v2 真机只读核对内存、Android 引导交接与双屏。未验证替代固件启动。"
+os_profile = "ios-27.0.1-24A446"
+summary = "iOS 27.0.1 适配。Madrid Art v2 真机只读核对内存、Android 引导交接与双屏。未验证替代固件启动。"
 
 [[area]]
 id = "configuration"
 status = "host-verified"
 components = ["ArmDTPlatform","ArmCpu", "DarwinBoot", "XnuPrelink"]
-paths = ["board.toml",".gitignore",".gitattributes",".github/**","tools/kernel*","configs/**","feeds.toml","profiles/**","patches/**","evidence/patches-v2.json","dts/madrid.dts"]
-inputs = ["SM8975 5176230，UniXNU c452a4f，iOS 26.5 23F77 的 iPhone17,1 身份"]
+paths = ["board.toml",".gitignore",".gitattributes",".github/**","tools/kernel*","configs/**","feeds.toml","os-profiles/**","profiles/**","patches/**","evidence/patches-v2.json","dts/madrid.dts"]
+inputs = ["SM8975 5176230，UniXNU 0c125dc，iOS 27.0.1 24A446 的 iPhone17,1 身份"]
 configuration = ["Format 2，madrid_ios26_defconfig 与 madrid_ios26_4k_defconfig，主机构建使用上游 v4 内嵌载荷格式"]
 procedure = ["在隔离的临时上游副本中解析本仓库的手机 profile，编译五个板级变体"]
-findings = ["XNU 12377 的 mdSize 按 4 KiB 页计数，先转 64 位再计算字节范围和扇区数。保留原 mdevadd ABI 与认证路径。", "v0.5.4 新增 17 项 APFS 与 AppleFSCompression 验证集合，核对两个读写锁 gate 包装函数使用第二个参数，核对簇 I/O、vnode、释放函数、uiomove 和看门狗调试回调。UniXNU 6a8a363 两种页大小各解析 93 个补丁，五组 DTB 和模拟 ADT 验证通过。v0.5.3 记录 APFS 依赖缺口，验证虚拟 GIC、定时器和 BSD 根设备查询。对照 23F77 与 23F84 的导入槽、代码及虚方法，单独生成 AMFI 集合。按依赖单独统计 AMFI 未解析引用，保留开源 RELEASE 参考构建供复核。主集合纳入 AppleImage4 与 IOCryptoAcceleratorFamily。检查 23F77 的 kprintf、元类间接指针及 redirect 虚函数表。切换到 23F77 和 XNU 12377.121.6，移除 27 专用补丁。历史 v0.5.2 主集合加入 CoreTrust，五个条目零缺失零桩。在扩展诊断中核验 AMFI 入口及重定位元数据，限定八个经核对的导入只允许重复的加载存储偏移差异。构建机根据公开上游 fixture 与两份按摘要核验的输入临时生成 D93AP 映射，归档只包含汇总。按 DarwinBoot 的 32 MiB 放置规则验证首核页表。为 KC 启用 chained fixups 和分段重定位。集成 iPhone17,1 XnuPrelink 和双页大小 fileset 检查。ArmCpu 的六个弱变量（ArmCpu 13a27d4 新增外接显示活动状态）及无 GPU 配置的活动查询在本地绑定，原生模式使用源码初始化。使用上游 corecrypto 与 libpthread 归档配方。增加 iPhone 24A446 原生内核双页大小构建，独立于预链接。CI 跟踪上游 main。基线五份 DTB 通过，16K 和 4K 两组配置均核对 99 个补丁的顺序和摘要。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
+findings = ["v0.5.6 恢复 24A446 手机 profile、Darwin 26 兼容补丁和双页大小的 XNU 12377.121.6 原生构建。","XNU 12377 的 mdSize 按 4 KiB 页计数，先转 64 位再计算字节范围和扇区数。保留原 mdevadd ABI 与认证路径。", "v0.5.4 新增 17 项 APFS 与 AppleFSCompression 验证集合，核对两个读写锁 gate 包装函数使用第二个参数，核对簇 I/O、vnode、释放函数、uiomove 和看门狗调试回调。UniXNU 6a8a363 两种页大小各解析 93 个补丁，五组 DTB 和模拟 ADT 验证通过。v0.5.3 记录 APFS 依赖缺口，验证虚拟 GIC、定时器和 BSD 根设备查询。对照 23F77 与 23F84 的导入槽、代码及虚方法，单独生成 AMFI 集合。按依赖单独统计 AMFI 未解析引用，保留开源 RELEASE 参考构建供复核。主集合纳入 AppleImage4 与 IOCryptoAcceleratorFamily。检查 23F77 的 kprintf、元类间接指针及 redirect 虚函数表。切换到 23F77 和 XNU 12377.121.6，移除 27 专用补丁。历史 v0.5.2 主集合加入 CoreTrust，五个条目零缺失零桩。在扩展诊断中核验 AMFI 入口及重定位元数据，限定八个经核对的导入只允许重复的加载存储偏移差异。构建机根据公开上游 fixture 与两份按摘要核验的输入临时生成 D93AP 映射，归档只包含汇总。按 DarwinBoot 的 32 MiB 放置规则验证首核页表。为 KC 启用 chained fixups 和分段重定位。集成 iPhone17,1 XnuPrelink 和双页大小 fileset 检查。ArmCpu 的六个弱变量（ArmCpu 13a27d4 新增外接显示活动状态）及无 GPU 配置的活动查询在本地绑定，原生模式使用源码初始化。使用上游 corecrypto 与 libpthread 归档配方。增加 iPhone 24A446 原生内核双页大小构建，独立于预链接。CI 跟踪上游 main。基线五份 DTB 通过，16K 和 4K 两组配置均核对 99 个补丁的顺序和摘要。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
 completion = ["配置、静态树和模拟 ADT 的身份与资源检查通过"]
 limits = ["最小集合预链接通过。未验证常驻内存布局、固件或 arm64e 运行时 ABI"]
 next_action = ["复核 23F77 profile、依赖锁和真实 ARM64 内核在官方入口环境的交接，独立核实固件内存图与 CPU 特性"]

@@ -4,9 +4,9 @@ schema_version = 2
 name = "madrid"
 soc = "SM8975"
 soc_source = "sm8975"
-os_profile = "ios-26.5-23F77"
+os_profile = "ios-27.0.1-24A446"
 kit = "madrid"
-description = "Xiaomi 18 Pro Max, iOS 26.5 arm64e host validation"
+description = "Xiaomi 18 Pro Max, iOS 27.0.1 arm64e host validation"
 
 [arch]
 page_size = 16384
@@ -15,7 +15,7 @@ page_size = 16384
 include = ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"]
 
 [kernel]
-defconfig = "madrid_ios26_defconfig"
+defconfig = "madrid_ios27_defconfig"
 config_fragments = ["arch:configs/common.config", "soc:configs/sm8975.config", "os:configs/ios.config"]
 patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 archives = [
@@ -30,7 +30,11 @@ archives = [
 source = "device:dts/madrid.dts"
 include_dirs = ["soc:dts"]
 
+[os_overrides."ios-26.5-23F77".kernel]
+defconfig = "madrid_ios26_defconfig"
+
 [package.defconfig]
+"ios-27.0.1-24A446" = "madrid_ios27_defconfig"
 "ios-26.5-23F77" = "madrid_ios26_defconfig"
 
 [bootimg.image]

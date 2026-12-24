@@ -1,8 +1,13 @@
-name: Madrid XNU and Kernel Collection
+name: Madrid XNU build
 on:
   push:
-    paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*', 'tools/qemu_entry.py', 'tools/qemu_mount.py', 'tools/qemu_ignition.py', 'tools/qemu_disk.*']
+    paths: ['.github/workflows/kernel.yml', 'profiles/**', 'os-profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*', 'tools/qemu_entry.py', 'tools/qemu_mount.py', 'tools/qemu_ignition.py', 'tools/qemu_disk.*']
   workflow_dispatch:
+    inputs:
+      legacy:
+        description: Run the historical 23F77 collection and direct-load experiments
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -12,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: [madrid_ios26_defconfig, madrid_ios26_4k_defconfig]
+        config: ${{ fromJSON(inputs.legacy && '["madrid_ios26_defconfig","madrid_ios26_4k_defconfig"]' || '["madrid_ios27_defconfig","madrid_ios27_4k_defconfig"]') }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -56,43 +61,56 @@ jobs:
           path: |
             upstream/out/madrid/*/*/kernel/kernel.macho
             upstream/out/madrid/*/*/kernel/kernel.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolved-${{ matrix.config }}
+          path: |
+            madrid/unixnu.lock
+            upstream/out/status.json
+          if-no-files-found: error
       - name: Build RELEASE reference and prelink D93AP
+        if: inputs.legacy
         run: bash madrid/tools/kernel_collection.sh upstream soc "$CONFIG"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && inputs.legacy
         with:
           name: fileset-report-${{ matrix.config }}
           if-no-files-found: warn
           path: upstream/out/madrid/*/*/kernel/*summary.json
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && inputs.legacy
         with:
           name: source-reference-${{ matrix.config }}
           retention-days: 7
           if-no-files-found: warn
           path: upstream/out/madrid/*/*/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf
       - name: Observe CoreTrust entry in QEMU (not a boot qualification)
+        if: inputs.legacy
         run: |
           brew install qemu
           python3 madrid/tools/qemu_entry.py --check-coretrust --seconds 12 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc
       - name: Verify AMFI, timer IRQ and BSD root discovery in QEMU
+        if: inputs.legacy
         run: |
           python3 madrid/tools/qemu_entry.py --amfi --seconds 12 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc
       - name: Verify a blank virtual md0 through VFS device open
+        if: inputs.legacy
         run: |
           python3 madrid/tools/qemu_entry.py --amfi --probe-md0 --seconds 12 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc
       - name: Observe APFS registration and block I/O against blank md0
+        if: inputs.legacy
         run: |
           python3 madrid/tools/qemu_entry.py --apfs --probe-md0 --seconds 12 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc
       - name: Mount verified 23F77 RestoreRamDisk and observe EL0 in QEMU
+        if: inputs.legacy
         run: |
           python3 madrid/tools/qemu_entry.py --restore-md0 --seconds 20 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \

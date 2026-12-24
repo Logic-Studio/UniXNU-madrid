@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import sys
@@ -16,8 +15,8 @@ from extract import check
 from inventory import cells, memory, nodes, strings
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE = "ios-26.5-23F77"
-CONFIG = "madrid_ios26_defconfig"
+PROFILE = "ios-27.0.1-24A446"
+CONFIG = "madrid_ios27_defconfig"
 
 
 def run(*args):
@@ -44,7 +43,7 @@ def resolve(tmp, upstream, soc):
     print("UniXNU", revision)
     check(run("git", "-C", soc, "rev-parse", "HEAD").strip() == source["commit"], "wrong SoC")
     check(not run("git", "-C", soc, "status", "--porcelain").strip(), "dirty SoC checkout")
-    # Stage a private copy. The stock resolver looks only under its own profiles/os.
+    # The upstream resolver reads the phone profile directly from the device.
     stage = tmp / "upstream"
     archive = tmp / "source.zip"
     run("git", "-C", upstream, "archive", "--format=zip", "-o", archive, revision,
@@ -52,9 +51,8 @@ def resolve(tmp, upstream, soc):
         ".gitmodules", "package")
     with zipfile.ZipFile(archive) as files:
         files.extractall(stage)
-    profile = stage / "profiles/os" / PROFILE
-    shutil.copytree(ROOT / "profiles/os" / PROFILE, profile)
-    for config, page in [(CONFIG, 16384), ("madrid_ios26_4k_defconfig", 4096)]:
+    profile = ROOT / "os-profiles" / PROFILE
+    for config, page in [(CONFIG, 16384), ("madrid_ios27_4k_defconfig", 4096)]:
         check_config(tmp, stage, soc, config, page, revision)
     return stage, profile
 
@@ -72,12 +70,12 @@ def check_config(tmp, stage, soc, config_name, page, revision):
     check(board["components"]["include"] == ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"], "component scope")
     prelink = board["kernel"]["prelink"]
     check(prelink["tool"] == "kits/XnuPrelink/emit_prelink.py" and
-          prelink["kernelcache_sha256"] == "68abc4f433d537034b1db928f2dc860bf9127c598f29b49020d49c61543db712",
+          prelink["kernelcache_sha256"] == "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
           "D93AP fileset configuration")
     ipsw = board["ipsw"]
     check((ipsw["product"], ipsw["device_class"], ipsw["chip_id"], ipsw["board_id"],
-           ipsw["version"], ipsw["build"]) == ("iPhone17,1", "d93ap", 0x8140, 12, "26.5", "23F77")
-          and ipsw["url"].endswith("/iPhone17,1_26.5_23F77_Restore.ipsw"), "wrong IPSW")
+           ipsw["version"], ipsw["build"]) == ("iPhone17,1", "d93ap", 0x8140, 12, "27.0.1", "24A446")
+          and ipsw["url"].endswith("/iPhone17,1_27.0.1_24A446_Restore.ipsw"), "wrong IPSW")
     check(board["device_tree"] == {"source": "device:dts/madrid.dts", "include_dirs": ["soc:dts"]},
           "DTS paths")
     check(state["patch_order"] and all(Path(p).is_file() for p in state["patch_order"]), "patch order")
@@ -104,9 +102,11 @@ print(active_page_size(SimpleNamespace(config_path=sys.argv[2], board=json.loads
               "incomplete SMMU granule coverage")
     manifest = evidence("patches-v2")
     paths = [Path(p) for p in state["patch_order"]]
+    check(board["os"]["xnu_version"] == "12377.121.6" and board["os"]["ios_version"] == "27.0", "iOS 27 source ABI")
     expected = manifest["ordered_sha256_lf"]
     actual = [(p.name, hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest())
               for p in paths]
+    check("darwin26-syscalls.patch" in {p.name for p in paths}, "missing Darwin 26 system calls")
     if revision == manifest["upstream"]:
         check(actual == list(expected.items()), "baseline patch order or digest changed")
     elif actual != list(expected.items()):

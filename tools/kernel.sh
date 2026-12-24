@@ -6,11 +6,21 @@ cd "$1"
 git log -1 --format="UniXNU %H"
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
-profile=ios-26.5-23F77
-test ! -e "profiles/os/$profile"
-cp -R "$device/profiles/os/$profile" profiles/os/
-args=(-D "$device" --local-module "soc:sm8975=$soc")
+case "$3" in
+  madrid_ios27_defconfig|madrid_ios27_4k_defconfig) profile=ios-27.0.1-24A446 ;;
+  madrid_ios26_defconfig|madrid_ios26_4k_defconfig) profile=ios-26.5-23F77 ;;
+  *) exit 2 ;;
+esac
+args=(-D "$device" --os "$profile")
+if [[ "$profile" == ios-26* ]]; then
+  test ! -e "profiles/os/$profile"
+  cp -R "$device/profiles/os/$profile" profiles/os/
+  args+=(--local-module "soc:sm8975=$soc")
+fi
 ./unixnu defconfig "$3" "${args[@]}"
+./unixnu fetch "${args[@]}"
+./unixnu status --json "${args[@]}" > out/status.json
+./unixnu tree "${args[@]}"
 ./unixnu build kernel --skip-prelink "${args[@]}" -j "$(sysctl -n hw.ncpu)"
 work="out/madrid/$profile/${3%_defconfig}"
 # Supply just the external type aliases. Both structures come from the build inputs.

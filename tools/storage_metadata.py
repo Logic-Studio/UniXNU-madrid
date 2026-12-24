@@ -188,7 +188,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--at-panic", action="store_true", help="Observe the expected root failure in the blank control")
     mode.add_argument("--block-activity", action="store_true", help="Compare per-device QMP counters across one boot")
-    mode.add_argument("--catalogue", action="store_true", help="Observe the live IOCatalogue during block activity")
+    mode.add_argument("--catalogue", action="store_true", help="Observe IOCatalogue and the read-only VirtIO MMIO disk")
     mode.add_argument("--publication-native", type=Path, metavar="NATIVE",
                       help="Compare the native kernel's built-in IOKit table with the collection and live memory")
     args = parser.parse_args()

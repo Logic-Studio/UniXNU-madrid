@@ -371,9 +371,16 @@ next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，并
 [[area.evidence]]
 kind = "host"
 reference = "evidence/kernel-runtime.json"
-revision = "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --empty-disk-esp DISK_ESP --catalogue --out CATALOGUE"
-result = "4 KiB 空盘对照的 IOCatalogue 在根查询和挂载失败时均有 6 个提供者类别和 11 个匹配项。IOPlatformDevice 只有 ArmCpu，IOBlockStorageDevice 已有 IOBlockStorageDriver 匹配项。两次均未发现 NativeVirtioBlock。"
+result = "首组 4 KiB 集合的只读空盘对照在 XNU 入口、根查询和挂载失败处，均从 QEMU 第 31 号 MMIO 窗口读出版本 2、设备类型 2、32768 扇区和状态 0。根查询和失败处的 IOCatalogue 均有 6 组 11 个匹配项，未发现 NativeVirtioBlock。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py -k independent_4k_pair"
+result = "独立重建使用作业 159624558514 的同组 4 KiB 原生内核和 RELEASE 参考。第 17 次定时器返回计数 15 和 2，两个采样窗口均有双核调度。四个 Image4 服务仍未绑定。"
 
 [[area.evidence]]
 kind = "host"

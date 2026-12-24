@@ -122,7 +122,8 @@ class PlatformInitTests(unittest.TestCase):
         self.assertEqual([r["page"] for r in data["controls"]], [16384, 4096])
         self.assertEqual([s["offset"] for s in data["slots"]], ["0x18b18", "0x3140", "0x3148", "0x3150", "0x3158"])
         self.assertTrue(all(s["same_masked_code"] for s in data["slots"]))
-        for negative, rows in ((True, data["controls"]), (False, data["candidates"])):
+        candidates = [*data["candidates"], data["rebuild_4k"]["candidate"]]
+        for negative, rows in ((True, data["controls"]), (False, candidates)):
             for r in rows:
                 runtime = r["runtime"]
                 check_frequency(runtime["adt_hz"], r["counter_hz"])
@@ -143,6 +144,24 @@ class PlatformInitTests(unittest.TestCase):
                 self.assertEqual("0x18b18" in r["unresolved"], negative)
                 self.assertEqual(len(r["unresolved"]), r["reporting_slots"])
                 self.assertEqual(r["strict_mapping_complete"], not r["unresolved"])
+
+    def test_independent_4k_pair(self):
+        from image4_registration import PAYLOAD
+        data = evidence("kernel-runtime")
+        base, = [r for r in data["candidates"] if r["page"] == 4096]
+        record, reg = (data["rebuild_4k"][key] for key in ("candidate", "registration"))
+        self.assertEqual(record["page"], 4096)
+        self.assertEqual(record["upstream"], reg["upstream"])
+        self.assertEqual(record["sha256"][PAYLOAD], reg["kernel"])
+        self.assertEqual(reg["page"], record["page"])
+        self.assertFalse(reg["control"])
+        self.assertEqual(record["unresolved"], base["unresolved"])
+        for key in ("native", "reference"):
+            self.assertNotEqual(record[key], base[key])
+        self.assertNotEqual(record["sha256"][PAYLOAD], base["sha256"][PAYLOAD])
+        self.assertEqual(record["sha256"].keys(), base["sha256"].keys())
+        for key in base["sha256"].keys() - {PAYLOAD, PAYLOAD + ".adt"}:
+            self.assertEqual(record["sha256"][key], base["sha256"][key])
 
     def test_empty_disk_control(self):
         import hashlib
@@ -236,6 +255,47 @@ class PlatformInitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(samples)
 
+    def test_virtio_windows(self):
+        from block_activity import virtio_windows
+        root = "/device-tree"
+        bus = root + "/arm-io"
+        nodes = {root: dict(compatible=b"linux,dummy-virt\0", model=b"iPhone17,1\0"),
+                 bus: dict(ranges=struct.pack("<QQQ", 0, 0x08000000, 0x04000000))}
+        for index in range(32):
+            path = f"{bus}/virtio-mmio-{index}"
+            nodes[path] = {"compatible": b"virtio,mmio\0", "dma-coherent": b"",
+                           "reg": struct.pack("<QQ", 0x02000000 + 512 * index, 512)}
+        self.assertEqual(virtio_windows(nodes)[path], 0x0a003e00)
+        for key, value in (("dma-coherent", None), ("compatible", b"virtio,mmio"), ("reg", bytes(16))):
+            with self.assertRaises(ValueError):
+                virtio_windows(nodes | {path: nodes[path] | {key: value}})
+        with self.assertRaises(ValueError):
+            virtio_windows(nodes | {bus: dict(ranges=bytes(24))})
+
+    def test_virtio_registers(self):
+        from block_activity import virtio_registers
+        seen = []
+        regs = {0: 0x74726976, 4: 2, 8: 2, 0x70: 0, 0xfc: 1, 0x100: 32768, 0x104: 0}
+
+        def packet(query):
+            seen.append(query)
+            if query == "qqemu.PhyMemMode":
+                return "0"
+            if query in ("Qqemu.PhyMemMode:0", "Qqemu.PhyMemMode:1"):
+                return "OK"
+            self.assertRegex(query, r"^m[0-9a-f]+,4$")
+            return struct.pack("<I", regs[int(query[1:-2], 16) - 0x0a000000]).hex()
+
+        windows = {"slot": 0x0a000000}
+        self.assertEqual(virtio_registers(packet, windows, 16 << 20, {})["sectors"], 32768)
+        for reg, value in ((0, 0), (4, 1), (8, 0), (8, 1), (0x100, 0), (0x104, 1)):
+            seen.clear()
+            original, regs[reg] = regs[reg], value
+            with self.assertRaises(ValueError):
+                virtio_registers(packet, windows, 16 << 20, {})
+            self.assertEqual(seen[-1], "Qqemu.PhyMemMode:0")
+            regs[reg] = original
+
     def test_recorded_block_activity(self):
         from block_activity import CHECKPOINTS
         from storage_metadata import KERNEL
@@ -250,6 +310,14 @@ class PlatformInitTests(unittest.TestCase):
         self.assertEqual(sample["kernel"], runtime["sha256"][KERNEL])
         self.assertEqual(sample["disk_sha256"], disk["disk_sha256"])
         self.assertEqual(sample["adt_sha256"], disk["esp"][KERNEL + ".adt"])
+        mmio = sample["virtio_mmio"]
+        self.assertEqual(set(mmio), {"entry", "_IOFindBSDRoot", "_panic"})
+        for row in mmio.values():
+            self.assertEqual(row["path"], "/device-tree/arm-io/virtio-mmio-31")
+            self.assertEqual(int(row["address"], 16), 0x0a003e00)
+            self.assertEqual((row["magic"], row["version"], row["device_id"]), ("0x74726976", 2, 2))
+            self.assertEqual(row["sectors"] * 512, disk["disk"]["bytes"])
+            self.assertEqual(row["status"], 0)
         for backend in ("offline-block", "esp"):
             for field in ("rd_operations", "rd_bytes"):
                 values = sample["counters"][backend][field]
@@ -607,11 +675,12 @@ class PlatformInitTests(unittest.TestCase):
         self.assertEqual(set(kpi["stock"]["declarations"]), {REGISTER, *kpi["absent_definitions"]})
         self.assertEqual(len(kpi["absent_definitions"]), 5)
         rows = data["image4_registrations"]
-        self.assertEqual(len({r["gdb_sha256"] for r in rows}), len(rows))
         expected = {(neg, r["page"]): r["sha256"][PAYLOAD]
                     for neg, inputs in ((True, data["controls"]), (False, data["candidates"])) for r in inputs}
         self.assertEqual({(r["control"], r["page"]): r["kernel"] for r in rows}, expected)
-        for row in rows:
+        all_rows = [*rows, data["rebuild_4k"]["registration"]]
+        self.assertEqual(len({r["gdb_sha256"] for r in all_rows}), len(all_rows))
+        for row in all_rows:
             self.assertFalse(row["monitor_services_verified"])
             self.assertEqual(row["stored_v2"], row["registrations"][V2]["argument"])
             self.assertNotEqual(row["stored_v2"], row["registrations"][LEGACY]["argument"])

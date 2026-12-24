@@ -61,12 +61,65 @@ def summarize(samples):
     return summary
 
 
+def virtio_windows(nodes):
+    """Translate only the MMIO slots of the recorded QEMU virt control."""
+    root = "/device-tree"
+    bus = root + "/arm-io"
+    require(nodes[root]["compatible"] == b"linux,dummy-virt\0" and nodes[root]["model"] == b"iPhone17,1\0"
+            and nodes[bus]["ranges"] == struct.pack("<QQQ", 0, 0x08000000, 0x04000000),
+            "unexpected QEMU bus")
+    windows = {}
+    for path, props in nodes.items():
+        if props.get("compatible") != b"virtio,mmio\0":
+            continue
+        index = len(windows)
+        offset, size = struct.unpack("<QQ", props["reg"])
+        require(path == f"{bus}/virtio-mmio-{index}" and props.get("dma-coherent") == b""
+                and (offset, size) == (0x02000000 + 0x200 * index, 0x200), "unexpected VirtIO resource")
+        windows[path] = 0x08000000 + offset
+    require(len(windows) == 32, "expected 32 VirtIO slots")
+    return windows
+
+
+def virtio_registers(packet, windows, disk_bytes, raw):
+    """Read identification, status and capacity in the paused emulator. Never negotiate a queue."""
+    def word(address):
+        value = packet(f"m{address:x},4")
+        require(len(value) == 8 and not value.startswith("E"), "short VirtIO register read")
+        return struct.unpack("<I", bytes.fromhex(value))[0]
+
+    old = packet("qqemu.PhyMemMode")
+    require(old in ("0", "1") and packet("Qqemu.PhyMemMode:1") == "OK", "cannot inspect guest physical memory")
+    try:
+        disks = []
+        for path, addr in windows.items():
+            magic, version, kind = [word(addr + offset) for offset in (0, 4, 8)]
+            raw[path] = dict(address=hex(addr), magic=hex(magic), version=version, device_id=kind)
+            require(magic == 0x74726976 and kind in (0, 2), "unexpected VirtIO transport")
+            if kind == 2:
+                require(version == 2, "expected a modern VirtIO disk")
+                status = word(addr + 0x70)
+                generation = word(addr + 0xfc)
+                sectors = word(addr + 0x100) | word(addr + 0x104) << 32
+                require(generation == word(addr + 0xfc) and sectors * 512 == disk_bytes,
+                        "unstable or mismatched VirtIO capacity")
+                raw[path].update(status=status, generation=generation, sectors=sectors)
+                disks.append(dict(path=path, **raw[path]))
+        require(len(disks) == 1, "expected a single VirtIO MMIO disk")
+        return disks[0]
+    finally:
+        require(packet("Qqemu.PhyMemMode:" + old) == "OK", "cannot restore debugger address mode")
+
+
 def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, catalogue=False):
     """Use upstream GDB packets for breakpoints and QMP for per-device snapshots."""
     from gdb_packets import Packets
     if catalogue:
         import storage_catalogue
+        from check_board import unpack_adt
         storage_catalogue.verify_layout(kernel, symbols)
+        windows = virtio_windows(unpack_adt((esp / "EFI/UniXNU/Payloads/kernel.macho.adt").read_bytes()))
+        transports = {}
     binary = Path(shutil.which("qemu-system-aarch64")).resolve()
     share = binary.parent.parent / "share/qemu"
     uart, nvram = out / "uart.log", out / "vars.fd"
@@ -126,6 +179,9 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, cata
                     expected = kernel.read(entry if name == "entry" else pc, 16)
                     require(bytes.fromhex(packet(f"m{pc:x},10")) == expected, "wrong instruction bytes at " + name)
                     snapshot(name, regs)
+                    if catalogue and name in ("entry", "_IOFindBSDRoot", "_panic"):
+                        raw[name]["mmio"] = {}
+                        transports[name] = virtio_registers(packet, windows, disk.stat().st_size, raw[name]["mmio"])
                     if catalogue and name in ("_IOFindBSDRoot", "_panic"):
                         memory = {}
                         registry[name] = storage_catalogue.snapshot(packet, symbols, memory)
@@ -145,4 +201,5 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, cata
                   counters=summarize(samples), failure=failure, qmp_sha256=sha(path), uart_sha256=sha(uart))
     if catalogue:
         result["catalogue"] = registry
+        result["virtio_mmio"] = transports
     return result

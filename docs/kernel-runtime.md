@@ -18,6 +18,9 @@
 | v0.5.8 候选 | 第 17 次返回时的两核计数 | TCG 前半段线程调度 | TCG 后半段线程调度 | XNU 参数打印 | 未绑定 |
 | --- | --- | --- | --- | --- | --- |
 | 4 KiB | 14 / 3 | 220 / 156 | 206 / 169 | 完整 | 4 |
+| 4 KiB 独立重建 | 15 / 2 | 210 / 235 | 214 / 228 | 完整 | 4 |
+
+[独立重建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51641351762/job/159624558514) 使用 Xcode 26.6 与 [UniXNU d87c345](https://github.com/UniXNU/UniXNU/compare/5bb9d48...d87c345)，上游变动仅涉及 macOS 工作流。同一作业的 DEVELOPMENT 与 RELEASE 生成了另一份诊断集合。与首组相比，ESP 中只有内核集合和 ADT 摘要发生变化。逐属性比较 ADT，仅 `/device-tree/chosen` 下的 256 字节 `random-seed` 不同。独立重建也通过五处地址转换、双方注册和参数日志检查，严格重放仍报告同四个 Image4 服务未绑定。该组记录在 `rebuild_4k`，以下空盘和重复启动实测沿用首组集合。
 
 4 KiB 的 AppleARMPlatform 调用槽从报告入口变为 `0xfffffff00b35eba0`，与集合内 `_madrid_platform_rpc` 一致。严格重放独立确认该槽不在缺项中。16 KiB 默认配置尚待同等验证。
 
@@ -109,6 +112,12 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 ```
 
 两次均读到第 2 代目录，共 6 个提供者类别、11 个匹配项。IOPlatformDevice 仅匹配 ArmCpu，所有组均未见 NativeVirtioBlock。IOBlockStorageDevice 已有 IOBlockStorageDriver 匹配项，IOMedia 已有三种分区方案和 IOMediaBSDClient。结合上面的零实例快照与读取计数，下一步应先让块传输驱动产生可用的 IOBlockStorageDevice。匹配项不能证明驱动已经启动。两次快照也不能排除中途注册后移除的条目，或绕过目录直接启动的服务。
+
+### 来宾中的只读块设备
+
+同一个 `--catalogue` 实验还会在 XNU 物理入口、根查询和根挂载失败三个停点，按 [QEMU ADT 生成规则](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/qemu-entry/make-dt.py)核对总线范围、32 个窗口的偏移、长度及 DMA 一致性属性。使用模拟器调试器的物理读取模式，按 [VirtioMmioBlock 的识别条件](https://github.com/UniXNU/VirtioMmioBlock/blob/4e1013eb8c45077b57f8d38d61b389fe899ea1c3/NativeVirtioBlock.cpp)读取标识与容量，随后恢复调试器地址模式。
+
+三个停点均只有 `/device-tree/arm-io/virtio-mmio-31` 报告块设备。QEMU 物理地址为 `0x0a003e00`，标识为 `0x74726976`，版本和设备类型均为 2。容量为 32768 个 512 字节扇区，与附加的 16 MiB 空盘一致。三个停点的设备状态寄存器均为 0，未看到 DRIVER_OK。读取寄存器的是模拟器调试器，不能据此认定 XNU 驱动已映射寄存器或读取扇区。以上地址只适用于该 QEMU 对照。
 
 ## 五个导入槽
 

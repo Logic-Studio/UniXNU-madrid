@@ -415,6 +415,182 @@
       ]
     }
   ],
+  "rebuild_4k": {
+    "candidate": {
+      "page": 4096,
+      "sha256": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "7430a4b60f50c96acc0d6c5a38c2ba288e8a93b71026e1a40ac22db3b4959f51",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "cba05d025c8196f6df3cc580db36250245dd0f9f5b74650d91181e3d153cf0bf",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+        "EFI/UniXNU/unixnu.toml": "426d07400e6a94e2dbb04cab93d81b285b4da0f20b5549aecdb0ca9e706553a8"
+      },
+      "native": "6aa3370d8fab9c657418fbfd1c6d0b4c1b6fd3ac3ab4de23ee2bef22930a26af",
+      "reference": "e2a0981a9ff1bf729d3c6e82b86257704d7345be97186d8ddeb93989a03c2e4d",
+      "physical_entry": "0x4cd82490",
+      "boot_args": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 use_contiguous_hint=0",
+      "pe_returns": [
+        "0xfffffff00b44a80c",
+        "0xfffffff00b44acd0"
+      ],
+      "platform": [
+        1,
+        11,
+        2,
+        1,
+        1,
+        1,
+        3
+      ],
+      "console_bytes": 18001,
+      "version": "Darwin Kernel Version 25.5.0: Thu Dec 24 18:34:05 UTC 2026; runner:ios-obj/DEVELOPMENT_ARM64_BCM2837",
+      "counter_hz": 62500000,
+      "ticks": [
+        560956762,
+        621753006,
+        621764862
+      ],
+      "reporting_slots": 4,
+      "runtime": {
+        "counters": {
+          "_armcpu_timer_interrupts": 17,
+          "_armcpu_irq_id": 27,
+          "_armcpu_irq_phase": 2,
+          "_armcpu_irq_drain_most": 1,
+          "_armcpu_gic_ready": 1,
+          "_armcpu_registered": 1,
+          "_processor_avail_count": 2,
+          "_armcpu_core_timer": 8589934607,
+          "_sched_tick": 354
+        },
+        "adt_hz": {
+          "cpu0": 62500000,
+          "cpu1": 62500000
+        },
+        "timer_return": "0xfffffff00b3fd270",
+        "trace": [
+          "_thread_dispatch",
+          "_thread_invoke",
+          "_sched_timeshare_maintenance_continue",
+          "_IOFindBSDRoot"
+        ],
+        "command_printed": true,
+        "model": "iPhone17,1",
+        "core_timers": [
+          15,
+          2
+        ],
+        "scheduler": {
+          "windows": [
+            {
+              "_rtclock_intr": [
+                8,
+                2
+              ],
+              "_thread_dispatch": [
+                210,
+                235
+              ],
+              "_thread_invoke": [
+                320,
+                334
+              ],
+              "_sched_timeshare_maintenance_continue": [
+                100,
+                105
+              ]
+            },
+            {
+              "_rtclock_intr": [
+                6,
+                1
+              ],
+              "_thread_dispatch": [
+                214,
+                228
+              ],
+              "_thread_invoke": [
+                322,
+                331
+              ],
+              "_sched_timeshare_maintenance_continue": [
+                104,
+                108
+              ]
+            }
+          ],
+          "translations": {
+            "_arm_init": {
+              "va": "0xfffffff00b44a0e4",
+              "pa": "0x4d44a0e4"
+            },
+            "_PE_init_platform": {
+              "va": "0xfffffff00b3a4578",
+              "pa": "0x4d3a4578"
+            },
+            "_thread_dispatch": {
+              "va": "0xfffffff00aba7a6c",
+              "pa": "0x4cba7a6c"
+            },
+            "_rtclock_intr": {
+              "va": "0xfffffff00ad8f114",
+              "pa": "0x4cd8f114"
+            },
+            "_BootArgs": {
+              "va": "0xfffffff007c157b8",
+              "pa": "0x49c157b8"
+            }
+          },
+          "trace_sha256": "3f00ba2116cd507747fcac856109721e9e0ec69627999dc43441a0710aba4e0a",
+          "uart_sha256": "b5c642b1d32dcd4a89d64603846acf10e141588b3285052360efcbd5de141b1a"
+        },
+        "rpc": "0xfffffff00b35eba0",
+        "awaiting_media": true
+      },
+      "log_sha256": {
+        "console.log": "4957d97da64c39260d6ee48f9bad7182e440ab4d71df7272eb28c3ce68ef77be",
+        "runtime.log": "c37b83fa9a16871726af2d4d90ecd2fc273e8a3bcef4d84dd90edf4ea97b97ea",
+        "runtime/gdb-stop.json": "2f2c721d7c9e4bdab0872b193d3fcfc67920235020922093481a42763f21531d",
+        "runtime/gdb-uart.log": "b5c642b1d32dcd4a89d64603846acf10e141588b3285052360efcbd5de141b1a"
+      },
+      "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+      "kernel_argument_records": [
+        "[    8.766253]: XNU boot arguments: -v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 use_contiguous_hint=0",
+        "[    8.498926]: XNU boot arguments: -v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 use_contiguous_hint=0"
+      ],
+      "strict_mapping_complete": false,
+      "unresolved": [
+        "0x3140",
+        "0x3148",
+        "0x3150",
+        "0x3158"
+      ]
+    },
+    "registration": {
+      "registrations": {
+        "com.apple.security.AppleImage4": {
+          "entry": "0xfffffff00b2904d4",
+          "caller": "0xfffffff008fd5424",
+          "argument": "0xfffffff008068080"
+        },
+        "com.apple.security.Image4": {
+          "entry": "0xfffffff00b290540",
+          "caller": "0xfffffff00a8697fc",
+          "argument": "0xfffffff0083ac7f8"
+        }
+      },
+      "stored_v2": "0xfffffff0083ac7f8",
+      "root_lookup": "0xfffffff00b3747a0",
+      "page": 4096,
+      "control": false,
+      "kernel": "7430a4b60f50c96acc0d6c5a38c2ba288e8a93b71026e1a40ac22db3b4959f51",
+      "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+      "gdb_sha256": "b4899aa1273807a39ab70b94e57c464f416ddc19de1ac155749f7160b0a236c7",
+      "v2_state": "0xfffffff007c7bd30",
+      "monitor_services_verified": false
+    }
+  },
   "slots": [
     {
       "owner": "com.apple.driver.AppleARMPlatform",
@@ -740,14 +916,16 @@
       "reason": "Failed to mount root device",
       "caller": "_IOFindBSDRoot.cold.6"
     },
-    "qmp_sha256": "6e721de75ef58700ec0895b5372d39f13a248da4bc2a249c29b3f4340be58a91",
+    "qmp_sha256": "182540ffdebb5de9db0af3193706c455a7ae545ed0ba932ce50584b4274c8698",
     "uart_sha256": "df3fde1174d4621979144c8ee72e97e0689d3aed1bbba5c9bc71d4463a80440c",
     "catalogue": {
       "_IOFindBSDRoot": {
         "generation": 2,
         "providers": {
-          "IOPlatformDevice": [
-            "ArmCpu"
+          "IOPlatformExpertDevice": [
+            "ArmDTPlatform",
+            "ArmVirtPlatform",
+            "IOPanicPlatform"
           ],
           "IOMedia": [
             "IOApplePartitionScheme",
@@ -758,13 +936,11 @@
           "IOService": [
             "IOExclaveProxy"
           ],
+          "IOPlatformDevice": [
+            "ArmCpu"
+          ],
           "IOResources": [
             "AppleMobileFileIntegrity"
-          ],
-          "IOPlatformExpertDevice": [
-            "ArmDTPlatform",
-            "ArmVirtPlatform",
-            "IOPanicPlatform"
           ],
           "IOBlockStorageDevice": [
             "IOBlockStorageDriver"
@@ -775,8 +951,10 @@
       "_panic": {
         "generation": 2,
         "providers": {
-          "IOPlatformDevice": [
-            "ArmCpu"
+          "IOPlatformExpertDevice": [
+            "ArmDTPlatform",
+            "ArmVirtPlatform",
+            "IOPanicPlatform"
           ],
           "IOMedia": [
             "IOApplePartitionScheme",
@@ -787,13 +965,11 @@
           "IOService": [
             "IOExclaveProxy"
           ],
+          "IOPlatformDevice": [
+            "ArmCpu"
+          ],
           "IOResources": [
             "AppleMobileFileIntegrity"
-          ],
-          "IOPlatformExpertDevice": [
-            "ArmDTPlatform",
-            "ArmVirtPlatform",
-            "IOPanicPlatform"
           ],
           "IOBlockStorageDevice": [
             "IOBlockStorageDriver"
@@ -802,7 +978,39 @@
         "tcr_el1": "0x80022a51a251a"
       }
     },
-    "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
+    "virtio_mmio": {
+      "entry": {
+        "path": "/device-tree/arm-io/virtio-mmio-31",
+        "address": "0xa003e00",
+        "magic": "0x74726976",
+        "version": 2,
+        "device_id": 2,
+        "status": 0,
+        "generation": 0,
+        "sectors": 32768
+      },
+      "_IOFindBSDRoot": {
+        "path": "/device-tree/arm-io/virtio-mmio-31",
+        "address": "0xa003e00",
+        "magic": "0x74726976",
+        "version": 2,
+        "device_id": 2,
+        "status": 0,
+        "generation": 0,
+        "sectors": 32768
+      },
+      "_panic": {
+        "path": "/device-tree/arm-io/virtio-mmio-31",
+        "address": "0xa003e00",
+        "magic": "0x74726976",
+        "version": 2,
+        "device_id": 2,
+        "status": 0,
+        "generation": 0,
+        "sectors": 32768
+      }
+    },
+    "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
     "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
     "adt_sha256": "f000bf6ad9f27fbec0bf3d033dce174d6ac5e9855eff14fc2a6c39f1816ceb7f"
   },

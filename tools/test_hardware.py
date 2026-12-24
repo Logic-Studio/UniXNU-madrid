@@ -190,6 +190,44 @@ class PlatformInitTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observe(report | dict(memory=memory), *args)
 
+    def test_live_storage_counts(self):
+        from storage_metadata import CLASSES, counts
+        addresses = {name: 0x1000 + i * 0x100 for i, name in enumerate(["IOService", *CLASSES])}
+        memory = {}
+        for name, addr in addresses.items():
+            parent, size = CLASSES.get(name, (None, 136))
+            raw = bytearray(80)
+            struct.pack_into("<QQII", raw, 16, addresses.get(parent, 0), 0x7777, size,
+                             {"IOService": 15, "IOMedia": 3}.get(name, 0))
+            memory[f"{addr:x}:50"] = raw.hex()
+        report = dict(memory=memory)
+        self.assertEqual(counts(report, addresses)["IOMedia"], 3)
+        for name, offset in (("IOBlockStorageDriver", 16), ("IOMedia", 24),
+                             ("IOMediaBSDClient", 32), ("IOService", 36)):
+            key = f"{addresses[name]:x}:50"
+            damaged = bytearray.fromhex(memory[key])
+            damaged[offset:offset + 4] = bytes(4)
+            with self.assertRaises(ValueError):
+                counts(dict(memory=memory | {key: damaged.hex()}), addresses)
+
+    def test_recorded_storage_counts(self):
+        from storage_metadata import CLASSES, KERNEL
+        data = evidence("kernel-runtime")
+        original, disk = data["storage_metadata"], data["read_only_empty_disk"]
+        pair = data["empty_disk_counts"]
+        self.assertEqual(original["stop"], original["root_lookup"])
+        self.assertEqual(pair["lookup"]["stop"], original["root_lookup"])
+        self.assertEqual(pair["panic"]["stop"], disk["failure"]["pc"])
+        self.assertEqual(len({r["gdb_sha256"] for r in [original, *pair.values()]}), 3)
+        for row in pair.values():
+            self.assertEqual(row["kernel"], original["kernel"])
+            self.assertEqual(row["disk_sha256"], disk["disk_sha256"])
+            self.assertEqual(row["adt_sha256"], disk["esp"][KERNEL + ".adt"])
+        for row in [original, *pair.values()]:
+            inst = row["instance_counts"]
+            self.assertGreater(inst["IOService"], 0)
+            self.assertEqual({key: inst[key] for key in CLASSES}, dict.fromkeys(CLASSES, 0))
+
     def test_storage_translation(self):
         from storage_metadata import physical_address
         probe = evidence("kernel-runtime")["storage_metadata"]
@@ -197,14 +235,26 @@ class PlatformInitTests(unittest.TestCase):
         for key, value in probe["physical"].items():
             va, pa = int(key, 16), int(value, 16)
             slide = 0xfffffff007004000 - 0x49004000
+            walk = [
+                dict(level=1, descriptor_pa=hex(0x1000 + 8 * (va >> 30 & 255)), descriptor="2003"),
+                dict(level=2, descriptor_pa=hex(0x2000 + 8 * (va >> 21 & 511)), descriptor="3003"),
+                dict(level=3, descriptor_pa=hex(0x3000 + 8 * (va >> 12 & 511)),
+                     descriptor=hex((pa & ~4095) | 0x60000000000603)),
+            ]
             page = dict(virtual_address=hex(va & ~4095), physical_address=hex(pa & ~4095),
-                        accessed=True, pxn=True, uxn=True, leaf_bytes=4096, leaf_level=3,
-                        walk=[dict(descriptor=hex((pa & ~4095) | 0x60000000000603))])
+                        accessed=True, pxn=True, uxn=True, leaf_bytes=4096, leaf_level=3, walk=walk)
             span = dict(address=key, bytes=80, pages=[page])
-            report = dict(kernel_range_translations={f"{va:x}:50": span})
+            report = dict(kernel_range_translations={f"{va:x}:50": span},
+                          system_registers={"TTBR1_EL1": "1000", "TCR_EL1": "1a0000"})
             self.assertEqual(physical_address(report, va, slide), value)
             with self.assertRaises(ValueError):
                 physical_address(report, va, slide + 4096)
+            for i in range(3):
+                broken = walk.copy()
+                broken[i] = walk[i] | dict(descriptor_pa="0")
+                span["pages"] = [page | dict(walk=broken)]
+                with self.assertRaises(ValueError):
+                    physical_address(report, va, slide)
             for change in (dict(accessed=False), dict(pxn=False), dict(leaf_bytes=16384),
                            dict(walk=[dict(descriptor="0")]), dict(virtual_address="0")):
                 span["pages"] = [page | change]

@@ -482,7 +482,7 @@
   "storage_metadata": {
     "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
     "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
-    "gdb_sha256": "5930e24da4b3727b5f296a1defba744efa701088f2d688333d231c33e52ab16e",
+    "gdb_sha256": "e90bb1e3604d6041d702a6115731b1adf77fcda87838ed8dba6a0d03666d5a1a",
     "root_lookup": "0xfffffff00b3747a0",
     "vtable": "0xfffffff008314d88",
     "authenticated_slots": 190,
@@ -514,7 +514,48 @@
       "0xfffffff00b7b1de0": "0x4d7b1de0"
     },
     "transport_verified": false,
-    "first_read_verified": false
+    "first_read_verified": false,
+    "stop": "0xfffffff00b3747a0",
+    "instance_counts": {
+      "IOBlockStorageDevice": 0,
+      "IOBlockStorageDriver": 0,
+      "IOMedia": 0,
+      "IOMediaBSDClient": 0,
+      "IOStorage": 0,
+      "IOService": 21
+    }
+  },
+  "empty_disk_counts": {
+    "lookup": {
+      "gdb_sha256": "210efdd4d09726c462d6ff68bc0fb28834440cb64fdf05101b585656870cacc8",
+      "stop": "0xfffffff00b3747a0",
+      "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+      "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+      "adt_sha256": "f000bf6ad9f27fbec0bf3d033dce174d6ac5e9855eff14fc2a6c39f1816ceb7f",
+      "instance_counts": {
+        "IOBlockStorageDevice": 0,
+        "IOBlockStorageDriver": 0,
+        "IOMedia": 0,
+        "IOMediaBSDClient": 0,
+        "IOStorage": 0,
+        "IOService": 21
+      }
+    },
+    "panic": {
+      "gdb_sha256": "1eee2b2fc9ba534d29e25ec0a4cc41344d2e66463b78c7b105e9ecd601077ab2",
+      "stop": "0xfffffff00b40e144",
+      "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+      "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+      "adt_sha256": "f000bf6ad9f27fbec0bf3d033dce174d6ac5e9855eff14fc2a6c39f1816ceb7f",
+      "instance_counts": {
+        "IOBlockStorageDevice": 0,
+        "IOBlockStorageDriver": 0,
+        "IOMedia": 0,
+        "IOMediaBSDClient": 0,
+        "IOStorage": 0,
+        "IOService": 22
+      }
+    }
   },
   "read_only_empty_disk": {
     "failure": {

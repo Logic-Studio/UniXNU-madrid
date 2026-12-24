@@ -48,7 +48,26 @@
 python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --out STORAGE
 ```
 
-不附加磁盘，复用正式 ESP。通过菜单和 DarwinBoot 在 `_IOFindBSDRoot` 停止，核对时钟并读取两份元数据。上游 `--inspect-kernel-range` 通过物理读取遍历两处 TTBR1 映射，两者均为已访问、不可执行的 4 KiB 页。元类物理地址分别为 `0x4d978bb0` 和 `0x4d7b1de0`，均符合本轮 DarwinBoot 映射。IOBlockStorageDevice 的父类链接等于 IOService 元类地址，实例大小分别为 144 和 136 字节。启动前后 ESP 的六项摘要一致。此检查未覆盖全部方法签名、构造和析构路径，不能直接套用普通 arm64 的绑定。下一步按[上游 VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block)核对这些接口，在独立模拟配置中记录驱动发布、首次读取和返回值。
+不附加磁盘，复用正式 ESP。通过菜单和 DarwinBoot 在 `_IOFindBSDRoot` 停止，核对时钟并读取六份元类记录。上游 `--inspect-kernel-range` 通过物理读取遍历两处 TTBR1 映射，两个基类的元数据均位于已访问、不可执行的 4 KiB 页。元类物理地址分别为 `0x4d978bb0` 和 `0x4d7b1de0`，均符合本轮 DarwinBoot 映射。IOBlockStorageDevice 的父类链接等于 IOService 元类地址，实例大小分别为 144 和 136 字节。启动前后 ESP 的六项摘要一致。此检查未覆盖全部方法签名、构造和析构路径，不能直接套用普通 arm64 的绑定。下一步按[上游 VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block)核对这些接口，在独立模拟配置中记录驱动发布、首次读取和返回值。
+
+### 有无存储对象
+
+用同一个 4 KiB 内核分别启动三次。第一行沿用原始 ESP，后两行使用上面的 32 窗口 ESP 和相同内容的只读空盘。三次均检查 IOStorageFamily 初始化函数传入的类名、父类和大小，核对运行时父类链接、实例大小、类名指针以及内核 `getInstanceCount` 实际读取的偏移。计数包含有实例的子类，含义见 [XNU 的 OSMetaClass.h](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/libkern/libkern/c%2B%2B/OSMetaClass.h)。
+
+| 观察点 | IOService | IOBlockStorageDevice | IOStorage | IOBlockStorageDriver | IOMedia | IOMediaBSDClient |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 未附加磁盘，进入根查询 | 21 | 0 | 0 | 0 | 0 | 0 |
+| 只读空盘，进入根查询 | 21 | 0 | 0 | 0 | 0 | 0 |
+| 只读空盘，根挂载失败 | 22 | 0 | 0 | 0 | 0 | 0 |
+
+将 `DISK_ESP` 指向上文生成的空盘对照 ESP 目录。工具在每个新输出目录内创建独立的 16 MiB 全零文件，检查只读附加状态和启动前后的摘要。第二条命令要求先观察到根查询再捕获已知的根挂载失败。命令成功仅表示复现了此负对照。
+
+```sh
+python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --empty-disk-esp DISK_ESP --out LOOKUP
+python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --empty-disk-esp DISK_ESP --out FAILURE --at-panic
+```
+
+三个快照中均未看到存活的块存储设备、驱动或媒体对象。不能据此排除各次启动在采样前曾短暂创建实例，也没有首次读取或返回值证据。优先核对设备创建与驱动匹配，再判断卷格式。[上游 sheng 的源码存储实现](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)先加载 IOStorageFamily、查找原始元类并验证大小，随后核验根策略和注册源代码类。该实现依赖 UFS 和对应的策略交接，当前 QEMU 对照未使用这些板级输入。
 
 ## 五个导入槽
 

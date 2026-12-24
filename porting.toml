@@ -358,6 +358,13 @@ next_action = ["核对 arm64e 存储构造、析构和驱动发布，跟踪首�
 kind = "host"
 reference = "evidence/kernel-runtime.json"
 revision = "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66"
+command = "python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --empty-disk-esp DISK_ESP --out FAILURE --at-panic"
+result = "4 KiB 的两次独立只读空盘启动分别在根查询及根挂载失败时取样。五个存储类的实例计数均为零，IOService 分别为 21 和 22。未验证首次读取，未排除短暂实例。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66"
 command = "python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --out STORAGE"
 result = "在 4 KiB 只读 ESP 上观察到 IOBlockStorageDevice 的父类指向 IOService，实例大小分别为 144 和 136 字节。两处元类的 TTBR1 页表转换均符合 DarwinBoot 映射。190 个虚表槽含 14 个纯虚槽。尚无驱动发布或块读取证据。"
 

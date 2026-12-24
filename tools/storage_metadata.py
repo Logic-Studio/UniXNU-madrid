@@ -1,16 +1,23 @@
-"""Observe D93AP IOBlockStorageDevice metadata on the runtime ESP, without a disk."""
+"""Observe D93AP storage metadata at root lookup and in the read-only empty disk control."""
 import argparse
 import json
 from pathlib import Path
 import struct
 import sys
 
-from official_boot import handoff, inspect_kernel, require, revision, run, sha, verify_mmu
+from official_boot import DEVICE, handoff, inspect_kernel, require, revision, run, sha, verify_mmu
 from kernel_platform import TRAP, diagnostic_policy
-from platform_init import TRAPS
+from platform_init import TRAPS, failure_record
 
 KERNEL = "EFI/UniXNU/Payloads/kernel.macho"
 PURE = [168, 169, 170, *range(172, 182), 184]
+CLASSES = {
+    "IOBlockStorageDevice": ("IOService", 144),
+    "IOStorage": ("IOService", 144),
+    "IOBlockStorageDriver": ("IOStorage", 344),
+    "IOMedia": ("IOStorage", 208),
+    "IOMediaBSDClient": ("IOService", 176),
+}
 
 
 def dispatch(family, fixups, symbols):
@@ -43,22 +50,50 @@ def identify(family, fixups, getter, service):
     meta = refs[0][1]
     text = next(s for s in family.segments if s["name"] == "__TEXT_EXEC")
     code = family.read(text["va"], text["filesize"])
-    # The static initializer passes the same object in x0, the class name in x1,
-    # the IOService metaclass from a load in x2 and the instance size in w3.
-    found = []
+    # Initializers pass the metaclass in x0, name in x1, parent in x2 and size in w3.
+    # Family-local parents use ADRP/ADD, while IOService uses the kernel import.
+    found = {}
     for off in range(24, len(code) - 7, 4):
-        if struct.unpack_from("<I", code, off)[0] != 0x52801203:  # mov w3, #0x90
+        mov, = struct.unpack_from("<I", code, off)
+        if mov & 0xffe0001f != 0x52800003:
             continue
         start = text["va"] + off - 24
-        _, args, shape = scan(code[off - 24:off + 8], start)
-        if shape != [0x90000000, 0x91000000, 0x90000001, 0x91000021,
-                     0x90000002, 0xf9400042, 0x52801203, 0x94000000] or len(args) != 3:
+        calls, args, shape = scan(code[off - 24:off + 8], start)
+        if len(args) != 3 or len(calls) != 1:
             continue
-        if (args[0][1] == meta and family.cstring(args[1][1]) == "IOBlockStorageDevice"
-                and fixups.get(args[2][1], (None,))[0] == service):
-            found.append(start)
-    require(len(found) == 1, "cannot corroborate class, name, parent and size in initializer")
-    return meta, found[0]
+        name = family.cstring(args[1][1])
+        if name not in CLASSES:
+            continue
+        parent, size = CLASSES[name]
+        load = 0xf9400042 if parent == "IOService" else 0x91000042
+        if shape != [0x90000000, 0x91000000, 0x90000001, 0x91000021,
+                     0x90000002, load, 0x52800003 | (size << 5), 0x94000000]:
+            continue
+        require(name not in found, "ambiguous storage metaclass")
+        ref = args[2][1]
+        addr = fixups[ref][0] if parent == "IOService" else ref
+        found[name] = (args[0][1], addr, start, calls[0][1])
+    addresses = {name: row[0] for name, row in found.items()} | {"IOService": service}
+    require(found.keys() == CLASSES.keys() and len(set(addresses.values())) == len(addresses)
+            and len({row[3] for row in found.values()}) == 1
+            and addresses["IOBlockStorageDevice"] == meta
+            and all(found[name][1] == addresses[parent] for name, (parent, _) in CLASSES.items()),
+            "storage class initializer, getter or parent mismatch")
+    return addresses, found["IOBlockStorageDevice"][2]
+
+
+def counts(report, addresses):
+    result = {}
+    for name, addr in addresses.items():
+        raw = bytes.fromhex(report["memory"][f"{addr:x}:50"])
+        require(len(raw) == 80, "short metaclass read")
+        parent, symbol, size, count = struct.unpack_from("<QQII", raw, 16)
+        base, expected = CLASSES.get(name, (None, 136))
+        require(symbol and size == expected and (base is None or parent == addresses[base]),
+                f"uninitialized or mismatched {name} metadata")
+        result[name] = count
+    require(result["IOService"] > 0, "missing live IOService control")
+    return result
 
 
 def observe(report, digest, stop, meta, service):
@@ -82,9 +117,21 @@ def physical_address(report, address, slide):
             "unexpected metaclass range")
     page = span["pages"][0]
     va, pa = (int(page[key], 16) for key in ("virtual_address", "physical_address"))
+    regs = report["system_registers"]
+    bits = 64 - ((int(regs["TCR_EL1"], 16) >> 16) & 63)
+    mask = 0x0000fffffffff000
+    table = int(regs["TTBR1_EL1"], 16) & mask
+    require(table and 30 < bits <= 39 and len(page["walk"]) == 3, "expected a three-level TTBR1 walk")
+    for level, row in enumerate(page["walk"], 1):
+        shift = 12 + 9 * (3 - level)
+        index = ((address & ((1 << bits) - 1)) >> shift) & 511
+        descriptor = int(row["descriptor"], 16)
+        require(row["level"] == level and int(row["descriptor_pa"], 16) == table + 8 * index
+                and descriptor & 3 == 3, "discontinuous TTBR1 walk")
+        table = descriptor & mask
     require(va == address & ~4095 and page["leaf_bytes"] == 4096 and page["leaf_level"] == 3
             and page["accessed"] and page["pxn"] and page["uxn"]
-            and int(page["walk"][-1]["descriptor"], 16) & 0x0000fffffffff003 == pa | 3
+            and table == pa and all(descriptor & (1 << bit) for bit in (10, 53, 54))
             and va - pa == slide, "unexpected translated metaclass page")
     return hex(pa + (address - va))
 
@@ -93,21 +140,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("upstream", "kernel", "runtime", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--empty-disk-esp", type=Path, help="Use the recorded 32-window control with a fresh blank disk")
+    parser.add_argument("--at-panic", action="store_true", help="Observe the expected root failure in the blank control")
     args = parser.parse_args()
+    if args.at_panic and not args.empty_disk_esp:
+        parser.error("--at-panic requires --empty-disk-esp")
     upstream = args.upstream.resolve()
     sys.path.insert(0, str(upstream / "kits/XnuPrelink"))
     from kc_image import Image
-    esp = (args.runtime / "esp").resolve()
+    esp = (args.empty_disk_esp or args.runtime / "esp").resolve()
     record = json.loads((args.runtime / "platform.json").read_bytes())
     plan = json.loads(args.kernel.with_suffix(".json").read_bytes())
     diagnostic_policy(plan, {"com.apple.security.Image4": TRAPS["com.apple.security.Image4"]})
     image, targets = inspect_kernel(args.kernel, 4096, expected_traps=plan["stubbed"])
     digest = plan["candidate_sha256"]
+    expected = record["sha256"].copy()
+    if args.empty_disk_esp:
+        control = json.loads((DEVICE / "evidence/kernel-runtime.json").read_bytes())["read_only_empty_disk"]
+        expected[KERNEL + ".adt"] = control["esp"][KERNEL + ".adt"]
+        require(expected[KERNEL + ".adt"] != record["sha256"][KERNEL + ".adt"], "expected supplemental MMIO")
 
     def verify_esp():
         hashes = {p.relative_to(esp).as_posix(): sha(p) for p in esp.rglob("*") if p.is_file()}
         require(record["page"] == 4096 and record["runtime"]["model"] == "iPhone17,1"
-                and hashes == record["sha256"] and hashes[KERNEL] == digest,
+                and hashes == expected and hashes[KERNEL] == digest,
                 "expected unchanged 4 KiB runtime ESP")
 
     verify_esp()
@@ -117,16 +173,33 @@ def main():
     names = {name: va for va, labels in symbols.items() for name in labels}
     stop, service = names["_IOFindBSDRoot"], names["__ZN9IOService10gMetaClassE"]
     table, getter = dispatch(family, fixups, symbols)
-    meta, init = identify(family, fixups, getter, service)
+    addresses, init = identify(family, fixups, getter, service)
+    meta = addresses["IOBlockStorageDevice"]
+    counter = names["__ZNK11OSMetaClass16getInstanceCountEv"]
+    # BTI c, LDR W0,[X0,#36], RET. Confirm the compiled instanceCount offset.
+    require(kernel.read(counter, 12) == struct.pack("<III", 0xd503245f, 0xb9402400, 0xd65f03c0),
+            "unexpected instance count accessor")
     out = args.out.resolve()
     out.mkdir(parents=True)
-    run(upstream / "scripts/qemu-entry/gdb-stop.py", hex(stop), "--also-stop", hex(names["_panic"]),
-        "--also-stop", hex(names[TRAP]),
+    options = []
+    for addr in addresses.values():
+        options.extend(["--read-memory", f"{addr:x}:50"])
+    if args.empty_disk_esp:
+        disk = out / "empty.raw"
+        with disk.open("xb") as stream:
+            stream.write(bytes(16 << 20))
+        require(sha(disk) == control["disk_sha256"], "unexpected blank disk")
+        options.extend(["--virtio-block-image", disk])
+    if args.at_panic:
+        options.extend(["--trace-address", hex(stop)])
+        stop = names["_panic"]
+    else:
+        options.extend(["--also-stop", hex(names["_panic"])])
+    run(upstream / "scripts/qemu-entry/gdb-stop.py", hex(stop), "--also-stop", hex(names[TRAP]),
         "--fixture", out, "--esp", esp, "--kernel", esp / KERNEL, "--system-registers",
-        "--timeout", 65, "--qemu-accel", "tcg", "--smp", 2, "--gic-version", 3,
-        "--qemu-ramfb", "--qemu-memory-mib", 1024, "--read-memory", f"{meta:x}:50",
-        "--read-memory", f"{service:x}:50", "--inspect-kernel-range", f"{meta:x}:50",
-        "--inspect-kernel-range", f"{service:x}:50")
+        "--timeout", 110 if args.at_panic else 65, "--qemu-accel", "tcg", "--smp", 2, "--gic-version", 3,
+        "--qemu-ramfb", "--qemu-memory-mib", 1024, "--inspect-kernel-range", f"{meta:x}:50",
+        "--inspect-kernel-range", f"{service:x}:50", *options)
     verify_esp()
     pa, _, _ = handoff((out / "gdb-uart.log").read_text("utf8", errors="replace"), image.base, targets["entry"])
     path = out / "gdb-stop.json"
@@ -134,9 +207,20 @@ def main():
     sizes = observe(report, digest, stop, meta, service)
     physical = {hex(va): physical_address(report, va, image.base - pa) for va in (meta, service)}
     result = dict(upstream=revision(upstream), kernel=digest, gdb_sha256=sha(path),
-                  root_lookup=hex(stop), vtable=hex(table), authenticated_slots=190, pure_slots=PURE,
+                  root_lookup=hex(names["_IOFindBSDRoot"]), vtable=hex(table), authenticated_slots=190, pure_slots=PURE,
                   initializer=hex(init), metaclass=hex(meta), parent=hex(service), live_sizes=sizes,
-                  physical=physical, transport_verified=False, first_read_verified=False)
+                  physical=physical, transport_verified=False, first_read_verified=False,
+                  stop=hex(stop), instance_counts=counts(report, addresses))
+    if args.empty_disk_esp:
+        require(report["virtio_block_input"] == control["disk"] and sha(disk) == control["disk_sha256"],
+                "blank disk changed or was not attached read-only")
+        result.update(disk_sha256=sha(disk), adt_sha256=expected[KERNEL + ".adt"])
+    if args.at_panic:
+        failure = failure_record(report, names, kernel)
+        require(failure and failure["reason"] == "Failed to mount root device"
+                and any(e["pc"] == result["root_lookup"] for e in report["trace_events"]),
+                "expected root lookup followed by the known failure")
+        result["failure"] = failure
     (out / "storage.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
     print(json.dumps(result))
 

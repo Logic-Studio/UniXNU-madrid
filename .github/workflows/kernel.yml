@@ -16,12 +16,14 @@ permissions:
   contents: read
 jobs:
   build:
-    # Both hosts cross-compile the same arm64e target. Keep the historical
-    # QEMU and 23F77 experiments on the Apple silicon image.
-    runs-on: ${{ (inputs.intel_host && !inputs.legacy) && 'macos-26-intel' || 'macos-26' }}
+    # A targeted retry of an unassigned push job can use the other host pool.
+    # A manual run honors its host selection. 23F77 stays on Apple silicon.
+    runs-on: ${{ !inputs.legacy && (inputs.intel_host || (github.event_name == 'push' && github.run_attempt == '2')) && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      # Queue the default 16 KiB build before the optional page size.
+      max-parallel: 1
       matrix:
         config: ${{ fromJSON(inputs.legacy && '["madrid_ios26_defconfig","madrid_ios26_4k_defconfig"]' || '["madrid_ios27_defconfig","madrid_ios27_4k_defconfig"]') }}
     env:
@@ -53,11 +55,24 @@ jobs:
           uname -m
           ls -d /Applications/Xcode*.app
           if [ -d /Applications/Xcode_26.6.app ]; then
-            echo DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer >> "$GITHUB_ENV"
+            export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           fi
-          brew install cmake ninja bison dtc llvm lld pkgconf zstd
-          if ! command -v unifdef; then brew install unifdef; fi
-          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          if [ "$RUNNER_ARCH" = X64 ]; then
+            # This host builds only the iOS 27 kernel and RELEASE reference.
+            # Both use the Xcode SDK. Avoid rebuilding Homebrew LLVM from source.
+            for tool in cmake ninja unifdef; do
+              if ! command -v "$tool"; then brew install "$tool"; fi
+            done
+          else
+            brew install cmake ninja bison dtc llvm lld pkgconf zstd
+            if ! command -v unifdef; then brew install unifdef; fi
+            echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          fi
+          for tool in git make clang cmake ninja unifdef xcodebuild xcrun; do
+            command -v "$tool"
+          done
+          xcrun --sdk iphoneos --show-sdk-version
       - name: Build and stage native Mach-O
         run: bash madrid/tools/kernel.sh upstream soc "$CONFIG"
       - uses: actions/upload-artifact@v4

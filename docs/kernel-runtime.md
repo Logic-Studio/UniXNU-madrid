@@ -92,6 +92,14 @@ python3 tools/image4_registration.py --upstream UPSTREAM --kernel KERNEL --runti
 
 ## 复现
 
+### 配对构建
+
+[内核工作流](../.github/workflows/kernel.yml)将 16 KiB 放在矩阵首位，限制同一矩阵一次运行一个配置。每个作业在同一上游检出和同一配置目录中分别生成原生内核与 RELEASE 参考。下载时按同一作业的 `native-only-<config>` 和 `reference-<config>` 配对。第一轮推送构建使用 Apple Silicon。若需重跑单个推送作业，第二次尝试使用 Intel 主机交叉编译相同的 arm64e 目标。手动触发沿用所选主机，历史 23F77 始终使用 Apple Silicon。
+
+Intel 主机仅执行 24A446 内核与参考构建，使用 Xcode 的 iPhoneOS SDK 和编译记录，优先使用已有的 CMake、Ninja 和 unifdef。参考了 [UniXNU 内核构建步骤](https://github.com/UniXNU/UniXNU/blob/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66/scripts/unixnu/kernel.py)和[经审查的 shennong 主机依赖检查](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/.github/workflows/iphone-kernel.yml)。主机工具可用性、内核编译结果和 QEMU 运行分别记录。
+
+### 运行与严格重放
+
 从设备仓库执行。上游工作树要带有对应的 XnuPrelink，QEMU 固件使用与上游脚本相同的 share/qemu 布局。每次选用新的输出目录。两个页大小分别使用同一次构建的原生文件、相邻的 kernel.json 和 RELEASE 参考文件。手机与平板原始输入单独校验，平板只参与交叉核对。
 
 ```sh

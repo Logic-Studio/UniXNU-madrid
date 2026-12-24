@@ -399,6 +399,17 @@ class TimerTimelineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 write_proof(bad, regs, [], 0, 8)
 
+    def test_timer_capture_settings(self):
+        from timer_timeline import BACKEND_FLAGS, check_backend_flags
+        check_backend_flags({}, True, False)
+        check_backend_flags({"backend_flags": BACKEND_FLAGS}, True, True)
+        check_backend_flags({"backend_flags": []}, False, True)
+        for params, backend, capturing in (({}, True, True), ({"backend_flags": []}, True, False),
+                                           ({"backend_flags": BACKEND_FLAGS}, False, False),
+                                           ({"backend_flags": BACKEND_FLAGS[:2]}, True, True)):
+            with self.assertRaises(ValueError):
+                check_backend_flags(params, backend, capturing)
+
     def test_gic_backend_boundaries(self):
         from timer_timeline import backend_trace, TIMER, WRITE
         labels = {4: WRITE, 8: TIMER, 12: "_panic"}

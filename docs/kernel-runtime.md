@@ -311,7 +311,7 @@ python3 tools/timer_timeline.py --upstream UPSTREAM --kernel KERNEL --runtime RE
 
 ### 虚拟定时器写入和 GICv3 输入
 
-在另外四次冷启动中，给同一命令加上 `--timer-writes` 或 `--backend`，每次使用独立输出目录。前者观察 `_ml_set_decrementer` 的回调和直接写入分支、`MSR CNTV_TVAL_EL0` 的下一基本块，以及返回 `_setPop` 的位置。后者还记录 QEMU 的 `arm_gt_tval_write` 和 `gicv3_redist_set_irq`。原始 ESP、内核和分窗依据保持不变。观察只到首个 panic，四次均因根挂载失败退出，报告均为 `qualified=false`。
+在另外四次冷启动中，给同一命令加上 `--timer-writes` 或 `--backend`，每次使用独立输出目录。前者观察 `_ml_set_decrementer` 的回调和直接写入分支、`MSR CNTV_TVAL_EL0` 的下一基本块，以及返回 `_setPop` 的位置。后者还记录 QEMU 的 `arm_gt_tval_write` 和 `gicv3_redist_set_irq`。原始 ESP、内核和分窗依据保持不变。本批 `settings.json` 仅保存 TCG 跟踪参数。两项后端事件由原始日志逐行核对。后续采集同时记录并复核 `-trace` 参数，历史文件保持原样。观察只到首个 panic，四次均因根挂载失败退出，报告均为 `qualified=false`。
 
 在每个核上，逐次核对请求、直接分支、写入后的寄存器值和返回时的栈指针。四次均未观察到替代回调。下表的写入数包括从首个内核观察点到首个时钟中断之前的写入。只有后两次还核对了模拟器内部的写入事件。该事件不附带 CPU 编号，因此按两核合计的值和出现次数进行比较。
 

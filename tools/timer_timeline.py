@@ -19,6 +19,7 @@ WRITE = "_ml_set_decrementer"
 GENERIC = "_timer_intr"
 POINTS = (*FIRST_HITS, GENERIC, "_SetIdlePop", "_ClearIdlePop", COLD, *STOP)
 WRITE_PATH = ("direct", "after_msr", "resume")
+BACKEND_FLAGS = ["-trace", "enable=gicv3_redist_set_irq", "-trace", "enable=arm_gt_tval_write"]
 LIMIT = 32 * 1024 ** 2
 FRAME = re.compile(r"\b(PC|X\d\d|SP)=([0-9a-f]{16})\b")
 ORDER = ["PC", *(f"X{i:02d}" for i in range(31)), "SP"]
@@ -28,8 +29,9 @@ def capture(directory, esp, addresses, expected, *, backend=False):
     directory.mkdir(parents=True)
     command = tcg_command(directory, esp, addresses, registers=True)
     if backend:
-        command[1:1] = ["-trace", "enable=gicv3_redist_set_irq", "-trace", "enable=arm_gt_tval_write"]
-    settings = dict(names={hex(pc): s for pc, s in addresses.items()}, esp=expected, flags=command[-6:])
+        command[1:1] = BACKEND_FLAGS
+    settings = dict(names={hex(pc): s for pc, s in addresses.items()}, esp=expected, flags=command[-6:],
+                    backend_flags=command[1:5] if backend else [])
     (directory / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf8")
     stops = [f"/{pc:x}/".encode() for pc, s in addresses.items() if s in STOP]
     trace = directory / "trace.log"
@@ -50,6 +52,13 @@ def capture(directory, esp, addresses, expected, *, backend=False):
         finally:
             guest.terminate()
             guest.wait(timeout=5)
+
+
+def check_backend_flags(settings, backend, capturing):
+    # Earlier observations have only the instruction trace arguments. They
+    # must still pass every raw timer, GIC, register and payload check.
+    if capturing or "backend_flags" in settings:
+        require(settings.get("backend_flags") == (BACKEND_FLAGS if backend else []), "different trace arguments")
 
 
 def backend_trace(text, addresses):
@@ -346,6 +355,7 @@ def observe(args):
         require(not directory.is_relative_to(esp) and not directory.is_relative_to(baseline), "capture outside ESPs")
         capture(directory, esp, addresses, expected, backend=args.backend)
     settings = json.loads((directory / "settings.json").read_bytes())
+    check_backend_flags(settings, args.backend, bool(args.capture))
     flags = settings["flags"]
     require(settings["names"] == {hex(pc): s for pc, s in addresses.items()} and settings["esp"] == expected
             and flags[:-1] == ["-d", "exec,nochain,cpu", "-dfilter", ",".join(f"{pc:#x}+1" for pc in addresses), "-D"]

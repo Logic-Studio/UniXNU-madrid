@@ -478,7 +478,7 @@ kind = "host"
 reference = "evidence/kernel-runtime.json"
 revision = "05f072f7f908975a5ac302588f08e2759a978f8c"
 command = "python3 tools/timer_timeline.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --backend --replay TRACES --out TIMING.json"
-result = "两组 QEMU 后端记录分别核对 1168 和 1157 笔虚拟定时器写入。4 KiB 最后一笔未在另一核 panic 前观察到返回。包含首个时钟入口及其后的 PPI 27 高电平区间均为 18 / 3，每段各进入一次。两次均根挂载失败，退出 1。"
+result = "新采集还核对后端跟踪参数，历史记录从原始事件复核。两组 QEMU 后端记录分别核对 1168 和 1157 笔虚拟定时器写入。4 KiB 最后一笔未在另一核 panic 前观察到返回。包含首个时钟入口及其后的 PPI 27 高电平区间均为 18 / 3，每段各进入一次。两次均根挂载失败，退出 1。"
 
 [[area.evidence]]
 kind = "host"

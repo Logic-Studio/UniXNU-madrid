@@ -462,6 +462,41 @@ class StoragePartitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(events, exhausted=True)
 
+    def test_root_log(self):
+        from storage_partition import root_wait
+        args = "-v serial=3"
+        prefix = "[    8.532689]: XNU boot arguments: " + args
+        request = ('[   10.013511]: Waiting on <dict ID="0"><key>IOProviderClass</key>'
+                   '<string ID="1">IOMedia</string><key>Content</key><string ID="2">Apple_HFS</string></dict>')
+        retry = "[   70.019445]: Still waiting for root device"
+        log = "\n".join((prefix, request, retry))
+        media = {"disk0": {"Content": "GUID_partition_scheme"}}
+        row = root_wait(log, args, media)
+        self.assertEqual((row["provider"], row["content"], row["waited_us"]), ("IOMedia", "Apple_HFS", 60005934))
+        for bad in (request + "\n" + retry, prefix + "\n" + request, log.replace("70.", "09."),
+                    log.replace("Waiting on", "firmware: Waiting on"), log + "\n" + retry,
+                    log.replace("IOMedia", "IOService"), log.replace("Content", "UUID")):
+            with self.assertRaises(ValueError):
+                root_wait(bad, args, media)
+        for bad in ({}, media | {"disk0s1": {"Content": "Apple_HFS"}}):
+            with self.assertRaises(ValueError):
+                root_wait(log, args, bad)
+
+    def test_gpt_root_lookup(self):
+        data = evidence("kernel-runtime")
+        row = data["root_lookup_gpt"]
+        previous = data["partition_control"]["gpt"]
+        for key in ("disk", "sector", "reads", "failures", "media", "failure"):
+            self.assertEqual(row[key], previous[key])
+        self.assertNotEqual(row["report"], previous["report"])
+        event = row["root_wait"]
+        self.assertEqual(event["adt"], data["source_storage"]["enabled"]["adt_sha256"])
+        self.assertFalse(event["root_matching"] or event["boot_uuid"])
+        self.assertEqual((event["provider"], event["content"]), ("IOMedia", "Apple_HFS"))
+        self.assertNotIn(event["content"], [r["Content"] for r in row["media"].values()])
+        self.assertEqual(event["waited_us"], event["retry_us"] - event["request_us"])
+        self.assertGreaterEqual(event["waited_us"], 60_000_000)
+
     def test_partition_record(self):
         import hashlib
         import storage_partition as part

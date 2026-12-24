@@ -994,6 +994,55 @@
     "matcher": "f4173c1d0437711aabcd2537900fc370d174310db3abdb0a0634d484f04c861d",
     "runtime_verified": false
   },
+  "root_lookup_gpt": {
+    "disk": "89fc0eb54e42cab3dbf190e5a6ab5145411fe4db69a3f2e796cdf683bb2df226",
+    "sector": "5a43cb7de04c55c2d66e1608a07e147221ded53fd5288afafde51e264b2a27e3",
+    "reads": 7,
+    "failures": 0,
+    "media": {
+      "disk0": {
+        "Content": "GUID_partition_scheme",
+        "Content Hint": "",
+        "BSD Name": "disk0"
+      },
+      "disk0s1": {
+        "Content": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+        "Content Hint": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+        "UUID": "3D90CD6E-2BB3-4931-8EA5-6B98754EFED7",
+        "BSD Name": "disk0s1"
+      }
+    },
+    "instances": {
+      "IOBlockStorageDevice": 1,
+      "IOBlockStorageDriver": 1,
+      "IOMedia": 2,
+      "IOMediaBSDClient": 2,
+      "IOStorage": 3,
+      "IOService": 25
+    },
+    "failure": {
+      "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+      "pc": "0xfffffff00b410014",
+      "lr": "0xfffffff00b4c253c",
+      "skipped_hits": 0,
+      "reason": "Failed to mount root device",
+      "caller": "_IOFindBSDRoot.cold.6"
+    },
+    "events": 21,
+    "root_wait": {
+      "provider": "IOMedia",
+      "content": "Apple_HFS",
+      "request_us": 10013511,
+      "retry_us": 70019445,
+      "waited_us": 60005934,
+      "root_matching": false,
+      "boot_uuid": false,
+      "adt": "8ad3f9c51f909045064e5ff74dc491c7add1bbaae4060adee4266d35f099a999"
+    },
+    "report": "123e99d3b053b53e2972b7d7b05b3165f8400ec4eb6d87b0b3ffe8bfb0547e1e",
+    "uart": "0356a2457909f82f75d5cb06c9504d7d5e90cc4d9d2077e3e9ca24f32428813f",
+    "control": "1f5b442514b51193468501020146ade83cdb744e2ce12f68c9c11d399cd8f5e1"
+  },
   "partition_control": {
     "page": 4096,
     "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",

@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import sys
 import uuid
@@ -10,7 +11,7 @@ import zlib
 
 from kernel_platform import TRAP, diagnostic_policy
 from official_boot import handoff, inspect_kernel, require, revision, run, sha, verify_mmu
-from platform_init import TRAPS, failure_record
+from platform_init import TRAPS, console, failure_record, printed_args
 from storage_metadata import KERNEL, counts, dispatch, identify, stage_control
 from storage_read import (ADDRESS, ASYNC, CAPACITY, CONFIG, DIGEST, ERROR, FAILURES, FIELDS, PHASE,
                           READ, READY, REQUESTS, ROOT, SECTORS, configure)
@@ -103,6 +104,38 @@ def qualify(report, disk, partitioned, digest, page, kernel, names, addresses, t
                 media=media, instances=instances, failure=failure, events=len(report["registry_string_events"]))
 
 
+def root_wait(log, command, media):
+    """Read the requested media content and retry interval from one XNU clock."""
+    require(printed_args(log, command), "kernel did not print the selected boot arguments")
+    matches = []
+    for line in log.splitlines():
+        event = re.fullmatch(r"\[ *(\d+)\.(\d{6})\]: (Waiting on .*|Still waiting for root device)", line)
+        if event:
+            seconds, micros, message = event.groups()
+            matches.append((int(seconds)*1_000_000 + int(micros), message))
+    require(len(matches) == 2 and matches[1][1] == "Still waiting for root device"
+            and matches[0][0] < matches[1][0], "missing or ambiguous root wait sequence")
+    request = re.fullmatch(r'Waiting on <dict ID="\d+"><key>IOProviderClass</key><string ID="\d+">IOMedia</string>'
+                           r'<key>Content</key><string ID="\d+">([A-Za-z0-9_-]+)</string></dict>', matches[0][1])
+    require(request, "unknown root match dictionary")
+    wanted = request.group(1)
+    require(media and all(entry["Content"] != wanted for entry in media.values()),
+            "root match overlaps published media")
+    return dict(provider="IOMedia", content=wanted, request_us=matches[0][0], retry_us=matches[1][0],
+                waited_us=matches[1][0]-matches[0][0])
+
+
+def root_observation(report, names, command, media, adt):
+    from check_board import unpack_adt
+    chosen = unpack_adt(adt)["/device-tree/chosen"]
+    arg = report["indirect_memory"][f"{names['_BootArgs']:x}:6c:100"]
+    raw = bytes.fromhex(arg["bytes"])
+    require(len(raw) == 256 and raw.startswith(command.encode() + b"\0"), "different live boot arguments")
+    wait = root_wait(console(report, names["_msgbuf"]), command, media)
+    return wait | dict(root_matching="root-matching" in chosen, boot_uuid="boot-uuid" in chosen,
+                       adt=hashlib.sha256(adt).hexdigest())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("upstream", "kernel", "runtime", "virtio-fdt", "out"):
@@ -126,7 +159,10 @@ def main():
     addresses, _ = identify(family, fixups, getter, names["__ZN9IOService10gMetaClassE"])
     require({names[n] for n in (PROPERTY, ROOT, READ, ASYNC)} <= set(kernel.function_starts()),
             "unexpected observer address")
-    options = []
+    msg = names["_msgbuf"]
+    options = ["--read-memory", f"{msg:x}:18", "--read-indirect", f"{names['_BootArgs']:x}:6c:100"]
+    for offset in range(0, 8 * 4096, 4096):
+        options.extend(["--read-indirect", f"{msg+16:x}:{offset:x}:1000"])
     for addr in addresses.values():
         options.extend(["--read-memory", f"{addr:x}:50"])
     for key, width in FIELDS.items():
@@ -164,8 +200,10 @@ def main():
         uart = folder / "gdb-uart.log"
         handoff(uart.read_text("utf8", errors="replace"), image.base, targets["entry"])
         path = folder / "gdb-stop.json"
-        summary[label] = qualify(json.loads(path.read_bytes()), disk, label == "gpt", digest, page, kernel, names,
-                                 addresses, text) | dict(report=sha(path), uart=sha(uart))
+        report = json.loads(path.read_bytes())
+        row = qualify(report, disk, label == "gpt", digest, page, kernel, names, addresses, text)
+        wait = root_observation(report, names, command, row["media"], (esp / (KERNEL + ".adt")).read_bytes())
+        summary[label] = row | dict(root_wait=wait, report=sha(path), uart=sha(uart))
     (out / "partition.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
     print("Verified disk0 on both test disks and disk0s1 on the unformatted GPT. Both root mounts failed.")
 

@@ -243,7 +243,7 @@ kind = "host"
 reference = "tools/storage_partition.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --virtio-fdt FDT --out PARTITIONS"
-result = "4 KiB 只读模拟盘对照中，空盘发布 disk0，单分区 GPT 同时发布 disk0s1。IOStorageFamily 的属性调用确认分区 UUID 和类型。均未挂载根卷。"
+result = "4 KiB 只读模拟盘对照中，空盘发布 disk0，单分区 GPT 同时发布 disk0s1。额外复测在同次启动核对 _BootArgs 和内核日志，IOMedia 的 Apple_HFS 查询与实际注册内容不匹配。IOStorageFamily 的属性调用确认分区 UUID 和类型。均未挂载根卷。"
 
 [[area.evidence]]
 kind = "host"
@@ -457,7 +457,7 @@ kind = "host"
 reference = "evidence/kernel-runtime.json"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py StoragePartitionTests"
-result = "核对主备 GPT、分区表 CRC 和媒体记录，拒绝截断日志、错误调用来源和串用注册对象。根设备挂载失败保留在两份实测记录。"
+result = "核对主备 GPT、分区表 CRC 和媒体记录，拒绝截断日志、错误调用来源和串用注册对象。额外检查根查找的内核日志次序、时间和命令行。根设备挂载失败保留在两份实测记录。"
 
 [[area.evidence]]
 kind = "host"

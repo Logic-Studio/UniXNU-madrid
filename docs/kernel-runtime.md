@@ -249,6 +249,12 @@ python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime
 
 核对 IOStorageFamily 的调用地址和实际注册表对象，排除探测期间临时出现的分区类型。`disk0s1` 对应的对象同时给出测试分区 UUID、类型和内容提示。整盘上最终选中了 GUID 分区方案。此处 UUID 由测试输入指定，只用于判定分区归属。驱动首扇区摘要、只读输入和运行后的文件内容均通过核对。两次启动都在 `_IOFindBSDRoot.cold.6` 报告挂载失败。当前诊断集合没有 `com.apple.filesystems.apfs`，也没有提供系统卷。按[官方 Stage 6](https://unixnu.com/porting/bring-up) 仍需单独证明目标卷发布、根卷 UUID 匹配、挂载和 launchd 启动。证据见 `partition_control`。
 
+### 同一次启动中的分区注册和根设备等待
+
+4 KiB 额外复测使用与开启组相同的 ESP 和单分区 GPT。工具同时读取 `_BootArgs`、内核 `_msgbuf` 和 IOStorageFamily 属性。内核参数与菜单一致。`/chosen` 既没有 `root-matching` 也没有 `boot-uuid`。在同一次启动中，内核于 10.013511 秒请求 `IOProviderClass=IOMedia` 且 `Content=Apple_HFS`，70.019445 秒仍在等待。两条内核消息相隔 60.005934 秒，未与调试器计时混用。
+
+`root_lookup_gpt` 同时记录了该次启动中的 `disk0` 和 `disk0s1`。两者的 Content 均不符合上述查询。这个结果解释了当前未格式化 GPT 对照中的等待，并不能推断真实系统卷的挂载结果。上游 [make-dt.py](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/qemu-entry/make-dt.py) 可通过 `--root-match-volume-uuid` 写入实际卷的匹配条件。这里没有将测试分区 UUID 用作系统卷 UUID。
+
 ### APFS 依赖的严格预链接
 
 先用 [UniXNU 的依赖闭包和重定位实现](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/kits/XnuPrelink/fileset_emit.py)核对 D93AP 24A446 的原始依赖，再审查 [sheng 的存储启动次序](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)。这里只在离线重放时增加 `com.apple.filesystems.apfs` 根项，它同时引入 AppleARMWatchdogTimer 和 AppleEffaceableStorage。未执行其他设备的存储初始化。

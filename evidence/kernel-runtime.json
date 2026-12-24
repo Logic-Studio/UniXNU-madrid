@@ -264,6 +264,157 @@
   ],
   "candidates": [
     {
+      "page": 16384,
+      "sha256": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "5adcfee72d581f74cf37bf4ea005714b2a50fefa854facffb9b8bcb78fe9e1f8",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "1a5b5fccf77f4ac056eb090c15de2be8a1a4e0f6cb03d1fa5a83795edf9af688",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+        "EFI/UniXNU/unixnu.toml": "e58cd2bd03f409ea0f01f39a57a336acbc280e739ef05b2f992124f4bd492c1f"
+      },
+      "native": "f7caf93970dc9f60276f53b5269b430fc15f314ae0fae6682153455a66d6591b",
+      "reference": "9670e77c334998eab07c1d32a78026274765ee993e585933ff7897faa85824b2",
+      "physical_entry": "0x4cd71490",
+      "boot_args": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1",
+      "pe_returns": [
+        "0xfffffff00b430a74",
+        "0xfffffff00b430f34"
+      ],
+      "platform": [
+        1,
+        11,
+        2,
+        1,
+        1,
+        1,
+        3
+      ],
+      "console_bytes": 17971,
+      "version": "Darwin Kernel Version 25.5.0: Thu Dec 24 19:00:30 UTC 2026; runner:ios-obj/DEVELOPMENT_ARM64_BCM2837",
+      "counter_hz": 62500000,
+      "ticks": [
+        545230368,
+        595376450,
+        595387050
+      ],
+      "reporting_slots": 4,
+      "runtime": {
+        "counters": {
+          "_armcpu_timer_interrupts": 17,
+          "_armcpu_irq_id": 27,
+          "_armcpu_irq_phase": 2,
+          "_armcpu_irq_drain_most": 1,
+          "_armcpu_gic_ready": 1,
+          "_armcpu_registered": 1,
+          "_processor_avail_count": 2,
+          "_armcpu_core_timer": 8589934607,
+          "_sched_tick": 442
+        },
+        "adt_hz": {
+          "cpu0": 62500000,
+          "cpu1": 62500000
+        },
+        "timer_return": "0xfffffff00b3e45bc",
+        "trace": [
+          "_thread_dispatch",
+          "_thread_invoke",
+          "_sched_timeshare_maintenance_continue",
+          "_IOFindBSDRoot"
+        ],
+        "command_printed": true,
+        "model": "iPhone17,1",
+        "core_timers": [
+          15,
+          2
+        ],
+        "scheduler": {
+          "windows": [
+            {
+              "_rtclock_intr": [
+                9,
+                2
+              ],
+              "_thread_dispatch": [
+                35,
+                340
+              ],
+              "_thread_invoke": [
+                200,
+                353
+              ],
+              "_sched_timeshare_maintenance_continue": [
+                12,
+                160
+              ]
+            },
+            {
+              "_rtclock_intr": [
+                5,
+                1
+              ],
+              "_thread_dispatch": [
+                22,
+                352
+              ],
+              "_thread_invoke": [
+                193,
+                360
+              ],
+              "_sched_timeshare_maintenance_continue": [
+                8,
+                171
+              ]
+            }
+          ],
+          "translations": {
+            "_arm_init": {
+              "va": "0xfffffff00b43034c",
+              "pa": "0x4d43034c"
+            },
+            "_PE_init_platform": {
+              "va": "0xfffffff00b38b8c4",
+              "pa": "0x4d38b8c4"
+            },
+            "_thread_dispatch": {
+              "va": "0xfffffff00aba5b10",
+              "pa": "0x4cba5b10"
+            },
+            "_rtclock_intr": {
+              "va": "0xfffffff00ad7dc9c",
+              "pa": "0x4cd7dc9c"
+            },
+            "_BootArgs": {
+              "va": "0xfffffff007330890",
+              "pa": "0x49330890"
+            }
+          },
+          "trace_sha256": "6423dbb8ebeb5afcc80b540d2ec459c4457c9f4a2d885bcfe50b8b7971fdaa46",
+          "uart_sha256": "c44a73aa0be36acf223ae9e5afd47dd4350f262d2bda6e4442a78c4bad7518a9"
+        },
+        "rpc": "0xfffffff00b346114",
+        "awaiting_media": true
+      },
+      "log_sha256": {
+        "console.log": "250bd5963bedac4b6957f91e43a3e1f3be217476ec2122fe9d5d460e5037f361",
+        "runtime.log": "239ce4673607964053d15081768d319b428589c46e9a6759d943efd8194027dd",
+        "runtime/gdb-stop.json": "86e8a5a6f4a6daa63a1721731c5c847e057a2a35ddb854d676c72023dcad643a",
+        "runtime/gdb-uart.log": "c44a73aa0be36acf223ae9e5afd47dd4350f262d2bda6e4442a78c4bad7518a9"
+      },
+      "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+      "kernel_argument_records": [
+        "[    8.955841]: XNU boot arguments: -v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1",
+        "[    8.525527]: XNU boot arguments: -v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1"
+      ],
+      "strict_mapping_complete": false,
+      "unresolved": [
+        "0x3140",
+        "0x3148",
+        "0x3150",
+        "0x3158"
+      ]
+    },
+    {
       "page": 4096,
       "sha256": {
         "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
@@ -774,6 +925,29 @@
       "gdb_sha256": "8a2d81fcb4358ab437b96b530e50568bff2268472ce4798ca2809a045330d81f",
       "v2_state": "0xfffffff007c7bd30",
       "monitor_services_verified": false
+    },
+    {
+      "registrations": {
+        "com.apple.security.AppleImage4": {
+          "entry": "0xfffffff00b2792c8",
+          "caller": "0xfffffff008fd5424",
+          "argument": "0xfffffff008068080"
+        },
+        "com.apple.security.Image4": {
+          "entry": "0xfffffff00b279334",
+          "caller": "0xfffffff00a8697fc",
+          "argument": "0xfffffff0083ac7f8"
+        }
+      },
+      "stored_v2": "0xfffffff0083ac7f8",
+      "root_lookup": "0xfffffff00b35bd14",
+      "page": 16384,
+      "control": false,
+      "kernel": "5adcfee72d581f74cf37bf4ea005714b2a50fefa854facffb9b8bcb78fe9e1f8",
+      "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+      "gdb_sha256": "9c7fc973684e818875121e525070f6a1f87fb99eec60efe68ec9321e81a15c0c",
+      "v2_state": "0xfffffff00739ad38",
+      "monitor_services_verified": false
     }
   ],
   "storage_contract": {
@@ -783,6 +957,7 @@
     "inputs": {
       "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819": 4096,
       "7430a4b60f50c96acc0d6c5a38c2ba288e8a93b71026e1a40ac22db3b4959f51": 4096,
+      "5adcfee72d581f74cf37bf4ea005714b2a50fefa854facffb9b8bcb78fe9e1f8": 16384,
       "33947c7b727133cbd4918f6e20842ba9c4765b0e7e72b71242f32b1ad55f51ed": 16384,
       "fc92aaaa7589fc4280ef0f5d76c98348152f798d8533197fa3c7ee765bb9d164": 4096
     },

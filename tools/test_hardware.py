@@ -196,6 +196,27 @@ class PlatformInitTests(unittest.TestCase):
                 self.assertEqual(len(r["unresolved"]), r["reporting_slots"])
                 self.assertEqual(r["strict_mapping_complete"], not r["unresolved"])
 
+    def test_default_and_4k_runtime_pairs(self):
+        from image4_registration import PAYLOAD
+        data = evidence("kernel-runtime")
+        self.assertEqual([r["page"] for r in data["candidates"]], [16384, 4096])
+        default = data["candidates"][0]
+        small = data["rebuild_4k"]["candidate"]
+        self.assertEqual(small["page"], 4096)
+        for key in ("upstream", "counter_hz", "platform", "unresolved"):
+            self.assertEqual(default[key], small[key])
+        self.assertNotIn("use_contiguous_hint", default["boot_args"])
+        self.assertEqual(small["boot_args"], default["boot_args"] + " use_contiguous_hint=0")
+        for key in ("native", "reference", "physical_entry", "pe_returns"):
+            self.assertNotEqual(default[key], small[key])
+        self.assertNotEqual(default["runtime"]["rpc"], small["runtime"]["rpc"])
+        self.assertEqual(default["sha256"].keys(), small["sha256"].keys())
+        changed = {key for key, value in default["sha256"].items() if small["sha256"][key] != value}
+        self.assertEqual(changed, {PAYLOAD, PAYLOAD + ".adt", "EFI/UniXNU/unixnu.toml"})
+        reg, = [r for r in data["image4_registrations"] if r["page"] == 16384 and not r["control"]]
+        self.assertEqual(reg["upstream"], default["upstream"])
+        self.assertEqual(reg["kernel"], default["sha256"][PAYLOAD])
+
     def test_independent_4k_pair(self):
         from image4_registration import PAYLOAD
         data = evidence("kernel-runtime")

@@ -1,6 +1,6 @@
 # v0.5.8 内核日志、调度与绑定
 
-本轮沿用 iPhone17,1（D93AP）iOS 27.0.1 24A446，XNU 12377.121.6，XnuPrelink 0ac4483。UniXNU 对照组使用 3f02e34，候选使用 [5bb9d48](https://github.com/UniXNU/UniXNU/commit/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66)，两者仅有 macOS 音乐桥接测试差异。设备型号写入模拟 ADT 的 model。compatible 仍为 linux,dummy-virt，CPU、GICv3 和内存均来自 QEMU virt。实验没有使用 Madrid 手机或写入任何设备分区。
+本轮沿用 iPhone17,1（D93AP）iOS 27.0.1 24A446，XNU 12377.121.6，XnuPrelink 0ac4483。UniXNU 对照组使用 3f02e34，首组 4 KiB 候选使用 [5bb9d48](https://github.com/UniXNU/UniXNU/commit/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66)，两者仅有 macOS 音乐桥接测试差异。设备型号写入模拟 ADT 的 model。compatible 仍为 linux,dummy-virt，CPU、GICv3 和内存均来自 QEMU virt。实验没有使用 Madrid 手机或写入任何设备分区。
 
 ## 核对范围
 
@@ -13,16 +13,21 @@
 
 ## 证据
 
-**4 KiB 候选在 QEMU 满足官方 Stage 5 的可观察条件。** 使用 [f913b8b 的 4 KiB 构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51624953301/job/159569831263)中同组的 DEVELOPMENT 与 RELEASE。两次读取内核消息均找到版本和完整启动参数。核对 ArmDTPlatform 匹配及 ADT 节点。TCG 启动后从 QMP 查询 `gva2gpa`，分别抽查 arm_init、PE_init_platform、thread_dispatch、rtclock_intr 和 BootArgs 的实际地址转换，均落在 DarwinBoot 交接窗口的预期物理偏移。该检查只覆盖这五个地址。严格重放剩余 4 项，项目整体不通过。
+**默认 16 KiB 与 4 KiB 诊断候选均在 QEMU 满足官方 Stage 5 的可观察条件。** 首组使用 [f913b8b 的 4 KiB 构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51624953301/job/159569831263)中同组的 DEVELOPMENT 与 RELEASE。两次读取内核消息均找到版本和完整启动参数。核对 ArmDTPlatform 匹配及 ADT 节点。TCG 启动后从 QMP 查询 `gva2gpa`，分别抽查 arm_init、PE_init_platform、thread_dispatch、rtclock_intr 和 BootArgs 的实际地址转换，均落在 DarwinBoot 交接窗口的预期物理偏移。该检查只覆盖这五个地址。严格重放剩余 4 项，项目整体不通过。
 
 | v0.5.8 候选 | 第 17 次返回时的两核计数 | TCG 前半段线程调度 | TCG 后半段线程调度 | XNU 参数打印 | 未绑定 |
 | --- | --- | --- | --- | --- | --- |
+| 16 KiB 默认 | 15 / 2 | 35 / 340 | 22 / 352 | 完整 | 4 |
 | 4 KiB | 14 / 3 | 220 / 156 | 206 / 169 | 完整 | 4 |
 | 4 KiB 独立重建 | 15 / 2 | 210 / 235 | 214 / 228 | 完整 | 4 |
 
 [独立重建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51641351762/job/159624558514) 使用 Xcode 26.6 与 [UniXNU d87c345](https://github.com/UniXNU/UniXNU/compare/5bb9d48...d87c345)，上游变动仅涉及 macOS 工作流。同一作业的 DEVELOPMENT 与 RELEASE 生成了另一份诊断集合。与首组相比，ESP 中只有内核集合和 ADT 摘要发生变化。逐属性比较 ADT，仅 `/device-tree/chosen` 下的 256 字节 `random-seed` 不同。独立重建也通过五处地址转换、双方注册和参数日志检查，严格重放仍报告同四个 Image4 服务未绑定。该组记录在 `rebuild_4k`，以下空盘和重复启动实测沿用首组集合。
 
-4 KiB 的 AppleARMPlatform 调用槽从报告入口变为 `0xfffffff00b35eba0`，与集合内 `_madrid_platform_rpc` 一致。严格重放独立确认该槽不在缺项中。16 KiB 默认配置尚待同等验证。
+[默认 16 KiB 构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51641351762/job/159640966697)在 x86_64 主机上用 Xcode 26.6、iPhoneOS SDK 26.5 和 UniXNU d87c345 交叉编译。核对同一作业的原生内核、配置和 RELEASE 参考归档摘要，生成 93667328 字节的 D93AP 诊断集合。只读 ESP 经菜单、DarwinBoot 到达物理入口 `0x4cd71490`。两次 PE 调用均返回，五处地址转换正确，两个 CPU 节点和硬件计数器均为 62.5 MHz。两次内核参数日志完整。根设备查询仍在等待 IOMedia。
+
+对比同一上游版本的 16 KiB 和独立重建的 4 KiB，两个 ESP 仅集合、ADT、`unixnu.toml` 不同。53 个 ADT 属性中仅 256 字节的 `random-seed` 不同，菜单配置仅 4 KiB 追加了 `use_contiguous_hint=0`。两次运行各有自己的调度跟踪，不能据此比较页大小的性能。
+
+AppleARMPlatform 槽 `0x18b18` 在首组 4 KiB 集合中指向 `0xfffffff00b35eba0`，默认 16 KiB 中指向 `0xfffffff00b346114`，均与各自集合内的 `_madrid_platform_rpc` 一致。两种页大小的严格重放都确认该槽已绑定，均因其余四项 Image4 服务未绑定而失败。
 
 **重复启动仍有失败。** 同一 4 KiB 候选另一次 GDB 观察在第 16 次中断后进入 `_panic`。已按返回地址和报错格式串定位到 `_IOFindBSDRoot.cold.6`。XNU 在 9.435557 秒等待 IOMedia，69.440831 秒仍未找到根设备，符合[原版 XNU 的根设备等待路径](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/bsddev/IOKitBSDInit.cpp#L907-L939)。没有关闭看门狗或延长根设备超时。保留失败报告，不把单次达标当成可重复稳定运行。
 
@@ -121,13 +126,13 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 
 ### 原始 IOBlockStorageDevice 的基类调用
 
-分别传入 24A446 D93AP 原厂集合、两份 4 KiB 候选以及 v0.5.7 的 16 KiB 和 4 KiB 对照。每个候选或对照旁需有同名预链接 JSON。检查只读输入，在新的 `CONTRACT` 文件记录摘要和函数位置。
+分别传入 24A446 D93AP 原厂集合、默认 16 KiB 候选、两份 4 KiB 候选以及 v0.5.7 的 16 KiB 和 4 KiB 对照。每个候选或对照旁需有同名预链接 JSON。检查只读输入，在新的 `CONTRACT` 文件记录摘要和函数位置。
 
 ```sh
-python3 tools/storage_contract.py --upstream UPSTREAM --phone D93AP --kernel FIRST --kernel REBUILD --kernel OLD16 --kernel OLD4 --out CONTRACT
+python3 tools/storage_contract.py --upstream UPSTREAM --phone D93AP --kernel FIRST --kernel REBUILD --kernel DEFAULT16 --kernel OLD16 --kernel OLD4 --out CONTRACT
 ```
 
-四份集合的 IOStorageFamily 可执行段共用同一份 116868 字节内容，逐字节匹配原厂集合。IOBlockStorageDevice 表的 190 项中，162 项直接继承自 IOService，14 项是纯虚方法，14 项位于 IOStorageFamily 内。后者包含覆盖父类的 0、1、7、21、33、44 号槽。工具也核对父类前 168 个槽的重定位属性。
+五份集合的 IOStorageFamily 可执行段共用同一份 116868 字节内容，逐字节匹配原厂集合。IOBlockStorageDevice 表的 190 项中，162 项直接继承自 IOService，14 项是纯虚方法，14 项位于 IOStorageFamily 内。后者包含覆盖父类的 0、1、7、21、33、44 号槽。工具也核对父类前 168 个槽的重定位属性。
 
 原厂子类 IOUserBlockStorageDevice 的元类初始化和访问器共同确认其父类。子类构造函数调用基类构造函数，后者再调用 IOService 的构造函数。子类的完整析构和删除析构分别通过尾调用和直接调用指向同一基类析构函数，后者再转入 IOService 的 D2。基类虚表的前两项为抽象析构陷阱。这里按真实调用关系区分这三个入口，未用函数位置相邻关系推断。静态结果不能证明新驱动的导入已绑定或执行。
 
@@ -162,7 +167,7 @@ python3 madrid/tools/storage_abi.py --tree upstream/out/madrid/ios-27.0.1-24A446
 python3 tools/image4_registration.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --out IMAGE4
 ```
 
-工具核对 V2 注册槽 `0x3138` 的重定位目标与认证字段、内核初始空指针及 ESP 前后摘要。QEMU 在只读 ESP 下经 UniXNU 菜单和 DarwinBoot 启动，分别跟踪 AppleImage4 和 Image4 的注册入口，按调用者代码段和参数常量段判定来源。在 `_IOFindBSDRoot` 读取内核保存值。两个旧对照和 4 KiB 候选的 V2 参数与保存值均为 `0xfffffff0083ac7f8`。候选的旧版注册参数为 `0xfffffff008068080`。本次验证覆盖注册路径，未验证四项监控服务应答，也未获得新版 16 KiB 的运行结果。
+工具核对 V2 注册槽 `0x3138` 的重定位目标与认证字段、内核初始空指针及 ESP 前后摘要。QEMU 在只读 ESP 下经 UniXNU 菜单和 DarwinBoot 启动，分别跟踪 AppleImage4 和 Image4 的注册入口，按调用者代码段和参数常量段判定来源。在 `_IOFindBSDRoot` 读取内核保存值。两个旧对照、默认 16 KiB 及两份 4 KiB 候选的 V2 参数与保存值均为 `0xfffffff0083ac7f8`。候选的旧版注册参数为 `0xfffffff008068080`。本次验证覆盖注册路径，未验证四项监控服务应答。
 
 ## 复现
 

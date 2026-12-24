@@ -193,3 +193,9 @@ UniXNU 6a8a363 的组件清单指定 SoftwareAES f0a7489 和 build-arm-driver.py
 复用 51532812522 的基线集合做独立 QEMU 诊断。以各自原生符号和集合段布局定位 g_crypto_funcs，在主卷运行 20 秒后仅查看指针是否非空。16 KiB 和 4 KiB 均非空，IOCryptoAccelerator 和 IOAESAccelerator 实例计数均为 0。未验证具体回调和 NativeAES 自检。16 KiB CI 恢复盘也仍在第 48 次 EL0 SVC 进入 ignition_blob 等待。
 
 后续核对 UniXNU 0c125dcbc14713d484c1af0867b30b2981103e51。该提交只更新 GopFramebuffer 子模块，未改变 SoftwareAES 或 XnuPrelink。两组各 94 个补丁、5 个 DTB 和模拟 ADT 通过。未对显示交接作运行时认定。
+
+#### Image4 服务验收
+
+在主卷或恢复盘命令中追加 `--require-ignition`，仅在目标服务查询返回非空对象、观察到的同一 gate 等待已返回、首个 ignition_blob 处理函数返回 0 时通过这项检查。直接完成且没有等待 gate 的请求也可通过。不要求恰好 48 次系统调用。默认命令仍按既有挂载和 EL0 目标验收，新增的 `image4_status` 单独描述服务阶段。handler-succeeded 不代表用户态服务持续运行。
+
+两组 23F77 主卷的 20 秒轨迹均为 waiting-for-service。第 48 次 SVC 进入处理函数，观测结束时仍未收到匹配服务。没有将对象编译、类存在或实例计数单独作为服务注册成功的证据。

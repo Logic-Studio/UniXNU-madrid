@@ -136,13 +136,31 @@ def observe(lines, sites):
               and count and request is None):
             result["ignition_svc"] = count
             request = sp
-        elif (request and pc == sites.gate and lr == sites.gate_return
+        elif (request and result["handler_errno"] is None and pc == sites.gate and lr == sites.gate_return
               and sp == request - sites.frame_size and (x0, x1) in closed):
             result["same_gate_wait"] = True
             gate_sp = sp
-        elif pc == sites.gate_return and sp == gate_sp:
+        elif pc == sites.gate_return and sp == gate_sp and result["handler_errno"] is None:
             result["gate_return"] = True
-        elif pc == sites.dispatch_return and sp == request:
+        elif pc == sites.dispatch_return and sp == request and result["handler_errno"] is None:
             result["handler_errno"] = x0 & 0xffffffff
+        if result["handler_errno"] is not None and result["ioaes_return_nonnull"] is not None:
             break
     return result
+
+
+def ignition_status(report):
+    """Distinguish a pending service lookup from an observed failure or success."""
+    if report["ioaes_wait_svc"] is None:
+        return "lookup-not-seen"
+    if report["ioaes_return_nonnull"] is None:
+        return "waiting-for-service"
+    if not report["ioaes_return_nonnull"]:
+        return "service-returned-null"
+    if report["ignition_svc"] is None:
+        return "ignition-not-seen"
+    if report["same_gate_wait"] and not report["gate_return"]:
+        return "waiting-for-gate"
+    if report["handler_errno"] is None:
+        return "handler-pending"
+    return "handler-error" if report["handler_errno"] else "handler-succeeded"

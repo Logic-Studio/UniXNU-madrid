@@ -74,6 +74,18 @@ def verify_triage(left, right, names):
             "unexpected ktriage calls or references")
 
 
+def reference_binding(pairing, target, name, native):
+    """Preserve an upstream match only after validating the native definition."""
+    key = hex(target)
+    require(key not in pairing["data"], "unexpected existing data binding for " + name)
+    row = pairing["functions"].get(key)
+    if row is None:
+        return False
+    require(name == "_cluster_max_io_size" and row["name"] == name and row["how"] == "reference-order"
+            and row["addend"] == 0 and int(row["native"], 16) == native, "conflicting source match for " + name)
+    return True
+
+
 def review(phone, tablet, native, pairing, fixture):
     from fileset_names import external_definitions
     from kc_image import scan
@@ -85,12 +97,11 @@ def review(phone, tablet, native, pairing, fixture):
     lengths, other_lengths = sizes(kernel), sizes(other)
     result = dict(inputs=fixture["inputs"] | dict(kernelcache_sha256=hashlib.sha256(phone.data).hexdigest()),
                   functions=[], data=[])
-    checked = {}
+    checked, existing = {}, {}
     for site, (name, size, before, after) in SITES.items():
         owner, length, offset = site
         target, peer = slots[site], peers[site]
-        require(name in labels and lengths.get(target) == size and target not in mapped,
-                "absent native symbol or unexpected existing mapping for " + name)
+        require(name in labels and lengths.get(target) == size, "absent native symbol or wrong length for " + name)
         if before:
             require((mapped.get(slots[owner, length, offset-8]), mapped.get(slots[owner, length, offset+8]))
                     == (before, after), "unexpected neighboring imports for " + name)
@@ -136,8 +147,11 @@ def review(phone, tablet, native, pairing, fixture):
             row.update(original_size=size, original_sha256=hashlib.sha256(code).hexdigest())
         if size is None:
             row["addend"] = 0
-        result["data" if size is None else "functions"].append(row)
-    return result, {site: slots[site] for site in SITES}
+        if reference_binding(pairing, target, name, labels[name]):
+            existing[target] = name
+        else:
+            result["data" if size is None else "functions"].append(row)
+    return result, {site: slots[site] for site in SITES}, existing
 
 def check_strict(report, expected):
     require(not report["stubbed"] and report["stub_symbol"] is None and not report["loadable"]
@@ -192,7 +206,7 @@ def audit(args, kit):
             "incorrect input files")
     phone, tablet, native = (Image(p.read_bytes()) for p in (args.phone, args.tablet, args.native))
     pairs = json.loads(args.kernel.with_suffix(".map.json").read_bytes())
-    review_record, targets = review(phone, tablet, native, pairs, fixture)
+    review_record, targets, existing = review(phone, tablet, native, pairs, fixture)
     init = {key: int(value, 16) for key, value in meta["early_security_init"].items()}
     require(set(init) == {AMFI}, "unexpected early registrations")
     roots = [*spec["roots"], AMFI, APFS]
@@ -204,7 +218,7 @@ def audit(args, kit):
 
     expected = {IMAGE4: TRAPS[IMAGE4]}
     for owner in (APFS, WATCHDOG):
-        expected[owner] = dict(Counter(hex(t) for site, t in targets.items() if site[0] == owner))
+        expected[owner] = dict(Counter(hex(t) for site, t in targets.items() if site[0] == owner and t not in existing))
     original, before = replay(pairs)
     del original
     check_strict(before, expected)
@@ -232,7 +246,8 @@ def audit(args, kit):
                 native=meta["inputs"]["native_sha256"], release=meta["reference_sha256"],
                 added=sorted(extra), sites=sites, before={k: sum(v.values()) for k, v in expected.items()},
                 remaining=after["missing"], mapping_complete=after["mapping_complete"],
-                fixture=sha(path), matcher=after["matcher_signature"], runtime_verified=False)
+                fixture=sha(path), matcher=after["matcher_signature"], runtime_verified=False,
+                **({"reference_bindings": sorted(existing.values())} if existing else {}))
 
 
 if __name__ == "__main__":

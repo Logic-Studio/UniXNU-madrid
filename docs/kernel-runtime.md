@@ -208,6 +208,16 @@ python3 tools/storage_link.py --upstream UPSTREAM --artifact NATIVE_DIR --object
 
 [默认 16 KiB 构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51666687565/job/159708762998)在提交 `cd8e80f` 生成独立的 DEVELOPMENT 内核，大小为 24,456,296 字节。核对 `qemu-storage-native16` 压缩包 SHA-256 为 `ef4d51a6400040e2be729d3724d18b1b18d938e9ce01ac021e17199cd98574af`。归档标明 16 KiB，使用本次编译记录。两张表各 190 个方法、202 个导入和 101 项自动初始化检查通过。两个方法表在原生 `__DATA_CONST` 中的偏移为 `0xd30c0` 和 `0xd3760`。这是 `storage_link16` 的静态链接结果，运行情况单独验收。
 
+### 默认 16 KiB 配对构建和调度复验
+
+[同一作业](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51666687565/job/159708762998) 使用 Xcode 26.6、UniXNU `d87c345`，分别生成 DEVELOPMENT 和 RELEASE。RELEASE 构建脚本第一次链接返回 2，第二次返回 0。核对最终参考文件 SHA-256 为 `88f8f8909187067233334c2e535efc4fd44c25983203d66583716e157de0692a`。由这组输入生成的 93,683,712 字节诊断集合 SHA-256 为 `f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2`。重排后的方法表和调用点通过复核。无占位符的严格重放仍缺四个 Image4 服务。
+
+首次验证中，GDB 观察到第 17 次 PPI 27 返回，两个核的计数为 15 和 2。单独一次 TCG 调度观测未通过。在第一次定时器到进入 `_panic` 前的两个等分窗口中，定时器计数分别为 9 / 2 和 6 / 0。第二个窗口仍有两核的线程分派、切换及调度维护。记录见 `scheduler_failure16`。仅凭这份跟踪不能确定 panic 原因，也不能据此认定 CPU 1 停机。
+
+使用相同内核和原有判定条件从头复测。两次平台初始化均返回，启动参数完整打印，五处地址转换通过。GDB 的第 17 次时钟处理已返回，计数为 14 / 3。独立 TCG 跟踪中，两个窗口定时器计数为 10 / 1、5 / 1，线程分派分别为 235 / 204、276 / 158。此次复验通过，首次失败仍保留。两个观测使用不同冷启动，未证明长期稳定。Image4 V2 注册参数与保存值一致，未验证监控服务应答。
+
+同组内核的独立开关对照见 `source_storage16`。第 31 个 VirtIO MMIO 控制器在开启组的状态依次为 0、11、15。XNU 入口时 QMP 记录 22 次读取共 17,408 字节。首读后为 23 次共 17,920 字节，扇区摘要与全零扇区相符。根挂载失败时共 27 次 19,968 字节，驱动新增 5 次读取、失败 0 次。关闭组没有新增读取。两次 QMP 记录都没有写入。首次根查询时两组的 IOMedia 均为 0，稍后只有开启组出现 IOMedia 和 IOMediaBSDClient，各 1 个。
+
 ### 4 KiB 源码块驱动首读与反向对照
 
 同一作业的 RELEASE 参考为 `941d59d00145f8390654ca6040734711811d383fe2ddf29338ccb1d4eba6d8d0`。XnuPrelink 生成诊断集合 `3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354`。用 `storage_link.py --collection` 复核，重排后的两个方法表及直接调用点均通过。正式 ESP 的常规启动再次打印完整参数，五处地址转换和第 17 次 PPI 27 返回通过，两核计数 15 和 2。两个调度窗口的线程分派分别为 159 / 327、175 / 308。AppleImage4 与 Image4 V2 注册成功，严格重放仍有四个 Image4 服务未绑定。
@@ -255,6 +265,8 @@ python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime
 
 `root_lookup_gpt` 同时记录了该次启动中的 `disk0` 和 `disk0s1`。两者的 Content 均不符合上述查询。这个结果解释了当前未格式化 GPT 对照中的等待，并不能推断真实系统卷的挂载结果。上游 [make-dt.py](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/qemu-entry/make-dt.py) 可通过 `--root-match-volume-uuid` 写入实际卷的匹配条件。这里没有将测试分区 UUID 用作系统卷 UUID。
 
+默认 16 KiB 的两个冷启动共用同一只读 ESP，见 `partition_control16`。全零盘有 5 次驱动请求，发布 `disk0`。单分区 GPT 有 7 次请求，发布 `disk0` 和 `disk0s1`，分区的类型与 UUID 均与输入一致。两个启动的失败读取均为 0，`/chosen` 未提供根匹配或启动 UUID。内核均查询 `Apple_HFS`，到再次报告等待为止分别经过 60.006288 秒、60.005588 秒。两次都在 `_IOFindBSDRoot.cold.6` 报告挂载失败。
+
 ### APFS 依赖的严格预链接
 
 先用 [UniXNU 的依赖闭包和重定位实现](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/kits/XnuPrelink/fileset_emit.py)核对 D93AP 24A446 的原始依赖，再审查 [sheng 的存储启动次序](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)。这里只在离线重放时增加 `com.apple.filesystems.apfs` 根项，它同时引入 AppleARMWatchdogTimer 和 AppleEffaceableStorage。未执行其他设备的存储初始化。
@@ -277,6 +289,8 @@ python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820
 APFS 的两个槽位都需要 SMR 时钟对象。D93AP 中六个 VFS 函数引用同一对象，初值为两个 2。两个页大小的原生内核中，`_apfs_smr` 和 `__vfs_smr` 指向该对象，`_vfs_smr` 则保存其地址。复验检查重排后的对象、看门狗回调、九处实际目标和重定位属性。
 
 `storage_prelink` 记录此项结果。严格重放因四个 Image4 依赖仍以非零状态退出。未写入或启动带 APFS 的内核集合，前述 GPT 实验使用的集合保持不变。
+
+默认 16 KiB 的首轮严格重放已由配套 RELEASE 通过 `reference-order` 解析 `_cluster_max_io_size`。初版检查误将已有配对当作异常。更新后只在符号、绑定来源、零偏移和原生地址全部吻合时保留这一项，其他已有配对仍需审查。其余七个 APFS 引用和一个看门狗引用通过重配解决，两种页模式下最终检查的九处引用相同。结果见 `storage_prelink16`，仍只有四项 Image4 缺失。没有运行带 APFS 的集合。
 
 ## 五个导入槽
 

@@ -950,6 +950,125 @@
       "monitor_services_verified": false
     }
   ],
+  "storage_prelink16": {
+    "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+    "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+    "page": 16384,
+    "native": "e32b843ba31d52c72310806d8f71a3d58ddc16aa632b0489441d7f7cc43bb46e",
+    "release": "88f8f8909187067233334c2e535efc4fd44c25983203d66583716e157de0692a",
+    "added": [
+      "com.apple.driver.AppleARMWatchdogTimer",
+      "com.apple.driver.AppleEffaceableStorage",
+      "com.apple.filesystems.apfs"
+    ],
+    "sites": {
+      "com.apple.filesystems.apfs": {
+        "0x5228": "_apfs_smr",
+        "0xede0": "_cluster_max_io_size",
+        "0xef18": "_decmpfs_cnode_free",
+        "0xf128": "_ktriage_record",
+        "0xf4d0": "_thread_tid",
+        "0xf4e8": "_throttle_lowpri_window",
+        "0xfa68": "_zfree",
+        "0xfb48": "_apfs_smr"
+      },
+      "com.apple.driver.AppleARMWatchdogTimer": {
+        "0x1a30": "_PE_arm_debug_panic_hook"
+      }
+    },
+    "before": {
+      "com.apple.security.Image4": 4,
+      "com.apple.filesystems.apfs": 7,
+      "com.apple.driver.AppleARMWatchdogTimer": 1
+    },
+    "remaining": {
+      "com.apple.security.Image4": {
+        "0xfffffff00b11beac": 1,
+        "0xfffffff00b11bf24": 1,
+        "0xfffffff00b11bf90": 1,
+        "0xfffffff00b11bfb0": 1
+      }
+    },
+    "mapping_complete": false,
+    "fixture": "984635f00a593394b4f05107a5d4aac14362216cd5bacf60694acb476ce63e92",
+    "matcher": "da0b1f67fd1173db4970386883fda8db7d773d9dc832b15da412697ba66062a8",
+    "runtime_verified": false,
+    "reference_bindings": [
+      "_cluster_max_io_size"
+    ]
+  },
+  "scheduler_failure16": {
+    "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+    "page": 16384,
+    "trace": "b81f4418d57a58d8109f0c78632bf1a0ccafc61cba5c566bd300683201e24772",
+    "uart": "d28e2ccda6c3ba348b68244c380aaed76d08dee97f33f1563c3a3ad38aa5b564",
+    "gdb_timer": "49b16a0f52ca0d38607538024acfd2cf3cf6349fdf6a664838bc8ffe3fdfb5b0",
+    "gdb_core_timers": [
+      15,
+      2
+    ],
+    "first_stop": "_panic",
+    "stop_index": 3204,
+    "root_index": 125,
+    "trace_events": 3308,
+    "before_stop": {
+      "_rtclock_intr": [
+        15,
+        2
+      ],
+      "_thread_dispatch": [
+        578,
+        438
+      ],
+      "_thread_invoke": [
+        784,
+        715
+      ],
+      "_sched_timeshare_maintenance_continue": [
+        279,
+        201
+      ]
+    },
+    "pre_stop_halves": [
+      {
+        "_rtclock_intr": [
+          9,
+          2
+        ],
+        "_thread_dispatch": [
+          279,
+          230
+        ],
+        "_thread_invoke": [
+          388,
+          362
+        ],
+        "_sched_timeshare_maintenance_continue": [
+          133,
+          103
+        ]
+      },
+      {
+        "_rtclock_intr": [
+          6,
+          0
+        ],
+        "_thread_dispatch": [
+          299,
+          208
+        ],
+        "_thread_invoke": [
+          396,
+          353
+        ],
+        "_sched_timeshare_maintenance_continue": [
+          146,
+          98
+        ]
+      }
+    ],
+    "qualified": false
+  },
   "storage_prelink": {
     "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
     "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
@@ -1043,6 +1162,112 @@
     "uart": "0356a2457909f82f75d5cb06c9504d7d5e90cc4d9d2077e3e9ca24f32428813f",
     "control": "1f5b442514b51193468501020146ade83cdb744e2ce12f68c9c11d399cd8f5e1"
   },
+  "partition_control16": {
+    "page": 16384,
+    "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+    "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+    "fdt": "5d038cd8e042081ef9b4f62afe017228a41cd49b208541a5adc4c15f7cb0882f",
+    "esp": {
+      "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+      "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+      "EFI/UniXNU/Payloads/kernel.macho": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+      "EFI/UniXNU/Payloads/kernel.macho.adt": "019753e08665c48e73ce713544609488a6b69be59d729d175695a0b0e9623abc",
+      "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+      "EFI/UniXNU/unixnu.toml": "ce6a749035d2f6ffac6d6b78392e9bf676f72e543c3662f39481bb273411391a"
+    },
+    "boot_args": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 madrid-qemu-block=1",
+    "apfs_in_collection": false,
+    "blank": {
+      "disk": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+      "sector": "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560",
+      "reads": 5,
+      "failures": 0,
+      "media": {
+        "disk0": {
+          "Content": "",
+          "Content Hint": "",
+          "BSD Name": "disk0"
+        }
+      },
+      "instances": {
+        "IOBlockStorageDevice": 1,
+        "IOBlockStorageDriver": 1,
+        "IOMedia": 1,
+        "IOMediaBSDClient": 1,
+        "IOStorage": 2,
+        "IOService": 25
+      },
+      "failure": {
+        "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+        "pc": "0xfffffff00b3f733c",
+        "lr": "0xfffffff00b4a8798",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      },
+      "events": 13,
+      "root_wait": {
+        "provider": "IOMedia",
+        "content": "Apple_HFS",
+        "request_us": 9777206,
+        "retry_us": 69783494,
+        "waited_us": 60006288,
+        "root_matching": false,
+        "boot_uuid": false,
+        "adt": "019753e08665c48e73ce713544609488a6b69be59d729d175695a0b0e9623abc"
+      },
+      "report": "424861933fb0c2ed701ab3f2e427ff9f710ee978342f9961faeaa6ed3ecedb2f",
+      "uart": "9d1ae3749b31c0dfd71d6ef3dd528ff69ec8aac6e91e01f0370b90cebe34fa74"
+    },
+    "gpt": {
+      "disk": "89fc0eb54e42cab3dbf190e5a6ab5145411fe4db69a3f2e796cdf683bb2df226",
+      "sector": "5a43cb7de04c55c2d66e1608a07e147221ded53fd5288afafde51e264b2a27e3",
+      "reads": 7,
+      "failures": 0,
+      "media": {
+        "disk0": {
+          "Content": "GUID_partition_scheme",
+          "Content Hint": "",
+          "BSD Name": "disk0"
+        },
+        "disk0s1": {
+          "Content": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+          "Content Hint": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+          "UUID": "3D90CD6E-2BB3-4931-8EA5-6B98754EFED7",
+          "BSD Name": "disk0s1"
+        }
+      },
+      "instances": {
+        "IOBlockStorageDevice": 1,
+        "IOBlockStorageDriver": 1,
+        "IOMedia": 2,
+        "IOMediaBSDClient": 2,
+        "IOStorage": 3,
+        "IOService": 25
+      },
+      "failure": {
+        "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+        "pc": "0xfffffff00b3f733c",
+        "lr": "0xfffffff00b4a8798",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      },
+      "events": 21,
+      "root_wait": {
+        "provider": "IOMedia",
+        "content": "Apple_HFS",
+        "request_us": 9632868,
+        "retry_us": 69638456,
+        "waited_us": 60005588,
+        "root_matching": false,
+        "boot_uuid": false,
+        "adt": "019753e08665c48e73ce713544609488a6b69be59d729d175695a0b0e9623abc"
+      },
+      "report": "5750f09200034fe37c4d4e86ae4a0d1f7b0c2251acde710646fc26674d4c1791",
+      "uart": "9d1ae3749b31c0dfd71d6ef3dd528ff69ec8aac6e91e01f0370b90cebe34fa74"
+    }
+  },
   "partition_control": {
     "page": 4096,
     "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
@@ -1127,6 +1352,327 @@
       "events": 21,
       "report": "afa1376796e8c807c4c56fdc3f5ba21b966f8651374e138f5b2a85b94108af9b",
       "uart": "0356a2457909f82f75d5cb06c9504d7d5e90cc4d9d2077e3e9ca24f32428813f"
+    }
+  },
+  "source_storage16": {
+    "build": "cd8e80f010c42de0d6984fe52ce8ada6f4b51b8b",
+    "job": 159708762998,
+    "profile": "ios-27.0.1-24A446",
+    "page": 16384,
+    "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+    "xnu_prelink": "0ac4483f0ae82dda136c6fb831e43ddeb7924c30",
+    "native": "e32b843ba31d52c72310806d8f71a3d58ddc16aa632b0489441d7f7cc43bb46e",
+    "reference": "88f8f8909187067233334c2e535efc4fd44c25983203d66583716e157de0692a",
+    "collection": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+    "strict_mapping_complete": false,
+    "slots": {
+      "0x18b18": 0,
+      "0x3140": 1,
+      "0x3148": 1,
+      "0x3150": 1,
+      "0x3158": 1
+    },
+    "runtime_report": "da943e801b46496033086157cb069a4ae9b9c12eb927c1b695c9dc326cb15876",
+    "counter_hz": 62500000,
+    "pe_returns": [
+      "0xfffffff00b432944",
+      "0xfffffff00b432e04"
+    ],
+    "runtime": {
+      "counters": {
+        "_armcpu_timer_interrupts": 17,
+        "_armcpu_irq_id": 27,
+        "_armcpu_irq_phase": 2,
+        "_armcpu_irq_drain_most": 1,
+        "_armcpu_gic_ready": 1,
+        "_armcpu_registered": 1,
+        "_processor_avail_count": 2,
+        "_armcpu_core_timer": 12884901902,
+        "_sched_tick": 354
+      },
+      "adt_hz": {
+        "cpu0": 62500000,
+        "cpu1": 62500000
+      },
+      "timer_return": "0xfffffff00b3e45bc",
+      "trace": [
+        "_thread_dispatch",
+        "_thread_invoke",
+        "_sched_timeshare_maintenance_continue",
+        "_IOFindBSDRoot"
+      ],
+      "command_printed": true,
+      "model": "iPhone17,1",
+      "core_timers": [
+        14,
+        3
+      ],
+      "scheduler": {
+        "windows": [
+          {
+            "_rtclock_intr": [
+              10,
+              1
+            ],
+            "_thread_dispatch": [
+              235,
+              204
+            ],
+            "_thread_invoke": [
+              332,
+              312
+            ],
+            "_sched_timeshare_maintenance_continue": [
+              108,
+              92
+            ]
+          },
+          {
+            "_rtclock_intr": [
+              5,
+              1
+            ],
+            "_thread_dispatch": [
+              276,
+              158
+            ],
+            "_thread_invoke": [
+              351,
+              294
+            ],
+            "_sched_timeshare_maintenance_continue": [
+              135,
+              74
+            ]
+          }
+        ],
+        "translations": {
+          "_arm_init": {
+            "va": "0xfffffff00b43221c",
+            "pa": "0x4d43221c"
+          },
+          "_PE_init_platform": {
+            "va": "0xfffffff00b38b8c4",
+            "pa": "0x4d38b8c4"
+          },
+          "_thread_dispatch": {
+            "va": "0xfffffff00aba5b10",
+            "pa": "0x4cba5b10"
+          },
+          "_rtclock_intr": {
+            "va": "0xfffffff00ad7dc9c",
+            "pa": "0x4cd7dc9c"
+          },
+          "_BootArgs": {
+            "va": "0xfffffff007330890",
+            "pa": "0x49330890"
+          }
+        },
+        "trace_sha256": "76423e71ccbf6fcc56c929ce5e9eae5119908034cea4358f5a6593a3eaf6177e",
+        "uart_sha256": "d28e2ccda6c3ba348b68244c380aaed76d08dee97f33f1563c3a3ad38aa5b564"
+      },
+      "rpc": "0xfffffff00b346114",
+      "awaiting_media": true
+    },
+    "registration": {
+      "registrations": {
+        "com.apple.security.AppleImage4": {
+          "entry": "0xfffffff00b2792c8",
+          "caller": "0xfffffff008fd5424",
+          "argument": "0xfffffff008068080"
+        },
+        "com.apple.security.Image4": {
+          "entry": "0xfffffff00b279334",
+          "caller": "0xfffffff00a8697fc",
+          "argument": "0xfffffff0083ac7f8"
+        }
+      },
+      "stored_v2": "0xfffffff0083ac7f8",
+      "root_lookup": "0xfffffff00b35bd14",
+      "page": 16384,
+      "control": false,
+      "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+      "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+      "gdb_sha256": "d18a4080c05de4d3d7f591f4b59b20337b9be098e9becf88d4f72dc6394f6f37",
+      "v2_state": "0xfffffff00739ad38",
+      "monitor_services_verified": false
+    },
+    "original_esp": {
+      "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+      "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+      "EFI/UniXNU/Payloads/kernel.macho": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+      "EFI/UniXNU/Payloads/kernel.macho.adt": "02f30c6c52e529ad91a94fd753df948f507ad46e54da04064c8b4be94accb8d0",
+      "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+      "EFI/UniXNU/unixnu.toml": "e58cd2bd03f409ea0f01f39a57a336acbc280e739ef05b2f992124f4bd492c1f"
+    },
+    "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+    "fdt_sha256": "5d038cd8e042081ef9b4f62afe017228a41cd49b208541a5adc4c15f7cb0882f",
+    "qemu": {
+      "micro": 0,
+      "minor": 2,
+      "major": 11
+    },
+    "enabled": {
+      "qmp_sha256": "64500e3c747bf877a2b6ec47e7c9a639e71ac1cd56e5666324dcf0db0c6dfa66",
+      "uart_sha256": "9d1ae3749b31c0dfd71d6ef3dd528ff69ec8aac6e91e01f0370b90cebe34fa74",
+      "adt_sha256": "333b252881d7480053712c571afd6f665dc9360af18fc8da299df231375cef83",
+      "menu_sha256": "ce6a749035d2f6ffac6d6b78392e9bf676f72e543c3662f39481bb273411391a",
+      "enabled": true,
+      "slot_31_nub": "0xfffffff59a2cde40",
+      "guest_reads": 5,
+      "guest_bytes": 2560,
+      "final_instances": {
+        "IOBlockStorageDevice": 1,
+        "IOBlockStorageDriver": 1,
+        "IOMedia": 1,
+        "IOMediaBSDClient": 1,
+        "IOStorage": 2,
+        "IOService": 25
+      },
+      "first_read": true,
+      "device": "0xfffffff59a2e3f20",
+      "sector_sha256": "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560",
+      "checkpoints": [
+        "prelaunch",
+        "entry",
+        "_arm_init",
+        "_madrid_qemu_storage_start",
+        "__GLOBAL__sub_I_IOBlockStorageDevice.cpp",
+        "__GLOBAL__sub_I_NativeVirtioBlock.cpp",
+        "__ZL16publishTransportv",
+        "__ZN17NativeVirtioBlock5startEP9IOService",
+        "__ZN17NativeVirtioBlock14configureQueueEv",
+        "_IOFindBSDRoot",
+        "__ZN17NativeVirtioBlock11readSectorsEyj",
+        "_native_virtio_read_checkpoint",
+        "__ZN17NativeVirtioBlock16doAsyncReadWriteEP18IOMemoryDescriptoryyP19IOStorageAttributesP19IOStorageCompletion",
+        "_panic"
+      ],
+      "entry_io": [
+        22,
+        17408
+      ],
+      "lookup_io": [
+        22,
+        17408
+      ],
+      "first_sector_io": [
+        23,
+        17920
+      ],
+      "final_io": [
+        27,
+        19968
+      ],
+      "lookup_instances": {
+        "IOBlockStorageDevice": 1,
+        "IOBlockStorageDriver": 0,
+        "IOMedia": 0,
+        "IOMediaBSDClient": 0,
+        "IOStorage": 0,
+        "IOService": 22
+      },
+      "drivers": [
+        "ArmCpu",
+        "NativeVirtioBlock"
+      ],
+      "status": [
+        0,
+        11,
+        15
+      ],
+      "driver_final": {
+        "_madrid_qemu_storage_phase": 6,
+        "_madrid_qemu_storage_error": 0,
+        "_native_virtio_read_requests": 5,
+        "_native_virtio_read_failures": 0,
+        "_native_virtio_ready": 1,
+        "_native_virtio_sectors": 32768,
+        "_native_virtio_mmio_physical": 167788032,
+        "_native_virtio_first_sector_sha256": "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560"
+      },
+      "failure": {
+        "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+        "pc": "0xfffffff00b3f733c",
+        "lr": "0xfffffff00b4a8798",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      }
+    },
+    "disabled": {
+      "qmp_sha256": "7d920fecce50cc729f0aae2103a70d0cb5c48d35944c0a9c91d677a4cf5a29dc",
+      "uart_sha256": "59e7c0f225541f8712d60908c7a5e2d50a806ebc1bd4e81ad9ac31dbb60b6e3d",
+      "adt_sha256": "c1ea7b182ee5b339f22a1a759c523d393b8332e9b47bd39dba5ba607f12f7c82",
+      "menu_sha256": "e58cd2bd03f409ea0f01f39a57a336acbc280e739ef05b2f992124f4bd492c1f",
+      "enabled": false,
+      "slot_31_nub": "0xfffffff40215cae0",
+      "guest_reads": 0,
+      "guest_bytes": 0,
+      "final_instances": {
+        "IOBlockStorageDevice": 0,
+        "IOBlockStorageDriver": 0,
+        "IOMedia": 0,
+        "IOMediaBSDClient": 0,
+        "IOStorage": 0,
+        "IOService": 22
+      },
+      "first_read": false,
+      "checkpoints": [
+        "prelaunch",
+        "entry",
+        "_arm_init",
+        "_madrid_qemu_storage_start",
+        "_IOFindBSDRoot",
+        "_panic"
+      ],
+      "entry_io": [
+        22,
+        17408
+      ],
+      "lookup_io": [
+        22,
+        17408
+      ],
+      "first_sector_io": null,
+      "final_io": [
+        22,
+        17408
+      ],
+      "lookup_instances": {
+        "IOBlockStorageDevice": 0,
+        "IOBlockStorageDriver": 0,
+        "IOMedia": 0,
+        "IOMediaBSDClient": 0,
+        "IOStorage": 0,
+        "IOService": 21
+      },
+      "drivers": [
+        "ArmCpu"
+      ],
+      "status": [
+        0,
+        0,
+        0
+      ],
+      "driver_final": {
+        "_madrid_qemu_storage_phase": 0,
+        "_madrid_qemu_storage_error": 0,
+        "_native_virtio_read_requests": 0,
+        "_native_virtio_read_failures": 0,
+        "_native_virtio_ready": 0,
+        "_native_virtio_sectors": 0,
+        "_native_virtio_mmio_physical": 0,
+        "_native_virtio_first_sector_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "failure": {
+        "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+        "pc": "0xfffffff00b3f733c",
+        "lr": "0xfffffff00b4a8798",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      }
     }
   },
   "source_storage": {

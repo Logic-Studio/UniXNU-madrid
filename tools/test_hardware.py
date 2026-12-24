@@ -380,6 +380,20 @@ class StoragePrelinkTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_short(name, code, code)
 
+    def test_storage_reference_binding(self):
+        from storage_prelink import reference_binding
+        row = dict(name="_cluster_max_io_size", native="0x2000", how="reference-order", addend=0)
+        def matched(entry, data=None):
+            return reference_binding(dict(functions=entry, data=data or {}), 0x1000, row["name"], 0x2000)
+
+        self.assertFalse(matched({}))
+        self.assertTrue(matched({"0x1000": row}))
+        for change in (dict(name="_other"), dict(native="0x2010"), dict(how="shape"), dict(addend=8)):
+            with self.assertRaises(ValueError):
+                matched({"0x1000": row | change})
+        with self.assertRaises(ValueError):
+            matched({}, {"0x1000": row})
+
     def test_storage_mapping_delta(self):
         from storage_prelink import APFS, WATCHDOG, IMAGE4, TRAPS, SITES
         data = evidence("kernel-runtime")
@@ -395,6 +409,35 @@ class StoragePrelinkTests(unittest.TestCase):
         sites = {(owner, int(off, 16)): name for owner, rows in report["sites"].items() for off, name in rows.items()}
         self.assertEqual(sites, {(o, off): v[0] for (o, _, off), v in SITES.items()})
         self.assertEqual((len(sites), len(set(sites.values()))), (9, 8))
+
+    def test_default_storage_replay(self):
+        from storage_prelink import APFS, WATCHDOG, IMAGE4, TRAPS
+        data = evidence("kernel-runtime")
+        report = data["storage_prelink16"]
+        self.assertEqual(report["page"], 16384)
+        self.assertEqual(report["native"], data["storage_link16"]["native"])
+        self.assertEqual(report["reference_bindings"], ["_cluster_max_io_size"])
+        self.assertEqual(report["sites"], data["storage_prelink"]["sites"])
+        self.assertEqual(report["before"], {IMAGE4: 4, APFS: 7, WATCHDOG: 1})
+        self.assertEqual(report["remaining"], {IMAGE4: TRAPS[IMAGE4]})
+        self.assertFalse(report["mapping_complete"] or report["runtime_verified"])
+
+    def test_failed_default_timer_windows(self):
+        from scheduler_trace import check_windows, SCHEDULER, TIMER
+        data = evidence("kernel-runtime")
+        row = data["scheduler_failure16"]
+        self.assertEqual(row["kernel"], data["storage_prelink16"]["kernel"])
+        self.assertEqual(row["first_stop"], "_panic")
+        self.assertLess(row["root_index"], row["stop_index"])
+        self.assertLess(row["stop_index"], row["trace_events"])
+        self.assertFalse(row["qualified"])
+        self.assertEqual(sum(row["gdb_core_timers"]), 17)
+        first, second = row["pre_stop_halves"]
+        for key in SCHEDULER:
+            self.assertEqual(row["before_stop"][key], [a+b for a, b in zip(first[key], second[key])])
+        self.assertEqual(second[TIMER][1], 0)
+        with self.assertRaises(ValueError):
+            check_windows(row["pre_stop_halves"])
 
     def test_default_storage_link_record(self):
         data = evidence("kernel-runtime")
@@ -496,6 +539,28 @@ class StoragePartitionTests(unittest.TestCase):
         self.assertNotIn(event["content"], [r["Content"] for r in row["media"].values()])
         self.assertEqual(event["waited_us"], event["retry_us"] - event["request_us"])
         self.assertGreaterEqual(event["waited_us"], 60_000_000)
+
+    def test_default_partition_record(self):
+        data = evidence("kernel-runtime")
+        report = data["partition_control16"]
+        self.assertEqual(report["page"], 16384)
+        self.assertEqual(report["kernel"], data["source_storage16"]["collection"])
+        self.assertFalse(report["apfs_in_collection"])
+        for label in ("blank", "gpt"):
+            row = report[label]
+            reference = data["partition_control"][label]
+            for key in ("disk", "sector", "media", "reads", "failures"):
+                self.assertEqual(row[key], reference[key])
+            self.assertEqual(row["failure"]["kernel"], report["kernel"])
+            self.assertEqual(row["failure"]["reason"], "Failed to mount root device")
+            self.assertEqual(row["instances"]["IOMediaBSDClient"], len(row["media"]))
+            self.assertEqual(row["instances"]["IOMedia"], len(row["media"]))
+            wait = row["root_wait"]
+            self.assertEqual(wait["adt"], report["esp"]["EFI/UniXNU/Payloads/kernel.macho.adt"])
+            self.assertEqual((wait["provider"], wait["content"]), ("IOMedia", "Apple_HFS"))
+            self.assertFalse(wait["root_matching"] or wait["boot_uuid"])
+            self.assertEqual(wait["waited_us"], wait["retry_us"] - wait["request_us"])
+            self.assertGreaterEqual(wait["waited_us"], 60_000_000)
 
     def test_partition_record(self):
         import hashlib
@@ -621,6 +686,45 @@ class StorageReadTests(unittest.TestCase):
             if enabled:
                 self.assertEqual(row["sector_sha256"], hashlib.sha256(bytes(512)).hexdigest())
                 self.assertNotEqual(row["device"], row["slot_31_nub"])
+
+    def test_default_source_read(self):
+        import storage_read as sr
+        from scheduler_trace import check_windows
+        from storage_metadata import KERNEL
+        from platform_init import check_progress
+        data = evidence("kernel-runtime")
+        report = data["source_storage16"]
+        self.assertEqual(report["page"], 16384)
+        self.assertEqual(report["native"], data["storage_link16"]["native"])
+        self.assertEqual(report["collection"], data["storage_prelink16"]["kernel"])
+        self.assertEqual(report["reference"], data["storage_prelink16"]["release"])
+        self.assertEqual(report["registration"]["kernel"], report["collection"])
+        self.assertEqual(report["original_esp"][KERNEL], report["collection"])
+        self.assertFalse(report["registration"]["monitor_services_verified"] or report["strict_mapping_complete"])
+        self.assertEqual(report["slots"], data["source_storage"]["slots"])
+        run = report["runtime"]
+        self.assertTrue(run["command_printed"])
+        self.assertEqual(run["model"], "iPhone17,1")
+        self.assertEqual(check_progress(run["counters"]), run["core_timers"])
+        check_windows(run["scheduler"]["windows"])
+        self.assertNotEqual(run["scheduler"]["trace_sha256"], data["scheduler_failure16"]["trace"])
+        self.assertEqual(len(run["scheduler"]["translations"]), 5)
+        on, off = report["enabled"], report["disabled"]
+        self.assertTrue(on["first_read"])
+        self.assertFalse(off["first_read"])
+        self.assertEqual(on["first_sector_io"], [on["entry_io"][0]+1, on["entry_io"][1]+512])
+        self.assertEqual(off["entry_io"], off["final_io"])
+        self.assertEqual(off["menu_sha256"], report["original_esp"][sr.CONFIG])
+        self.assertNotEqual(on["menu_sha256"], off["menu_sha256"])
+        for row, reads in ((on, 5), (off, 0)):
+            self.assertEqual(row["guest_reads"], reads)
+            self.assertEqual(row["guest_bytes"], reads*512)
+            self.assertEqual(row["driver_final"][sr.REQUESTS], reads)
+            self.assertEqual(row["driver_final"][sr.FAILURES], 0)
+            self.assertEqual(row["final_instances"]["IOMedia"], int(reads > 0))
+            self.assertEqual(row["final_instances"]["IOMediaBSDClient"], int(reads > 0))
+            self.assertEqual(row["failure"]["reason"], "Failed to mount root device")
+            self.assertEqual(row["failure"]["kernel"], report["collection"])
 
     def test_reject_false_first_read(self):
         import storage_read as sr

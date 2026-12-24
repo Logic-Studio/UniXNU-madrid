@@ -216,8 +216,8 @@ configuration = ["只记录 std、mcq、ice", "单独的 QEMU arm64e 构建选�
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
 findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 VirtioMmioBlock 排在第六项。主机测试检查解析、拒绝错误槽位与配置隔离。独立归档不启用内核块驱动。独立的 QEMU 4 KiB 内核在两个开启组都观察到首次读取和 IOMedia 实例。"]
 completion = ["RAM 根卷隔离与无持久化写入经核实"]
-limits = ["常规设备配置未启用块传输驱动", "4 KiB 验证了 QEMU 全零盘与单分区 GPT，16 KiB 驱动通过原生链接。系统卷、16 KiB 驱动运行和真机 UFS 均未验证"]
-next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "检查默认页模式的 APFS 依赖和根卷匹配条件，保持存储验证策略"]
+limits = ["常规设备配置未启用块传输驱动", "4 KiB 和 16 KiB 均在 QEMU 验证只读空盘首读及单分区 GPT 发布。系统卷和真机 UFS 均未验证"]
+next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "检查实际系统卷的发布及根卷匹配条件，保持存储验证策略"]
 
 [[area.evidence]]
 kind = "source"
@@ -236,14 +236,21 @@ kind = "host"
 reference = "tools/storage_prelink.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820AP --native NATIVE --reference RELEASE --kernel KERNEL --out STORAGE_REPORT.json"
-result = "4 KiB 严格重放加入 APFS 后新增九处存储引用。八个原生符号经独立重配和重定位核对后，九处全部绑定。四个 Image4 服务仍缺失，命令退出 1。未输出带 APFS 的集合。"
+result = "4 KiB 严格重放加入 APFS 后新增九处存储引用。默认 16 KiB 已通过配套 RELEASE 解析 _cluster_max_io_size，新增八处。经独立重配和重定位复核后，两种页模式下九处全部绑定。四个 Image4 服务仍缺失，命令退出 1。未输出带 APFS 的集合。"
 
 [[area.evidence]]
 kind = "host"
 reference = "tools/storage_partition.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --virtio-fdt FDT --out PARTITIONS"
-result = "4 KiB 只读模拟盘对照中，空盘发布 disk0，单分区 GPT 同时发布 disk0s1。额外复测在同次启动核对 _BootArgs 和内核日志，IOMedia 的 Apple_HFS 查询与实际注册内容不匹配。IOStorageFamily 的属性调用确认分区 UUID 和类型。均未挂载根卷。"
+result = "4 KiB 和 16 KiB 只读模拟盘对照中，空盘发布 disk0，单分区 GPT 同时发布 disk0s1。额外复测在同次启动核对 _BootArgs 和内核日志，IOMedia 的 Apple_HFS 查询与实际注册内容不匹配。IOStorageFamily 的属性调用确认分区 UUID 和类型。均未挂载根卷。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/storage_read.py"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --virtio-fdt FDT --catalogue --source-block on --out DRIVER_ON"
+result = "默认 16 KiB 的同组内核经 ESP 进入 XNU，添加驱动参数后读盘 5 次 2560 字节，未记录写入或失败。关闭组没有新增读取。两组分别观察到 IOMedia 实例 1 和 0。"
 
 [[area.evidence]]
 kind = "host"
@@ -443,14 +450,14 @@ procedure = ["python3 tools/test_hardware.py -v"]
 findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异常与重定位对照、XNU 消息缓冲区和真实定时器中断已核对。","QEMU 从只读 ESP 经 UniXNU 菜单和 DarwinBoot 加载 24A446 严格预链接集合。16K 与 4K 均在物理入口、_arm_init 和 _PE_init_platform 停止，并核对内存指令和寄存器。","仅 QEMU 主卷使用 256 MiB 压缩池和 64 MiB 内存压力临界值。两种页大小在旧内核上均到达 APFS，主卷 9439281152 字节被截断成 849346560 字节。", "只读 virtio-blk 装入已核对的 23F77 镜像。SystemOS 对照卷为 5244977152 字节，旧内核只报告 950009856 字节。", "D93AP 通过 AppleImage4 的 sysctl_oid 和重定位后的 XNU 调用点区分 IOAESAccelerator 服务等待、同一把锁与 gate 的等待、系统调用处理函数返回。两种页大小下服务等待均早于首个 EL0 SVC，第 48 次 SVC 进入 ignition_blob。", "23F77 RestoreRamDisk 在 QEMU 双配置中以相同栈指针返回挂载结果 0，进入动态加载器路径并各观察到 48 次 EL0 SVC。检查 vfs_fsadd 返回地址属于 APFS 可执行段，以及 mdevstrategy 入口。4 MiB 空白模拟盘在两种页大小下均以 4 KiB 单位传给 mdevadd，核对设备号、长度和地址，进入 vfs_mountroot 与 mdevopen。没有挂载文件系统。QEMU virt 使用虚拟 GICv3、定时器和实际 CTRR 状态，省略未提供的 RAMDisk。双配置观察到 BSD 根设备查询和时钟中断。追踪 AMFI 包装入口、信任缓存加载与 OSKextRemoveKextBootstrap。增加 23F77 内核日志函数单一存储偏移回归。23F77 只跟踪 AppleImage4，原厂不含独立 Image4 v2 扩展。此前 30 项回归。核对主集合与扩展集合的注册导入槽、原生符号和重定位目标。QEMU 通过 PC 和 X0 确认两组都进入 CoreTrust 注册入口，随后报告 Image4 接口不可用。测试覆盖导入偏移与 AMFI 调用目标检查。QEMU virt 中两组内核进入 trust_cache_runtime_init 后 panic。模拟 ADT 补充 AAPL,phandle。检查 D93AP 摘要、chained fixups 和 XnuPrelink 组件，归档上游 OS 补丁依赖，检查 DarwinBoot 组件和 v4 封装配置，记录上游提交，基线强校验补丁顺序和摘要，新提交报告差异，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
-next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。已核对 4 KiB 的 GPT 分区与媒体发布，继续核对默认页模式及根卷依赖。"]
+next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。已核对两种页大小的 GPT 分区与媒体发布，继续排查定时器在两核上的分布和根卷依赖。"]
 
 [[area.evidence]]
 kind = "host"
 reference = "evidence/kernel-runtime.json"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py StoragePrelinkTests"
-result = "核对 16 KiB 原生链接、SMR 时钟对象与间接指针、线程字段读取、严格预链接前后的依赖与错误状态。保留未完成映射和运行未验证的结果。"
+result = "核对默认页原生链接、SMR 对象和间接指针、线程字段读取、两种页模式的依赖和严格错误状态。16 KiB 初次调度观测在 panic 前第二个窗口缺 CPU 1 定时器事件，独立复验达标。保留首次失败。"
 
 [[area.evidence]]
 kind = "host"

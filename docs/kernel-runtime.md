@@ -166,7 +166,13 @@ bash probe/tools/kernel.sh upstream soc madrid_ios27_4k_defconfig
 python3 madrid/tools/storage_abi.py --tree upstream/out/madrid/ios-27.0.1-24A446/madrid_ios27_4k/tree --output storage-abi.json
 ```
 
-检查参考[上游接口审计](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/audit-storage-interface.py)和[驱动绑定脚本](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/build-virtio-mmio-bindings.py)。上游原检查要求普通 arm64 与 iOS 17。此处使用实际 arm64e、iOS 27 编译参数生成独立的 IOBlockStorageDevice 参考对象，检查两个对象的 190 个方法槽、14 个纯虚方法位置、重定位类型和覆盖方法。成功时只上传 JSON 报告。报告仅比较源码对象。仍需与 D93AP 的原始类、构造与析构函数以及运行时实例独立核对。
+检查参考[上游接口审计](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/audit-storage-interface.py)和[驱动绑定脚本](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/build-virtio-mmio-bindings.py)。上游原检查要求普通 arm64 与 iOS 17。此处使用实际 arm64e、iOS 27 编译参数生成独立的 IOBlockStorageDevice 参考对象，检查两个对象的 190 个方法槽、14 个纯虚方法位置、重定位类型和覆盖方法。成功时只上传 JSON 报告。报告仅比较源码对象。
+
+[独立编译作业](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51650151021/job/159661591677)在 Intel 主机上用 Xcode 26.6、UniXNU d87c345 和 [IOStorageFamily e45fbe3](https://github.com/apple-oss-distributions/IOStorageFamily/tree/e45fbe30a7879e0b16e26dddb78538f1b00e0bff) 完成。两个对象的 190 个虚槽都使用 arm64e 认证指针重定位。驱动覆盖了 25 个方法，其中包括全部 14 个纯虚方法。独立归档和运行内核没有混用。
+
+给上面的 `storage_contract.py` 命令追加 `--objects storage-abi.json`，将编译报告与五份集合的实际槽位逐项对照。162 个继承方法的符号和 14 个纯虚槽位吻合。另 14 项只能核对原厂入口位置和参考对象中的声明类，尚不能确证其全部方法签名。首次报告摘要记录在 `storage_objects`。此结果未证明链接、首读或系统卷挂载。
+
+后续作业还会导出未定义导入和每个虚槽的重定位属性。字段来自 [LLVM 的 Mach-O 对象写入逻辑](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/AArch64/MCTargetDesc/AArch64MachObjectWriter.cpp#L377-L387)，顺序与 [XnuPrelink 的链式重定位读取](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/kc_image.py)一致。首次编译未记录这些属性，不能只凭重定位类型一致认定 ABI 兼容。
 
 ## 五个导入槽
 

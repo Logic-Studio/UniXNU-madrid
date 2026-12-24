@@ -7,7 +7,8 @@ permissions:
   contents: read
 jobs:
   storage:
-    runs-on: ${{ github.run_attempt == '2' && 'macos-26-intel' || 'macos-26' }}
+    # The Intel runner completed the isolated arm64e build. Keep ARM as a retry.
+    runs-on: ${{ github.run_attempt == '2' && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'

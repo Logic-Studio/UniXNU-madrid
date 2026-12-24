@@ -21,6 +21,13 @@ next_action = ["复核两种页大小下四个未绑定的 Image4 入口及其�
 
 [[area.evidence]]
 kind = "host"
+reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51650151021/job/159661591677"
+revision = "5dafe1837c4d1c98eef68efe6c35b8d99f6a4d25"
+command = "bash probe/tools/kernel.sh upstream soc madrid_ios27_4k_defconfig"
+result = "Intel 主机的独立存储编译通过，生成 IOBlockStorageDevice 参考对象与 VirtioMmioBlock 对象。对照双方 190 个槽位，驱动覆盖 25 项。后续存储作业优先使用本次成功的 Intel 主机，专门导出重定位属性与未定义导入。"
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51641351762/job/159640966697"
 revision = "7894a5873d79cb8623e3d4e0b5776e7414401225"
 command = "bash madrid/tools/kernel.sh upstream soc madrid_ios27_defconfig"
@@ -203,12 +210,19 @@ procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiT
 findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 VirtioMmioBlock 排在第六项。主机测试检查解析、拒绝错误槽位与配置隔离。独立归档不启用内核块驱动。"]
 completion = ["RAM 根卷隔离与无持久化写入经核实"]
 limits = ["未启用任何存储驱动", "源码编译检查不能代替与 D93AP 集合的 ABI 核对和实际读盘"]
-next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "用 4 KiB XNU 编译记录对比独立基类对象和 VirtioMmioBlock 的虚表"]
+next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "核对 arm64e 对象导入与重定位属性，以及 D93AP 上的匹配和只读首读条件"]
 
 [[area.evidence]]
 kind = "source"
 reference = "evidence/hardware.json"
 result = "apps SMMU 在 0x2e00000，SID 为 0x60"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "5dafe1837c4d1c98eef68efe6c35b8d99f6a4d25"
+command = "python3 tools/test_hardware.py StorageAbiTests"
+result = "4 KiB 独立对象中 190 个槽位均为认证指针重定位，25 个驱动覆盖包含全部 14 个纯虚方法。两种页大小的诊断集合仍未链接该驱动，空盘实验未观察到内核读盘。"
 
 [[area]]
 id = "display"
@@ -395,6 +409,13 @@ reference = "evidence/kernel-runtime.json"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/storage_contract.py --upstream UPSTREAM --phone D93AP --kernel FIRST --kernel REBUILD --kernel DEFAULT16 --kernel OLD16 --kernel OLD4 --out CONTRACT"
 result = "默认 16 KiB、两组 4 KiB 候选和两个 v0.5.7 对照的 IOStorageFamily 可执行段与 D93AP 一致。IOBlockStorageDevice 继承 162 个 IOService 方法，子类的两个析构路径均指向同一基类析构，再转入 IOServiceD2。只读静态检查，尚未执行新驱动。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_hardware.py"
+revision = "5dafe1837c4d1c98eef68efe6c35b8d99f6a4d25"
+command = "python3 tools/storage_contract.py --upstream UPSTREAM --phone D93AP --kernel FIRST --kernel REBUILD --kernel DEFAULT16 --kernel OLD16 --kernel OLD4 --objects storage-abi.json --out CONTRACT"
+result = "编译报告与五份集合的 162 个继承方法及 14 个纯虚槽位一致。余下 14 个本地入口仅核对参考对象声明类。实际驱动尚未链接或运行。"
 
 [[area.evidence]]
 kind = "host"

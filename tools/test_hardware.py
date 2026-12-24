@@ -92,7 +92,7 @@ class StorageAbiTests(unittest.TestCase):
             self.assertEqual((ROOT / "board.toml").read_bytes(), original)
 
     def test_storage_relocations(self):
-        from storage_abi import methods
+        from storage_abi import object_info
         # One vtable address point and two external 8-byte method relocations.
         data = bytearray(400)
         struct.pack_into("<6I", data, 0, 0xfeedfacf, 0x100000c, 2, 1, 3, 200)
@@ -103,14 +103,19 @@ class StorageAbiTests(unittest.TestCase):
         struct.pack_into("<6I", data, 208, 0x32, 24, 2, 27 << 16, 0, 0)
         struct.pack_into("<4I", data, 264, 24, 0xbe000002, 16, 0x0e000001)
         for i, (ix, name) in enumerate(((1, b"__ZTV4Disk"), (16, b"first"), (32, b"second"))):
-            struct.pack_into("<IBBHQ", data, 280 + i * 16, ix, 15 if not i else 1, 1 if not i else 0, 0, 0x80)
+            struct.pack_into("<IBBHQ", data, 280 + i * 16, ix, 15 if not i else 1, 1 if not i else 0, 0, 0 if i else 0x80)
             data[328 + ix:328 + ix + len(name)] = name
-        self.assertEqual(methods(data, "Disk"), [("first", 0), ("second", 11)])
-        for offset, value in ((8, 0), (220, 17 << 16), (268, 0xbe000003), (272, 24)):
+        struct.pack_into("<Q", data, 256, 0x8003123400000000)
+        rows, metadata, imports = object_info(data, "Disk")
+        self.assertEqual(rows, [("first", 0), ("second", 11)])
+        self.assertEqual(metadata, [(0, None, None, None), (1, 1, 0x1234, 1)])
+        self.assertEqual(imports, ["first", "second"])
+        for offset, value in ((8, 0), (220, 17 << 16), (268, 0xbe000003), (272, 24),
+                              (248, 1), (256, 4), (260, 0x80080000), (260, 0)):
             invalid = data.copy()
             struct.pack_into("<I", invalid, offset, value)
             with self.assertRaises(ValueError):
-                methods(invalid, "Disk")
+                object_info(invalid, "Disk")
 
     def test_storage_overrides(self):
         from storage_abi import compare, PURE
@@ -127,6 +132,44 @@ class StorageAbiTests(unittest.TestCase):
         names["__ZN17NativeVirtioBlock4testEv"] = "NativeVirtioBlock::test(int)"
         with self.assertRaises(ValueError):
             compare(base, driver, lambda _: names)
+
+    def test_storage_object_evidence(self):
+        from storage_contract import PURE
+        data = evidence("kernel-runtime")
+        obj, contract = data["storage_objects"], data["storage_contract"]
+        self.assertEqual(obj["page"], 4096)
+        self.assertEqual(obj["relocation_kind"], 11)
+        self.assertFalse(obj["linked"] or obj["runtime_verified"])
+        self.assertEqual(obj["inherited_and_pure_sha256"], contract["methods_sha256"])
+        self.assertEqual(obj["upstream"], data["rebuild_4k"]["candidate"]["upstream"])
+        self.assertNotEqual(obj["native"], data["rebuild_4k"]["candidate"]["native"])
+        self.assertEqual(len(obj["local_declarations"]), len(contract["local_slots"]))
+        self.assertTrue(all("20IOBlockStorageDevice" in name for name in obj["local_declarations"]))
+        self.assertEqual(len(set(obj["overrides"])), 25)
+        self.assertTrue(set(PURE) <= set(obj["overrides"]))
+
+    def test_compare_source_contract(self):
+        import hashlib
+        from storage_contract import compare_source, PURE
+        contract = evidence("kernel-runtime")["storage_contract"]
+        local = contract["local_slots"]
+        names = ["___cxa_pure_virtual" if i in PURE else None if i in local else "parent" for i in range(190)]
+        test = contract | {"methods_sha256": hashlib.sha256(json.dumps(names).encode()).hexdigest()}
+        base = [(n or "__ZN20IOBlockStorageDevice4testEv", 11) for n in names]
+        driver = [("__ZN17NativeVirtioBlock4testEv", 11) if i in PURE else b for i, b in enumerate(base)]
+        report = evidence("kernel-runtime")["storage_objects"] | dict(base=base, driver=driver, overrides=PURE)
+        self.assertEqual(compare_source(report, test)["overrides"], PURE)
+        for delta in (dict(linked=True), dict(runtime_verified=True), dict(page=16384), dict(overrides=[]),
+                      dict(base=base[:-1]), dict(driver=[(base[0][0], 0)] + driver[1:])):
+            with self.assertRaises(ValueError):
+                compare_source(report | delta, test)
+        for i in (0, 9, PURE[0]):
+            wrong, concrete = base.copy(), driver.copy()
+            wrong[i] = ("different", 11)
+            if i not in PURE:
+                concrete[i] = wrong[i]
+            with self.assertRaises(ValueError):
+                compare_source(report | dict(base=wrong, driver=concrete), test)
 
 
 class PlatformInitTests(unittest.TestCase):

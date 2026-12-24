@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import sys
 import tomllib
@@ -13,6 +14,34 @@ from storage_metadata import CLASSES, PURE, dispatch, family_tables, identify
 FAMILY = "com.apple.iokit.IOStorageFamily"
 CHILD = "IOUserBlockStorageDevice"
 OVERRIDES = (0, 1, 7, 21, 33, 44)
+
+
+def compare_source(probe, record):
+    """Compare the isolated compiler report to independently decoded D93AP slots."""
+    require(probe["page"] == 4096 and not probe["linked"] and not probe["runtime_verified"],
+            "expected an unlinked 4 KiB compiler report")
+    base, concrete = probe["base"], probe["driver"]
+    require(len(base) == len(concrete) == 190, "unexpected method count")
+    local = record["local_slots"]
+    names, overrides, storage = [], [], []
+    for i, ((method, kind), (actual, driver_kind)) in enumerate(zip(base, concrete)):
+        require(kind == driver_kind == 11, "expected authenticated arm64e method relocations")
+        if method != actual:
+            require(re.match(r"__ZNK?17NativeVirtioBlock", actual), "unexpected driver method owner")
+            overrides.append(i)
+        if i in local:
+            require(re.match(r"__ZNK?20IOBlockStorageDevice", method), "unexpected local method owner")
+            names.append(None)
+            storage.append(method)
+        else:
+            names.append(method)
+    require(overrides == probe["overrides"] and set(PURE) <= set(overrides), "incomplete driver overrides")
+    require(hashlib.sha256(json.dumps(names).encode()).hexdigest() == record["methods_sha256"],
+            "inherited or abstract method differs from the collection")
+    result = {key: probe[key] for key in ("upstream", "source", "page", "native", "base_source",
+              "driver_source", "reference_object", "driver_object", "linked", "runtime_verified")}
+    return dict(result, overrides=overrides, local_declarations=storage, relocation_kind=11,
+                inherited_and_pure_sha256=record["methods_sha256"])
 
 
 def inheritance(rows, parent, symbols, starts):
@@ -150,6 +179,7 @@ if __name__ == "__main__":
     parser.add_argument("--upstream", type=Path, required=True)
     parser.add_argument("--phone", type=Path, required=True)
     parser.add_argument("--kernel", type=Path, required=True, action="append")
+    parser.add_argument("--objects", type=Path, help="Cross-check an unlinked storage-abi.json report")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     sys.path.insert(0, str(args.upstream / "kits/XnuPrelink"))
@@ -168,6 +198,9 @@ if __name__ == "__main__":
     require(all(row == observations[0] for row in observations), "storage contracts differ between builds")
     report = dict(stock=digest, text_sha256=hashlib.sha256(code).hexdigest(), text_bytes=len(code),
                   inputs={row["kernel"]: row["page"] for row in entries}, **observations[0])
+    if args.objects:
+        report["source_comparison"] = compare_source(json.loads(args.objects.read_bytes()), report)
+        report["source_comparison"]["report_sha256"] = sha(args.objects)
     with args.out.open("x", encoding="utf8") as out:
         json.dump(report, out, indent=2)
         out.write("\n")

@@ -21,6 +21,13 @@ next_action = ["复核 5 个报告未绑定调用的入口。独立核实固件�
 
 [[area.evidence]]
 kind = "host"
+reference = "evidence/patches-v2.json"
+revision = "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66"
+command = "python3 tools/check_board.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common"
+result = "两种页大小各核对 103 个补丁的顺序和摘要。Actions 51624953301 的 4 KiB 构建已生成配套的原生内核和 RELEASE 参考文件。"
+
+[[area.evidence]]
+kind = "host"
 reference = "tools/kernel_platform.py"
 revision = "3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3"
 command = "python3 tools/kernel_platform.py --platform-rpc --upstream UPSTREAM --native NATIVE --reference RELEASE --phone D93AP --tablet J820AP --page PAGE --out OUT"
@@ -346,6 +353,13 @@ findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异�
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["复测 iPhone17,1 内核打印和持续调度。对照 24A446 的 Image4 监控服务并单独核验根卷挂载。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/kernel-runtime.md"
+revision = "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66"
+command = "python3 tools/platform_init.py --runtime --upstream UPSTREAM --kernel KERNEL --trust TRUST --unixnu-efi EFI --darwinboot LOADER --page 4096 --out RESULT"
+result = "候选内核打印完整参数，第 17 次 PPI 返回时两核计数为 14 和 3。核对 5 个虚拟地址的实际转换和两段双核调度。严格重放已绑定 AppleARMPlatform，Image4 仍有 4 项。"
 
 [[area.evidence]]
 kind = "host"

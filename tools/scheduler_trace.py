@@ -1,4 +1,5 @@
 """Observe per-vCPU scheduler progress on the same read-only ESP using QEMU TCG."""
+import json
 from pathlib import Path
 import re
 import shutil
@@ -6,7 +7,7 @@ import subprocess
 import time
 
 from kernel_platform import TRAP
-from official_boot import handoff, require, sha
+from official_boot import WINDOW, handoff, require, sha
 
 TIMER = "_rtclock_intr"
 DISPATCH = "_thread_dispatch"
@@ -55,6 +56,30 @@ def progress(text, names):
     return groups
 
 
+def translations(guest, symbols, base, physical):
+    """Use the active guest MMU via QEMU's read-only gva2gpa query."""
+    def request(name, **arguments):
+        guest.stdin.write(json.dumps(dict(execute=name, arguments=arguments)) + "\n")
+        guest.stdin.flush()
+        while True:
+            reply = json.loads(guest.stdout.readline())
+            if "event" not in reply:
+                require("return" in reply, "QMP query failed")
+                return reply["return"]
+
+    require("QMP" in json.loads(guest.stdout.readline()), "missing QMP greeting")
+    request("qmp_capabilities")
+    result = {}
+    for name in ("_arm_init", "_PE_init_platform", DISPATCH, TIMER, "_BootArgs"):
+        address = symbols[name]
+        response = request("human-monitor-command", **{"command-line": f"gva2gpa {address:#x}"})
+        match = re.fullmatch(r"gpa: (0x[0-9a-fA-F]+)", response.strip())
+        require(match and 0 <= address - base < WINDOW and int(match[1], 16) == physical + address - base,
+                "translation mismatch for " + name)
+        result[name] = dict(va=hex(address), pa=match[1])
+    return result
+
+
 def observe(out, symbols, base, entry, placement, command, digest):
     esp = out / "esp"
     require(sha(esp / "EFI/UniXNU/Payloads/kernel.macho") == digest, "changed ESP kernel")
@@ -78,13 +103,16 @@ def observe(out, symbols, base, entry, placement, command, digest):
            "-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{esp.resolve()}",
            "-device", "virtio-blk-pci,drive=esp", "-d", "exec,nochain",
            "-dfilter", ",".join(f"{pc:#x}+1" for pc in addresses), "-D", str(trace)]
-    with subprocess.Popen(cmd) as guest:
+    mapping = None
+    with subprocess.Popen([*cmd, "-qmp", "stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as guest:
         try:
             deadline = time.monotonic() + 110
             while time.monotonic() < deadline:
                 require(guest.poll() is None, "early QEMU exit")
                 if trace.exists():
                     complete = trace.read_bytes().rpartition(b"\n")[0].decode("ascii")
+                    if not mapping and f"/{symbols[TIMER]:x}/" in complete:
+                        mapping = translations(guest, symbols, base, placement[0])
                     if progress(complete, addresses):
                         break
                 time.sleep(0.5)
@@ -97,4 +125,5 @@ def observe(out, symbols, base, entry, placement, command, digest):
     log = uart.read_text("utf8", errors="replace")
     require(groups and handoff(log, base, entry) == placement and "DARWINBOOT: command line: " + command in log,
             "TCG handoff or observation changed")
-    return dict(windows=groups, trace_sha256=sha(trace), uart_sha256=sha(uart))
+    require(mapping, "missing active kernel translations")
+    return dict(windows=groups, translations=mapping, trace_sha256=sha(trace), uart_sha256=sha(uart))

@@ -1,6 +1,6 @@
 # v0.5.8 内核日志、调度与绑定
 
-本轮沿用 iPhone17,1（D93AP）iOS 27.0.1 24A446，XNU 12377.121.6，UniXNU [3f02e34](https://github.com/UniXNU/UniXNU/tree/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3)，XnuPrelink 0ac4483。设备型号写入模拟 ADT 的 model。compatible 仍为 linux,dummy-virt，CPU、GICv3 和内存均来自 QEMU virt。实验没有使用 Madrid 手机或写入任何设备分区。
+本轮沿用 iPhone17,1（D93AP）iOS 27.0.1 24A446，XNU 12377.121.6，XnuPrelink 0ac4483。UniXNU 对照组使用 3f02e34，候选使用 [5bb9d48](https://github.com/UniXNU/UniXNU/commit/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66)，两者仅有 macOS 音乐桥接测试差异。设备型号写入模拟 ADT 的 model。compatible 仍为 linux,dummy-virt，CPU、GICv3 和内存均来自 QEMU virt。实验没有使用 Madrid 手机或写入任何设备分区。
 
 ## 核对范围
 
@@ -12,6 +12,14 @@
 - 不挂根盘。看见 `IOFindBSDRoot` 和等待 IOMedia 只说明已进入根设备查询。长时间等待可触发根设备挂载失败。Stage 6、用户态和桌面尚未验收。
 
 ## 证据
+
+**4 KiB 候选在 QEMU 满足官方 Stage 5 的可观察条件。** 使用 [f913b8b 的 4 KiB 构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51624953301/job/159569831263)中同组的 DEVELOPMENT 与 RELEASE。两次读取内核消息均找到版本和完整启动参数。核对 ArmDTPlatform 匹配及 ADT 节点。TCG 启动后从 QMP 查询 `gva2gpa`，分别抽查 arm_init、PE_init_platform、thread_dispatch、rtclock_intr 和 BootArgs 的实际地址转换，均落在 DarwinBoot 交接窗口的预期物理偏移。该检查只覆盖这五个地址。严格重放剩余 4 项，项目整体不通过。
+
+| v0.5.8 候选 | 第 17 次返回时的两核计数 | TCG 前半段线程调度 | TCG 后半段线程调度 | XNU 参数打印 | 未绑定 |
+| --- | --- | --- | --- | --- | --- |
+| 4 KiB | 14 / 3 | 220 / 156 | 206 / 169 | 完整 | 4 |
+
+4 KiB 的 AppleARMPlatform 调用槽从报告入口变为 `0xfffffff00b35eba0`，与集合内 `_madrid_platform_rpc` 一致。严格重放独立确认该槽不在缺项中。16 KiB 默认配置尚待同等验证。
 
 [原始测量摘要](../evidence/kernel-runtime.json) 记录每组 ESP 摘要、时基、定时器、调度和严格重放结果。表内一对数字依次为 CPU0 与 CPU1。
 

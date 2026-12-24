@@ -1,6 +1,6 @@
 {
   "baseline": "6a8a3639b16b2bae452034e3701b03d8d9a4b111",
-  "upstream": "0c125dcbc14713d484c1af0867b30b2981103e51",
+  "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
   "added": [
     "darwin26-syscalls.patch",
     "darwin26-kpi.patch",
@@ -8,7 +8,9 @@
     "darwin26-shared-region.patch",
     "vm-apple-protect-decrypt-err.patch",
     "owner-compat-inject.patch",
-    "ios-auth-compat-addon-mount.patch"
+    "ios-auth-compat-addon-mount.patch",
+    "madrid-platform-rpc.patch",
+    "madrid-qemu-log.patch"
   ],
   "changed": [],
   "ordered_sha256_lf": {
@@ -111,7 +113,9 @@
     "vm-apple-protect-decrypt-err.patch": "85af90ad85a51ca1d5d66d72ca6af4590686f2edf12a43a049a2c015853242b5",
     "owner-compat-inject.patch": "c84085f8cd3f3dc74c9f6de5476d8cb2356c811f111a1ae034e960c92cfceeab",
     "ios-auth-compat-addon-mount.patch": "0ca847063702e683c1e436028231942a7d56714766e2c782236ddd69d69d0981",
+    "madrid-platform-rpc.patch": "1cab34299c7b51b8724b62aeb52b66c7e2d4b089d5521d20b594e9723fc7cbcc",
     "madrid-armcpu.patch": "b691bbdadab89bb0790bda33594e0393dfab195a344a1add0606dd6bd17d89a8",
-    "madrid-md64.patch": "0fd20db7fc3770285a284296ae6657a13a23fb190adc0dd657ffb51244b3f0ff"
+    "madrid-md64.patch": "0fd20db7fc3770285a284296ae6657a13a23fb190adc0dd657ffb51244b3f0ff",
+    "madrid-qemu-log.patch": "dc65ba91aa15a2830b8bc96cab8916083ecda2529b6b05d6cd8cfefca47f2f48"
   }
 }

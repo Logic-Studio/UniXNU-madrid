@@ -102,7 +102,7 @@ class PlatformInitTests(unittest.TestCase):
                 linked_rpc(native, image)
 
     def test_recorded_runtime(self):
-        from platform_init import check_frequency, check_progress
+        from platform_init import check_frequency, check_progress, printed_args
         from scheduler_trace import check_windows
         data = evidence("kernel-runtime")
         self.assertEqual(data["target"], "iPhone17,1")
@@ -117,6 +117,15 @@ class PlatformInitTests(unittest.TestCase):
                 check_windows(runtime["scheduler"]["windows"])
                 self.assertEqual(runtime["model"], data["target"])
                 self.assertEqual(runtime["command_printed"], not negative)
+                lines = r["kernel_argument_records"]
+                self.assertEqual(len(lines), 0 if negative else 2)
+                for line in lines:
+                    self.assertTrue(printed_args(line, r["boot_args"]))
+                if not negative:
+                    sites = runtime["scheduler"]["translations"]
+                    self.assertEqual(set(sites), {"_arm_init", "_PE_init_platform", "_thread_dispatch",
+                                                  "_rtclock_intr", "_BootArgs"})
+                    self.assertEqual(len({int(m["va"], 16) - int(m["pa"], 16) for m in sites.values()}), 1)
                 self.assertEqual(runtime["rpc"] is None, negative)
                 self.assertEqual("0x18b18" in r["unresolved"], negative)
                 self.assertEqual(len(r["unresolved"]), r["reporting_slots"])
@@ -198,6 +207,22 @@ class PlatformInitTests(unittest.TestCase):
         for bad in (event(0, 5), event(1, 6), event(2, 0), event(0, 7), "Trace ???"):
             with self.assertRaises(ValueError):
                 progress(early + late + bad, names)
+
+    def test_active_translations(self):
+        from io import StringIO
+        from scheduler_trace import translations
+        names = ["_arm_init", "_PE_init_platform", "_thread_dispatch", "_rtclock_intr", "_BootArgs"]
+        symbols = {name: 0x10000 + n * 16 for n, name in enumerate(names)}
+
+        def query(start):
+            replies = [{"QMP": {}}, {"event": "RESUME"}, {"return": {}}]
+            replies.extend({"return": f"gpa: {start+n*16:#x}\r\n"} for n in range(len(names)))
+            guest = Mock(stdin=StringIO(), stdout=StringIO("\n".join(map(json.dumps, replies))))
+            return translations(guest, symbols, 0x10000, 0x2000)
+
+        self.assertEqual(query(0x2000)["_BootArgs"], dict(va="0x10040", pa="0x2040"))
+        with self.assertRaisesRegex(ValueError, "translation mismatch"):
+            query(0x3000)
 
     def test_strict_replay(self):
         from binding_audit import check_replay

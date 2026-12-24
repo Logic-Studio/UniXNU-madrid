@@ -141,10 +141,12 @@ def main():
     for name in ("upstream", "kernel", "runtime", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--empty-disk-esp", type=Path, help="Use the recorded 32-window control with a fresh blank disk")
-    parser.add_argument("--at-panic", action="store_true", help="Observe the expected root failure in the blank control")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--at-panic", action="store_true", help="Observe the expected root failure in the blank control")
+    mode.add_argument("--block-activity", action="store_true", help="Compare per-device QMP counters across one boot")
     args = parser.parse_args()
-    if args.at_panic and not args.empty_disk_esp:
-        parser.error("--at-panic requires --empty-disk-esp")
+    if (args.at_panic or args.block_activity) and not args.empty_disk_esp:
+        parser.error("a blank disk observation requires --empty-disk-esp")
     upstream = args.upstream.resolve()
     sys.path.insert(0, str(upstream / "kits/XnuPrelink"))
     from kc_image import Image
@@ -189,6 +191,17 @@ def main():
         with disk.open("xb") as stream:
             stream.write(bytes(16 << 20))
         require(sha(disk) == control["disk_sha256"], "unexpected blank disk")
+        if args.block_activity:
+            from block_activity import capture
+            sys.path.insert(0, str(upstream / "scripts/qemu-entry"))
+            result = capture(out, esp, disk, kernel, names, digest, image.base, targets["entry"],
+                             int(record["physical_entry"], 16))
+            verify_esp()
+            require(sha(disk) == control["disk_sha256"], "test disk changed")
+            result.update(upstream=revision(upstream), disk_sha256=sha(disk), adt_sha256=expected[KERNEL + ".adt"])
+            (out / "activity.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
+            print(json.dumps(result))
+            return
         options.extend(["--virtio-block-image", disk])
     if args.at_panic:
         options.extend(["--trace-address", hex(stop)])

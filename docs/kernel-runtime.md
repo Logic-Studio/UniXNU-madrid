@@ -69,6 +69,24 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 
 三个快照中均未看到存活的块存储设备、驱动或媒体对象。不能据此排除各次启动在采样前曾短暂创建实例，也没有首次读取或返回值证据。优先核对设备创建与驱动匹配，再判断卷格式。[上游 sheng 的源码存储实现](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)先加载 IOStorageFamily、查找原始元类并验证大小，随后核验根策略和注册源代码类。该实现依赖 UFS 和对应的策略交接，当前 QEMU 对照未使用这些板级输入。
 
+### 同一次启动中的块读取
+
+沿用上述空盘对照，增加一次独立启动。使用上游 `gdb_packets.Packets` 在 XNU 物理入口及三个内核符号处停止，逐点核对目标指令。暂停时使用 QMP [query-blockstats](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html#command-query-blockstats) 读取累计计数。按块节点和前端标识区分 ESP 与空盘，核对只读状态、设备身份、无写入、无失败或无效请求。
+
+```sh
+python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --empty-disk-esp DISK_ESP --block-activity --out ACTIVITY
+```
+
+| 观察点 | 只读 ESP 读取次数 | 只读空盘读取次数 | 空盘累计读取字节 |
+| --- | ---: | ---: | ---: |
+| 启动前 | 0 | 0 | 0 |
+| XNU 第一条指令前 | 44 | 22 | 17408 |
+| `_arm_init` | 44 | 22 | 17408 |
+| `_IOFindBSDRoot` | 44 | 22 | 17408 |
+| 根挂载失败进入 `_panic` | 44 | 22 | 17408 |
+
+本次 4 KiB 候选在 XNU 入口之前已有空盘读取。之后直至根挂载失败，QEMU 的空盘后端未计入任何新增读取。不能将引导阶段的读取算作 XNU 驱动首读。计数无法显示尚未到达后端的请求，也不能区分具体哪个固件组件读取了磁盘。
+
 ## 五个导入槽
 
 按 [UniXNU 24A446 策略](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)核对 J820AP 对照。严格重放读取同一组镜像与配对文件，移除报告函数参数，核对输入摘要、闭包、页大小、初始化表、匹配器签名和缺项。重放仅写报告。有缺项就以非零退出。上游诊断集合保留报告入口断点，不能作为可加载或已获运行资格的镜像交付。

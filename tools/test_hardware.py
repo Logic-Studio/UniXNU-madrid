@@ -190,6 +190,72 @@ class PlatformInitTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observe(report | dict(memory=memory), *args)
 
+    def test_block_backends(self):
+        from block_activity import FIELDS, sample
+        disk = Path("empty.raw")
+        devices, stats = [], []
+        for label, name, front in (("offline-block", "", "mmio"), ("#17", "esp", "pci")):
+            media = {"node-name": label, "ro": True, "drv": "raw", "file": str(disk),
+                     "image": {"virtual-size": 16 << 20}}
+            devices.append(dict(qdev=front, device=name, inserted=media))
+            stats.append({"node-name": label, "qdev": front, "device": name,
+                          "stats": dict.fromkeys(FIELDS, 0) | dict(account_failed=True, account_invalid=True)})
+        result = sample(devices, stats[::-1], disk)
+        self.assertEqual(result["offline-block"]["frontend"], "mmio")
+        self.assertEqual(result["esp"]["node"], "#17")
+        for broken in (stats[:1], stats + stats, [stats[0] | dict(qdev="pci"), stats[1]],
+                       [stats[0] | dict(stats=stats[0]["stats"] | dict(account_failed=False)), stats[1]]):
+            with self.assertRaises(ValueError):
+                sample(devices, broken, disk)
+        with self.assertRaises(ValueError):
+            sample(devices, stats, Path("other.raw"))
+        devices[0]["inserted"]["ro"] = False
+        with self.assertRaises(ValueError):
+            sample(devices, stats, disk)
+
+    def test_block_interval(self):
+        from block_activity import CHECKPOINTS, FIELDS, summarize
+        samples = {}
+        for i, stage in enumerate(CHECKPOINTS):
+            samples[stage] = {}
+            for label in ("esp", "offline-block"):
+                reads = (0 if i == 0 else 2) + int(label == "offline-block" and i >= 3)
+                values = dict.fromkeys(FIELDS, 0) | dict(rd_operations=reads, rd_bytes=512 * reads)
+                samples[stage][label] = dict(node=label, frontend=label, counters=values)
+        self.assertEqual(summarize(samples)["offline-block"]["rd_operations"], [0, 2, 2, 3, 3])
+        with self.assertRaises(ValueError):
+            summarize(dict(reversed(list(samples.items()))))
+        final = samples["_panic"]["offline-block"]
+        for field in ("wr_bytes", "failed_rd_operations", "invalid_rd_operations", "rd_operations"):
+            original = final["counters"][field]
+            final["counters"][field] = 1
+            with self.assertRaises(ValueError):
+                summarize(samples)
+            final["counters"][field] = original
+        final["node"] = "changed"
+        with self.assertRaises(ValueError):
+            summarize(samples)
+
+    def test_recorded_block_activity(self):
+        from block_activity import CHECKPOINTS
+        from storage_metadata import KERNEL
+        data = evidence("kernel-runtime")
+        sample, disk = data["block_activity"], data["read_only_empty_disk"]
+        runtime, = [r for r in data["candidates"] if r["page"] == 4096]
+        self.assertEqual(sample["checkpoints"], list(CHECKPOINTS))
+        self.assertEqual(sample["stops"]["entry"], runtime["physical_entry"])
+        self.assertEqual(sample["stops"]["_IOFindBSDRoot"], data["storage_metadata"]["root_lookup"])
+        self.assertEqual(sample["stops"]["_panic"], disk["failure"]["pc"])
+        self.assertEqual(sample["failure"], disk["failure"])
+        self.assertEqual(sample["kernel"], runtime["sha256"][KERNEL])
+        self.assertEqual(sample["disk_sha256"], disk["disk_sha256"])
+        self.assertEqual(sample["adt_sha256"], disk["esp"][KERNEL + ".adt"])
+        for backend in ("offline-block", "esp"):
+            for field in ("rd_operations", "rd_bytes"):
+                values = sample["counters"][backend][field]
+                self.assertGreater(values[1], 0)
+                self.assertEqual(values, [0] + [values[1]] * 4)
+
     def test_live_storage_counts(self):
         from storage_metadata import CLASSES, counts
         addresses = {name: 0x1000 + i * 0x100 for i, name in enumerate(["IOService", *CLASSES])}

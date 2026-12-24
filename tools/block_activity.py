@@ -1,0 +1,138 @@
+"""Measure the blank disk independently of the ESP at stopped guest PCs."""
+import json
+from pathlib import Path
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import threading
+
+from kernel_platform import TRAP
+from official_boot import handoff, require, sha
+from platform_init import failure_record
+
+CHECKPOINTS = ("prelaunch", "entry", "_arm_init", "_IOFindBSDRoot", "_panic")
+FIELDS = ("rd_operations", "rd_bytes", "failed_rd_operations", "invalid_rd_operations",
+          "wr_operations", "wr_bytes", "failed_wr_operations", "invalid_wr_operations")
+
+
+def sample(devices, stats, disk):
+    """Match the two top-level block backends by node and attached frontend."""
+    result = {}
+    for label in ("offline-block", "esp"):
+        if label == "esp":
+            matches = [d for d in devices if d["device"] == "esp"]
+        else:
+            matches = [d for d in devices if d.get("inserted", {}).get("node-name") == label]
+        require(len(matches) == 1 and matches[0].get("qdev"), "missing or ambiguous " + label)
+        device = matches[0]
+        media = device["inserted"]
+        require(media["ro"] and media["drv"] == "raw", "expected read-only raw " + label)
+        if label == "offline-block":
+            require(Path(media["file"]) == disk and media["image"]["virtual-size"] == 16 << 20,
+                    "unexpected blank image")
+        rows = [r for r in stats if r.get("node-name") == media["node-name"]
+                and r.get("qdev") == device["qdev"] and r.get("device") == device["device"]]
+        require(len(rows) == 1, "missing or ambiguous counters for " + label)
+        values = rows[0]["stats"]
+        require(values["account_failed"] and values["account_invalid"], "incomplete error accounting")
+        counters = {field: values[field] for field in FIELDS}
+        require(all(type(v) is int and v >= 0 for v in counters.values()), "invalid block counters")
+        result[label] = dict(node=media["node-name"], frontend=device["qdev"], counters=counters)
+    require(result["esp"]["frontend"] != result["offline-block"]["frontend"], "aliased devices")
+    return result
+
+
+def summarize(samples):
+    require(tuple(samples) == CHECKPOINTS, "missing or out-of-order disk sample")
+    summary = {}
+    for label in ("esp", "offline-block"):
+        rows = [samples[stage][label] for stage in CHECKPOINTS]
+        require(len({(r["node"], r["frontend"]) for r in rows}) == 1, "device changed during boot")
+        measurements = [r["counters"] for r in rows]
+        for field in FIELDS:
+            counts = [m[field] for m in measurements]
+            require(counts[0] == 0 and counts == sorted(counts), "initial or decreasing " + field)
+            if field not in ("rd_operations", "rd_bytes"):
+                require(counts[-1] == 0, "write or failed/invalid I/O on " + label)
+        summary[label] = {key: [m[key] for m in measurements] for key in ("rd_operations", "rd_bytes")}
+    require(summary["esp"]["rd_bytes"][1] > 0, "ESP input never read")
+    return summary
+
+
+def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical):
+    """Use upstream GDB packets for breakpoints and QMP for per-device snapshots."""
+    from gdb_packets import Packets
+    binary = Path(shutil.which("qemu-system-aarch64")).resolve()
+    share = binary.parent.parent / "share/qemu"
+    uart, nvram = out / "uart.log", out / "vars.fd"
+    shutil.copyfile(share / "edk2-arm-vars.fd", nvram)
+    block = {"driver": "raw", "node-name": "offline-block", "read-only": True,
+             "file": {"driver": "file", "filename": str(disk), "read-only": True, "locking": "off"}}
+    # Mirror scripts/qemu-entry/gdb-stop.py's TCG and storage configuration.
+    cmd = [str(binary), "-M", "virt,virtualization=off,secure=off,gic-version=3", "-accel", "tcg",
+           "-cpu", "cortex-a710", "-m", "1024", "-smp", "2", "-display", "none", "-monitor", "none",
+           "-nic", "none", "-no-reboot", "-serial", f"file:{uart}", "-device", "ramfb",
+           "-global", "virtio-mmio.force-legacy=false", "-blockdev", json.dumps(block),
+           "-device", "virtio-blk-device,drive=offline-block",
+           "-drive", f"if=pflash,format=raw,readonly=on,file={share}/edk2-aarch64-code.fd",
+           "-drive", f"if=pflash,format=raw,file={nvram}",
+           "-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{esp}",
+           "-device", "virtio-blk-pci,drive=esp", "-qmp", "stdio", "-gdb", "tcp:127.0.0.1:0", "-S"]
+    samples, raw = {}, {}
+    stops = {"entry": physical, **{n: symbols[n] for n in CHECKPOINTS[2:]}}
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as guest:
+        def query(name):
+            guest.stdin.write(json.dumps(dict(execute=name)) + "\n")
+            guest.stdin.flush()
+            while True:
+                reply = json.loads(guest.stdout.readline())
+                if "event" not in reply:
+                    require("return" in reply, "QMP failed at " + name)
+                    return reply["return"]
+
+        def snapshot(name, registers=None):
+            status = query("query-status")
+            require(not status["running"], "expected a stopped guest")
+            devices, stats = query("query-block"), query("query-blockstats")
+            samples[name] = sample(devices, stats, disk)
+            raw[name] = dict(status=status, devices=devices, stats=stats)
+            if registers:
+                raw[name].update(pc=hex(registers[32]), x0=hex(registers[0]), x30=hex(registers[30]))
+
+        timeout = threading.Timer(125, guest.kill)
+        timeout.start()
+        try:
+            version = json.loads(guest.stdout.readline())["QMP"]["version"]["qemu"]
+            query("qmp_capabilities")
+            endpoint, = [d["filename"] for d in query("query-chardev") if d["label"] == "gdb"]
+            match = re.fullmatch(r"disconnected:tcp:127\.0\.0\.1:(\d+),server=on", endpoint)
+            require(match, "expected a private loopback GDB endpoint")
+            with socket.create_connection(("127.0.0.1", int(match[1])), timeout=5) as connection:
+                packet = Packets(connection).request
+                for pc in (*stops.values(), symbols[TRAP]):
+                    require(packet(f"Z1,{pc:x},4") == "OK", "cannot observe checkpoint")
+                snapshot("prelaunch")
+                for name, pc in stops.items():
+                    connection.settimeout(110)
+                    reason = packet("c")
+                    connection.settimeout(5)
+                    regs = struct.unpack_from("<33Q", bytes.fromhex(packet("g")))
+                    require(reason.startswith("T05") and regs[32] == pc, "unexpected stop before " + name)
+                    expected = kernel.read(entry if name == "entry" else pc, 16)
+                    require(bytes.fromhex(packet(f"m{pc:x},10")) == expected, "wrong instruction bytes at " + name)
+                    snapshot(name, regs)
+                    require(packet(f"z1,{pc:x},4") == "OK", "cannot retire checkpoint")
+        finally:
+            timeout.cancel()
+            guest.terminate()
+            guest.wait(timeout=5)
+    placement = handoff(uart.read_text("utf8", errors="replace"), base, entry)
+    require(placement[2] == physical, "unexpected physical entry")
+    failure = failure_record(dict(raw["_panic"], kernel_sha256=digest, skipped_target_hits=0), symbols, kernel)
+    require(failure and failure["reason"] == "Failed to mount root device", "expected root mount failure")
+    path = out / "qmp.json"
+    path.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf8")
+    return dict(kernel=digest, qemu=version, checkpoints=list(CHECKPOINTS), stops={k: hex(v) for k, v in stops.items()},
+                counters=summarize(samples), failure=failure, qmp_sha256=sha(path), uart_sha256=sha(uart))

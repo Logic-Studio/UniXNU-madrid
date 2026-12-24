@@ -678,6 +678,74 @@
       }
     }
   },
+  "block_activity": {
+    "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+    "qemu": {
+      "micro": 0,
+      "minor": 2,
+      "major": 11
+    },
+    "checkpoints": [
+      "prelaunch",
+      "entry",
+      "_arm_init",
+      "_IOFindBSDRoot",
+      "_panic"
+    ],
+    "stops": {
+      "entry": "0x4cd82490",
+      "_arm_init": "0xfffffff00b44a0e4",
+      "_IOFindBSDRoot": "0xfffffff00b3747a0",
+      "_panic": "0xfffffff00b40e144"
+    },
+    "counters": {
+      "esp": {
+        "rd_operations": [
+          0,
+          44,
+          44,
+          44,
+          44
+        ],
+        "rd_bytes": [
+          0,
+          94107136,
+          94107136,
+          94107136,
+          94107136
+        ]
+      },
+      "offline-block": {
+        "rd_operations": [
+          0,
+          22,
+          22,
+          22,
+          22
+        ],
+        "rd_bytes": [
+          0,
+          17408,
+          17408,
+          17408,
+          17408
+        ]
+      }
+    },
+    "failure": {
+      "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+      "pc": "0xfffffff00b40e144",
+      "lr": "0xfffffff00b4c066c",
+      "skipped_hits": 0,
+      "reason": "Failed to mount root device",
+      "caller": "_IOFindBSDRoot.cold.6"
+    },
+    "qmp_sha256": "fec032ece3a3796727ff696e9f17b65a9545b79cb40808320e8b3ab585ba62cf",
+    "uart_sha256": "df3fde1174d4621979144c8ee72e97e0689d3aed1bbba5c9bc71d4463a80440c",
+    "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
+    "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+    "adt_sha256": "f000bf6ad9f27fbec0bf3d033dce174d6ac5e9855eff14fc2a6c39f1816ceb7f"
+  },
   "read_only_empty_disk": {
     "failure": {
       "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",

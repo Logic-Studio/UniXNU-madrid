@@ -356,6 +356,13 @@ next_action = ["复测 iPhone17,1 内核打印和持续调度。对照 24A446 �
 
 [[area.evidence]]
 kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66"
+command = "python3 scripts/qemu-entry/gdb-stop.py PANIC --esp ESP --kernel KERNEL --virtio-block-image empty.raw --fixture OUT --qemu-accel tcg --smp 2 --gic-version 3 --qemu-ramfb --qemu-memory-mib 1024 --timeout 110"
+result = "4 KiB 候选增加 QEMU FDT 的 32 个 MMIO 窗口并附加只读 16 MiB 全零普通文件，摘要不变。60 秒后仍未出现匹配根卷。首次读取未验证。"
+
+[[area.evidence]]
+kind = "host"
 reference = "docs/kernel-runtime.md"
 revision = "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66"
 command = "python3 tools/platform_init.py --runtime --upstream UPSTREAM --kernel KERNEL --trust TRUST --unixnu-efi EFI --darwinboot LOADER --page 4096 --out RESULT"

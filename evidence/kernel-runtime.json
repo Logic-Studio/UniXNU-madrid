@@ -478,5 +478,44 @@
       ],
       "gdb_sha256": "2bdc414d430b6854866a92367dd693b358dfab092976f037ccaf590da6bfb5ed"
     }
-  ]
+  ],
+  "read_only_empty_disk": {
+    "failure": {
+      "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+      "pc": "0xfffffff00b40e144",
+      "lr": "0xfffffff00b4c066c",
+      "skipped_hits": 0,
+      "reason": "Failed to mount root device",
+      "caller": "_IOFindBSDRoot.cold.6"
+    },
+    "disk": {
+      "name": "empty.raw",
+      "bytes": 16777216,
+      "format": "raw",
+      "read_only": true,
+      "device_attached": true,
+      "first_sector_sha256": "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560"
+    },
+    "esp": {
+      "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+      "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+      "EFI/UniXNU/Payloads/kernel.macho": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+      "EFI/UniXNU/Payloads/kernel.macho.adt": "f000bf6ad9f27fbec0bf3d033dce174d6ac5e9855eff14fc2a6c39f1816ceb7f",
+      "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+      "EFI/UniXNU/unixnu.toml": "426d07400e6a94e2dbb04cab93d81b285b4da0f20b5549aecdb0ca9e706553a8"
+    },
+    "lookup": true,
+    "messages": [
+      "[   10.980935]: Waiting on <dict ID=\"0\"><key>IOProviderClass</key><string ID=\"1\">IOMedia</string><key>Content</key><string ID=\"2\">Apple_HFS</string></dict>",
+      "[   70.987502]: Still waiting for root device"
+    ],
+    "fdt_sha256": "5d038cd8e042081ef9b4f62afe017228a41cd49b208541a5adc4c15f7cb0882f",
+    "gdb_sha256": "b2351000aa8fed9ddc1c6e566ed941604fc061aa2e0560fd546e36020b78bac2",
+    "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+    "original_mmio": 0,
+    "probe_mmio": 32,
+    "native_virtio_symbols": [],
+    "storage_family": true,
+    "first_read_verified": false
+  }
 }

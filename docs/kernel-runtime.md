@@ -32,6 +32,12 @@
 
 另一次 16 KiB 对照跟踪中，CPU1 的两次定时器均出现在前半段，随后系统进入 panic。该次测量单独记录为失败。无根盘的观察结果不能推断长时间稳定性。
 
+## 只读空盘对照
+
+另用同一个 4 KiB 候选，保留原有只读 ESP、启动参数和静态信任缓存。创建全零的 16 MiB 普通文件，QEMU virt 使用 `virtio-blk-device`、`virtio-mmio.force-legacy=false` 与 `readonly=on` 导出 FDT。对上游 `make-dt.py` 追加 `--virtio-mmio-fdt virt.dtb`，沿用 `--armvirt --armcpu --smp 2` 和本仓库的 QEMU ADT 校验。MMIO 节点从 0 增至 32，两个 CPU 的时基均为 62.5 MHz。设备树描述的是控制器资源窗口，不能据此推断有 32 块盘。
+
+上游 `gdb-stop.py` 使用 `--virtio-block-image empty.raw`，在 `_panic` 或未绑定报告入口停止，跟踪 `_IOFindBSDRoot` 和 `_rtclock_intr`。已核对附加磁盘只读且全盘摘要不变。10.980935 秒开始等待 IOMedia，70.987502 秒仍未匹配到 Apple_HFS，触发相同的根设备 panic。候选含 IOStorageFamily，未找到 NativeVirtioBlock 类及对应计数符号。空盘不含有效卷，不能据此判断块设备是否成功读取。下一步按[上游 VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block)核对 arm64e 存储 ABI，在独立模拟配置中记录驱动发布、首次读取和返回值。
+
 ## 五个导入槽
 
 按 [UniXNU 24A446 策略](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)核对 J820AP 对照。严格重放读取同一组镜像与配对文件，移除报告函数参数，核对输入摘要、闭包、页大小、初始化表、匹配器签名和缺项。重放仅写报告。有缺项就以非零退出。上游诊断集合保留报告入口断点，不能作为可加载或已获运行资格的镜像交付。

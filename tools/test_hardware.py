@@ -144,6 +144,22 @@ class PlatformInitTests(unittest.TestCase):
                 self.assertEqual(len(r["unresolved"]), r["reporting_slots"])
                 self.assertEqual(r["strict_mapping_complete"], not r["unresolved"])
 
+    def test_empty_disk_control(self):
+        import hashlib
+        data = evidence("kernel-runtime")
+        probe = data["read_only_empty_disk"]
+        candidate, = [r for r in data["candidates"] if r["page"] == 4096]
+        self.assertEqual(probe["disk"]["bytes"], 16 << 20)
+        self.assertTrue(probe["disk"]["read_only"] and probe["disk"]["device_attached"])
+        self.assertEqual(probe["disk_sha256"], hashlib.sha256(bytes(16 << 20)).hexdigest())
+        self.assertEqual((probe["original_mmio"], probe["probe_mmio"]), (0, 32))
+        self.assertTrue(probe["lookup"] and probe["storage_family"])
+        self.assertFalse(probe["first_read_verified"])
+        self.assertEqual(probe["failure"]["reason"], "Failed to mount root device")
+        self.assertEqual(probe["failure"]["kernel"], candidate["sha256"]["EFI/UniXNU/Payloads/kernel.macho"])
+        self.assertEqual([n for n, value in candidate["sha256"].items() if probe["esp"][n] != value],
+                         ["EFI/UniXNU/Payloads/kernel.macho.adt"])
+
     def test_platform_rpc(self):
         compiler = os.environ.get("CXX") or shutil.which("c++")
         if not compiler:

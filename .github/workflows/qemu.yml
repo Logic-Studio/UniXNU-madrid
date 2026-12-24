@@ -32,7 +32,8 @@ jobs:
       - name: Prepare the common package toolchain
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 uuid-dev nasm acpica-tools qemu-system-arm qemu-system-gui qemu-efi-aarch64 device-tree-compiler mtools dosfstools python3-regex python3-antlr4
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 uuid-dev nasm acpica-tools qemu-system-arm qemu-system-gui qemu-efi-aarch64 seabios device-tree-compiler mtools dosfstools python3-regex python3-antlr4
+          git -C upstream submodule update --init --depth 1 drivers/DarwinBoot
           git -C mu submodule update --init --depth 1 MdePkg/Library/BaseFdtLib/libfdt MdePkg/Library/MipiSysTLib/mipisyst BaseTools/Source/C/BrotliCompress/brotli
           echo "UNIXNU_EDK2=$PWD/mu" >> "$GITHUB_ENV"
       - name: Common UEFI and ArmVirt ADT
@@ -41,20 +42,15 @@ jobs:
           mkdir -p build
           {
             git rev-parse HEAD
+            git submodule status drivers/DarwinBoot
             git -C "$UNIXNU_EDK2" rev-parse HEAD
             git -C "$UNIXNU_EDK2" submodule status
             qemu-system-aarch64 --version
             dtc --version
             dpkg-query -W qemu-efi-aarch64 mtools
           } | tee build/versions.txt
-          python3 scripts/qemu-entry/make-dt.py --armvirt --armcpu --smp 2 \
-            --owned-memory-size 0x20000000 --output build/qemu-test.adt
-          bash package/Scripts/smoke.sh | tee build/smoke.txt
-          cd package/Build/Smoke
-          test -s menu.png
-          test -s portrait.png
-          grep -F 'UNIXNU-HELLO: RESULT PASS 1 passed 0 failed' slice.clean.log
-          if grep -F 'skipped:' ../../../build/smoke.txt; then exit 1; fi
+          export PATH="$CLANG_BIN:$PATH"
+          bash ../madrid/tools/reference-qemu.sh
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
@@ -63,6 +59,8 @@ jobs:
           path: |
             upstream/build/*.txt
             upstream/build/qemu-test.adt
+            upstream/build/handoff/
+            upstream/build/fixture.*/build/darwinboot-test-gop/*.log
             upstream/package/Build/Out/AARCH64-DEBUG/*.efi
             upstream/package/Build/Smoke/*.log
             upstream/package/Build/Smoke/*.png

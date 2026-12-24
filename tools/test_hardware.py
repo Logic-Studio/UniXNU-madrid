@@ -75,6 +75,72 @@ DARWINBOOT: inputs validated; exiting boot services"""
                 self.boot.handoff(value, 0x1000, 0x2000)
 
 
+class PlatformInitTests(unittest.TestCase):
+    def test_diagnostic_policy(self):
+        from kernel_platform import diagnostic_policy
+        from platform_init import TRAPS
+        report = dict(mapping_complete=True, missing={}, stubbed=TRAPS, loadable=False,
+                      runtime_qualified=False)
+        diagnostic_policy(report, TRAPS)
+        for changes in (dict(missing={"owner": {}}), dict(stubbed={"other": {"0x10": 1}}),
+                        dict(loadable=True), dict(runtime_qualified=True)):
+            with self.assertRaises(ValueError):
+                diagnostic_policy({**report, **changes}, TRAPS)
+
+    def test_clock_progress(self):
+        from platform_init import check_ticks
+        check_ticks([23, 54, 55])
+        for ticks in ([1, 2], [0, 2, 3], [1, 2, 2], [1, 4, 2]):
+            with self.assertRaises(ValueError):
+                check_ticks(ticks)
+
+    def test_irq_phase_and_return(self):
+        from platform_init import check_irq
+        values = dict(_armcpu_registered=1, _armcpu_gic_ready=1, _armcpu_timer_interrupts=3,
+                      _armcpu_irq_id=27, _armcpu_irq_phase=2, _armcpu_irq_drain_most=1)
+        check_irq(values, 3)
+        with self.assertRaises(ValueError):
+            check_irq(values, 1, returned=True)
+        for key in values.keys() - {"_armcpu_irq_drain_most"}:
+            with self.assertRaises(ValueError):
+                check_irq({**values, key: 0}, 3)
+        check_irq(dict(values, _armcpu_irq_id=1023, _armcpu_irq_phase=0), 1, returned=True)
+
+    def test_function_return(self):
+        from platform_init import check_return
+        d = dict(finished_function_entry="0x10", function_return_stack_matched=True,
+                 pc="0x20", sp="0x30", function_return_target="0x20", function_entry_stack="0x30")
+        check_return(d, 16)
+        for changes in (dict(pc="0x10"), dict(sp="0x31"), dict(function_return_stack_matched=False)):
+            with self.assertRaises(ValueError):
+                check_return({**d, **changes}, 16)
+
+    def test_uefi_log_is_not_kernel_output(self):
+        from platform_init import console
+        buf = b"DARWINBOOT: hand-off to the kernel"
+        header = struct.pack("<IIIIQ", 0x63061, 131072, len(buf), 0, 0x80)
+        d = dict(memory={"10:18": header.hex()},
+                 indirect_memory={"20:0:1000": {"address": "0x80", "bytes": buf.hex()}})
+        with self.assertRaisesRegex(ValueError, "kernel console"):
+            console(d, 16)
+
+    def test_platform_evidence(self):
+        from platform_init import check_irq, check_ticks
+        rows = evidence("platform-init")["results"]
+        self.assertEqual([r["page"] for r in rows], [16384, 4096])
+        for r in rows:
+            check_ticks(r["ticks"])
+            check_irq(r["first"], 1)
+            check_irq(r["drained"], 1, returned=True)
+            check_irq(r["third"], 3)
+            self.assertEqual(r["counter_hz"], 62500000)
+            self.assertEqual(r["native"], r["control"]["sha256"])
+            self.assertEqual(int(r["control"]["far"], 16), int(r["control"]["x10"], 16) + 8)
+            self.assertTrue(all(r["ipi"]["_armcpu_core_sgi"]))
+            self.assertNotEqual(*r["pe_returns"])
+            self.assertIn("Darwin Kernel Version 25.5.0", r["version"])
+
+
 class LargeDiskTests(unittest.TestCase):
     def test_large_disk_panic_diagnostic(self):
         from qemu_entry import panic_reason

@@ -36,7 +36,19 @@
 
 另用同一个 4 KiB 候选，保留原有只读 ESP、启动参数和静态信任缓存。创建全零的 16 MiB 普通文件，QEMU virt 使用 `virtio-blk-device`、`virtio-mmio.force-legacy=false` 与 `readonly=on` 导出 FDT。对上游 `make-dt.py` 追加 `--virtio-mmio-fdt virt.dtb`，沿用 `--armvirt --armcpu --smp 2` 和本仓库的 QEMU ADT 校验。MMIO 节点从 0 增至 32，两个 CPU 的时基均为 62.5 MHz。设备树描述的是控制器资源窗口，不能据此推断有 32 块盘。
 
-上游 `gdb-stop.py` 使用 `--virtio-block-image empty.raw`，在 `_panic` 或未绑定报告入口停止，跟踪 `_IOFindBSDRoot` 和 `_rtclock_intr`。已核对附加磁盘只读且全盘摘要不变。10.980935 秒开始等待 IOMedia，70.987502 秒仍未匹配到 Apple_HFS，触发相同的根设备 panic。候选含 IOStorageFamily，未找到 NativeVirtioBlock 类及对应计数符号。空盘不含有效卷，不能据此判断块设备是否成功读取。下一步按[上游 VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block)核对 arm64e 存储 ABI，在独立模拟配置中记录驱动发布、首次读取和返回值。
+上游 `gdb-stop.py` 使用 `--virtio-block-image empty.raw`，在 `_panic` 或未绑定报告入口停止，跟踪 `_IOFindBSDRoot` 和 `_rtclock_intr`。已核对附加磁盘只读且全盘摘要不变。10.980935 秒开始等待 IOMedia，70.987502 秒仍未匹配到 Apple_HFS，触发相同的根设备 panic。候选含 IOStorageFamily，未找到 NativeVirtioBlock 类及对应计数符号。空盘不含有效卷，不能据此判断块设备是否成功读取。
+
+### 根设备查找时的存储类
+
+按[上游存储接口检查](https://github.com/UniXNU/UniXNU/blob/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66/scripts/audit-storage-interface.py)核对 D93AP。上游普通 arm64 的检查直接读取指针，当前 arm64e 集合需要 XnuPrelink 解析 chained fixups。IOStorageFamily 中唯一符合条件的表含 190 个标有认证的槽，176 个指向内核符号，其中 14 个为纯虚函数。其余 14 个指向该扩展的代码段。用第 7 号槽的元类访问器、静态初始化中的类名、父类引用和实例大小交叉核对身份。
+
+将 `RESULT` 指向 4 KiB 候选的 `platform_init.py --runtime` 输出目录，保留同一次运行的 `platform.json` 和 `esp`，使用新的 `STORAGE` 目录。
+
+```sh
+python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --out STORAGE
+```
+
+不附加磁盘，复用正式 ESP。通过菜单和 DarwinBoot 在 `_IOFindBSDRoot` 停止，核对页表和时钟后读取两份元数据。IOBlockStorageDevice 的父类链接等于 IOService 元类地址，实例大小分别为 144 和 136 字节。启动前后 ESP 的六项摘要一致。此检查未覆盖全部方法签名、构造和析构路径，不能直接套用普通 arm64 的绑定。下一步按[上游 VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block)核对这些接口，在独立模拟配置中记录驱动发布、首次读取和返回值。
 
 ## 五个导入槽
 

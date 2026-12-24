@@ -160,6 +160,51 @@ class PlatformInitTests(unittest.TestCase):
         self.assertEqual([n for n, value in candidate["sha256"].items() if probe["esp"][n] != value],
                          ["EFI/UniXNU/Payloads/kernel.macho.adt"])
 
+    def test_storage_metadata(self):
+        from storage_metadata import KERNEL, PURE, observe
+        data = evidence("kernel-runtime")
+        probe = data["storage_metadata"]
+        candidate, = [r for r in data["candidates"] if r["page"] == 4096]
+        self.assertEqual(probe["kernel"], candidate["sha256"][KERNEL])
+        self.assertEqual((probe["authenticated_slots"], probe["pure_slots"]), (190, PURE))
+        self.assertFalse(probe["transport_verified"] or probe["first_read_verified"])
+        meta, parent, stop = (int(probe[k], 16) for k in ("metaclass", "parent", "root_lookup"))
+        block, base = bytearray(80), bytearray(80)
+        struct.pack_into("<Q8xI", block, 16, parent, 144)
+        struct.pack_into("<I", base, 32, 136)
+        report = dict(kernel_sha256=probe["kernel"], pc=hex(stop), qemu_accelerator="tcg",
+                      boot_path="uefi-unixnu-darwinboot", bounded_timeout_interrupted=False,
+                      system_registers=dict(TCR_EL1="80000000", TTBR0_EL1="1000", TTBR1_EL1="2000",
+                                            SCTLR_EL1="1", CNTFRQ_EL0="3b9aca0"),
+                      memory={f"{meta:x}:50": block.hex(), f"{parent:x}:50": base.hex()})
+        args = (probe["kernel"], stop, meta, parent)
+        self.assertEqual(observe(report, *args), probe["live_sizes"])
+        for change in (dict(pc="0"), dict(bounded_timeout_interrupted=True), dict(kernel_sha256=""),
+                       dict(boot_path="fixture"), dict(qemu_accelerator="hvf")):
+            with self.assertRaises(ValueError):
+                observe(report | change, *args)
+        for address, original, offset in ((meta, block, 16), (meta, block, 32), (parent, base, 32)):
+            damaged = original.copy()
+            damaged[offset] ^= 1
+            memory = report["memory"] | {f"{address:x}:50": damaged.hex()}
+            with self.assertRaises(ValueError):
+                observe(report | dict(memory=memory), *args)
+
+    def test_storage_dispatch(self):
+        from storage_metadata import PURE, dispatch
+        family = Mock()
+        family.read.return_value = bytes(16)
+        family.segments = [dict(name="__DATA_CONST", va=0, filesize=4096),
+                           dict(name="__TEXT_EXEC", va=0x4000, filesize=4096)]
+        symbols = {0x8000: ["___cxa_pure_virtual"], 0x8004: ["inherited"]}
+        rows = {16 + 8 * i: (0x4000 if i < 14 else 0x8000 if i in PURE else 0x8004, 1)
+                for i in range(190)}
+        self.assertEqual(dispatch(family, rows, symbols), (0, 0x4000))
+        for change in ({16: (0x4000, 0)}, {16: (0x8004, 1)}, {16 + 8 * 168: (0x8004, 1)},
+                       {16 + 8 * 190: (0x4000, 1)}, {a + 2048: r for a, r in rows.items()}):
+            with self.assertRaises(ValueError):
+                dispatch(family, rows | change, symbols)
+
     def test_platform_rpc(self):
         compiler = os.environ.get("CXX") or shutil.which("c++")
         if not compiler:

@@ -479,6 +479,39 @@
       "gdb_sha256": "2bdc414d430b6854866a92367dd693b358dfab092976f037ccaf590da6bfb5ed"
     }
   ],
+  "storage_metadata": {
+    "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
+    "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+    "gdb_sha256": "20a963eea3f01550ed3b16b55d7d812f18fb7a756ca1faf97cafc7ecb1576a18",
+    "root_lookup": "0xfffffff00b3747a0",
+    "vtable": "0xfffffff008314d88",
+    "authenticated_slots": 190,
+    "pure_slots": [
+      168,
+      169,
+      170,
+      172,
+      173,
+      174,
+      175,
+      176,
+      177,
+      178,
+      179,
+      180,
+      181,
+      184
+    ],
+    "initializer": "0xfffffff00a30c0d8",
+    "metaclass": "0xfffffff00b978bb0",
+    "parent": "0xfffffff00b7b1de0",
+    "live_sizes": {
+      "IOBlockStorageDevice": 144,
+      "IOService": 136
+    },
+    "transport_verified": false,
+    "first_read_verified": false
+  },
   "read_only_empty_disk": {
     "failure": {
       "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",

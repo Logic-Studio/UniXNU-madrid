@@ -950,6 +950,93 @@
       "monitor_services_verified": false
     }
   ],
+  "storage_import_check": {
+    "import_count": 202,
+    "imports_sha256": "6a1c09366278593d242a6399d48f86fd9c025de1afc71b0d8048ab78e6166b91",
+    "storage_imports": [
+      "__ZN20IOBlockStorageDevice10gMetaClassE",
+      "__ZN20IOBlockStorageDevice11requestIdleEv",
+      "__ZN20IOBlockStorageDevice13doSetPriorityEP26IOBlockStorageDeviceExtentjh",
+      "__ZN20IOBlockStorageDevice13setPropertiesEP8OSObject",
+      "__ZN20IOBlockStorageDevice20doGetProvisionStatusEyyPjP35IOBlockStorageProvisionDeviceExtenty",
+      "__ZN20IOBlockStorageDevice4initEP12OSDictionary",
+      "__ZN20IOBlockStorageDevice7doUnmapEP26IOBlockStorageDeviceExtentjj",
+      "__ZN20IOBlockStorageDeviceC2EPK11OSMetaClass",
+      "__ZN20IOBlockStorageDeviceD2Ev",
+      "__ZNK20IOBlockStorageDevice11getPropertyEPK8OSSymbol",
+      "__ZTV20IOBlockStorageDevice"
+    ],
+    "local_method_slots": [
+      21,
+      33,
+      44,
+      185,
+      186,
+      187,
+      189
+    ],
+    "unique_kernel_labels": 191,
+    "other_unconfirmed": [],
+    "attributes_sha256": "49d7e79976742a883a7c1561c252ff01f86371c63b43a70daebab9524fffd497",
+    "source_comparison": {
+      "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+      "source": "e45fbe30a7879e0b16e26dddb78538f1b00e0bff",
+      "page": 4096,
+      "native": "8770162c6d2f16826f7a2cfc04768d5be57bb9998be39a7ee8f432a314702927",
+      "base_source": "91391448f3abced8238f71cce6b9f1062bd22e43994243e25c86df3e73ffd848",
+      "driver_source": "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5",
+      "reference_object": "d768f7ec2e71a160bbe462a6b9949da49880f3a46dac3c840962e14dedc1bdf9",
+      "driver_object": "d48f896ac6d05cbcb5f6a16f9909200458fb3cc4cf993fb5e5a49a505298d601",
+      "linked": false,
+      "runtime_verified": false,
+      "overrides": [
+        0,
+        1,
+        7,
+        14,
+        85,
+        86,
+        87,
+        168,
+        169,
+        170,
+        171,
+        172,
+        173,
+        174,
+        175,
+        176,
+        177,
+        178,
+        179,
+        180,
+        181,
+        182,
+        183,
+        184,
+        188
+      ],
+      "local_declarations": [
+        "__ZN20IOBlockStorageDeviceD1Ev",
+        "__ZN20IOBlockStorageDeviceD0Ev",
+        "__ZNK20IOBlockStorageDevice12getMetaClassEv",
+        "__ZN20IOBlockStorageDevice4initEP12OSDictionary",
+        "__ZNK20IOBlockStorageDevice11getPropertyEPK8OSSymbol",
+        "__ZN20IOBlockStorageDevice13setPropertiesEP8OSObject",
+        "__ZN20IOBlockStorageDevice18doSynchronizeCacheEv",
+        "__ZN20IOBlockStorageDevice18getWriteCacheStateEPb",
+        "__ZN20IOBlockStorageDevice18setWriteCacheStateEb",
+        "__ZN20IOBlockStorageDevice11requestIdleEv",
+        "__ZN20IOBlockStorageDevice7doUnmapEP26IOBlockStorageDeviceExtentjj",
+        "__ZN20IOBlockStorageDevice13doSetPriorityEP26IOBlockStorageDeviceExtentjh",
+        "__ZN20IOBlockStorageDevice13doSynchronizeEyyj",
+        "__ZN20IOBlockStorageDevice20doGetProvisionStatusEyyPjP35IOBlockStorageProvisionDeviceExtenty"
+      ],
+      "relocation_kind": 11,
+      "inherited_and_pure_sha256": "7836a5e766c1d0c4d1a9cfe7850c453938acd20e59a68525006a5ae6db27db66",
+      "report_sha256": "8bb0015887053faea987a06c660c77ffda87587e802bbb55539d2ffd2f6b5583"
+    }
+  },
   "storage_objects": {
     "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
     "source": "e45fbe30a7879e0b16e26dddb78538f1b00e0bff",
@@ -1068,7 +1155,8 @@
       181,
       184
     ],
-    "methods_sha256": "7836a5e766c1d0c4d1a9cfe7850c453938acd20e59a68525006a5ae6db27db66"
+    "methods_sha256": "7836a5e766c1d0c4d1a9cfe7850c453938acd20e59a68525006a5ae6db27db66",
+    "attributes_sha256": "49d7e79976742a883a7c1561c252ff01f86371c63b43a70daebab9524fffd497"
   },
   "storage_metadata": {
     "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",

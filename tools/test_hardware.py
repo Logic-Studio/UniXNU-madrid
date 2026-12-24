@@ -79,6 +79,46 @@ DARWINBOOT: inputs validated; exiting boot services"""
 
 
 class StorageAbiTests(unittest.TestCase):
+    def test_qemu_source_storage_stage(self):
+        from qemu_storage.build import RECIPE, prepare
+        original = tomllib.loads((ROOT / "board.toml").read_text("utf8"))
+        series = (ROOT / "patches/xnu/series").read_text("utf8").splitlines()
+        self.assertNotIn("VirtioMmioBlock", original["components"]["include"])
+        self.assertNotIn("madrid-qemu-storage.patch", series)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "device"
+            prepare(dest)
+            board = tomllib.loads((dest / "board.toml").read_text("utf8"))
+            self.assertEqual(board["kernel"]["archives"].pop(), RECIPE)
+            self.assertEqual(board["kernel"]["archives"].pop(), "component:VirtioMmioBlock")
+            self.assertEqual(board["components"]["include"].pop(), "VirtioMmioBlock")
+            self.assertEqual(board, original)
+            selected = (dest / "patches/xnu/series").read_text("utf8").splitlines()
+            self.assertEqual(selected, series + ["madrid-qemu-storage.patch"])
+            self.assertEqual((dest / "patches/xnu" / selected[-1]).read_bytes(),
+                             (ROOT / "tools/qemu_storage/start.patch").read_bytes())
+
+    def test_storage_import_inventory(self):
+        import hashlib
+        from storage_contract import compare_imports
+        attributes = [[1, 0, i, 1] for i in range(190)]
+        expected = {"attributes_sha256": hashlib.sha256(json.dumps(attributes).encode()).hexdigest()}
+        local = "__ZN20IOBlockStorageDevice4testEv"
+        imports = sorted([local, "_present", "_absent", "_ambiguous"])
+        probe = dict(base_attributes=attributes, driver_attributes=attributes, driver_imports=imports,
+                     driver=[[local, 11], ["_present", 11], ["_override", 11]], overrides=[2])
+        labels = {1: ["_present"], 2: ["_ambiguous"], 3: ["_ambiguous"]}
+        verified = compare_imports(probe, expected, labels)
+        self.assertEqual(verified["unique_kernel_labels"], 1)
+        self.assertEqual(verified["local_method_slots"], [0])
+        self.assertEqual(verified["other_unconfirmed"], ["_absent", "_ambiguous"])
+        forbidden = sorted(imports + ["__ZN20IOBlockStorageDeviceD1Ev"])
+        for change in (dict(driver_imports=imports + imports), dict(driver_imports=forbidden),
+                       dict(driver_imports=["_present"]), dict(base_attributes=attributes[::-1]),
+                       dict(driver_attributes=attributes[:-1])):
+            with self.assertRaises(ValueError):
+                compare_imports(probe | change, expected, labels)
+
     def test_probe_profile(self):
         from storage_abi import COMPONENT, stage
         original = (ROOT / "board.toml").read_bytes()
@@ -147,6 +187,24 @@ class StorageAbiTests(unittest.TestCase):
         self.assertTrue(all("20IOBlockStorageDevice" in name for name in obj["local_declarations"]))
         self.assertEqual(len(set(obj["overrides"])), 25)
         self.assertTrue(set(PURE) <= set(obj["overrides"]))
+
+    def test_d93ap_storage_imports(self):
+        data = evidence("kernel-runtime")
+        report = data["storage_import_check"]
+        compiled = report["source_comparison"]
+        for key in ("base_source", "driver_source", "source", "upstream", "overrides", "local_declarations"):
+            self.assertEqual(compiled[key], data["storage_objects"][key])
+        self.assertFalse(compiled["linked"] or compiled["runtime_verified"])
+        self.assertEqual(report["attributes_sha256"], data["storage_contract"]["attributes_sha256"])
+        self.assertEqual(report["import_count"], 202)
+        self.assertEqual(report["unique_kernel_labels"], 191)
+        self.assertFalse(report["other_unconfirmed"])
+        slots = dict(zip(data["storage_contract"]["local_slots"], compiled["local_declarations"], strict=True))
+        self.assertEqual(set(report["storage_imports"]), {
+            "__ZN20IOBlockStorageDeviceC2EPK11OSMetaClass", "__ZN20IOBlockStorageDeviceD2Ev",
+            "__ZN20IOBlockStorageDevice10gMetaClassE", "__ZTV20IOBlockStorageDevice",
+            *(slots[i] for i in report["local_method_slots"])})
+        self.assertEqual(report["local_method_slots"], [21, 33, 44, 185, 186, 187, 189])
 
     def test_compare_source_contract(self):
         import hashlib

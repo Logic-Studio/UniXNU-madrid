@@ -172,7 +172,19 @@ python3 madrid/tools/storage_abi.py --tree upstream/out/madrid/ios-27.0.1-24A446
 
 给上面的 `storage_contract.py` 命令追加 `--objects storage-abi.json`，将编译报告与五份集合的实际槽位逐项对照。162 个继承方法的符号和 14 个纯虚槽位吻合。另 14 项只能核对原厂入口位置和参考对象中的声明类，尚不能确证其全部方法签名。首次报告摘要记录在 `storage_objects`。此结果未证明链接、首读或系统卷挂载。
 
-后续作业还会导出未定义导入和每个虚槽的重定位属性。字段来自 [LLVM 的 Mach-O 对象写入逻辑](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/AArch64/MCTargetDesc/AArch64MachObjectWriter.cpp#L377-L387)，顺序与 [XnuPrelink 的链式重定位读取](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/kc_image.py)一致。首次编译未记录这些属性，不能只凭重定位类型一致认定 ABI 兼容。
+[第二次独立编译](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51655902347/job/159673076881)导出了未定义导入和每个虚槽的重定位属性。字段来自 [LLVM 的 Mach-O 对象写入逻辑](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/AArch64/MCTargetDesc/AArch64MachObjectWriter.cpp#L377-L387)，顺序与 [XnuPrelink 的链式重定位读取](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/kc_image.py)一致。首次编译未记录这些属性，不能只凭重定位类型一致认定 ABI 兼容。
+
+本次参考对象和驱动对象的 190 项认证重定位属性与五份 D93AP 集合全部一致。202 个未定义符号中，191 个在每份集合内的 XNU 都有唯一同名定义。剩下 11 个属于 IOBlockStorageDevice，包含 7 个方法槽（21、33、44、185、186、187、189）、元类、虚表、C2 构造和 D2 析构。没有调用抽象 D1 或 D0 的导入。结果在 `storage_import_check` 中。这些符号和属性对照尚不能证明实际链接和调用成功。
+
+### 面向 QEMU 的源码存储实验
+
+[独立作业](../.github/workflows/qemu-storage.yml)在临时设备目录运行 4 KiB 配置。原有两个正式配置、原厂 IOStorageFamily 和框架源码保持不变。作业按[官方驱动接入顺序](https://unixnu.com/porting/drivers#build-integration)构建内核和同组 RELEASE 参考，不打包手机固件或系统卷。
+
+这条路径参考[上游 arm64e 源码存储构建](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/build-sheng-source-storage.py)与经审查的 [sheng 延迟注册](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)。仅采用该驱动注册方式。设备专用 UFS、持久化、数据卷和策略操作均未引入。保持上游 VirtioMmioBlock 源码及 C++ 类型名称，按目标 XNU 编译记录另建只读模拟用的基类对象。使用 LLVM 工具将两份对象的静态初始化移至原厂类加载后执行。检查转换前后的方法表、导入和重定位属性，并拒绝与 D93AP 方法属性摘要不一致的归档。
+
+临时补丁在 `vfsinit()` 后调用模拟入口，仅在 DEVELOPMENT 或 DEBUG 编译。需要显式选择 `madrid-qemu-block=1` 和匹配 QEMU virt 平台。初始化检查 IOStorageFamily 的真实加载结果和原类大小，使用独立的元类名称，在 IOPlatformDevice 上按第 31 个窗口的 `reg` 与 `compatible` 添加匹配。常规设备配置没有此入口。
+
+`madrid_qemu_storage_phase` 依次记录已选实验、平台匹配、原厂扩展加载、基类核对、类注册、目录接受。即便到达 6，也只能确认目录接受匹配项。需要另外核对上游驱动首读停点、容量、扇区摘要、设备状态与 QMP 读取增量。实验只用于无有效卷的只读 QEMU 空盘。系统卷仍须遵循[上游验证策略要求](https://unixnu.com/drivers/virtio-mmio-block)。
 
 ## 五个导入槽
 

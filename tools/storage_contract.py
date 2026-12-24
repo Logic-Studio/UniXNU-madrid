@@ -1,5 +1,6 @@
 """Check D93AP block class inheritance and base calls without modifying a collection."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -42,6 +43,28 @@ def compare_source(probe, record):
               "driver_source", "reference_object", "driver_object", "linked", "runtime_verified")}
     return dict(result, overrides=overrides, local_declarations=storage, relocation_kind=11,
                 inherited_and_pure_sha256=record["methods_sha256"])
+
+
+def compare_imports(probe, record, symbols):
+    """Inventory symbol names only. Matching a kernel label does not establish a usable binding."""
+    for key in ("base_attributes", "driver_attributes"):
+        rows = probe[key]
+        require(len(rows) == 190 and hashlib.sha256(json.dumps(rows).encode()).hexdigest() ==
+                record["attributes_sha256"], "method metadata differs from D93AP: " + key)
+    imports = probe["driver_imports"]
+    require(imports and sorted(set(imports)) == imports, "missing or duplicate object imports")
+    require(not any(name.endswith(("IOBlockStorageDeviceD1Ev", "IOBlockStorageDeviceD0Ev"))
+                    for name in imports), "driver calls an abstract destructor")
+    labels = Counter(name for names in symbols.values() for name in names)
+    carried = {i: row[0] for i, row in enumerate(probe["driver"]) if i not in probe["overrides"]}
+    require(set(carried.values()) <= set(imports), "inherited driver methods missing from imports")
+    family = [name for name in imports if "IOBlockStorageDevice" in name]
+    remaining = [name for name in imports if name not in family]
+    return dict(import_count=len(imports), imports_sha256=hashlib.sha256(json.dumps(imports).encode()).hexdigest(),
+                storage_imports=family, local_method_slots=[i for i, name in carried.items() if name in family],
+                unique_kernel_labels=sum(labels[name] == 1 for name in remaining),
+                other_unconfirmed=[name for name in remaining if labels[name] != 1],
+                attributes_sha256=record["attributes_sha256"])
 
 
 def inheritance(rows, parent, symbols, starts):
@@ -146,13 +169,15 @@ def contract(kernel, family, fixups):
     check_thunk(family, calls[0][1], fixups, symbols, "__ZN9IOServiceD2Ev")
     require(all(family.read(row[0], 8) == struct.pack("<II", 0xd503245f, 0xd4200020)
                 and d2 != row[0] for row in rows[:2]), "unexpected abstract destructors")
+    attributes = [row[1:] for row in rows]
     return dict(block_table=hex(base), child_table=hex(child), child_meta=hex(addresses[CHILD]),
                 child_ctor=hex(ctors[child][0]), child_complete=hex(complete), child_deleting=hex(deleting),
                 base_ctor=hex(c2), base_dtor=hex(d2), inherited=162, overrides=list(OVERRIDES),
-                local_slots=local, pure_slots=PURE, methods_sha256=hashlib.sha256(json.dumps(methods).encode()).hexdigest())
+                local_slots=local, pure_slots=PURE, methods_sha256=hashlib.sha256(json.dumps(methods).encode()).hexdigest(),
+                attributes_sha256=hashlib.sha256(json.dumps(attributes).encode()).hexdigest())
 
 
-def inspect(path, stock, expected, original_fixups):
+def inspect(path, stock, expected, original_fixups, probe=None):
     from kc_image import Image
     plan = json.loads(path.with_suffix(".json").read_bytes())
     require(plan["inputs"]["kernelcache_sha256"] == expected and sha(path) == plan["candidate_sha256"],
@@ -171,6 +196,8 @@ def inspect(path, stock, expected, original_fixups):
             require(fixups[site][1:] == original[1:], "storage relocation attributes changed")
             if text["va"] <= original[0] < text["va"] + text["filesize"]:
                 require(fixups[site][0] == original[0], "storage method target changed")
+    if probe and "driver_imports" in probe:
+        result["object_imports"] = compare_imports(probe, result, kernel.symbols())
     return dict(page=plan["page_size"], kernel=plan["candidate_sha256"], **result)
 
 
@@ -192,14 +219,15 @@ if __name__ == "__main__":
     segment = next(s for s in ext.segments if s["name"] == "__TEXT_EXEC")
     code = ext.read(segment["va"], segment["filesize"])
     original_fixups = original.fixups()
-    entries = [inspect(path, code, digest, original_fixups) for path in args.kernel]
+    probe = json.loads(args.objects.read_bytes()) if args.objects else None
+    entries = [inspect(path, code, digest, original_fixups, probe) for path in args.kernel]
     require(len({row["kernel"] for row in entries}) == len(entries), "duplicate input")
     observations = [{k: v for k, v in entry.items() if k not in ("page", "kernel")} for entry in entries]
     require(all(row == observations[0] for row in observations), "storage contracts differ between builds")
     report = dict(stock=digest, text_sha256=hashlib.sha256(code).hexdigest(), text_bytes=len(code),
                   inputs={row["kernel"]: row["page"] for row in entries}, **observations[0])
     if args.objects:
-        report["source_comparison"] = compare_source(json.loads(args.objects.read_bytes()), report)
+        report["source_comparison"] = compare_source(probe, report)
         report["source_comparison"]["report_sha256"] = sha(args.objects)
     with args.out.open("x", encoding="utf8") as out:
         json.dump(report, out, indent=2)

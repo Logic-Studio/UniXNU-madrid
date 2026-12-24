@@ -1,0 +1,73 @@
+name: Madrid QEMU source storage
+on:
+  push:
+    paths: ['.github/workflows/qemu-storage.yml', 'tools/qemu_storage/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-storage:
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      WORK: out/madrid/ios-27.0.1-24A446/madrid_ios27_4k
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: madrid
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: main
+          path: upstream
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Logic-Studio/UniXNU-sm8975-common
+          ref: 5176230be635d8ea5c54af475d7ab642c3f2717e
+          path: soc
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Prepare isolated QEMU device and LLVM tools
+        run: |
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          for tool in cmake ninja unifdef; do
+            if ! command -v "$tool"; then brew install "$tool"; fi
+          done
+          LLVM="$(brew --prefix llvm@20)/bin"
+          for tool in llvm-objcopy llvm-objdump llvm-nm; do test -x "$LLVM/$tool"; done
+          "$LLVM/llvm-objcopy" --version
+          echo "PATH=$PATH:$LLVM" >> "$GITHUB_ENV"
+          python3 madrid/tools/qemu_storage/build.py --stage probe
+      - name: Build source transport and 4 KiB DEVELOPMENT kernel
+        run: |
+          export XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,$(pwd -P)/upstream/$WORK/tree/build/madrid-qemu-storage/libMadridQemuStorage.a"
+          bash probe/tools/kernel.sh upstream soc madrid_ios27_4k_defconfig
+          python3 probe/tools/qemu_storage/build.py --check "upstream/$WORK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qemu-storage-native4
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            upstream/out/madrid/ios-27.0.1-24A446/madrid_ios27_4k/kernel/kernel.*
+            upstream/out/madrid/ios-27.0.1-24A446/madrid_ios27_4k/tree/build/madrid-qemu-storage/archive.json
+            upstream/out/status.json
+      - name: Build matching iOS 27 RELEASE reference
+        working-directory: upstream
+        run: |
+          export XNU_ARM64_16K_PAGES=0 UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0
+          python3 scripts/build-fileset-release-reference.py --lto --tree "$WORK/tree"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qemu-storage-reference4
+          retention-days: 7
+          if-no-files-found: error
+          path: upstream/out/madrid/ios-27.0.1-24A446/madrid_ios27_4k/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf

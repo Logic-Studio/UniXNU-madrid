@@ -21,6 +21,13 @@ next_action = ["复核两种页大小下四个未绑定的 Image4 入口及其�
 
 [[area.evidence]]
 kind = "host"
+reference = ".github/workflows/qemu-storage.yml"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/qemu_storage/build.py --stage ../probe"
+result = "独立 QEMU 配置保留常规 103 个补丁顺序，另在 vfsinit 后添加仅 DEVELOPMENT 或 DEBUG 可用的延迟注册调用。上游解析为 4 KiB，归档顺序第六项是 VirtioMmioBlock，第七项是本地源类与注册代码。未改动正式板级组件。"
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51650151021/job/159661591677"
 revision = "5dafe1837c4d1c98eef68efe6c35b8d99f6a4d25"
 command = "bash probe/tools/kernel.sh upstream soc madrid_ios27_4k_defconfig"
@@ -203,19 +210,26 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json", "tools/storage_abi.py", ".github/workflows/storage-abi.yml"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**"]
 inputs = ["UFS 与应用 SMMU"]
 configuration = ["只记录 std、mcq、ice", "QEMU 的 arm64e 对象检查在单独的 4 KiB 设备目录选择 VirtioMmioBlock，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
 findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 VirtioMmioBlock 排在第六项。主机测试检查解析、拒绝错误槽位与配置隔离。独立归档不启用内核块驱动。"]
 completion = ["RAM 根卷隔离与无持久化写入经核实"]
 limits = ["未启用任何存储驱动", "源码编译检查不能代替与 D93AP 集合的 ABI 核对和实际读盘"]
-next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "核对 arm64e 对象导入与重定位属性，以及 D93AP 上的匹配和只读首读条件"]
+next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "在专用模拟构建中复核原厂类加载、延迟注册、常规匹配及只读首读，保持系统卷独立验收"]
 
 [[area.evidence]]
 kind = "source"
 reference = "evidence/hardware.json"
 result = "apps SMMU 在 0x2e00000，SID 为 0x60"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/qemu_storage/build.py"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py -k qemu_source_storage_stage"
+result = "单独的 4 KiB 模拟配置按上游 arm64e 源码存储方式准备基类，再由 IOCatalogue 匹配虚拟设备。主机使用独立小对象检查延迟初始化转换。没有使用实机 UFS 或系统卷。"
 
 [[area.evidence]]
 kind = "host"
@@ -395,6 +409,20 @@ reference = "evidence/kernel-runtime.json"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/storage_metadata.py --upstream UPSTREAM --runtime RESULT --kernel KERNEL --virtio-fdt FDT --catalogue --out STORAGE"
 result = "默认 16 KiB 与独立重建 4 KiB 在根查询、挂载失败两处均缺少 NativeVirtioBlock 匹配项，五个存储类实例都为零。第 31 个窗口有块设备但状态为 0，22 次读取共 17408 字节全部发生在 XNU 入口之前。未验证系统卷。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py -k storage_import_inventory"
+result = "核对五份 D93AP 集合的 190 个方法重定位属性摘要。负对照拒绝属性错位、缺失导入、重复符号和抽象析构调用。仅凭同名符号不能确认可用绑定。"
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51655902347/job/159673076881"
+revision = "626972fcad9bce354d7c79471352a7742838c6ac"
+command = "python3 tools/test_hardware.py -k d93ap_storage_imports"
+result = "独立编译报告对照五份集合的 190 项重定位属性全部一致。202 个未定义导入中 191 项有唯一同名内核定义，余下 11 项来自 IOBlockStorageDevice，覆盖 7 个方法、元类、虚表、C2 和 D2。没有运行新驱动。"
 
 [[area.evidence]]
 kind = "host"

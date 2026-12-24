@@ -2,7 +2,7 @@
 
 目标是 Xiaomi 18 Pro Max（SM8975 Art v2），采用 [iPhone17,1 / D93AP、23F77 与 XNU 12377.121.6](ios26.md)。这是 Madrid 自行维护的手机 profile。[上游 arm64e 配置](https://unixnu.com/porting/arm64e)中的 iPadOS 26.5.2 是 23F84，不能互换 IPSW、ABI 或预链接输入。默认 CPU 16 KiB、GPU 4 KiB，CPU 4 KiB 只作对照。
 
-**当前优先复现官方启动链。** [通用 QEMU 验证](qemu.md)使用上游测试包。旧 v0.5.2–v0.5.5 直接装载实验保留作故障对照。恢复盘 EL0、Image4 和 IOAESAccelerator 等待均来自这条旧路径，不能据此判定完整系统卷、launchd 或图形桌面已启动。Madrid 真机仍只有原厂 Android 的只读观察。
+**公共环境已完成兼容复核，下一步核对真实内核的 ESP 入口。** [通用 QEMU 验证](qemu.md)使用上游测试包。旧 v0.5.2–v0.5.5 直接装载实验保留作故障对照。恢复盘 EL0、Image4 和 IOAESAccelerator 等待均来自这条旧路径，不能据此判定完整系统卷、launchd 或图形桌面已启动。Madrid 真机仍只有原厂 Android 的只读观察。
 
 ## 按官方八步推进
 
@@ -42,7 +42,7 @@ python3 scripts/porting-record.py check --device "$device"
 
 | Madrid 计划 | 检查点 | 退出条件 |
 | --- | --- | --- |
-| v0.5.5 重新建立基线 | QEMU 公共测试 | 上游六组场景、日志、截图与 ArmVirt ADT。单列原版失败和兼容复核。另测合成 DarwinBoot 交接。 |
+| v0.5.5 重新建立基线 | QEMU 公共测试 | [六组场景和合成 DarwinBoot 交接兼容复核通过](qemu.md)。原版菜单断言和合成测试仍有差异。保留日志、截图与独立的 ArmVirt ADT。 |
 | v0.5.6 | 1 UEFI → 2 UniXNU → 3 Payload | 在对应环境记录 UEFI 入口、配置路径、菜单与驱动计数。核对 xnu 条目、文件摘要及载荷卷。通用 HelloPayload 不包含 Madrid 内核。 |
 | v0.5.7 | 4 DarwinBoot → 5 XNU | 通过同一 ESP 提供匹配的 ARM64 内核、ADT sidecar、信任缓存和 DarwinBoot。记录输入验证、ExitBootServices、内核版本、参数、平台专家、时钟和中断。拒绝样本应保留固件控制权。 |
 | v0.6.x | 6 存储与根卷 | 分别验证模拟块设备与 Madrid UFS。对照分区容量、OS/SystemOS 窗口、根 UUID、只读挂载返回及首个进程。若复现服务等待，先核对上游驱动选择、链接与注册证据。 |

@@ -39,6 +39,28 @@ JOBS=8 bash ../UniXNU-madrid/tools/reference-qemu.sh
 
 复核脚本保留原始 `build/smoke.txt`。只有前两组通过、唯一失败恰为这条旧断言，才单独检查四个菜单项和默认项，并执行原脚本第 4–6 组。检查 `build/result.txt` 区分原版通过与兼容复核。其他失败均须调查，不能依据剩余场景末尾的成功提示覆盖原始结果。
 
+### DarwinBoot 合成测试
+
+[独立运行记录](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51600546664)显示 DarwinBoot 28bf7ae 安装在 EL1，打印了内核入口与退出固件服务标记，但验证驱动和接收器都报告 FAIL。上游的 [WindowSize.h](https://github.com/UniXNU/DarwinBoot/blob/28bf7aead2e1aa5db8433c58db5d3c9bad8bc71d/DarwinBootPkg/Driver/WindowSize.h) 允许至 16 GiB。[加载器实现](https://github.com/UniXNU/DarwinBoot/blob/28bf7aead2e1aa5db8433c58db5d3c9bad8bc71d/DarwinBootPkg/Driver/DarwinBoot.c) 将 RAMDisk 大小按 16 KiB 对齐。
+
+在保留原版失败日志 `build/original-gop.txt` 后，仅对上述版本和这两处失败启用[独立测试副本](../tools/qemu-fixture.patch)。将超限样本从 8 GiB + 2 MiB 调到 16 GiB + 2 MiB，要求 4,097 字节测试盘实际占用 16 KiB，地址也按 16 KiB 对齐。再次使用相同的加载器、验证驱动和上游运行器。不同版本或其他失败须重新分析。合成输入调整不会进入设备固件或 XNU 补丁序列。
+
+### 运行记录的复核
+
+在工作流的 `unixnu-qemu` 归档查看 `build/versions.txt`、`build/result.txt` 和原始串口日志。工作流成功仅表明全部检查已按记录完成，须逐项查看是否使用兼容复核。ADT 的 `/chosen/random-seed` 每次生成 256 字节随机值，保留每次的原始摘要。跨主机比对时单独检查这个字段。
+
+### 已验证的基线
+
+[工作流 51601791773](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51601791773)使用 Madrid `c863308`、UniXNU `0c125dc` 和 DarwinBoot `28bf7ae`。Linux QEMU 8.2.2 通过公共测试的单独复核与合成 GOP 复核。原版的两处失败见上文。Windows QEMU 11.2.0 用相同 EFI 复跑六组共 20 次，另跑一次合成 GOP 交接。Windows 主机用 Winsock 连接 QMP，生成的测试文本统一为 LF，使用 Linux 生成的只读合成 GPT。Windows 路径仅作交叉检查。
+
+合成测试在 EL1 安装加载器，33 个非法请求及 8 组非法 GOP 参数均被拒绝。最后标记为 `DARWINBOOT-FIXTURE: actual GOP boot video after ExitBootServices PASS`。下表文件来自该次 Linux 归档，前两项配套使用。
+
+| 输入 | SHA-256 |
+| --- | --- |
+| 合成 kernel.macho | `8efd47fd0647bdd0963473086bbb236b8eaa4c866d197aeb24c0f7fe44eb4ca4` |
+| 合成 kernel.macho.adt | `4bfe3a9fa116aa180851205725b3a7128ab7d0c108809b41c779b34443c49b1c` |
+| 另行生成的双核 ArmVirt qemu-test.adt | `efca064dce0e92dfdbebfc41b6ef26483f3929f64917eb25ad6c40d15c73a507` |
+
 ## 与既有资料的关系
 
 [旧直接装载实验](ios26.md)和 [Madrid 固件交接实验](roadmap.md)保留历史证据。公共 UEFI 使用测试程序，DarwinBoot 合成测试使用接收器。二者都不验证 iOS 服务、完整根卷、SpringBoard、手机显示或安全启动能力。

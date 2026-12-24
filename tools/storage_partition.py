@@ -104,7 +104,7 @@ def qualify(report, disk, partitioned, digest, page, kernel, names, addresses, t
                 media=media, instances=instances, failure=failure, events=len(report["registry_string_events"]))
 
 
-def root_wait(log, command, media):
+def root_request(log, command):
     """Read the requested media content and retry interval from one XNU clock."""
     require(printed_args(log, command), "kernel did not print the selected boot arguments")
     matches = []
@@ -118,11 +118,15 @@ def root_wait(log, command, media):
     request = re.fullmatch(r'Waiting on <dict ID="\d+"><key>IOProviderClass</key><string ID="\d+">IOMedia</string>'
                            r'<key>Content</key><string ID="\d+">([A-Za-z0-9_-]+)</string></dict>', matches[0][1])
     require(request, "unknown root match dictionary")
-    wanted = request.group(1)
-    require(media and all(entry["Content"] != wanted for entry in media.values()),
+    return dict(provider="IOMedia", content=request.group(1), request_us=matches[0][0], retry_us=matches[1][0],
+                waited_us=matches[1][0] - matches[0][0])
+
+
+def root_wait(log, command, media):
+    wait = root_request(log, command)
+    require(media and all(entry["Content"] != wait["content"] for entry in media.values()),
             "root match overlaps published media")
-    return dict(provider="IOMedia", content=wanted, request_us=matches[0][0], retry_us=matches[1][0],
-                waited_us=matches[1][0]-matches[0][0])
+    return wait
 
 
 def root_observation(report, names, command, media, adt):

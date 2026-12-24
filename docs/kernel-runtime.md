@@ -267,6 +267,23 @@ python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime
 
 默认 16 KiB 的两个冷启动共用同一只读 ESP，见 `partition_control16`。全零盘有 5 次驱动请求，发布 `disk0`。单分区 GPT 有 7 次请求，发布 `disk0` 和 `disk0s1`，分区的类型与 UUID 均与输入一致。两个启动的失败读取均为 0，`/chosen` 未提供根匹配或启动 UUID。内核均查询 `Apple_HFS`，到再次报告等待为止分别经过 60.006288 秒、60.005588 秒。两次都在 `_IOFindBSDRoot.cold.6` 报告挂载失败。
 
+### 只挂载原始 ESP 时的根查询与定时器
+
+在两种页大小下各另做一次冷启动。只接入正式只读 ESP，不提供测试盘。使用同一版 [上游 GDB 观察工具](https://github.com/UniXNU/UniXNU/blob/68ce043acc774480778e968da1fb05d04cf8dd6b/scripts/qemu-entry/gdb-stop.py) 和两个 Cortex-A710 虚拟核。原始集合仍来自 `d87c345`。主机同步到 `68ce043` 时仅有 macOS 启动相关变更，观察工具的文件摘要相同。
+
+```sh
+python3 tools/root_stop.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --capture NEW_TRACES --out STOP.json
+```
+
+`RESULT` 为同页大小已完成的 `platform_init.py` 结果目录。用 `--replay TRACES` 替换 `--capture NEW_TRACES` 可重放原始 GDB 与串口记录。16 KiB 用复验目录作基准，另传 `--esp` 指向首次调度实验的 ESP。两份 ESP 的载荷、菜单与内核逐项比对，设备树只允许随机种子不同。还核对 DarwinBoot 交接、页表配置、XNU 内存中的启动参数与日志。原始观察文件的摘要见 `no_disk_stop`。
+
+| 页大小 | 请求时间（秒） | 再次等待（秒） | 间隔（秒） | CPU 0 / 1 定时器累计 | sched_tick |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 KiB | 9.514862 | 69.521108 | 60.006246 | 18 / 3 | 483 |
+| 16 KiB | 9.432006 | 69.437367 | 60.005361 | 18 / 4 | 483 |
+
+时间来自各自的 XNU 消息缓冲区。两次均请求 `IOMedia` 的 `Content=Apple_HFS`，在首次 `_panic` 停止，返回地址落在 `_IOFindBSDRoot.cold.6`，原因为 `Failed to mount root device`。这和上面的空白 GPT 分区实验有相同的根匹配条件。两次都记录到 `_timer_resync_deadlines`、`_setPop`、`_ml_set_decrementer`、线程分派、维护、根查询与 `_rtclock_intr` 的首次进入，未观察到 `_timer_set_deadline`。停止时 IRQ 阶段为 0，ID 为 1023。累计值无法证明每个窗口都有双核定时器中断，也不能据此解释此前另一次 TCG 观测的 panic。保留原分窗判据和失败记录。
+
 ### APFS 依赖的严格预链接
 
 先用 [UniXNU 的依赖闭包和重定位实现](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/kits/XnuPrelink/fileset_emit.py)核对 D93AP 24A446 的原始依赖，再审查 [sheng 的存储启动次序](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)。这里只在离线重放时增加 `com.apple.filesystems.apfs` 根项，它同时引入 AppleARMWatchdogTimer 和 AppleEffaceableStorage。未执行其他设备的存储初始化。

@@ -335,6 +335,67 @@ class StorageAbiTests(unittest.TestCase):
                 compare_source(report | dict(base=wrong, driver=concrete), test)
 
 
+class RootStopTests(unittest.TestCase):
+    def test_no_disk_contract(self):
+        from root_stop import TRACE, calls, media_check
+        ok = dict(boot_path="uefi-unixnu-darwinboot", qemu_accelerator="tcg",
+                  qemu_cpu_model="cortex-a710", qemu_memory_mib=1024,
+                  bounded_timeout_interrupted=False, skipped_target_hits=0, stop="T05thread:01;")
+        media_check(ok)
+        for change in (dict(virtio_block_input={}), dict(virtio_extra_block_input={}),
+                       dict(qemu_memory_mib=512), dict(qemu_cpu_model="max"),
+                       dict(boot_path="fixture"), dict(qemu_accelerator="hvf"), dict(skipped_target_hits=1),
+                       dict(bounded_timeout_interrupted=True), dict(stop="S05")):
+            with self.assertRaises(ValueError):
+                media_check(ok | change)
+        names = {symbol: 4*i for i, symbol in enumerate(TRACE)}
+        events = [dict(pc=hex(names[symbol]), elapsed_seconds=names[symbol]) for symbol in TRACE]
+        self.assertEqual(calls(events, names), list(TRACE))
+        self.assertEqual(calls(events[:-1], names), list(TRACE[:-1]))
+        for wrong in (events[1:], events[::-1], events + events[:1], events + [dict(pc="0x100000", elapsed_seconds=50)]):
+            with self.assertRaises(ValueError):
+                calls(wrong, names)
+
+    def test_terminal_timer_counts(self):
+        from root_stop import FIELDS, counters
+        names = {name: 8*i for i, name in enumerate(FIELDS)}
+
+        def sample(**changes):
+            values = dict.fromkeys(FIELDS, 0) | dict(_armcpu_timer_interrupts=22, _armcpu_irq_id=1023,
+                _armcpu_irq_drain_most=1, _armcpu_gic_ready=1, _armcpu_registered=1, _processor_avail_count=2,
+                _armcpu_core_timer=18 + (4 << 32), _sched_tick=483) | changes
+            return {f"{names[k]:x}:{n:x}": values[k].to_bytes(n, "little").hex() for k, n in FIELDS.items()}
+
+        self.assertEqual(counters(sample(), names)[1], [18, 4])
+        for change in (dict(_armcpu_irq_id=27), dict(_armcpu_irq_phase=2), dict(_armcpu_core_timer=22),
+                       dict(_armcpu_timer_interrupts=21), dict(_processor_avail_count=1), dict(_sched_tick=1)):
+            with self.assertRaises(ValueError):
+                counters(sample(**change), names)
+        with self.assertRaises(ValueError):
+            counters(sample() | {"0:8": "ff"}, names)
+
+    def test_no_disk_record(self):
+        from root_stop import TRACE
+        data = evidence("kernel-runtime")
+        controls = data["no_disk_stop"]
+        self.assertEqual([r["page"] for r in controls], [4096, 16384])
+        self.assertEqual(len({r["observer_sha256"] for r in controls}), 1)
+        for control, key in zip(controls, ("source_storage", "source_storage16")):
+            self.assertEqual(control["kernel"], data[key]["collection"])
+            failure = control["failure"]
+            self.assertEqual(failure["kernel"], control["kernel"])
+            self.assertEqual(failure["caller"], "_IOFindBSDRoot.cold.6")
+            self.assertEqual(failure["reason"], "Failed to mount root device")
+            self.assertEqual(control["counters"]["_armcpu_timer_interrupts"], sum(control["timer_counts"]))
+            self.assertGreater(min(control["timer_counts"]), 0)
+            self.assertEqual(control["counters"]["_armcpu_irq_phase"], 0)
+            self.assertLessEqual(set(TRACE[:-1]), set(control["events"]))
+            self.assertEqual(control["root_wait"]["content"], "Apple_HFS")
+            self.assertGreaterEqual(control["root_wait"]["waited_us"], 60_000_000)
+            for field in ("report", "uart", "adt", "observer_sha256"):
+                self.assertRegex(control[field], r"^[a-f0-9]{64}$")
+
+
 class StoragePrelinkTests(unittest.TestCase):
     def test_storage_replay_rejects_incomplete_evidence(self):
         from storage_prelink import check_strict, IMAGE4, TRAPS

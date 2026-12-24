@@ -997,6 +997,108 @@
       "_cluster_max_io_size"
     ]
   },
+  "no_disk_stop": [
+    {
+      "page": 4096,
+      "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+      "adt": "45fba5f4573a8909f4abaa582fc1a25a28576c61d3a03d9e3407b755bb880215",
+      "report": "8d8548c33e4fb4c1ce4305ff7568d9830455ba3fb671010e4b36566785171df1",
+      "uart": "187b0267cabdf6cb9d8d2bf574ca9398fdff48380599e774ca491eb15cdd3ec6",
+      "observer_sha256": "30f99434c8128ec8609803f767a8aac3ff6aef5b09cba92b1cf966add278952e",
+      "events": [
+        "_timer_resync_deadlines",
+        "_setPop",
+        "_ml_set_decrementer",
+        "_thread_dispatch",
+        "_thread_invoke",
+        "_sched_timeshare_maintenance_continue",
+        "_IOFindBSDRoot",
+        "_rtclock_intr"
+      ],
+      "timer_counts": [
+        18,
+        3
+      ],
+      "counters": {
+        "_armcpu_timer_interrupts": 21,
+        "_armcpu_irq_id": 1023,
+        "_armcpu_irq_phase": 0,
+        "_armcpu_irq_drain_most": 1,
+        "_armcpu_gic_ready": 1,
+        "_armcpu_registered": 1,
+        "_processor_avail_count": 2,
+        "_armcpu_core_timer": 12884901906,
+        "_sched_tick": 483,
+        "_armcpu_core_sgi": 0,
+        "_armcpu_ipi_interrupts": 0
+      },
+      "root_wait": {
+        "provider": "IOMedia",
+        "content": "Apple_HFS",
+        "request_us": 9514862,
+        "retry_us": 69521108,
+        "waited_us": 60006246
+      },
+      "failure": {
+        "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+        "pc": "0xfffffff00b410014",
+        "lr": "0xfffffff00b4c253c",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      }
+    },
+    {
+      "page": 16384,
+      "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+      "adt": "348e0344661cc0c211a2a50d5cfd9dffad8ecd517c7dfcddc86f3365e484d4fe",
+      "report": "1609a6f80027f16f72965acba86d60b0b76e4aaf08371d67fd336ac07b61972a",
+      "uart": "d28e2ccda6c3ba348b68244c380aaed76d08dee97f33f1563c3a3ad38aa5b564",
+      "observer_sha256": "30f99434c8128ec8609803f767a8aac3ff6aef5b09cba92b1cf966add278952e",
+      "events": [
+        "_timer_resync_deadlines",
+        "_setPop",
+        "_ml_set_decrementer",
+        "_thread_dispatch",
+        "_thread_invoke",
+        "_sched_timeshare_maintenance_continue",
+        "_IOFindBSDRoot",
+        "_rtclock_intr"
+      ],
+      "timer_counts": [
+        18,
+        4
+      ],
+      "counters": {
+        "_armcpu_timer_interrupts": 22,
+        "_armcpu_irq_id": 1023,
+        "_armcpu_irq_phase": 0,
+        "_armcpu_irq_drain_most": 1,
+        "_armcpu_gic_ready": 1,
+        "_armcpu_registered": 1,
+        "_processor_avail_count": 2,
+        "_armcpu_core_timer": 17179869202,
+        "_sched_tick": 483,
+        "_armcpu_core_sgi": 0,
+        "_armcpu_ipi_interrupts": 0
+      },
+      "root_wait": {
+        "provider": "IOMedia",
+        "content": "Apple_HFS",
+        "request_us": 9432006,
+        "retry_us": 69437367,
+        "waited_us": 60005361
+      },
+      "failure": {
+        "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+        "pc": "0xfffffff00b3f733c",
+        "lr": "0xfffffff00b4a8798",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      }
+    }
+  ],
   "scheduler_failure16": {
     "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
     "page": 16384,

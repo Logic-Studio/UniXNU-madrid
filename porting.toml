@@ -226,6 +226,13 @@ result = "apps SMMU 在 0x2e00000，SID 为 0x60"
 
 [[area.evidence]]
 kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "68ce043acc774480778e968da1fb05d04cf8dd6b"
+command = "python3 tools/test_hardware.py StoragePartitionTests RootStopTests"
+result = "在未附加测试盘的两次冷启动中复核同一根匹配字典解析。4 KiB 和 16 KiB 分别在 60.006246 秒和 60.005361 秒后重试，最终均进入根设备挂载失败路径。GPT 对照仍独立核对发布介质内容与请求不匹配。"
+
+[[area.evidence]]
+kind = "host"
 reference = "tools/qemu_storage/build.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py -k qemu_storage_page_mode"
@@ -443,7 +450,7 @@ result = "boot 内核体相同，vendor_boot DTB 偏移有差异"
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/storage_contract.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
+paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/storage_contract.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/root_stop.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
@@ -451,6 +458,13 @@ findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异�
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。已核对两种页大小的 GPT 分区与媒体发布，继续排查定时器在两核上的分布和根卷依赖。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/root_stop.py"
+revision = "68ce043acc774480778e968da1fb05d04cf8dd6b"
+command = "python3 tools/test_hardware.py RootStopTests"
+result = "复核两份不带额外磁盘的独立冷启动记录，拒绝未排空的中断、计数不符及额外介质。两次均等待 Apple_HFS 约 60 秒后重试，最终根挂载失败。累计计数不证明每个观察窗口都达标。"
 
 [[area.evidence]]
 kind = "host"

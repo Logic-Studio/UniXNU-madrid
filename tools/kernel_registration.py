@@ -13,13 +13,13 @@ def registration(image, starts, index):
         return scan(image.read(start, starts[i + 1] - start), start)
 
     calls, refs, shape = body(index)
-    if len(calls) != 1 or not calls[0][2] or refs or len(shape) != 8:
+    if len(calls) != 1 or not calls[0][2] or refs or len(shape) != 7:
         raise ValueError("unexpected registration wrapper")
     target = starts.index(calls[0][1])
     calls, _, inner = body(target)
     local = [(site - starts[target], starts.index(dest), link)
              for site, dest, link in calls if dest in starts]
-    if len(local) < 16:
+    if len(local) != 15:
         raise ValueError("insufficient local registration edges")
     return (shape, target, local, len(calls)), inner
 
@@ -37,9 +37,9 @@ def same_body(phone, reference):
 def initializer(source, upstream):
     from kc_image import Image
 
-    profile = upstream / "profiles/os/ipados-27.0.1-24A446/profile.toml"
+    profile = upstream / "profiles/os/ipados-26.5.2-23F84/profile.toml"
     spec = tomllib.loads(profile.read_text())["kernel"]["prelink"]
-    data = (upstream / "out/reference/ipsw/24A446/kernelcache.decompressed").read_bytes()
+    data = (upstream / "out/reference/ipsw/23F84/kernelcache.decompressed").read_bytes()
     owner, value = spec["early_security_init"].split("=")
     if owner != AMFI or hashlib.sha256(data).hexdigest() != spec["kernelcache_sha256"]:
         raise ValueError("AMFI reference mismatch")

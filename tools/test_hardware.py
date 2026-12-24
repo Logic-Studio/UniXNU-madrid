@@ -33,6 +33,18 @@ class RegistrationTests(unittest.TestCase):
                         [moved[0], base[1]], moved + [0]):
             self.assertFalse(offset_match(name, changed, base))
 
+    def test_kprintf_only_allows_one_store_offset(self):
+        from kernel_inputs import offset_match
+        base = [0xb9000000] * 100
+        shifted = base.copy()
+        shifted[10] += 1024
+        self.assertTrue(offset_match("_kprintf", shifted, base))
+        shifted[11] += 1024
+        self.assertFalse(offset_match("_kprintf", shifted, base))
+        shifted[10] = base[10]
+        shifted[11] += 1
+        self.assertFalse(offset_match("_kprintf", shifted, base))
+
     def test_registration_rejects_changed_control_flow(self):
         from kernel_registration import same_body
         self.assertTrue(same_body([0x39000400], [0x39000000]))
@@ -183,9 +195,13 @@ class ReportTests(unittest.TestCase):
     def test_phone_profile(self):
         board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
         name = board["board"]["os_profile"]
-        self.assertEqual(name, "ios-27.0.1-24A446")
+        self.assertEqual(name, "ios-26.5-23F77")
         phone = tomllib.loads((ROOT / "profiles/os" / name / "profile.toml").read_text(encoding="utf8"))
         self.assertEqual(phone["os"]["arch"], "arm64e")
+        self.assertEqual(phone["os"]["xnu_version"], "12377.121.6")
+        self.assertEqual(phone["os"]["darwin"], "25.5.0")
+        self.assertEqual(phone["os"]["ios_version"], "26.0")
+        self.assertEqual((phone["ipsw"]["version"], phone["ipsw"]["build"]), ("26.5", "23F77"))
         self.assertEqual(phone["ipsw"]["product"], "iPhone17,1")
         self.assertEqual(phone["adt"]["root"]["string"]["compatible"], "D93AP")
         self.assertEqual(int(board["payload"]["adt"]["chip_id"], 16), phone["ipsw"]["chip_id"])
@@ -194,17 +210,18 @@ class ReportTests(unittest.TestCase):
         self.assertRegex(phone["ipsw"]["sha256"], r"^[0-9a-f]{64}$")
 
     def test_fileset_inputs(self):
-        profile = ROOT / "profiles/os/ios-27.0.1-24A446/profile.toml"
+        profile = ROOT / "profiles/os/ios-26.5-23F77/profile.toml"
         spec = tomllib.loads(profile.read_text(encoding="utf8"))["kernel"]["prelink"]
         self.assertEqual(spec["tool"], "kits/XnuPrelink/emit_prelink.py")
         self.assertEqual(spec["kernelcache_sha256"],
-                         "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95")
+                         "68abc4f433d537034b1db928f2dc860bf9127c598f29b49020d49c61543db712")
         self.assertNotIn("slide", spec)
         self.assertNotIn("early_security_init", spec)
         self.assertNotIn("--allow-missing", spec["extra_args"])
         self.assertIn("--fileset-reference", spec["extra_args"])
         self.assertIn("com.apple.kec.Libm", spec["roots"])
         self.assertIn("com.apple.kext.CoreTrust", spec["roots"])
+        self.assertIn("com.apple.security.AppleImage4", spec["roots"])
 
     def test_firmware(self):
         a, b = (evidence("firmware")[v] for v in ("31", "36"))

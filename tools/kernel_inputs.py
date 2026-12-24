@@ -13,7 +13,7 @@ def read_cache(profile, out):
     config = tomllib.loads(profile.read_text())
     ctx = SimpleNamespace(board=config, out_root=out)
     source = Ipsw(ctx, config["ipsw"]["url"])
-    # Both profiles share a build number. Give each product its own cache root.
+    # Keep the 23F84 comparison separate from 23F77. Give each product its own cache root.
     raw = kernelcache(ctx, source).read_bytes()
     if hashlib.sha256(raw).hexdigest() != config["kernel"]["prelink"]["kernelcache_sha256"]:
         raise ValueError("unqualified kernelcache")
@@ -49,6 +49,10 @@ OFFSET_IMPORTS = {
 
 
 def offset_match(symbol, phone, reference):
+    if symbol == "_kprintf" and len(phone) == len(reference) == 100:
+        changes = [(a, b) for a, b in zip(phone, reference) if a != b]
+        return (len(changes) == 1 and changes[0][0] & 0xffc00000 == 0xb9000000
+                and not (changes[0][0] ^ changes[0][1]) & ~0x3ffc00)
     if symbol not in OFFSET_IMPORTS or len(phone) != len(reference):
         return False
     changes = [(a, b) for a, b in zip(phone, reference) if a != b]
@@ -96,7 +100,7 @@ def derive(phone, reference, fixture, owners):
             if left != right:
                 if not offset_match(item["native_symbol"], left, right):
                     continue
-                evidence = "Same reviewed import slot and uniform LDR/STR displacement change"
+                evidence = "Same reviewed import slot and reviewed LDR/STR displacement change"
             row.update(original_size=len(code), original_sha256=hashlib.sha256(code).hexdigest(),
                        evidence=evidence)
             result["functions"].append(row)
@@ -110,20 +114,79 @@ EXTENSIONS = ["com.apple.filesystems.apfs", "com.apple.driver.AppleMobileFileInt
               "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOSurface"]
 
 
-def main(kit):
+def complete_imports(phone, native, pairing, owners, result):
+    """Check D93AP pointer indirection and an inherited IOKit virtual method."""
+    from kc_image import Image
+
+    kernel, slots = imports(phone, owners)
+    targets = set(slots.values())
+    fix = Image(phone).fixups()
+    image = Image(native)
+    symbols, pointers = image.symbols(), image.fixups()
+    names = {s: addr for addr, group in symbols.items() for s in group}
+    for addr in targets & fix.keys():
+        row = pairing["data"].get(hex(fix[addr][0]))
+        if not row or row["how"] != "reference-data":
+            continue
+        obj = row["name"]
+        if obj not in {"__ZN" + cls + "10gMetaClassE" for cls in
+                       ("9IOService", "8OSString", "7OSArray", "5IOCPU")}:
+            continue
+        name = obj.replace("10gMetaClassE", "9metaClassE")
+        pointer = pointers.get(names.get(name))
+        if (not pointer or pointer[0] != int(row["native"], 16)
+                or obj not in symbols.get(pointer[0], ())):
+            continue
+        result["data"].append(dict(original=hex(addr), native_symbol=name, addend=0,
+                                   evidence="Both constant pointers resolve to the same named gMetaClass"))
+
+    method = "__ZN21IOSubMemoryDescriptor8redirectEP4taskb"
+    offsets = range(-24, 32, 8)
+    sites = [site for site, ptr in pointers.items() if ptr[0] == names[method]]
+    site, = sites
+    matches = set()
+    for loc, ptr in fix.items():
+        if ptr[0] not in targets or ptr[1:] != pointers[site][1:]:
+            continue
+        for off in offsets:
+            orig = fix.get(loc + off)
+            dest = pointers[site + off]
+            if not orig or orig[1:] != dest[1:]:
+                break
+            if off:
+                row = pairing["functions"].get(hex(orig[0]))
+                if not row or int(row["native"], 16) != dest[0]:
+                    break
+        else:
+            matches.add(ptr[0])
+    target, = matches
+    size = min(v for v in kernel.function_starts() if v > target) - target
+    result["functions"].append(dict(
+        original=hex(target), native_symbol=method, original_size=size,
+        original_sha256=hashlib.sha256(kernel.read(target, size)).hexdigest(),
+        evidence="Unique imported redirect with six matched neighbors and seven matching slot descriptors"))
+
+
+def main(kit, tree):
     sys.path[:0] = [str(kit), str(Path("scripts").resolve())]
-    profile = Path("profiles/os/ios-27.0.1-24A446/profile.toml")
+    profile = Path("profiles/os/ios-26.5-23F77/profile.toml")
     phone = read_cache(profile, Path("out"))
-    reference = read_cache(Path("profiles/os/ipados-27.0.1-24A446/profile.toml"), Path("out/reference"))
-    fixture = json.loads((kit / "fixtures/fileset-24A446-symbols.json").read_text())
+    reference = read_cache(Path("profiles/os/ipados-26.5.2-23F84/profile.toml"), Path("out/reference"))
+    fixture = json.loads((kit / "fixtures/fileset-23F84-symbols.json").read_text())
     roots = tomllib.loads(profile.read_text())["kernel"]["prelink"]["roots"]
     from fileset_emit import Image, dependency_closure
     image = Image(phone)
     owners = dependency_closure(image, roots + EXTENSIONS) & image.entries.keys()
     result = derive(phone, reference, fixture, sorted(owners))
+    from fileset_match import match_images
+    (kit / "fixtures/fileset-d93ap-symbols.json").write_text(json.dumps(result, indent=2) + "\n")
+    spec = tomllib.loads(profile.read_text())["kernel"]["prelink"]
+    native = (tree / spec["kernel"]).read_bytes()
+    pairing = match_images(phone, native, reference_data=(tree / spec["extra_args"][1]).read_bytes())
+    complete_imports(phone, native, pairing, sorted(owners), result)
     print("Local function/data identities:", len(result["functions"]), len(result["data"]))
     (kit / "fixtures/fileset-d93ap-symbols.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), Path(sys.argv[2]))

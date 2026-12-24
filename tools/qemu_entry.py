@@ -58,7 +58,6 @@ def apple_handles(blob):
 REGISTRATIONS = (
     "_coretrust_interface_register",
     "_img4_interface_register",
-    "_image4_v2_interface_register",
     "_amfi_interface_register",
 )
 
@@ -277,6 +276,9 @@ def probe(args, p):
     if not reached_coretrust(seen):
         raise SystemExit("incomplete early boot trace through CoreTrust registration")
     if "_panic" in seen:
+        if args.check_coretrust and reason == "amfi interface not available" and "_img4_interface_register" in seen:
+            print("::warning::Image4 registration entry observed. Guest panicked at AMFI initialization.")
+            return
         if args.check_coretrust and reason == "image4 interface not available":
             print("::warning::CoreTrust entry observed. Guest panicked at Image4 initialization.")
             return
@@ -287,11 +289,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for path in ("work", "upstream", "soc"):
         parser.add_argument("--" + path, required=True, type=Path)
-    parser.add_argument("--ipsw", help="local 24A446 IPSW or profile URL by default")
+    parser.add_argument("--ipsw", help="local 23F77 IPSW or profile URL by default")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--seconds", type=int, choices=range(1, 31), default=6)
     parser.add_argument("--check-coretrust", action="store_true",
-                        help="test only the CoreTrust milestone, reporting the known Image4 panic")
+                        help="test only the CoreTrust milestone, reporting Image4 or AMFI initialization stops")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         probe(options, Path(temp))

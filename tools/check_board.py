@@ -16,8 +16,8 @@ from extract import check
 from inventory import cells, memory, nodes, strings
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE = "ios-27.0.1-24A446"
-CONFIG = "madrid_ios27_defconfig"
+PROFILE = "ios-26.5-23F77"
+CONFIG = "madrid_ios26_defconfig"
 
 
 def run(*args):
@@ -54,7 +54,7 @@ def resolve(tmp, upstream, soc):
         files.extractall(stage)
     profile = stage / "profiles/os" / PROFILE
     shutil.copytree(ROOT / "profiles/os" / PROFILE, profile)
-    for config, page in [(CONFIG, 16384), ("madrid_ios27_4k_defconfig", 4096)]:
+    for config, page in [(CONFIG, 16384), ("madrid_ios26_4k_defconfig", 4096)]:
         check_config(tmp, stage, soc, config, page, revision)
     return stage, profile
 
@@ -72,12 +72,12 @@ def check_config(tmp, stage, soc, config_name, page, revision):
     check(board["components"]["include"] == ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"], "component scope")
     prelink = board["kernel"]["prelink"]
     check(prelink["tool"] == "kits/XnuPrelink/emit_prelink.py" and
-          prelink["kernelcache_sha256"] == "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+          prelink["kernelcache_sha256"] == "68abc4f433d537034b1db928f2dc860bf9127c598f29b49020d49c61543db712",
           "D93AP fileset configuration")
     ipsw = board["ipsw"]
     check((ipsw["product"], ipsw["device_class"], ipsw["chip_id"], ipsw["board_id"],
-           ipsw["version"], ipsw["build"]) == ("iPhone17,1", "d93ap", 0x8140, 12, "27.0.1", "24A446")
-          and ipsw["url"].endswith("/iPhone17,1_27.0.1_24A446_Restore.ipsw"), "wrong IPSW")
+           ipsw["version"], ipsw["build"]) == ("iPhone17,1", "d93ap", 0x8140, 12, "26.5", "23F77")
+          and ipsw["url"].endswith("/iPhone17,1_26.5_23F77_Restore.ipsw"), "wrong IPSW")
     check(board["device_tree"] == {"source": "device:dts/madrid.dts", "include_dirs": ["soc:dts"]},
           "DTS paths")
     check(state["patch_order"] and all(Path(p).is_file() for p in state["patch_order"]), "patch order")

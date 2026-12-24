@@ -3,18 +3,18 @@ schema_version = 1
 [device]
 name = "madrid"
 soc = "SM8975"
-os_profile = "ios-27.0.1-24A446"
-summary = "iOS 27.0.1 适配。Madrid Art v2 真机只读核对内存、Android 引导交接与双屏。未验证替代固件启动。"
+os_profile = "ios-26.5-23F77"
+summary = "iOS 26.5 适配。Madrid Art v2 真机只读核对内存、Android 引导交接与双屏。未验证替代固件启动。"
 
 [[area]]
 id = "configuration"
 status = "host-verified"
 components = ["ArmDTPlatform","ArmCpu", "DarwinBoot", "XnuPrelink"]
 paths = ["board.toml",".gitignore",".gitattributes",".github/**","tools/kernel*","configs/**","feeds.toml","profiles/**","patches/**","evidence/patches-v2.json","dts/madrid.dts"]
-inputs = ["SM8975 5176230，UniXNU 2d8ccca，iOS 27.0.1 24A446 的 iPhone17,1 身份"]
-configuration = ["Format 2，madrid_ios27_defconfig 与 madrid_ios27_4k_defconfig，主机构建使用上游 v4 内嵌载荷格式"]
+inputs = ["SM8975 5176230，UniXNU c452a4f，iOS 26.5 23F77 的 iPhone17,1 身份"]
+configuration = ["Format 2，madrid_ios26_defconfig 与 madrid_ios26_4k_defconfig，主机构建使用上游 v4 内嵌载荷格式"]
 procedure = ["在隔离的临时上游副本中解析本仓库的手机 profile，编译五个板级变体"]
-findings = ["v0.5.2 主集合加入 CoreTrust，五个条目零缺失零桩。在扩展诊断中核验 AMFI 入口及重定位元数据，限定八个经核对的导入只允许重复的加载存储偏移差异。构建机根据公开上游 fixture 与两份按摘要核验的输入临时生成 D93AP 映射，归档只包含汇总。按 DarwinBoot 的 32 MiB 放置规则验证首核页表。为 KC 启用 chained fixups 和分段重定位。集成 iPhone17,1 XnuPrelink 和双页大小 fileset 检查。ArmCpu 的六个弱变量（ArmCpu 13a27d4 新增外接显示活动状态）及无 GPU 配置的活动查询在本地绑定，原生模式使用源码初始化。使用上游 corecrypto 与 libpthread 归档配方。增加 iPhone 24A446 原生内核双页大小构建，独立于预链接。CI 跟踪上游 main。基线五份 DTB 通过，16K 和 4K 两组配置均核对 99 个补丁的顺序和摘要。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
+findings = ["主集合纳入 AppleImage4 与 IOCryptoAcceleratorFamily。检查 23F77 的 kprintf、元类间接指针及 redirect 虚函数表。切换到 23F77 和 XNU 12377.121.6，移除 27 专用补丁。历史 v0.5.2 主集合加入 CoreTrust，五个条目零缺失零桩。在扩展诊断中核验 AMFI 入口及重定位元数据，限定八个经核对的导入只允许重复的加载存储偏移差异。构建机根据公开上游 fixture 与两份按摘要核验的输入临时生成 D93AP 映射，归档只包含汇总。按 DarwinBoot 的 32 MiB 放置规则验证首核页表。为 KC 启用 chained fixups 和分段重定位。集成 iPhone17,1 XnuPrelink 和双页大小 fileset 检查。ArmCpu 的六个弱变量（ArmCpu 13a27d4 新增外接显示活动状态）及无 GPU 配置的活动查询在本地绑定，原生模式使用源码初始化。使用上游 corecrypto 与 libpthread 归档配方。增加 iPhone 24A446 原生内核双页大小构建，独立于预链接。CI 跟踪上游 main。基线五份 DTB 通过，16K 和 4K 两组配置均核对 99 个补丁的顺序和摘要。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
 completion = ["配置、静态树和模拟 ADT 的身份与资源检查通过"]
 limits = ["最小集合预链接通过。未验证常驻内存布局、固件或 arm64e 运行时 ABI"]
 next_action = ["核对 Image4 和 AMFI 依赖的 ABI 与注册顺序","并行核实固件内存图与 CPU 特性"]
@@ -23,7 +23,7 @@ next_action = ["核对 Image4 和 AMFI 依赖的 ABI 与注册顺序","并行核
 kind = "host"
 reference = "docs/kernel.md"
 revision = "f9a4136c990283480627a811958165ac9cca70b4"
-command = "bash UniXNU-madrid/tools/kernel.sh unixnu-upstream UniXNU-sm8975-common madrid_ios27_defconfig"
+command = "bash UniXNU-madrid/tools/kernel.sh unixnu-upstream UniXNU-sm8975-common madrid_ios26_defconfig"
 result = "Actions 50506372654 两组 arm64e 最终链接均成功，boot_args 布局与 Mach-O 入口检查通过"
 
 [[area.evidence]]
@@ -300,7 +300,7 @@ paths = ["tools/inventory.py","tools/qemu_entry.py","tools/qemu_dependencies.py"
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
-findings = ["30 项回归。核对主集合与扩展集合的注册导入槽、原生符号和重定位目标。QEMU 通过 PC 和 X0 确认两组都进入 CoreTrust 注册入口，随后报告 Image4 接口不可用。测试覆盖导入偏移与 AMFI 调用目标检查。QEMU virt 中两组内核进入 trust_cache_runtime_init 后 panic。模拟 ADT 补充 AAPL,phandle。检查 D93AP 摘要、chained fixups 和 XnuPrelink 组件，归档上游 OS 补丁依赖，检查 DarwinBoot 组件和 v4 封装配置，记录上游提交，基线强校验补丁顺序和摘要，新提交报告差异，另有五组板级 DTB 和模拟 ADT 检查"]
+findings = ["增加 23F77 内核日志函数单一存储偏移回归。23F77 只跟踪 AppleImage4，原厂不含独立 Image4 v2 扩展。此前 30 项回归。核对主集合与扩展集合的注册导入槽、原生符号和重定位目标。QEMU 通过 PC 和 X0 确认两组都进入 CoreTrust 注册入口，随后报告 Image4 接口不可用。测试覆盖导入偏移与 AMFI 调用目标检查。QEMU virt 中两组内核进入 trust_cache_runtime_init 后 panic。模拟 ADT 补充 AAPL,phandle。检查 D93AP 摘要、chained fixups 和 XnuPrelink 组件，归档上游 OS 补丁依赖，检查 DarwinBoot 组件和 v4 封装配置，记录上游提交，基线强校验补丁顺序和摘要，新提交报告差异，另有五组板级 DTB 和模拟 ADT 检查"]
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["核对 Image4 与 AMFI 注册、控制台和虚拟中断，再补充跨启动周期的独立证据"]
@@ -325,3 +325,10 @@ reference = "docs/collection.md"
 revision = "0640fb04e4c76d432495d6bf361a55bf646d3044"
 command = "python3 tools/qemu_entry.py --work WORK --upstream UPSTREAM --soc SOC"
 result = "本地 16 KiB 与 4 KiB 模拟均进入 CoreTrust 注册函数，随后 panic。两组 X0 指向同一 Image4 接口缺失提示。未验证真机引导。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/ios26.md"
+revision = "90372655bea0cab00673a9a28fb34633a50bc208"
+command = "GitHub Actions 50595921580"
+result = "UniXNU f6d2ecb。23F77 两组主集合 7 个条目、零缺失零桩。QEMU 均到达 Image4 注册入口，随后 AMFI 接口不可用。"

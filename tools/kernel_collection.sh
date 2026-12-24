@@ -3,21 +3,21 @@ set -euo pipefail
 device=$(cd "$(dirname "$0")/.." && pwd)
 soc=$(cd "$2" && pwd)
 cd "$1"
-work="out/madrid/ios-27.0.1-24A446/${3%_defconfig}"
+work="out/madrid/ios-26.5-23F77/${3%_defconfig}"
 tree="$work/tree"
 case "$3" in
-  madrid_ios27_defconfig) export XNU_ARM64_16K_PAGES=1; page=16384 ;;
-  madrid_ios27_4k_defconfig) export XNU_ARM64_16K_PAGES=0; page=4096 ;;
+  madrid_ios26_defconfig) export XNU_ARM64_16K_PAGES=1; page=16384 ;;
+  madrid_ios26_4k_defconfig) export XNU_ARM64_16K_PAGES=0; page=4096 ;;
   *) exit 2 ;;
 esac
-export UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0
+export UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=26.0
 git -C kits/XnuPrelink rev-parse HEAD
 git -C drivers/DarwinBoot rev-parse HEAD
 python3 scripts/build-fileset-release-reference.py --tree "$tree" --lto
 # Add the phone identities to a clean copy, leaving the upstream checkout untouched.
 kit=$(mktemp -d "$PWD/$work/XnuPrelink.XXXXXX")
 git -C kits/XnuPrelink archive HEAD | tar -x -C "$kit"
-python3 "$device/tools/kernel_inputs.py" "$kit"
+python3 "$device/tools/kernel_inputs.py" "$kit" "$tree"
 (cd "$kit" && python3 -m unittest discover)
 if ! ./unixnu build prelink -D "$device" --local-module "soc:sm8975=$soc" --local-module "kit:XnuPrelink=$kit"; then
   if [ -f "$work/kernel/kernel.map.json" ]; then

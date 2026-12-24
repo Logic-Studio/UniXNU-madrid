@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: [madrid_ios27_defconfig, madrid_ios27_4k_defconfig]
+        config: [madrid_ios26_defconfig, madrid_ios26_4k_defconfig]
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -68,5 +68,5 @@ jobs:
         run: |
           brew install qemu
           python3 madrid/tools/qemu_entry.py --check-coretrust --seconds 12 \
-            --work "upstream/out/madrid/ios-27.0.1-24A446/${CONFIG%_defconfig}" \
+            --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc

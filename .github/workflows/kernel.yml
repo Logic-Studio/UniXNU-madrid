@@ -64,9 +64,26 @@ jobs:
           name: fileset-report-${{ matrix.config }}
           if-no-files-found: warn
           path: upstream/out/madrid/*/*/kernel/*summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-reference-${{ matrix.config }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: upstream/out/madrid/*/*/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf
       - name: Observe CoreTrust entry in QEMU (not a boot qualification)
         run: |
           brew install qemu
           python3 madrid/tools/qemu_entry.py --check-coretrust --seconds 12 \
+            --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
+            --upstream upstream --soc soc
+      - name: Verify AMFI, timer IRQ and BSD root discovery in QEMU
+        run: |
+          python3 madrid/tools/qemu_entry.py --amfi --seconds 12 \
+            --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
+            --upstream upstream --soc soc
+      - name: Verify a blank virtual md0 through VFS device open
+        run: |
+          python3 madrid/tools/qemu_entry.py --amfi --probe-md0 --seconds 12 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc

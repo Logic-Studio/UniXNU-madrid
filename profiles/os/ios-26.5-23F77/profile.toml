@@ -41,6 +41,7 @@ crypto-hash-method = "sha2-384"
 [adt.chosen.u32]
 board-id = 12
 security-domain = 1
+amfi-only-platform-code = 1
 
 [[source]]
 name = "libpthread"

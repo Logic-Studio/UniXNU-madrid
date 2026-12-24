@@ -26,6 +26,10 @@ if ! ./unixnu build prelink -D "$device" --local-module "soc:sm8975=$soc" --loca
   exit 1
 fi
 python3 "$device/tools/kernel_collection.py" "$work" "$page"
-python3 drivers/DarwinBoot/Test/test-kernel-parser.py "$work/kernel/kernel.macho"
+for variant in kernel amfi; do
+  python3 drivers/DarwinBoot/Test/test-kernel-parser.py "$work/kernel/$variant.macho"
+done
 python3 -m pip install --only-binary=:all: unicorn==2.1.4
-python3 "$device/tools/kernel_entry.py" "$tree/kits/XnuPrelink" "$work/kernel/kernel.macho" "$page"
+for variant in kernel amfi; do
+  python3 "$device/tools/kernel_entry.py" "$tree/kits/XnuPrelink" "$work/kernel/$variant.macho" "$page"
+done

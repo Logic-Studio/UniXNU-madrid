@@ -24,6 +24,28 @@ MILESTONES = (
 )
 
 
+# QEMU virt GICv3 and timer, verified with -machine virt,gic-version=3,dumpdtb=...
+# Replace the node inside the temporary guest tree only.
+VIRT_DTS = """
+/delete-node/ &gic;
+/ {
+ interrupt-parent = <&gic>;
+ soc {
+  gic: interrupt-controller@8000000 {
+   compatible = "arm,gic-v3";
+   unixnu,adt-name = "intc";
+   #interrupt-cells = <3>;
+   #address-cells = <0>;
+   interrupt-controller;
+   reg = <0 0x08000000 0 0x10000>, <0 0x080a0000 0 0xf60000>;
+   interrupts = <1 9 4>;
+  };
+ };
+};
+&{/timer} { interrupts = <1 13 4>, <1 14 4>, <1 11 4>, <1 10 4>; };
+"""
+
+
 def apple_handles(blob):
     out = bytearray()
     pos = 0
@@ -59,6 +81,23 @@ REGISTRATIONS = (
     "_coretrust_interface_register",
     "_img4_interface_register",
     "_amfi_interface_register",
+    "_amfi_core_entitlements_register",
+    "_load_static_trust_cache",
+    "_OSKextRemoveKextBootstrap",
+    "_machine_lockdown",
+    "_PE_lockdown_iokit",
+    "__ZN6ArmCpu6mapGicEv",
+    "__ZN6ArmCpu9enableGicEv",
+    "__ZN6ArmCpu9interruptEv",
+    "_rtclock_intr",
+    "_bsd_init",
+    "_IOFindBSDRoot",
+    "_mdevadd",
+    "_mdevlookup",
+    "_mdevopen",
+    "_mountroot",
+    "_vfs_mountroot",
+    "_IOKitBSDInit",
 )
 
 
@@ -87,7 +126,39 @@ def panic_reason(image, pointer):
     return "unknown"
 
 
-def trace(log, points, image):
+MD_BYTES = 4 << 20
+
+
+def memory_disk(adt, address, end):
+    tag = struct.pack("<32sI", b"RAMDisk", 16)
+    if (adt.count(tag) != 1 or address <= 0 or address % 16384
+            or address + MD_BYTES > end):
+        raise ValueError("invalid simulated RAMDisk range")
+    offset = adt.index(tag) + len(tag)
+    if adt[offset:offset+16] != bytes(16):
+        raise ValueError("RAMDisk descriptor already populated")
+    struct.pack_into("<QQ", adt, offset, address, MD_BYTES)
+    return address + MD_BYTES
+
+
+def check_disk_call(name, line, log, disk_va):
+    # XNU's mdevadd ABI uses 4 KiB units even with 16 KiB CPU pages.
+    if name == "_mdevadd":
+        fields = dict(re.findall(r"\b(X0[0-3])=([0-9a-fA-F]+)\b", line + " " + next(log, "")))
+        args = [int(fields.get(f"X0{i}", "-1"), 16) for i in range(4)]
+        if args != [0xffffffff, disk_va >> 12, MD_BYTES >> 12, 0]:
+            raise ValueError("incorrect md0 base, length or registration flags")
+    if name == "_mdevlookup" and int(re.search(r"X00=([0-9a-fA-F]+)", line)[1], 16):
+        raise ValueError("unexpected memory disk number")
+
+
+def reached_md0(seen):
+    expected = ["_IOFindBSDRoot", "_mdevadd", "_mdevlookup", "_vfs_mountroot", "_mdevopen"]
+    return "_panic" not in seen and [s for s in seen if s in expected] == expected
+
+
+def trace(log, points, image, disk_va=None):
+    log = iter(log)
     seen = []
     for line in log:
         match = re.match(r"^\s*PC=([0-9a-fA-F]+)\s+X00=([0-9a-fA-F]+)\b", line)
@@ -95,6 +166,8 @@ def trace(log, points, image):
             continue
         name = points.get(int(match[1], 16))
         if name and name not in seen:
+            if disk_va is not None:
+                check_disk_call(name, line, log, disk_va)
             seen.append(name)
             if name == "_panic":
                 return seen, panic_reason(image, int(match[2], 16))
@@ -119,6 +192,26 @@ def reached_coretrust(seen):
     return [s for s in seen if s in expected] == expected
 
 
+def reached_amfi(seen):
+    expected = ["_coretrust_interface_register", "_img4_interface_register", "AMFI wrapper",
+                "_amfi_interface_register", "_amfi_core_entitlements_register",
+                "_trust_cache_runtime_init", "_load_static_trust_cache",
+                "_OSKextRemoveKextBootstrap", "_machine_lockdown"]
+    return [s for s in seen if s in expected] == expected
+
+
+def reached_root_search(seen):
+    # CPU registration and BSD initialization run on different threads.
+    # Only require ordering within each execution path.
+    bsd = ["_machine_lockdown", "_PE_lockdown_iokit", "_bsd_init",
+           "_IOKitBSDInit", "_IOFindBSDRoot"]
+    irq = ["__ZN6ArmCpu6mapGicEv", "__ZN6ArmCpu9enableGicEv",
+           "__ZN6ArmCpu9interruptEv", "_rtclock_intr"]
+    return "_panic" not in seen and all(
+        [s for s in seen if s in path] == path for path in (bsd, irq)
+    )
+
+
 def probe(args, p):
     work = args.work.resolve()
     tree = work / "tree"
@@ -134,10 +227,15 @@ def probe(args, p):
     cfg = tomllib.loads((board / "board.toml").read_text())
     profile = board / "profiles/os" / cfg["board"]["os_profile"] / "profile.toml"
     config = merge(tomllib.loads(profile.read_text()), cfg)
+    # Report the real virtual environment here only, never in board data.
+    config["adt"].setdefault("defaults", {}).setdefault("u32", {})["vmm-present"] = 1
+    # XNU DEVELOPMENT requires a declared CTRR state. virt has no Apple CTRR.
+    config["adt"]["chosen"]["u32"]["kernel-ctrr-to-be-enabled"] = 0
     spec = config["kernel"]["prelink"]
-    b = (work / "kernel/kernel.macho").read_bytes()
+    stem = work / "kernel" / ("amfi" if args.amfi else "kernel")
+    b = stem.with_suffix(".macho").read_bytes()
     native = (tree / spec["kernel"]).read_bytes()
-    record = json.loads((work / "kernel/kernel.json").read_bytes())
+    record = json.loads(stem.with_suffix(".json").read_bytes())
     if (
         not record["candidate_written"]
         or not record["mapping_complete"]
@@ -150,6 +248,12 @@ def probe(args, p):
         raise ValueError("expected matching, complete D93AP prelink inputs")
     tc, cry = trust_caches(config, work.parents[2], args.ipsw)
     image = Image(b)
+    if args.amfi:
+        from kernel_registration import AMFI, verify
+        if AMFI not in image.entries:
+            raise ValueError("missing AMFI component")
+        init = {AMFI: int(record["early_security_init"][AMFI], 16)}
+        verify(image, init, int(record["collection_slide"], 16))
     pc = next(
         struct.unpack_from("<Q", b, off + 272)[0]
         for cmd, off, n in image.commands
@@ -163,7 +267,7 @@ def probe(args, p):
         owned_memory_size=mem, loader_inputs=True, owned_memory_outside_ranges=16
     )
     (p / "guest.dts").write_text(
-        f'/include/ "madrid.dts"\n/ {{ memory@{pa:x} {{ device_type = "memory"; reg = <0 0x{pa:x} 0 0x10000000>; }}; }};\n'
+        f'/include/ "madrid.dts"\n/ {{ memory@{pa:x} {{ device_type = "memory"; reg = <0 0x{pa:x} 0 0x10000000>; }}; }};\n' + VIRT_DTS
     )
     dtb = p / "guest.dtb"
     subprocess.run(
@@ -183,8 +287,10 @@ def probe(args, p):
         ],
         check=True,
     )
+    # Only declare a RAM disk for the md0 test. An empty RAMDisk descriptor
+    # would send IOFindBSDRoot to physical address zero.
     adt = apple_handles(
-        generate(dtb, config, unique_chip_id="1", data=True, trust=True)
+        generate(dtb, config, unique_chip_id="1", data=args.probe_md0, trust=True)
     )
     f = p / "guest.bin"
     with f.open("wb") as out:
@@ -204,9 +310,21 @@ def probe(args, p):
         out.seek(top - pa)
         out.write(trust)
         top += (len(trust) + 16383) & -16384
+        disk_va = None
+        if args.probe_md0:
+            disk_va = base + top - pa
+            out.seek(top - pa)
+            top = memory_disk(adt, top, pa + mem)
+            out.write(bytes(MD_BYTES))
         boot_args = bytearray(0x480)
         struct.pack_into("<HH4x4Q", boot_args, 0, 2, 2, base, pa, mem, top)
         struct.pack_into("<QI", boot_args, 96, base + off + 16384, len(adt))
+        params = [b"rd=md0"] if args.probe_md0 else []
+        if args.amfi and record["page_size"] == 4096:
+            # Native __TEXT shares the prelink region. Keep page attributes
+            # consistent when XNU tightens the enclosing range at lockdown.
+            params.append(b"use_contiguous_hint=0")
+        struct.pack_into("1024s", boot_args, 0x6C, b" ".join(params))
         struct.pack_into("<QQ", boot_args, 0x470, 0, mem)
         out.seek(off)
         out.write(boot_args)
@@ -221,6 +339,8 @@ def probe(args, p):
     points = watchpoints(
         Image(native).symbols(), record["statistics"]["segment_layout"]["__TEXT_EXEC"]
     )
+    if args.amfi:
+        points[(init[AMFI] + int(record["collection_slide"], 16)) % (1 << 64)] = "AMFI wrapper"
     cmd = [
         args.qemu,
         "-machine",
@@ -230,7 +350,7 @@ def probe(args, p):
         "-icount",
         "shift=0,align=off,sleep=off",
         "-cpu",
-        "max",
+        "max,cntfrq=19200000",
         "-m",
         "768M",
         "-smp",
@@ -262,11 +382,12 @@ def probe(args, p):
         pass
 
     with (p / "trace.txt").open(errors="replace") as log:
-        seen, reason = trace(log, points, image)
+        seen, reason = trace(log, points, image, disk_va)
     print(
         json.dumps(
             {
                 "page_size": record["page_size"],
+                "blank_md0": args.probe_md0,
                 "executed_blocks": seen,
                 "panic_reason": reason,
                 "runtime_qualified": False,
@@ -275,6 +396,9 @@ def probe(args, p):
     )
     if not reached_coretrust(seen):
         raise SystemExit("incomplete early boot trace through CoreTrust registration")
+    if args.amfi:
+        if not reached_amfi(seen):
+            raise SystemExit("AMFI registration or trust cache initialization incomplete")
     if "_panic" in seen:
         if args.check_coretrust and reason == "amfi interface not available" and "_img4_interface_register" in seen:
             print("::warning::Image4 registration entry observed. Guest panicked at AMFI initialization.")
@@ -283,6 +407,10 @@ def probe(args, p):
             print("::warning::CoreTrust entry observed. Guest panicked at Image4 initialization.")
             return
         raise SystemExit("guest panic, inspect panic_reason")
+    if args.amfi and not reached_root_search(seen):
+        raise SystemExit("incomplete GIC, timer or BSD root discovery trace")
+    if args.probe_md0 and not reached_md0(seen):
+        raise SystemExit("missing blank md0 registration, root selection or device open")
 
 
 if __name__ == "__main__":
@@ -292,8 +420,15 @@ if __name__ == "__main__":
     parser.add_argument("--ipsw", help="local 23F77 IPSW or profile URL by default")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--seconds", type=int, choices=range(1, 31), default=6)
+    parser.add_argument("--amfi", action="store_true", help="run the separate strict AMFI collection")
+    parser.add_argument("--probe-md0", action="store_true",
+                        help="test a blank memory disk in virt, without a filesystem")
     parser.add_argument("--check-coretrust", action="store_true",
                         help="test only the CoreTrust milestone, reporting Image4 or AMFI initialization stops")
     options = parser.parse_args()
+    if options.probe_md0 and not options.amfi:
+        parser.error("--probe-md0 requires --amfi")
+    if options.amfi and options.check_coretrust:
+        parser.error("use distinct control and AMFI runs")
     with tempfile.TemporaryDirectory() as temp:
         probe(options, Path(temp))

@@ -12,25 +12,34 @@ class MadridLayout(Layout):
             required = align(self.segment(name)["size"]) + self.segment("__LASTDATA_CONST")["size"]
             if self.room(name, address) < required:
                 # The original D93AP constants start before the end of DEVELOPMENT
-                # constants. Both roots are read-only. Allocate whole pages after
-                # native __TEXT, leaving the original kext addresses untouched.
+                # constants. Both roots are read-only. Prefer the first hole
+                # so 4K lockdown never splits a live 2 MiB prelink block.
                 region = "__PRELINK_TEXT"
                 for root in (region, name):
                     command = self.roots[root]["command_offset"]
                     if struct.unpack_from("<II", self.cache.data, command + 56) != (1, 1):
                         raise ValueError("unexpected parent permissions")
-                used = (self.roots[region]["va"], align(self.end("__TEXT")))
+                start = self.placements["__TEXT"] if self.page_size == 4096 else self.roots[region]["va"]
+                used = (start, align(self.end("__TEXT")))
                 self.occupied.append(used)
                 try:
                     address = self.hole(region, align(required))
                 finally:
                     self.occupied.pop()
+        if name == "__LASTDATA_CONST":
+            # arm_vm_init derives the beginning of PLK_DATA_CONST from this
+            # segment's end. Keep it in the parent, before every retained kext.
+            root = self.roots["__DATA_CONST"]["va"]
+            if address < root:
+                address = root
+            if self.room("__DATA_CONST", address) < self.segment(name)["size"]:
+                raise ValueError("LASTDATA_CONST would cover a retained extension")
         super().reserve(name, address)
 
 
 @contextmanager
 def extended_layout():
-    """Only the optional extended audit uses this policy. Keep upstream validation."""
+    """Shared by the extended audit and AMFI experiment, never the control."""
     original = fileset_segmented.Layout
     try:
         fileset_segmented.Layout = MadridLayout

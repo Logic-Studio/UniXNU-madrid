@@ -1,6 +1,6 @@
 # UniXNU-madrid
 
-Xiaomi 18 Pro Max（`madrid`，SM8975）社区移植。目标为 **[iOS 26.5（23F77）与 XNU 12377](docs/ios26.md)**，手机身份为 iPhone17,1 / D93AP。两组内核在 QEMU 中都已进入 Image4 注册入口，随后因 AMFI 接口缺失而中止。此前的 iOS 27 预链接和模拟记录仅作历史对照。v0.4.1 已在 QEMU 验证 DarwinBoot 到合成 ARM64 入口的交接。CPU 默认使用 16 KiB 页，另有 4 KiB 对照配置。已验证 Format 2 配置、板级 DTB 与使用模拟内存的 ADT 序列化。已在 OS4.0.36.0 真机确认 Art v2、Android 内存布局、initrd 与双屏合成参数。动态区基址和固件扫描缓冲仍待核实。主机配置跟踪上游 main，使用 v4 内嵌分块载荷格式。没有可启动镜像。
+Xiaomi 18 Pro Max（`madrid`，SM8975）社区移植。目标为 **[iOS 26.5（23F77）与 XNU 12377](docs/ios26.md)**，手机身份为 iPhone17,1 / D93AP。v0.5.3 的独立 AMFI 集合在 QEMU 中已执行信任缓存初始化、BSD 根设备查询与定时器中断。空白内存盘实验进入 VFS 打开设备的路径，尚未挂载根卷。此前的 iOS 27 预链接和模拟记录仅作历史对照。v0.4.1 已在 QEMU 验证 DarwinBoot 到合成 ARM64 入口的交接。CPU 默认使用 16 KiB 页，另有 4 KiB 对照配置。已验证 Format 2 配置、板级 DTB 与使用模拟内存的 ADT 序列化。已在 OS4.0.36.0 真机确认 Art v2、Android 内存布局、initrd 与双屏合成参数。动态区基址和固件扫描缓冲仍待核实。主机配置跟踪上游 main，使用 v4 内嵌分块载荷格式。没有可启动镜像。
 
 对国行 OS4.0.31.0 和 OS4.0.36.0 的每版 11 个分区做了离线校验。每版各有一个 Madrid DTBO，可与四份 Art / ArtP 基础树合并。八份结果中的 41 个节点所选字段、六组面板时序和内存保留表一致。无法由 OTA 确定实际使用的基础树、可分配 RAM 或临时启动能力。
 

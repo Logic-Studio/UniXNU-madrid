@@ -79,6 +79,21 @@ DARWINBOOT: inputs validated; exiting boot services"""
 
 
 class StorageAbiTests(unittest.TestCase):
+    def test_qemu_storage_page_mode(self):
+        from qemu_storage.build import build_page
+        with tempfile.TemporaryDirectory() as tmp:
+            for config, page, mode in (("madrid_ios27", 16384, "1"), ("madrid_ios27_4k", 4096, "0")):
+                work = Path(tmp) / config
+                stamp = work / "tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.page-size-mode"
+                stamp.parent.mkdir(parents=True)
+                stamp.write_text(mode + "\n", encoding="ascii")
+                self.assertEqual(build_page(work), page)
+                for other in ("0", "1", "", "16", "true"):
+                    if other != mode:
+                        stamp.write_text(other, encoding="ascii")
+                        with self.assertRaises(ValueError):
+                            build_page(work)
+
     def test_qemu_source_storage_stage(self):
         from qemu_storage.build import RECIPE, prepare
         original = tomllib.loads((ROOT / "board.toml").read_text("utf8"))

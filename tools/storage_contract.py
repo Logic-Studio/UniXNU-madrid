@@ -21,7 +21,13 @@ def compare_source(probe, record):
     """Compare the isolated compiler report to independently decoded D93AP slots."""
     require(probe["page"] == 4096 and not probe["linked"] and not probe["runtime_verified"],
             "expected an unlinked 4 KiB compiler report")
-    base, concrete = probe["base"], probe["driver"]
+    result = {key: probe[key] for key in ("upstream", "source", "page", "native", "base_source",
+              "driver_source", "reference_object", "driver_object", "linked", "runtime_verified")}
+    return result | compare_methods(probe["base"], probe["driver"], probe["overrides"], record)
+
+
+def compare_methods(base, concrete, expected_overrides, record):
+    """Check actual method declarations without borrowing another build's page size or identity."""
     require(len(base) == len(concrete) == 190, "unexpected method count")
     local = record["local_slots"]
     names, overrides, storage = [], [], []
@@ -36,12 +42,10 @@ def compare_source(probe, record):
             storage.append(method)
         else:
             names.append(method)
-    require(overrides == probe["overrides"] and set(PURE) <= set(overrides), "incomplete driver overrides")
+    require(overrides == expected_overrides and set(PURE) <= set(overrides), "incomplete driver overrides")
     require(hashlib.sha256(json.dumps(names).encode()).hexdigest() == record["methods_sha256"],
             "inherited or abstract method differs from the collection")
-    result = {key: probe[key] for key in ("upstream", "source", "page", "native", "base_source",
-              "driver_source", "reference_object", "driver_object", "linked", "runtime_verified")}
-    return dict(result, overrides=overrides, local_declarations=storage, relocation_kind=11,
+    return dict(overrides=overrides, local_declarations=storage, relocation_kind=11,
                 inherited_and_pure_sha256=record["methods_sha256"])
 
 

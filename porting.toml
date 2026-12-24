@@ -24,7 +24,7 @@ kind = "host"
 reference = ".github/workflows/qemu-storage.yml"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/qemu_storage/build.py --stage ../probe"
-result = "独立 QEMU 配置保留常规 103 个补丁顺序，另在 vfsinit 后添加仅 DEVELOPMENT 或 DEBUG 可用的延迟注册调用。上游解析为 4 KiB，归档顺序第六项是 VirtioMmioBlock，第七项是本地源类与注册代码。未改动正式板级组件。"
+result = "独立 QEMU 配置保留常规 103 个补丁顺序，另在 vfsinit 后添加仅 DEVELOPMENT 或 DEBUG 可用的延迟注册调用。上游分别解析为 16 KiB 和 4 KiB，各 104 项补丁。每次单独选择一个页大小配对构建，归档顺序第六项是 VirtioMmioBlock，第七项是本地源类与注册代码。未改动正式板级组件。"
 
 [[area.evidence]]
 kind = "host"
@@ -212,7 +212,7 @@ status = "planned"
 components = []
 paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**"]
 inputs = ["UFS 与应用 SMMU"]
-configuration = ["只记录 std、mcq、ice", "QEMU 的 arm64e 对象检查在单独的 4 KiB 设备目录选择 VirtioMmioBlock，不修改实机组件列表"]
+configuration = ["只记录 std、mcq、ice", "单独的 QEMU arm64e 构建选择 VirtioMmioBlock，默认 16 KiB，可手动选择 4 KiB，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
 findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 VirtioMmioBlock 排在第六项。主机测试检查解析、拒绝错误槽位与配置隔离。独立归档不启用内核块驱动。独立的 QEMU 4 KiB 内核在两个开启组都观察到首次读取和 IOMedia 实例。"]
 completion = ["RAM 根卷隔离与无持久化写入经核实"]
@@ -223,6 +223,13 @@ next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "用只读�
 kind = "source"
 reference = "evidence/hardware.json"
 result = "apps SMMU 在 0x2e00000，SID 为 0x60"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/qemu_storage/build.py"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py -k qemu_storage_page_mode"
+result = "用实际构建目录名与 XNU 页模式文件核对 16 KiB 和 4 KiB，拒绝反向配置和无效标记。两个页大小分别记录归档和实际编译记录摘要。"
 
 [[area.evidence]]
 kind = "host"
@@ -423,6 +430,13 @@ reference = "evidence/kernel-runtime.json"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py StorageReadTests"
 result = "source_storage 同时记录首次请求、QMP 独立计数、驱动及提供者身份和相同集合的关闭对照。空盘未能挂载根卷，严格预链接仍有四个 Image4 服务未解析。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/storage_contract.py"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py StorageAbiTests"
+result = "源码构建直接检查当前基类和驱动的方法表，保留独立 4 KiB 对象报告的身份与页大小校验。未将 4 KiB 编译记录当成默认配置的运行结果。"
 
 [[area.evidence]]
 kind = "host"

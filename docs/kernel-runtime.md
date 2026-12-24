@@ -184,7 +184,7 @@ python3 madrid/tools/storage_abi.py --tree upstream/out/madrid/ios-27.0.1-24A446
 
 ### 面向 QEMU 的源码存储实验
 
-[独立作业](../.github/workflows/qemu-storage.yml)在临时设备目录运行 4 KiB 配置。原有两个正式配置、原厂 IOStorageFamily 和框架源码保持不变。作业按[官方驱动接入顺序](https://unixnu.com/porting/drivers#build-integration)构建内核和同组 RELEASE 参考，不打包手机固件或系统卷。
+[独立作业](../.github/workflows/qemu-storage.yml)在临时设备目录默认选择 16 KiB，每次只构建一个页大小。手动触发时可用 `page_kib=4` 复核 4 KiB 对照。工作流从同一次选择生成 DEVELOPMENT 配置和 RELEASE 页模式，另用上游的 `.page-size-mode` 文件核对归档记录。原有两个正式配置、原厂 IOStorageFamily 和框架源码保持不变。作业按[官方驱动接入顺序](https://unixnu.com/porting/drivers#build-integration)构建内核和同组 RELEASE 参考，不打包手机固件或系统卷。
 
 这条路径参考[上游 arm64e 源码存储构建](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/build-sheng-source-storage.py)与经审查的 [sheng 延迟注册](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)。仅采用该驱动注册方式。设备专用 UFS、持久化、数据卷和策略操作均未引入。保持上游 VirtioMmioBlock 源码及 C++ 类型名称，按目标 XNU 编译记录另建只读模拟用的基类对象。使用 LLVM 工具将两份对象的静态初始化移至原厂类加载后执行。检查转换前后的方法表、导入和重定位属性，并拒绝与 D93AP 方法属性摘要不一致的归档。
 

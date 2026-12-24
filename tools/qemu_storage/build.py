@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from official_boot import DEVICE, require, sha
 from storage_abi import BASE, DRIVER, compare, demangle, object_info, reference_command, stage
-from storage_contract import compare_source
+from storage_contract import compare_methods
 
 RECIPE = "device:tools/qemu_storage/build.py --archive"
 ARCHIVE = "build/madrid-qemu-storage/libMadridQemuStorage.a"
@@ -63,6 +63,18 @@ def defer(obj, cls):
     return late
 
 
+PAGES = {"madrid_ios27": 16384, "madrid_ios27_4k": 4096}
+
+
+def build_page(work):
+    """Verify the upstream page-mode stamp against the active defconfig."""
+    stamp = work / "tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.page-size-mode"
+    page = PAGES.get(work.name)
+    mode = stamp.read_text().strip()
+    require(page and mode == ("1" if page == 16384 else "0"), "QEMU kernel page mode mismatch")
+    return page
+
+
 def build(tree):
     require(os.environ.get("XNU_EXTRA_LD_ARCHIVES") == "-Wl,-force_load," + str(tree / ARCHIVE),
             "unexpected link inputs")
@@ -70,7 +82,7 @@ def build(tree):
     out = (tree / ARCHIVE).parent
     out.mkdir(parents=True, exist_ok=True)
     obj = build_dir / "xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837"
-    require((obj / ".page-size-mode").read_text().strip() == "0", "QEMU 4 KiB only")
+    page = build_page(tree.parent)
     record = json.loads((obj / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json").read_text().strip().rstrip(","))
     evidence = json.loads((DEVICE / "evidence/kernel-runtime.json").read_bytes())
     abi = evidence["storage_objects"]
@@ -99,7 +111,7 @@ def build(tree):
     concrete, actual, imports = object_info(driver.read_bytes(), DRIVER)
     changes = compare(original, concrete, demangle)
     expected = evidence["storage_contract"]
-    compared = compare_source(abi | dict(base=original, driver=concrete, overrides=changes), expected)
+    compared = compare_methods(original, concrete, changes, expected)
     require(compared["overrides"] == abi["overrides"] and compared["local_declarations"] == abi["local_declarations"],
             "unexpected storage class declarations")
     require(attrs == actual and hashlib.sha256(json.dumps(attrs).encode()).hexdigest() == expected["attributes_sha256"],
@@ -117,15 +129,18 @@ def build(tree):
     require(not archive.exists(), "expected a fresh QEMU build tree")
     subprocess.run(["xcrun", "ar", "rcs", archive, *objects], check=True)
     info = dict(inputs={o.name: sha(o) for o in objects}, archive=sha(archive), method_count=len(original),
-                overrides=changes, driver_imports=imports, page=4096, runtime_verified=False)
+                overrides=changes, driver_imports=imports, page=page, runtime_verified=False,
+                attributes_sha256=expected["attributes_sha256"], compile_record=sha(obj / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json"))
     (out / "archive.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf8")
-    print(f"QEMU source storage archive: {len(original)} methods, {len(changes)} overrides", flush=True)
+    print(f"QEMU source storage archive: {page} byte pages, {len(original)} methods, {len(changes)} overrides", flush=True)
 
 
 def check(work):
     """Require the actual arm64e kernel definitions before retaining that build."""
     sys.path.insert(0, str(work / "tree/kits/XnuPrelink"))
     from kc_image import Image
+    manifest = json.loads((work / "tree" / ARCHIVE).with_name("archive.json").read_bytes())
+    require(manifest["page"] == build_page(work), "archive does not match built kernel configuration")
     path = work / "kernel/kernel.macho"
     image = Image(path.read_bytes())
     labels = {n: pc for pc, names in image.symbols().items() for n in names}

@@ -950,8 +950,140 @@
       "monitor_services_verified": false
     }
   ],
+  "apfs_type_control": [
+    {
+      "page": 4096,
+      "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+      "upstream": "68ce043acc774480778e968da1fb05d04cf8dd6b",
+      "fdt": "5d038cd8e042081ef9b4f62afe017228a41cd49b208541a5adc4c15f7cb0882f",
+      "esp": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/unixnu.toml": "cacfeec00d53a484ae620317668b17ec9f4186f10a519d1e3942c47f3e060717",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "0499dce2fb028248f713d44e77569c3daedbb3fdc84a7923fb25ec241bb2f54a",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7"
+      },
+      "boot_args": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 use_contiguous_hint=0 madrid-qemu-block=1",
+      "apfs_in_collection": false,
+      "basic_report": "afa1376796e8c807c4c56fdc3f5ba21b966f8651374e138f5b2a85b94108af9b",
+      "apfs_type": {
+        "disk": "79adca470b3768f37172469538e7fbd7b33b5ac85ad68530b4f4d3b109dff28a",
+        "sector": "5a43cb7de04c55c2d66e1608a07e147221ded53fd5288afafde51e264b2a27e3",
+        "reads": 7,
+        "failures": 0,
+        "media": {
+          "disk0": {
+            "Content": "GUID_partition_scheme",
+            "Content Hint": "",
+            "BSD Name": "disk0"
+          },
+          "disk0s1": {
+            "Content": "7C3457EF-0000-11AA-AA11-00306543ECAC",
+            "Content Hint": "7C3457EF-0000-11AA-AA11-00306543ECAC",
+            "UUID": "3D90CD6E-2BB3-4931-8EA5-6B98754EFED7",
+            "BSD Name": "disk0s1"
+          }
+        },
+        "instances": {
+          "IOBlockStorageDevice": 1,
+          "IOBlockStorageDriver": 1,
+          "IOMedia": 2,
+          "IOMediaBSDClient": 2,
+          "IOStorage": 3,
+          "IOService": 25
+        },
+        "failure": {
+          "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+          "pc": "0xfffffff00b410014",
+          "lr": "0xfffffff00b4c253c",
+          "skipped_hits": 0,
+          "reason": "Failed to mount root device",
+          "caller": "_IOFindBSDRoot.cold.6"
+        },
+        "events": 21,
+        "root_wait": {
+          "provider": "IOMedia",
+          "content": "Apple_HFS",
+          "request_us": 9916667,
+          "retry_us": 69921508,
+          "waited_us": 60004841,
+          "root_matching": false,
+          "boot_uuid": false,
+          "adt": "0499dce2fb028248f713d44e77569c3daedbb3fdc84a7923fb25ec241bb2f54a"
+        },
+        "report": "7572d44f6aa99701e056f443a7e23d88c4abc274c713d904d84c8db056c91644",
+        "uart": "0356a2457909f82f75d5cb06c9504d7d5e90cc4d9d2077e3e9ca24f32428813f"
+      }
+    },
+    {
+      "page": 16384,
+      "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+      "upstream": "68ce043acc774480778e968da1fb05d04cf8dd6b",
+      "fdt": "5d038cd8e042081ef9b4f62afe017228a41cd49b208541a5adc4c15f7cb0882f",
+      "esp": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/unixnu.toml": "ce6a749035d2f6ffac6d6b78392e9bf676f72e543c3662f39481bb273411391a",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "019753e08665c48e73ce713544609488a6b69be59d729d175695a0b0e9623abc",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7"
+      },
+      "boot_args": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 madrid-qemu-block=1",
+      "apfs_in_collection": false,
+      "basic_report": "5750f09200034fe37c4d4e86ae4a0d1f7b0c2251acde710646fc26674d4c1791",
+      "apfs_type": {
+        "disk": "79adca470b3768f37172469538e7fbd7b33b5ac85ad68530b4f4d3b109dff28a",
+        "sector": "5a43cb7de04c55c2d66e1608a07e147221ded53fd5288afafde51e264b2a27e3",
+        "reads": 7,
+        "failures": 0,
+        "media": {
+          "disk0": {
+            "Content": "GUID_partition_scheme",
+            "Content Hint": "",
+            "BSD Name": "disk0"
+          },
+          "disk0s1": {
+            "Content": "7C3457EF-0000-11AA-AA11-00306543ECAC",
+            "Content Hint": "7C3457EF-0000-11AA-AA11-00306543ECAC",
+            "UUID": "3D90CD6E-2BB3-4931-8EA5-6B98754EFED7",
+            "BSD Name": "disk0s1"
+          }
+        },
+        "instances": {
+          "IOBlockStorageDevice": 1,
+          "IOBlockStorageDriver": 1,
+          "IOMedia": 2,
+          "IOMediaBSDClient": 2,
+          "IOStorage": 3,
+          "IOService": 25
+        },
+        "failure": {
+          "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+          "pc": "0xfffffff00b3f733c",
+          "lr": "0xfffffff00b4a8798",
+          "skipped_hits": 0,
+          "reason": "Failed to mount root device",
+          "caller": "_IOFindBSDRoot.cold.6"
+        },
+        "events": 21,
+        "root_wait": {
+          "provider": "IOMedia",
+          "content": "Apple_HFS",
+          "request_us": 9764851,
+          "retry_us": 69770171,
+          "waited_us": 60005320,
+          "root_matching": false,
+          "boot_uuid": false,
+          "adt": "019753e08665c48e73ce713544609488a6b69be59d729d175695a0b0e9623abc"
+        },
+        "report": "f6364d0b8daa95d3b2bb41664bd8dc4b26c82f0c039e8da223ddef169635260c",
+        "uart": "9d1ae3749b31c0dfd71d6ef3dd528ff69ec8aac6e91e01f0370b90cebe34fa74"
+      }
+    }
+  ],
   "storage_prelink16": {
-    "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+    "upstream": "68ce043acc774480778e968da1fb05d04cf8dd6b",
     "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
     "page": 16384,
     "native": "e32b843ba31d52c72310806d8f71a3d58ddc16aa632b0489441d7f7cc43bb46e",
@@ -975,6 +1107,24 @@
       "com.apple.driver.AppleARMWatchdogTimer": {
         "0x1a30": "_PE_arm_debug_panic_hook"
       }
+    },
+    "matches": {
+      "personalities": {
+        "com.apple.iokit.IOStorageFamily": {
+          "count": 5,
+          "sha256": "9e6919f8401beecc72d4d71970c1f5fc287865ed4b1e5a454b26e4bdf186f941"
+        },
+        "com.apple.filesystems.apfs": {
+          "count": 7,
+          "sha256": "63face4c8a11b929c7e6388605ae97b1afa1b8845b8a47a58716068ad5d7b42f"
+        }
+      },
+      "content_hints": {
+        "AppleAPFSContainerScheme": "7C3457EF-0000-11AA-AA11-00306543ECAC",
+        "AppleAPFSContainer": "EF57347C-0000-11AA-AA11-00306543ECAC",
+        "AppleAPFSRecovery": "52637672-7900-11AA-AA11-00306543ECAC"
+      },
+      "whole_disk": true
     },
     "before": {
       "com.apple.security.Image4": 4,
@@ -1172,7 +1322,7 @@
     "qualified": false
   },
   "storage_prelink": {
-    "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+    "upstream": "68ce043acc774480778e968da1fb05d04cf8dd6b",
     "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
     "page": 4096,
     "native": "fe3d9368a3c7b7e1213febe3b94d7ce42c45284c544062688bad24b853f2340b",
@@ -1196,6 +1346,24 @@
       "com.apple.driver.AppleARMWatchdogTimer": {
         "0x1a30": "_PE_arm_debug_panic_hook"
       }
+    },
+    "matches": {
+      "personalities": {
+        "com.apple.iokit.IOStorageFamily": {
+          "count": 5,
+          "sha256": "9e6919f8401beecc72d4d71970c1f5fc287865ed4b1e5a454b26e4bdf186f941"
+        },
+        "com.apple.filesystems.apfs": {
+          "count": 7,
+          "sha256": "63face4c8a11b929c7e6388605ae97b1afa1b8845b8a47a58716068ad5d7b42f"
+        }
+      },
+      "content_hints": {
+        "AppleAPFSContainerScheme": "7C3457EF-0000-11AA-AA11-00306543ECAC",
+        "AppleAPFSContainer": "EF57347C-0000-11AA-AA11-00306543ECAC",
+        "AppleAPFSRecovery": "52637672-7900-11AA-AA11-00306543ECAC"
+      },
+      "whole_disk": true
     },
     "before": {
       "com.apple.security.Image4": 4,

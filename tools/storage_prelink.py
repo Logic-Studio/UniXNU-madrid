@@ -4,6 +4,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import plistlib
 import shutil
 import struct
 import sys
@@ -190,8 +191,59 @@ def verify_sites(image, original, targets):
     return checked
 
 
+FAMILY = "com.apple.iokit.IOStorageFamily"
+EFFACEABLE = "com.apple.driver.AppleEffaceableStorage"
+
+
+def storage_matches(original, emitted):
+    """Check actual metadata, including individually filtered personalities."""
+    from storage_partition import APFS_TYPE
+
+    def entry(rows, owner):
+        matches = [r for r in rows if r["CFBundleIdentifier"] == owner]
+        require(len(matches) == 1, "missing or duplicate " + owner)
+        return matches[0]
+
+    def encoded(value):
+        return plistlib.dumps(value, fmt=plistlib.FMT_BINARY, sort_keys=True)
+
+    result = {}
+    for owner, count in ((FAMILY, 5), (APFS, 7)):
+        old, new = (entry(rows, owner) for rows in (original, emitted))
+        source = old["IOKitPersonalities"]
+        actual = new.get("IOKitPersonalities", {})
+        require(old["OSBundleRequired"] == new["OSBundleRequired"] == "Local-Root"
+                and len(actual) == count and encoded(source) == encoded(actual)
+                and all(p["CFBundleIdentifier"] == p["IOPersonalityPublisher"] == owner for p in actual.values()),
+                "changed storage personalities for " + owner)
+        result[owner] = dict(count=count, sha256=hashlib.sha256(encoded(actual)).hexdigest())
+    for owner in (WATCHDOG, EFFACEABLE):
+        require(not entry(emitted, owner).get("IOKitPersonalities"), "unexpected device-specific driver match")
+
+    apfs = entry(emitted, APFS)["IOKitPersonalities"]
+    scheme = "AppleAPFSContainerScheme"
+    hints = {}
+    for name in (scheme, scheme + "WholeDisk", "AppleAPFSContainer", "AppleAPFSRecovery"):
+        item = apfs[name]
+        require(item["IOProviderClass"] == "IOMedia" and item["IOMatchCategory"] == "IOStorage"
+                and item["IOClass"] == ("AppleAPFSContainer" if name == "AppleAPFSContainer" else scheme),
+                "incorrect APFS media provider")
+        rule, = item["IOPropertyMatch"]
+        if name == scheme + "WholeDisk":
+            require(set(rule) == {"Whole"} and rule["Whole"] is True, "wrong whole-media constraint")
+        else:
+            require(set(rule) == {"Content Hint"}, "unexpected partition constraint")
+            hints[name] = rule["Content Hint"]
+    require(hints[scheme] == APFS_TYPE and len(set(hints.values())) == 3, "ambiguous APFS content hints")
+    for name, provider in (("AppleAPFSMediaBSDClient", "AppleAPFSMedia"),
+                           ("AppleAPFSVolumeBSDClient", "AppleAPFSVolume"), (APFS, "IOResources")):
+        require(apfs[name]["IOProviderClass"] == provider and apfs[name]["IOResourceMatch"] == "IOBSD",
+                "missing APFS BSD dependency")
+    return dict(personalities=result, content_hints=hints, whole_disk=True)
+
+
 def audit(args, kit):
-    from fileset_emit import Image, emit_images
+    from fileset_emit import Image, emit_images, prelink_info
     from fileset_match import match_images
     from kernel_layout import PlatformLayout, extended_layout
     spec = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))["kernel"]["prelink"]
@@ -224,7 +276,7 @@ def audit(args, kit):
     check_strict(before, expected)
     require(before["reference_sha256"] == meta["reference_sha256"]
             and before["matcher_signature"] == meta["matcher_signature"], "mismatched source pairing")
-    extra = {APFS, WATCHDOG, "com.apple.driver.AppleEffaceableStorage"}
+    extra = {APFS, WATCHDOG, EFFACEABLE}
     require(set(before["closure"]) == set(meta["closure"]) | extra and set(meta["closure"]).isdisjoint(extra),
             "unexpected storage dependency change")
     # The temporary fixture participates in the upstream matcher signature.
@@ -240,11 +292,12 @@ def audit(args, kit):
     image = Image(candidate)
     require(APFS not in after["personalities_dropped"] and "com.apple.iokit.IOStorageFamily" not in after["personalities_dropped"],
             "missing storage personalities")
+    matches = storage_matches(*(prelink_info(i)[1]["_PrelinkInfoDictionary"] for i in (phone, image)))
     linked_rpc(native, image)
     sites = verify_sites(image, phone, targets)
     return dict(upstream=revision(args.upstream), kernel=meta["candidate_sha256"], page=meta["page_size"],
                 native=meta["inputs"]["native_sha256"], release=meta["reference_sha256"],
-                added=sorted(extra), sites=sites, before={k: sum(v.values()) for k, v in expected.items()},
+                added=sorted(extra), sites=sites, matches=matches, before={k: sum(v.values()) for k, v in expected.items()},
                 remaining=after["missing"], mapping_complete=after["mapping_complete"],
                 fixture=sha(path), matcher=after["matcher_signature"], runtime_verified=False,
                 **({"reference_bindings": sorted(existing.values())} if existing else {}))

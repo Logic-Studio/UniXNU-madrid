@@ -316,6 +316,25 @@ APFS 的两个槽位都需要 SMR 时钟对象。D93AP 中六个 VFS 函数引�
 - AppleARMPlatform `0x18b18` 的六参数字典 RPC 参考了[经审查的 shennong 实现](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/profiles/os/ios-27.0.1-24A446-iphone16pro/patches/xnu/shennong-platform-rpc.patch)和 [Apple IORPC 定义](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/IOKit/IORPC.h)。核对 D93AP 的 480 字节函数摘要、调用槽认证字段、消息标识、请求 140 字节和带尾部的接收空间 152 字节。拒绝旧的同名五参数平台调用。集合中按独立移动的可执行段检查最终目标。主机测试覆盖直接派发、Invoke、错误回复、空对象、对象类型和引用释放，尚无远端服务实际应答证据。
 - Image4 `0x3140` 至 `0x3158` 四个入口分别为 32、24、108、120 字节。逐槽核对两套 24A446 输入的函数长度和规范化指令。[上游 macOS 27.3 兼容补丁](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)在没有监控服务时报告失败。[同机型的其他移植记录](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/porting.toml)也未给出经验证的 iOS 服务实现。缺少适用于 D93AP 的服务契约和后端证据，保留未绑定状态。
 
+### APFS 分区类型和驱动匹配条件
+
+[上游的预链接工具](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/fileset_emit.py) 在移除非根依赖的硬件驱动配置后，还会逐项过滤未保留的目标。为检查过滤结果，`storage_prelink.py` 读取原厂和重新配对后集合的 `__PRELINK_INFO`，比较排序后按二进制 plist 编码的完整 `IOKitPersonalities`。两种页大小均保留 IOStorageFamily 的五项和 APFS 的七项。AppleARMWatchdogTimer 与 AppleEffaceableStorage 没有发布硬件匹配项。两次严格预链接仍缺四个 Image4 服务，退出码为 1。只在内存中检查新增的 APFS 组件。
+
+| APFS 配置名 | IOMedia 的匹配属性 |
+| --- | --- |
+| AppleAPFSContainerScheme | `Content Hint=7C3457EF-0000-11AA-AA11-00306543ECAC` |
+| AppleAPFSContainerSchemeWholeDisk | `Whole=true` |
+| AppleAPFSContainer | `Content Hint=EF57347C-0000-11AA-AA11-00306543ECAC` |
+| AppleAPFSRecovery | `Content Hint=52637672-7900-11AA-AA11-00306543ECAC` |
+
+另三项分别要求 AppleAPFSMedia、AppleAPFSVolume 和 IOResources，并依赖 IOBSD。分区方案与容器的两个标识不同。直接把分区类型当作卷标识无法证明已发布可挂载的卷。
+
+```sh
+python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --virtio-fdt FDT --apfs-type-control PARTITIONS --out TYPE_CONTROL
+```
+
+`PARTITIONS` 为前述 Basic Data 对照目录。`TYPE_CONTROL/esp` 仅用于核对载荷和设备树。脚本复验旧 GPT 的观测与镜像后，实际从 `PARTITIONS/esp` 启动，保持 ADT 种子、菜单和诊断内核完全相同。新建的 16 MiB 模拟盘只更改主备分区表中的类型 GUID 和相关 CRC，分区 UUID 不变，分区内容全零。两次 QEMU 冷启动都未加载 APFS。驱动均请求读取七次，失败零次。`disk0s1` 的 `Content` 与 `Content Hint` 都为第一行的 GUID。内核独立请求 `IOMedia` 的 `Content=Apple_HFS`，4 KiB 和 16 KiB 分别经过 60.004841 秒和 60.005320 秒后重试，最终均由 `_IOFindBSDRoot.cold.6` 报根挂载失败。这里只确认类型值与离线观察的匹配项一致，未验证驱动匹配、容器探测、系统卷发布或启动。
+
 ### Image4 注册与服务
 
 核对 [UniXNU 的 macOS 补丁](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)后审查过三处移植实现。[iceland](https://github.com/mzakamin-hub/UniXNU-iceland/blob/b30c798718c4750cd07110b6b76572f519745c65/drivers/xnu/libkern/image4/image4_v2.c) 的四个函数仅返回参数无效或监控调用失败。[Switch](https://github.com/brunostjohn/ios-on-switch-lmao/blob/ba7e0fb06767c24f1c5a6ea8a648b6cad55d60b3/kernel/xnu-12377.121.6/libkern/image4/image4_v2.c) 只注册接口。[mondrian](https://github.com/Emilelu/UniXNU-mondrian/blob/dbef68d61974ff5e39310f653d148679b9d67fda/docs/research/ios27/PRELINK-CLOSURE.md) 也记录了 evaluate 定义缺失。未从这些实现确认 iOS 监控服务后端，保持原有严格检查。

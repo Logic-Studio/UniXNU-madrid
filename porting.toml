@@ -226,6 +226,13 @@ result = "apps SMMU 在 0x2e00000，SID 为 0x60"
 
 [[area.evidence]]
 kind = "host"
+reference = "tools/storage_partition.py"
+revision = "68ce043acc774480778e968da1fb05d04cf8dd6b"
+command = "python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --virtio-fdt FDT --apfs-type-control PARTITIONS --out TYPE_CONTROL"
+result = "两种页模式下复用 Basic Data 对照的只读 ESP，更换空白 GPT 分区的类型后，disk0s1 发布与 AppleAPFSContainerScheme 一致的 Content Hint。各读取七次，零失败。均等待 Apple_HFS，根挂载失败。诊断集合未载入 APFS。"
+
+[[area.evidence]]
+kind = "host"
 reference = "evidence/kernel-runtime.json"
 revision = "68ce043acc774480778e968da1fb05d04cf8dd6b"
 command = "python3 tools/test_hardware.py StoragePartitionTests RootStopTests"
@@ -458,6 +465,13 @@ findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异�
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。已核对两种页大小的 GPT 分区与媒体发布，继续排查定时器在两核上的分布和根卷依赖。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "68ce043acc774480778e968da1fb05d04cf8dd6b"
+command = "python3 tools/test_hardware.py StoragePrelinkTests StoragePartitionTests"
+result = "核对严格预链接后保留的五项 IOStorageFamily 和七项 APFS 配置。检查两种页大小的 GUID 对照、无文件系统的空白分区、主备表和 CRC。仍有四个 Image4 服务缺失。"
 
 [[area.evidence]]
 kind = "host"

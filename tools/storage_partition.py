@@ -19,11 +19,13 @@ from storage_read import (ADDRESS, ASYNC, CAPACITY, CONFIG, DIGEST, ERROR, FAILU
 DISK_ID = "783FE101-9711-42DC-80C3-5A635330AB5E"
 PART_ID = "3D90CD6E-2BB3-4931-8EA5-6B98754EFED7"
 BASIC_DATA = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+APFS_TYPE = "7C3457EF-0000-11AA-AA11-00306543ECAC"
 PROPERTY = "__ZN15IORegistryEntry11setPropertyEPKcS1_"
 
 
-def test_disk(partitioned):
+def test_disk(partitioned, kind=BASIC_DATA):
     """Return bytes only. No host disk, partitioning utility or external image input."""
+    require(kind == BASIC_DATA or (partitioned and kind == APFS_TYPE), "unknown test disk type")
     disk = bytearray(512 * SECTORS)
     if not partitioned:
         return bytes(disk)
@@ -31,7 +33,7 @@ def test_disk(partitioned):
     struct.pack_into("<B3sB3sII", disk, 446, 0, b"\0\x02\0", 0xee, b"\xff" * 3, 1, last)
     disk[510:512] = b"\x55\xaa"
     entries = bytearray(128 * 128)
-    struct.pack_into("<16s16sQQQ72s", entries, 0, uuid.UUID(BASIC_DATA).bytes_le, uuid.UUID(PART_ID).bytes_le,
+    struct.pack_into("<16s16sQQQ72s", entries, 0, uuid.UUID(kind).bytes_le, uuid.UUID(PART_ID).bytes_le,
                      2048, 30719, 0, "Madrid offline test".encode("utf-16le"))
     for lba, alternate, table in ((1, last, 2), (last, 1, last - 32)):
         header = bytearray(struct.pack("<8sIIIIQQQQ16sQIII", b"EFI PART", 0x10000, 92, 0, 0, lba, alternate,
@@ -42,7 +44,7 @@ def test_disk(partitioned):
     return bytes(disk)
 
 
-def publication(report, start, end, partitioned):
+def publication(report, start, end, partitioned, kind=BASIC_DATA):
     """Join related properties by live registry entry. Ignore losing partition scheme probes."""
     require(not report["registry_string_log_exhausted"], "incomplete property trace")
     props, names = {}, {}
@@ -63,21 +65,21 @@ def publication(report, start, end, partitioned):
         child = props[names["disk0s1"]]
         schemes = [obj for obj, fields in props.items() if fields.get("UUID") == DISK_ID]
         require(len(schemes) == 1 and schemes[0] not in names.values(), "wrong GPT disk identifier")
-        require(child.get("UUID") == PART_ID and child.get("Content") == child.get("Content Hint") == BASIC_DATA,
+        require(child.get("UUID") == PART_ID and child.get("Content") == child.get("Content Hint") == kind,
                 "BSD partition lacks the test identifier or type")
     else:
         require(not any("UUID" in fields for fields in props.values()), "unexpected UUID on blank disk")
     return {name: props[obj] for name, obj in sorted(names.items())}
 
 
-def qualify(report, disk, partitioned, digest, page, kernel, names, addresses, text):
+def qualify(report, disk, partitioned, digest, page, kernel, names, addresses, text, kind=BASIC_DATA):
     require(report["kernel_sha256"] == digest and report["boot_path"] == "uefi-unixnu-darwinboot"
             and report["qemu_accelerator"] == "tcg" and not report["bounded_timeout_interrupted"]
             and report["skipped_target_hits"] == 0, "incomplete kernel observation")
     verify_mmu(report, page)
     failure = failure_record(report, names, kernel)
     require(failure and failure["reason"] == "Failed to mount root device", "expected root mount failure")
-    expected = test_disk(partitioned)
+    expected = test_disk(partitioned, kind)
     sector = hashlib.sha256(expected[:512]).hexdigest()
     require(disk.read_bytes() == expected and report["virtio_block_input"] == dict(
         name=disk.name, bytes=len(expected), format="raw", read_only=True, device_attached=True,
@@ -96,7 +98,7 @@ def qualify(report, disk, partitioned, digest, page, kernel, names, addresses, t
     require(state[PHASE] == 6 and state[READY] == 1 and state[ERROR] == state[FAILURES] == 0
             and state[ADDRESS] == 0x0a003e00 and state[CAPACITY] == SECTORS and state[DIGEST] == sector
             and state[REQUESTS] > 1, "driver state differs from attached disk")
-    media = publication(report, text["va"], text["va"] + text["filesize"], partitioned)
+    media = publication(report, text["va"], text["va"] + text["filesize"], partitioned, kind)
     instances = counts(report, addresses)
     require(instances["IOBlockStorageDevice"] == instances["IOBlockStorageDriver"] == 1
             and instances["IOMedia"] == instances["IOMediaBSDClient"] == len(media), "media count mismatch")
@@ -144,6 +146,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("upstream", "kernel", "runtime", "virtio-fdt", "out"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--apfs-type-control", type=Path, metavar="BASELINE",
+                        help="Use the previous GPT ESP for one unformatted APFS-type partition test")
     args = parser.parse_args()
     upstream = args.upstream.resolve()
     sys.path.insert(0, str(upstream / "kits/XnuPrelink"))
@@ -181,6 +185,9 @@ def main():
     digest = sha(args.kernel)
     require(hashes(original) == record["sha256"] and record["sha256"][KERNEL] == digest, "wrong runtime ESP")
     out = args.out.resolve()
+    require(not out.is_relative_to(original), "choose an output directory outside the input ESP")
+    prior = args.apfs_type_control.resolve() if args.apfs_type_control else None
+    require(not prior or not out.is_relative_to(prior), "keep the observation separate from its baseline")
     out.mkdir(parents=True)
     fdt = sha(args.virtio_fdt)
     esp, adt = stage_control(upstream, args.virtio_fdt, original, out, record["counter_hz"])
@@ -188,12 +195,35 @@ def main():
     expected = record["sha256"] | {CONFIG: sha(esp / CONFIG), KERNEL + ".adt": adt}
     summary = dict(page=page, kernel=digest, upstream=revision(upstream), fdt=fdt, esp=expected, boot_args=command,
                    apfs_in_collection="com.apple.filesystems.apfs" in image.entries)
-    for label in ("blank", "gpt"):
+    if prior:
+        from check_board import unpack_adt
+        # Check the new control against the previous menu and payload, then use the
+        # actual previous ESP including its seed. Only the synthetic GPT changes.
+        base = json.loads((prior / "partition.json").read_bytes())
+        previous = prior / "esp"
+        tree = KERNEL + ".adt"
+        old = hashes(previous)
+        require(not summary["apfs_in_collection"] and base["esp"] == old == expected | {tree: old[tree]}
+                and all(base[k] == summary[k] for k in ("kernel", "page", "boot_args", "apfs_in_collection", "fdt")),
+                "unrelated GPT baseline")
+        before, current = (unpack_adt((d / tree).read_bytes()) for d in (previous, esp))
+        for nodes in (before, current):
+            require(len(nodes["/device-tree/chosen"].pop("random-seed")) == 256, "invalid ADT seed")
+        require(before == current, "different GPT device trees")
+        gpt = prior / "gpt"
+        raw = gpt / "gdb-stop.json"
+        saved = qualify(json.loads(raw.read_bytes()), gpt / "gpt.raw", True, digest, page, kernel, names, addresses, text)
+        require(base["gpt"]["report"] == sha(raw) and all(base["gpt"][k] == v for k, v in saved.items()),
+                "inconsistent GPT baseline")
+        esp, expected = previous, old
+        summary.update(esp=old, basic_report=sha(raw))
+    kind = APFS_TYPE if prior else BASIC_DATA
+    for label in (("apfs_type",) if prior else ("blank", "gpt")):
         folder = out / label
         folder.mkdir()
         disk = folder / (label + ".raw")
         with disk.open("xb") as stream:
-            stream.write(test_disk(label == "gpt"))
+            stream.write(test_disk(label != "blank", kind))
         require(hashes(esp) == expected, "changed test ESP")
         run(upstream / "scripts/qemu-entry/gdb-stop.py", hex(names["_panic"]), "--also-stop", hex(names[TRAP]),
             "--registry-string-log-address", hex(names[PROPERTY]), "--fixture", folder, "--esp", esp,
@@ -205,11 +235,14 @@ def main():
         handoff(uart.read_text("utf8", errors="replace"), image.base, targets["entry"])
         path = folder / "gdb-stop.json"
         report = json.loads(path.read_bytes())
-        row = qualify(report, disk, label == "gpt", digest, page, kernel, names, addresses, text)
+        row = qualify(report, disk, label != "blank", digest, page, kernel, names, addresses, text, kind)
         wait = root_observation(report, names, command, row["media"], (esp / (KERNEL + ".adt")).read_bytes())
         summary[label] = row | dict(root_wait=wait, report=sha(path), uart=sha(uart))
     (out / "partition.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
-    print("Verified disk0 on both test disks and disk0s1 on the unformatted GPT. Both root mounts failed.")
+    if prior:
+        print("Verified the APFS partition type on disk0s1. No filesystem present. Root mount failed.")
+    else:
+        print("Verified disk0 on both test disks and disk0s1 on the unformatted GPT. Both root mounts failed.")
 
 
 if __name__ == "__main__":

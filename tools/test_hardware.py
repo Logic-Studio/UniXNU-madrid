@@ -483,6 +483,76 @@ class StoragePrelinkTests(unittest.TestCase):
         self.assertEqual(report["remaining"], {IMAGE4: TRAPS[IMAGE4]})
         self.assertFalse(report["mapping_complete"] or report["runtime_verified"])
 
+    def test_reject_dropped_personalities(self):
+        from storage_prelink import storage_matches, APFS, FAMILY, WATCHDOG, EFFACEABLE
+        from storage_partition import APFS_TYPE
+        import copy
+
+        def bundle(owner, entries):
+            for match in entries.values():
+                match.update(CFBundleIdentifier=owner, IOPersonalityPublisher=owner)
+            return dict(CFBundleIdentifier=owner, OSBundleRequired="Local-Root", IOKitPersonalities=entries)
+
+        scheme = "AppleAPFSContainerScheme"
+        items = {}
+        for name, value in ((scheme, APFS_TYPE), ("AppleAPFSContainer", "container"), ("AppleAPFSRecovery", "recovery"),
+                            (scheme + "WholeDisk", None)):
+            items[name] = dict(IOClass=name if name == "AppleAPFSContainer" else scheme,
+                               IOProviderClass="IOMedia", IOMatchCategory="IOStorage",
+                               IOPropertyMatch=[{"Content Hint": value} if value else {"Whole": True}])
+        for name in ("AppleAPFSMedia", "AppleAPFSVolume"):
+            items[name + "BSDClient"] = dict(IOProviderClass=name, IOResourceMatch="IOBSD")
+        items[APFS] = dict(IOProviderClass="IOResources", IOResourceMatch="IOBSD")
+        rows = [bundle(APFS, items), bundle(FAMILY, {str(i): {} for i in range(5)}),
+                bundle(WATCHDOG, {}), bundle(EFFACEABLE, {})]
+        self.assertTrue(storage_matches(rows, rows)["whole_disk"])
+        for wrong in (rows[:-1], rows + rows[:1], [bundle(APFS, {}), *rows[1:]],
+                      [*rows[:2], bundle(WATCHDOG, {"wdt": {}}), rows[-1]]):
+            with self.assertRaises(ValueError):
+                storage_matches(rows, wrong)
+        changed = copy.deepcopy(rows)
+        changed[0]["IOKitPersonalities"][scheme + "WholeDisk"]["IOPropertyMatch"] = [{"Whole": 1}]
+        with self.assertRaises(ValueError):
+            storage_matches(rows, changed)
+        with self.assertRaises(ValueError):
+            storage_matches(changed, changed)
+
+    def test_apfs_media_evidence(self):
+        from storage_prelink import APFS, FAMILY
+        from storage_partition import APFS_TYPE, BASIC_DATA, PART_ID
+        data = evidence("kernel-runtime")
+        rows = data["apfs_type_control"]
+        self.assertEqual([row["page"] for row in rows], [4096, 16384])
+        self.assertEqual(data["storage_prelink"]["matches"], data["storage_prelink16"]["matches"])
+        for record, suffix in zip(rows, ("", "16")):
+            link = data["storage_prelink" + suffix]
+            previous = data["partition_control" + suffix]
+            self.assertEqual(record["kernel"], link["kernel"])
+            for key in ("page", "kernel", "esp", "fdt", "boot_args"):
+                self.assertEqual(previous[key], record[key])
+            self.assertEqual(record["basic_report"], previous["gpt"]["report"])
+            self.assertFalse(record["apfs_in_collection"])
+            for name, count in ((FAMILY, 5), (APFS, 7)):
+                owner = link["matches"]["personalities"][name]
+                self.assertEqual(owner["count"], count)
+                self.assertRegex(owner["sha256"], r"^[0-9a-f]{64}$")
+            hints = link["matches"]["content_hints"]
+            self.assertTrue(link["matches"]["whole_disk"])
+            self.assertEqual(hints["AppleAPFSContainerScheme"], APFS_TYPE)
+            self.assertEqual(len(set(hints.values())), 3)
+            self.assertNotIn(BASIC_DATA, hints.values())
+            test = record["apfs_type"]
+            self.assertEqual((test["reads"], test["failures"]), (7, 0))
+            self.assertEqual(test["media"]["disk0s1"], {"BSD Name": "disk0s1", "UUID": PART_ID,
+                                                      "Content": APFS_TYPE, "Content Hint": APFS_TYPE})
+            self.assertNotEqual(test["disk"], previous["gpt"]["disk"])
+            self.assertEqual(test["sector"], previous["gpt"]["sector"])
+            self.assertEqual(test["root_wait"]["content"], "Apple_HFS")
+            self.assertFalse(test["root_wait"]["boot_uuid"] or test["root_wait"]["root_matching"])
+            self.assertGreaterEqual(test["root_wait"]["waited_us"], 60_000_000)
+            self.assertEqual(test["failure"]["caller"], "_IOFindBSDRoot.cold.6")
+            self.assertEqual(test["failure"]["reason"], "Failed to mount root device")
+
     def test_failed_default_timer_windows(self):
         from scheduler_trace import check_windows, SCHEDULER, TIMER
         data = evidence("kernel-runtime")
@@ -517,6 +587,30 @@ class StoragePrelinkTests(unittest.TestCase):
 
 
 class StoragePartitionTests(unittest.TestCase):
+    def test_apfs_type_only(self):
+        import storage_partition as part
+        import uuid
+        import zlib
+
+        plain = part.test_disk(True)
+        typed = part.test_disk(True, part.APFS_TYPE)
+        last = part.SECTORS - 1
+        self.assertEqual(typed[34*512:(last-32)*512], bytes((last-32-34)*512))
+        self.assertEqual(typed[:512], plain[:512])
+        for lba, start in ((1, 2), (last, last-32)):
+            header = bytearray(typed[lba*512:lba*512+92])
+            crc, = struct.unpack_from("<I", header, 16)
+            header[16:20] = bytes(4)
+            self.assertEqual(zlib.crc32(header), crc)
+            block = slice(start*512, (start+32)*512)
+            table = typed[block]
+            self.assertEqual(table[:16], uuid.UUID(part.APFS_TYPE).bytes_le)
+            self.assertEqual(table[16:], plain[block][16:])
+            self.assertEqual(struct.unpack_from("<I", header, 88), (zlib.crc32(table),))
+        for flag, kind in ((False, part.APFS_TYPE), (True, part.PART_ID)):
+            with self.assertRaises(ValueError):
+                part.test_disk(flag, kind)
+
     def test_gpt_layout(self):
         import uuid
         import zlib

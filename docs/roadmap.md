@@ -1,8 +1,8 @@
-# Madrid · iOS 26.5 移植路线图
+# Madrid · iOS 27 移植路线图
 
-目标是 Xiaomi 18 Pro Max（SM8975 Art v2），采用 [iPhone17,1 / D93AP、23F77 与 XNU 12377.121.6](ios26.md)。这是 Madrid 自行维护的手机 profile。[上游 arm64e 配置](https://unixnu.com/porting/arm64e)中的 iPadOS 26.5.2 是 23F84，不能互换 IPSW、ABI 或预链接输入。默认 CPU 16 KiB、GPU 4 KiB，CPU 4 KiB 只作对照。
+目标是 Xiaomi 18 Pro Max（SM8975 Art v2）。当前使用 [iPhone17,1 / D93AP 的 iOS 27.0.1（24A446）配置](../os-profiles/ios-27.0.1-24A446/profile.toml)。参照[官方 arm64e 开发基线](https://unixnu.com/porting/arm64e)，保留 XNU 12377.121.6 和 Darwin 26 兼容补丁。IPSW、内核缓存和信任缓存均按手机型号核对，不能与 iPadOS 互换。默认 CPU 16 KiB、GPU 4 KiB，CPU 4 KiB 只作对照。
 
-**公共环境已完成兼容复核，下一步核对真实内核的 ESP 入口。** [通用 QEMU 验证](qemu.md)使用上游测试包。旧 v0.5.2–v0.5.5 直接装载实验保留作故障对照。恢复盘 EL0、Image4 和 IOAESAccelerator 等待均来自这条旧路径，不能据此判定完整系统卷、launchd 或图形桌面已启动。Madrid 真机仍只有原厂 Android 的只读观察。
+**[v0.5.6](official-boot.md) 在 QEMU 验证到 XNU 平台初始化入口。** 两组均从只读 ESP 经菜单和 DarwinBoot 启动。v0.5.7 继续复核平台初始化返回、内核控制台和中断。[通用 QEMU 测试](qemu.md)和[旧 23F77 直接装载实验](ios26.md)单独保留。旧实验的 EL0、Image4 和 IOAESAccelerator 等待不计入 24A446 启动进度。真机仍限原厂 Android 只读观察。
 
 ## 按官方八步推进
 
@@ -11,9 +11,9 @@
 | 官方步骤 | Madrid 当前证据与交付要求 |
 | --- | --- |
 | 1. 收集输入 | [两版 OTA](hardware.md)与[真机采样](runtime.md)确认 Art v2 和双屏合成参数。补齐动态保留区、固件内存图、启动 EL、显示扫描地址和恢复依据。缺失值保留未知。 |
-| 2. 选择共享支持 | 复核 [SM8975 固定提交](../feeds.toml)、arm64e、页表、组件依赖与 23F77 ABI。先审阅 UniXNU 实现，再审阅其他移植者源码，最后处理板级差异。QEMU 的 ArmVirtPlatform 与手机的 ArmDTPlatform 分开。 |
+| 2. 选择共享支持 | 复核 [SM8975 固定提交](../feeds.toml)、arm64e、页表、组件依赖与 24A446 ABI。先审阅 UniXNU 实现，再审阅其他移植者源码，最后处理板级差异。QEMU 的 ArmVirtPlatform 与手机的 ArmDTPlatform 分开。 |
 | 3. 完成设备库 | 逐项检查 [Format 2 清单](https://unixnu.com/porting/device-repository#completion)。已有板级配置、DTS、defconfig、移植记录。仍需补齐本地配置示例、固件来源及摘要、板级 package、打包脚本与工作流。 |
-| 4. 解析并检查 | 在单独的主框架工作树加入 Madrid 的 23F77 profile，按下方命令解析、获取并核对锁文件、组件路径、补丁顺序和输出树。现有 check_board.py 的隔离检查只覆盖部分要求。 |
+| 4. 解析并检查 | 主框架直接发现设备库的 `os-profiles`。已完成 defconfig、fetch、status、tree 和 package，记录[实际锁文件](../unixnu.lock)。两组板级配置各解析 101 项补丁。 |
 | 5. 硬件与固件 | 单独核对转 XNU ADT 的板级 DTS 和封装启动镜像的固件 DTB。按[固件指南](https://unixnu.com/porting/uefi-firmware)审查 Mu-Silicium DSC/FDF、UniXNU、UniXNUDxe、DarwinBoot、UniXNURamDiskDxe、DiskIoDxe、FAT 和日志导出。 |
 | 6. 驱动 | 按[驱动依赖](https://unixnu.com/porting/drivers)依次验证平台、内存与页表、存储、显示与亮度、输入、GPU、Wi-Fi、蓝牙、USB、音频、视频、基带、安全与 Apple 服务、电源与热管理。每项记录编译配方、板级接入和可观测结果。主屏先行，背屏触控继续跳过。 |
 | 7. 构建与启动 | 按[构建指南](https://unixnu.com/building)准备匹配的 SDK、IPSW 和本地输入。依次检查 kernel、package、firmware、根卷与 payload、bootimg 的依赖和报告。先做下方独立 QEMU 测试，再按真机条件决定后续。 |
@@ -21,18 +21,17 @@
 
 ### 步骤 4 的复核命令
 
-从新的 UniXNU 主仓库根目录执行。设备自有 profile 只在独立工作树补入，遇到同名上游配置须先对比，不能覆盖。另用 4K defconfig 重复检查。命令为后续验收步骤，公共 QEMU 测试无需设备输入。
+从 UniXNU 主仓库根目录执行。准备方法见[引导组件工作流](../.github/workflows/boot-chain.yml)。另用 `madrid_ios27_4k_defconfig` 检查对照组。使用主框架原有的设备配置解析功能，保留上游工作树中的 profiles/os 原样。
 
 ```sh
 set -e
 device=../UniXNU-madrid
-profile=ios-26.5-23F77
-test ! -e "profiles/os/$profile"
-cp -R "$device/profiles/os/$profile" profiles/os/
-./unixnu defconfig madrid_ios26_defconfig -D "$device"
-./unixnu fetch -D "$device"
-./unixnu status --json -D "$device"
-./unixnu tree -D "$device"
+git rev-parse HEAD
+./unixnu defconfig madrid_ios27_defconfig -D "$device"
+./unixnu fetch
+./unixnu status --json
+./unixnu tree
+./unixnu build package
 python3 scripts/porting-record.py check --device "$device"
 ```
 
@@ -43,8 +42,8 @@ python3 scripts/porting-record.py check --device "$device"
 | Madrid 计划 | 检查点 | 退出条件 |
 | --- | --- | --- |
 | v0.5.5 重新建立基线 | QEMU 公共测试 | [六组场景和合成 DarwinBoot 交接兼容复核通过](qemu.md)。原版菜单断言和合成测试仍有差异。保留日志、截图与独立的 ArmVirt ADT。 |
-| v0.5.6 | 1 UEFI → 2 UniXNU → 3 Payload | 在对应环境记录 UEFI 入口、配置路径、菜单与驱动计数。核对 xnu 条目、文件摘要及载荷卷。通用 HelloPayload 不包含 Madrid 内核。 |
-| v0.5.7 | 4 DarwinBoot → 5 XNU | 通过同一 ESP 提供匹配的 ARM64 内核、ADT sidecar、信任缓存和 DarwinBoot。记录输入验证、ExitBootServices、内核版本、参数、平台专家、时钟和中断。拒绝样本应保留固件控制权。 |
+| [v0.5.6 Official Boot Chain](official-boot.md) | 1 UEFI → 2 UniXNU → 3 Payload → 4 DarwinBoot → 5 XNU 入口 | QEMU 两组均命中物理入口、`_arm_init`、`_PE_init_platform`，核对参数与指令。16 KiB 缺 ADT 时返回菜单。 |
+| v0.5.7 | 5 XNU 平台初始化 | 继续使用同一链路。核对运行时版本串、平台初始化返回、控制台、计时器递增与首次中断的处理和返回。对照原生与预链接内核，记录首个异常、调用栈及复现输入。 |
 | v0.6.x | 6 存储与根卷 | 分别验证模拟块设备与 Madrid UFS。对照分区容量、OS/SystemOS 窗口、根 UUID、只读挂载返回及首个进程。若复现服务等待，先核对上游驱动选择、链接与注册证据。 |
 | v0.7.x | 7 用户态 | 记录来自根卷的 launchd、Data 挂载、首个可见进程与显示服务，另验 SpringBoard 和主屏输入。 |
 | v0.8.x 至 RC | 硬件回归与发布 | 逐项补齐步骤 6 的驱动证据，按步骤 8 复核源码、可复现构建、启动日志、恢复路径和已知限制。 |

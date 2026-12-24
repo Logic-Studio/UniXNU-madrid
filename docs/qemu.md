@@ -1,5 +1,7 @@
 # UniXNU 公共 QEMU 环境
 
+> 本页覆盖公共测试和合成交接。[v0.5.6 正式启动链](official-boot.md)单独使用实际 XNU 和配套载荷，不应用公共测试的兼容补丁。
+
 以[官方 QEMU 指南](https://unixnu.com/reference/qemu)和[启动检查点](https://unixnu.com/porting/bring-up)为准。新环境从独立的 UniXNU 主仓库运行，使用上游公共测试包，不读取手机、IPSW、物理磁盘或旧实验的跳板。默认测试的 ESP 通过只读 vvfat 提供。AAVMF 变量仅使用临时副本。
 
 ## 在干净的 Linux 主机复现
@@ -31,7 +33,7 @@ JOBS=8 bash ../UniXNU-madrid/tools/reference-qemu.sh
 | --- | --- |
 | 公共 UEFI | `virt`、Cortex-A72、1 GiB、默认双核，加载 UniXNU.efi、SampleDriver、HelloPayload。检查默认项、键盘、无 GOP 回退、只读 GPT 切片、14 个 kext 样本和两种布局。保留 `package/Build/Smoke/*.log`、`menu.png` 与 `portrait.png`。 |
 | DarwinBoot 合成接收器 | 使用上游 `build-darwinboot.sh` 与 `test-darwinboot.py --gop`。独立目录把测试脚本所需的 `unixnu/Scripts` 指到实际 `package/Scripts`，不覆盖根目录同名 CLI。单核，使用 DarwinBoot 自带的配套 Mach-O、ADT 和测试信任缓存。核对拒绝样本、EL1 和退出固件后的 GOP。 |
-| 后续真实 XNU 入口 | `scripts/qemu-entry/make-dt.py --armvirt --armcpu --smp 2 --owned-memory-size 0x20000000 --output build/qemu-test.adt` 只生成虚拟 ADT。需另备匹配 virt、GICv3 和双核的 ARM64 内核及 DarwinBoot，记录内核与 ADT 摘要、入口、期望停点和寄存器。不能把这份 ADT 替换进合成测试或 Madrid 真机。 |
+| 真实 XNU 的 ADT 准备 | `scripts/qemu-entry/make-dt.py --armvirt --armcpu --smp 2 --owned-memory-size 0x20000000 --output build/qemu-test.adt` 只生成虚拟 ADT。需另备匹配 virt、GICv3 和双核的 ARM64 内核及 DarwinBoot，记录内核与 ADT 摘要、入口、期望停点和寄存器。不能把这份 ADT 替换进合成测试或 Madrid 真机。 |
 
 ## 测试偏差与审计
 

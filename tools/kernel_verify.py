@@ -7,7 +7,8 @@ import sys
 
 
 def verify(work, config):
-    mode = {"madrid_ios26_defconfig": "1", "madrid_ios26_4k_defconfig": "0"}[config]
+    mode = {f"madrid_ios{os}{suffix}_defconfig": value
+            for os in (26, 27) for suffix, value in (("", "1"), ("_4k", "0"))}[config]
     record = json.loads((work / "kernel/kernel.json").read_text())
     src = Path(record["native"])
     if (src.parent / ".page-size-mode").read_text().strip() != mode:

@@ -21,6 +21,60 @@ def evidence(name):
     return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
 
 
+class OfficialBootTests(unittest.TestCase):
+    def setUp(self):
+        import official_boot
+        self.boot = official_boot
+        self.log = """UNIXNU: config: loaded
+DARWINBOOT: loader v2 installed EL1
+UNIXNU: menu: shown 1 entries
+UNIXNU: boot: entry 'madrid-ios27'
+UNIXNU: xnu: handing off 0 staged kext(s) to loader
+DARWINBOOT: ARM64 va=0x1000 pa=0x4000 args=0x6000 entry=0x5000 owned=0x20000000
+DARWINBOOT: inputs validated; exiting boot services"""
+
+    def test_resolved_sources(self):
+        pins = tomllib.loads((ROOT / "unixnu.lock").read_text("utf8"))["source"]
+        profile = tomllib.loads((ROOT / "os-profiles" / self.boot.PROFILE / "profile.toml").read_text("utf8"))
+        feed, = tomllib.loads((ROOT / "feeds.toml").read_text("utf8"))["source"]
+        self.assertEqual(pins["xnu"]["commit"], profile["os"]["xnu_revision"])
+        self.assertEqual(pins[feed["name"]]["commit"], feed["commit"])
+
+    def test_entry_evidence(self):
+        records = evidence("official-boot")["results"]
+        self.assertEqual({r["page"] for r in records}, {4096, 16384})
+        for record in records:
+            virt = record["virtual"]
+            physical, mapped = record["trace"]
+            self.assertEqual(physical["pc"], record["physical_entry"])
+            self.assertEqual(physical["x0"], record["boot_args"])
+            self.assertEqual(mapped["pc"], virt["_arm_init"])
+            self.assertEqual(record["stop_pc"], virt["_PE_init_platform"])
+            self.assertEqual(int(mapped["x0"], 16) - int(physical["x0"], 16),
+                             int(virt["entry"], 16) - int(physical["pc"], 16))
+
+    def test_esp_configuration(self):
+        config = tomllib.loads(self.boot.CONFIG)
+        entry, = config["entry"]
+        self.assertEqual(config["boot"]["default"], entry["id"])
+        self.assertEqual((entry["type"], entry["path"]), ("xnu", "Payloads/kernel.macho"))
+        self.assertEqual(config["driver"], [{"path": "Payloads/DarwinBoot.efi"}])
+        self.assertFalse(config["kits"]["autoload"])
+
+    def test_darwinboot_relocation(self):
+        self.assertEqual(self.boot.handoff(self.log, 0x1000, 0x2000), (0x4000, 0x6000, 0x5000))
+        for field in ["va=0x1000", "entry=0x5000", "args=0x6000", "owned=0x20000000"]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.boot.handoff(self.log.replace(field, field.split("=")[0] + "=0x0"), 0x1000, 0x2000)
+
+    def test_incomplete_or_synthetic_boot(self):
+        for value in [self.log.split("inputs validated")[0], self.log.replace("madrid-ios27", "hello"),
+                      self.log + "\nDARWINBOOT-FIXTURE: PASS", self.log + "\nDARWINBOOT: boot refused",
+                      self.log.replace("menu: shown", "missing"), self.log + "\nASSERT"]:
+            with self.assertRaises(ValueError):
+                self.boot.handoff(value, 0x1000, 0x2000)
+
+
 class LargeDiskTests(unittest.TestCase):
     def test_large_disk_panic_diagnostic(self):
         from qemu_entry import panic_reason
@@ -429,13 +483,13 @@ class ReportTests(unittest.TestCase):
     def test_phone_profile(self):
         board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf8"))
         name = board["board"]["os_profile"]
-        self.assertEqual(name, "ios-26.5-23F77")
-        phone = tomllib.loads((ROOT / "profiles/os" / name / "profile.toml").read_text(encoding="utf8"))
+        self.assertEqual(name, "ios-27.0.1-24A446")
+        phone = tomllib.loads((ROOT / "os-profiles" / name / "profile.toml").read_text(encoding="utf8"))
         self.assertEqual(phone["os"]["arch"], "arm64e")
         self.assertEqual(phone["os"]["xnu_version"], "12377.121.6")
         self.assertEqual(phone["os"]["darwin"], "25.5.0")
-        self.assertEqual(phone["os"]["ios_version"], "26.0")
-        self.assertEqual((phone["ipsw"]["version"], phone["ipsw"]["build"]), ("26.5", "23F77"))
+        self.assertEqual(phone["os"]["ios_version"], "27.0")
+        self.assertEqual((phone["ipsw"]["version"], phone["ipsw"]["build"]), ("27.0.1", "24A446"))
         self.assertEqual(phone["ipsw"]["product"], "iPhone17,1")
         self.assertEqual(phone["adt"]["root"]["string"]["compatible"], "D93AP")
         self.assertEqual(int(board["payload"]["adt"]["chip_id"], 16), phone["ipsw"]["chip_id"])

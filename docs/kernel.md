@@ -1,6 +1,6 @@
 # Madrid v0.5.0 · XNU Kernel Build
 
-> 此页记录 iOS 27 历史实验。当前构建见 [iOS 26.5](ios26.md)。
+> 此页保留当时的构建流程和结果。当前 iOS 27 验证见 [v0.5.6 正式启动链](official-boot.md)。
 
 目标为 iPhone17,1 / D93AP 的 iOS 27.0.1（24A446）。[UniXNU 开发配置](https://github.com/UniXNU/UniXNU/tree/185d7baba4d5402c680982607f5dc7d68f119336/profiles/os/ipados-27.0.1-24A446) 使用 [Apple XNU 12377.121.6](https://github.com/apple-oss-distributions/xnu/tree/ac9718fb1af618d5ce8678d0dc6e8a58f252216f) 和 Darwin 26 兼容补丁。源码基线为 Darwin 25.5.0，无法据此确认 Apple 24A446 出厂内核的完整 ABI。Madrid 保留手机身份，未导入 iPad 的缓存或重定位参数。
 

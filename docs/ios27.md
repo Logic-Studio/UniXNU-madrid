@@ -1,6 +1,6 @@
 # v0.4.0 · Madrid 板级配置
 
-> 此页记录 iOS 27 历史实验。当前构建见 [iOS 26.5](ios26.md)。
+> 此页保留当时的构建流程和结果。当前 iOS 27 验证见 [v0.5.6 正式启动链](official-boot.md)。
 
 本阶段的验收对象是主机配置、设备树和 ADT 转换。没有真机启动验证，也没有下载、解包或分发 Apple 系统镜像。
 
@@ -10,7 +10,7 @@
 | --- | --- |
 | [UniXNU](https://github.com/UniXNU/UniXNU/tree/185d7baba4d5402c680982607f5dc7d68f119336) | `185d7baba4d5402c680982607f5dc7d68f119336` |
 | [SM8975 公共仓库](https://github.com/Logic-Studio/UniXNU-sm8975-common/tree/5176230be635d8ea5c54af475d7ab642c3f2717e) | `5176230be635d8ea5c54af475d7ab642c3f2717e`，由 feeds.toml 固定 |
-| [手机配置](../profiles/os/ios-27.0.1-24A446/profile.toml) | iOS 27.0.1，24A446，arm64e，iPhone17,1，D93AP |
+| [手机配置](../os-profiles/ios-27.0.1-24A446/profile.toml) | iOS 27.0.1，24A446，arm64e，iPhone17,1，D93AP |
 | [板级树](../dts/madrid.dts) | 单核配置、双屏、Goodix、供电、音频、无线与外设禁用策略 |
 | [内存保留描述](../dts/madrid-reserved.dtsi) | 64 个定址区域和 12 个动态区域，均从 v0.0.1 记录生成 |
 
@@ -33,7 +33,7 @@ python3 tools/check_board.py --upstream ../unixnu-upstream --soc ../UniXNU-sm897
 python3 ../unixnu-upstream/scripts/porting-record.py check --device . --base origin/main
 ```
 
-CI 使用 UniXNU main，上述提交用于复现基线。验证脚本记录上游提交，检查 SoC 版本、公共仓库工作区和 feed，在临时目录从上游提交提取主机工具、配置和补丁，再把手机配置放入上游解析器所需的 profiles/os 路径。它显式使用固定的本地 SoC 副本，不写入上游工作区，也不要求拉取内核或驱动。使用原版上游直接运行 defconfig 会缺少该手机配置。后续完整构建仍需正式集成 profile、锁定其他依赖并验证适配。
+v0.4.0 的主机验证曾在临时副本中加入手机配置。v0.5.6 起，主框架直接解析设备仓库的 `os-profiles`。当前命令见[路线图](roadmap.md)。
 
 ## 验收记录
 

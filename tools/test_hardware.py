@@ -21,6 +21,67 @@ def evidence(name):
     return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
 
 
+class LargeDiskTests(unittest.TestCase):
+    def test_large_disk_panic_diagnostic(self):
+        from qemu_entry import panic_reason
+        class Guest:
+            def read(self, address, length):
+                return b"kmem_range_init: vm_map_store_lookup_hole() failing for claim"
+        self.assertEqual(panic_reason(Guest(), 1), "kmem range allocation failed")
+
+    def test_large_disk_capacity_and_adt(self):
+        from qemu_disk import check_container, memory_bytes
+        from qemu_entry import memory_disk
+        size = 5244977152
+        self.assertEqual(size & 0xffffffff, 950009856)
+        header = bytes(32) + struct.pack("<4sIQ", b"NXSB", 4096, size // 4096)
+        check_container(header, size)
+        for bad in (size & 0xffffffff, size + 4096, 0):
+            with self.assertRaises(ValueError):
+                check_container(header, bad)
+        adt = bytearray(struct.pack("<32sIQQ", b"RAMDisk", 16, 0, 0))
+        start = 0x50000000
+        self.assertEqual(memory_disk(adt, start, start + memory_bytes(size), size), start + size)
+        self.assertEqual(struct.unpack_from("<QQ", adt, 36), (start, size))
+        with self.assertRaises(ValueError):
+            memory_bytes(16 << 30)
+
+    def test_os_memory_budget(self):
+        from qemu_disk import memory_args
+        for page in (4096, 16384):
+            args = memory_args("OS", page)
+            self.assertEqual(args, [b"vm_compression_limit=%d" % ((256 << 20) // page),
+                                    b"memorystatus_critical_threshold_mb=64"])
+            for control in ("RestoreRamDisk", "Cryptex1,SystemOS"):
+                self.assertEqual(memory_args(control, page), [])
+        with self.assertRaises(ValueError):
+            memory_args("OS", 8192)
+
+    def test_readonly_disk_transport(self):
+        from qemu_disk import devices
+        with tempfile.TemporaryDirectory() as temp:
+            p = Path(temp)
+            disk = p / "simulated volume,1.dmg"
+            disk.write_bytes(bytes(16384))
+            with patch("qemu_disk.subprocess.run") as build:
+                cmd = devices("clang", p, disk, 0x50000000, 16384)
+                self.assertTrue(build.call_args.kwargs["check"])
+                node = json.loads(cmd[cmd.index("-blockdev") + 1])
+                self.assertTrue(node["read-only"] and node["file"]["read-only"])
+                self.assertEqual(node["file"]["filename"], str(disk.resolve()))
+                with self.assertRaises(ValueError):
+                    devices("clang", p, disk, 0x50000001, 16384)
+
+    def test_large_disk_rejects_wrong_digest(self):
+        from qemu_disk import volume
+        with tempfile.TemporaryDirectory() as temp:
+            p = Path(temp)
+            f = p / "os.dmg"
+            f.write_bytes(bytes(32) + struct.pack("<4sIQ", b"NXSB", 4096, 4))
+            with self.assertRaisesRegex(ValueError, "digest"):
+                volume(f, p)
+
+
 class IgnitionTests(unittest.TestCase):
     def setUp(self):
         from qemu_ignition import Sites

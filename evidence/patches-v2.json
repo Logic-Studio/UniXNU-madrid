@@ -1,9 +1,11 @@
 {
   "baseline": "0f59c6709de4cab67de1e0dc5e69942ebda2d3d5",
-  "upstream": "c452a4faa60d76de661c27c9a6567e189f3bb767",
+  "upstream": "6a8a3639b16b2bae452034e3701b03d8d9a4b111",
   "added": [
     "sheng-platform-power.patch",
-    "madrid-armcpu.patch"
+    "madrid-armcpu.patch",
+    "native-rodata-segment.patch",
+    "madrid-md64.patch"
   ],
   "changed": [],
   "ordered_sha256_lf": {
@@ -74,6 +76,7 @@
     "trustcache-runtime-layout.patch": "389238acb4e12e5ecdd11295aeb46ade69923439e76483250569e4155046432b",
     "fileset-unmapped-call.patch": "ba41d37493e0fcf2557c5ec57eff2d5790c768b27af63debfe69d5d3e9695f77",
     "native-4k-block-split.patch": "411acef69d746d3bf33e38ad0b835debd2658fa0c0e25dcaa61a718bed7fca06",
+    "native-rodata-segment.patch": "396705909ae60d614ae1bc8da96a40fc0cc21dfb2c39da6c40649a83ed910879",
     "native-modload-lock-order.patch": "3e0ab6401a83d43599d6b35abd211da2bc7d988834cd9e6521dd46ebe1c1bfe5",
     "native-union-readdir-eof.patch": "c976bff90875297539e5a75a04e2f47d0175422aaf14531fbab406ce0e71cd1c",
     "arm64-ccidx-cache-info.patch": "592219be13f11b191bf3db34340d226673fbef1c96343cdf76c9b1ab9fbf23e0",
@@ -98,6 +101,7 @@
     "arm64-aff2-mpidr-and-16cpus.patch": "a00e40485950ec6a802fe13c00794ec030230fbb2a0090c7a589d0c9b53fc01d",
     "sheng-platform-power.patch": "6e68dbcdac670624f2a9806a61fef42110bfe6586029b3f1a0acb068c3a23ec2",
     "zzz-boot-progress.patch": "2e765b4416bab549027a7024c4777b003ca833b80addcc29daafbbcf65241e28",
-    "madrid-armcpu.patch": "b691bbdadab89bb0790bda33594e0393dfab195a344a1add0606dd6bd17d89a8"
+    "madrid-armcpu.patch": "b691bbdadab89bb0790bda33594e0393dfab195a344a1add0606dd6bd17d89a8",
+    "madrid-md64.patch": "0fd20db7fc3770285a284296ae6657a13a23fb190adc0dd657ffb51244b3f0ff"
   }
 }

@@ -130,7 +130,8 @@ def panic_reason(image, pointer):
         return "unknown"
     if value in (b"image4 interface not available", b"amfi interface not available"):
         return value.decode("ascii")
-    for prefix, label in ((b"Gate used is invalid", "invalid gate"),
+    for prefix, label in ((b"kmem_range_init: vm_map_store_lookup_hole()", "kmem range allocation failed"),
+                          (b"Gate used is invalid", "invalid gate"),
                           (b"Process 1 exec of ", "process 1 exec failed"),
                           (b'"Failed to find the root snapshot', "missing root snapshot"),
                           (b"rootvp not authenticated", "root authentication failed")):
@@ -313,12 +314,18 @@ def probe(args, p):
         if disk_name != "RestoreRamDisk":
             raise ValueError("unexpected restore input")
         del raw
+    system_disk = getattr(args, "system_disk", None)
+    disk_size = len(payload)
     mem = (512 if disk_name not in (None, "blank") else 256) << 20
+    if system_disk:
+        from qemu_disk import devices, memory_args, memory_bytes, volume
+        disk_name, raw_path, disk_size = volume(system_disk, p)
+        mem = memory_bytes(disk_size)
     config["payload"]["adt"].update(
         owned_memory_size=mem, loader_inputs=True, owned_memory_outside_ranges=16
     )
     (p / "guest.dts").write_text(
-        f'/include/ "madrid.dts"\n/ {{ memory@{pa:x} {{ device_type = "memory"; reg = <0 0x{pa:x} 0 0x{mem:x}>; }}; }};\n' + VIRT_DTS
+        f'/include/ "madrid.dts"\n/ {{ memory@{pa:x} {{ device_type = "memory"; reg = <0 0x{pa:x} 0x{mem >> 32:x} 0x{mem & 0xffffffff:x}>; }}; }};\n' + VIRT_DTS
     )
     dtb = p / "guest.dtb"
     subprocess.run(
@@ -365,12 +372,16 @@ def probe(args, p):
         if args.probe_md0:
             disk_va = base + top - pa
             out.seek(top - pa)
-            top = memory_disk(adt, top, pa + mem, len(payload))
-            out.write(payload)
+            disk_pa = top
+            top = memory_disk(adt, top, pa + mem, disk_size)
+            if not system_disk:
+                out.write(payload)
         boot_args = bytearray(0x480)
         struct.pack_into("<HH4x4Q", boot_args, 0, 2, 2, base, pa, mem, top)
         struct.pack_into("<QI", boot_args, 96, base + off + 16384, len(adt))
         params = [b"rd=md0"] if args.probe_md0 else []
+        if system_disk:
+            params.extend(memory_args(disk_name, record["page_size"]))
         if args.amfi and record["page_size"] == 4096:
             # Native __TEXT shares the prelink region. Keep page attributes
             # consistent when XNU tightens the enclosing range at lockdown.
@@ -395,10 +406,13 @@ def probe(args, p):
     if args.apfs and args.probe_md0:
         points[return_site(image, points)] = "vfs_mountroot return"
     addresses = set(points)
-    if disk_name == "RestoreRamDisk":
+    if disk_name in ("RestoreRamDisk", "OS"):
         from qemu_ignition import locate, observe
         sites = locate(image, symbols, layout)
         addresses.update(sites.addresses())
+    loaders = ["-device", "loader,file=jump.bin,addr=0x41000000,force-raw=on,cpu-num=0"]
+    if system_disk:
+        loaders = devices(args.clang, p, raw_path, disk_pa, disk_size)
     cmd = [
         args.qemu,
         "-machine",
@@ -410,7 +424,7 @@ def probe(args, p):
         "-cpu",
         "max,cntfrq=19200000",
         "-m",
-        "768M",
+        f"{(mem >> 20) + 256}M" if system_disk else "768M",
         "-smp",
         "1",
         "-nodefaults",
@@ -425,10 +439,9 @@ def probe(args, p):
         "-no-reboot",
         "-device",
         f"loader,file={f.name},addr={pa:#x},force-raw=on",
-        "-device",
-        "loader,file=jump.bin,addr=0x41000000,force-raw=on,cpu-num=0",
+        *loaders,
         "-d",
-        "cpu,int" if disk_name == "RestoreRamDisk" else "cpu",
+        "cpu,int" if disk_name in ("RestoreRamDisk", "OS") else "cpu",
         "-dfilter",
         ",".join(f"{pc:#x}+4" for pc in sorted(addresses)),
         "-D",
@@ -440,15 +453,15 @@ def probe(args, p):
         pass
 
     with (p / "trace.txt").open(errors="replace") as log:
-        seen, reason = trace(log, points, image, disk_va, apfs_text, len(payload))
+        seen, reason = trace(log, points, image, disk_va, apfs_text, disk_size)
         result = None
         if args.apfs and args.probe_md0:
             log.seek(0)
             result = mount_result(log, points)
         log.seek(0)
-        calls = user_calls(log) if disk_name == "RestoreRamDisk" else None
+        calls = user_calls(log) if disk_name in ("RestoreRamDisk", "OS") else None
         ignition = None
-        if disk_name == "RestoreRamDisk":
+        if disk_name in ("RestoreRamDisk", "OS"):
             log.seek(0)
             ignition = observe(log, sites)
     print(
@@ -484,13 +497,15 @@ def probe(args, p):
     if args.probe_md0 and not reached_md0(seen):
         raise SystemExit("missing blank md0 registration, root selection or device open")
     if args.apfs and args.probe_md0:
-        if disk_name == "Cryptex1,AppOS" or result != (19 if disk_name == "blank" else 0):
+        if disk_name in ("Cryptex1,AppOS", "Cryptex1,SystemOS") or result != (19 if disk_name == "blank" else 0):
             raise SystemExit("unexpected APFS root result")
-    if disk_name == "RestoreRamDisk":
+    if disk_name in ("RestoreRamDisk", "OS"):
         expected = ["vfs_mountroot return", "_load_init_program", "_exec_activate_image",
                     "_decmpfs_read_compressed", "_load_machfile", "_load_dylinker"]
+        if disk_name == "OS":
+            expected.remove("_decmpfs_read_compressed")
         if not calls or [name for name in seen if name in expected] != expected:
-            raise SystemExit("incomplete restore disk exec or EL0 trace")
+            raise SystemExit("incomplete disk exec or EL0 trace")
     if args.apfs and not reached_apfs(seen, args.probe_md0):
         raise SystemExit("missing APFS registration call or memory disk I/O")
 
@@ -501,11 +516,14 @@ if __name__ == "__main__":
         parser.add_argument("--" + path, required=True, type=Path)
     parser.add_argument("--ipsw", help="local 23F77 IPSW or profile URL by default")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
-    parser.add_argument("--seconds", type=int, choices=range(1, 31), default=6)
+    parser.add_argument("--seconds", type=int, choices=range(1, 121), default=6)
     parser.add_argument("--amfi", action="store_true", help="run the separate strict AMFI collection")
     parser.add_argument("--apfs", action="store_true",
                         help="include APFS in the AMFI experiment")
     source = parser.add_mutually_exclusive_group()
+    parser.add_argument("--clang", default="clang", help="clang with LLD for large virt-only disks")
+    source.add_argument("--system-disk", type=Path,
+                        help="plain 23F77 OS, SystemOS or original RestoreRamDisk control via virtio")
     source.add_argument("--restore-md0", action="store_true",
                         help="read the 23F77 restore component from the profile IPSW for a virt EL0 test")
     source.add_argument("--disk-component", type=Path,
@@ -515,7 +533,7 @@ if __name__ == "__main__":
     parser.add_argument("--check-coretrust", action="store_true",
                         help="test only the CoreTrust milestone, reporting Image4 or AMFI initialization stops")
     options = parser.parse_args()
-    if options.disk_component or options.restore_md0:
+    if options.disk_component or options.restore_md0 or options.system_disk:
         if options.probe_md0:
             parser.error("choose a blank disk or an IPSW member")
         options.apfs = options.probe_md0 = True

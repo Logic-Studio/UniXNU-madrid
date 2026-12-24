@@ -130,6 +130,22 @@ python3 UniXNU-madrid/tools/qemu_entry.py --system-disk "$volume" --seconds 60 -
 | --- | --- |
 | RestoreRamDisk 原始成员 | 16 和 4 KiB 均挂载成功，各 48 次 EL0 SVC，Image4 等待未返回 |
 | Cryptex1,SystemOS（5,244,977,152 字节） | 16 KiB 详细启动输出显示 md0 注册长度正确，APFS 看到的容量为 950,009,856 字节，检查报错 92。此卷单独作为负例 |
-| OS（9,439,281,152 字节） | 16 和 4 KiB 均在 kmem_scramble_ranges 分配虚拟地址范围时 panic，未到达 APFS |
+| OS（9,439,281,152 字节） | 16 和 4 KiB 未调参时均在 kmem_scramble_ranges 中止。调参后均到达 APFS，md0 报告 849,346,560 字节，检查报错 92，挂载返回 19 |
 
-XNU 12377.121.6 的 bsd/dev/memdev.c 在 32 位页数上左移 12 位。madrid-md64.patch 在移位前扩展至 64 位，覆盖读写范围、扇区数和范围查询，并限制单次 uiomove64 的长度。补丁已对原始源码做应用检查。主卷的早期虚拟地址容量和内存盘的字节数截断是两个独立问题。需要新内核再次验证，仍未通过系统卷挂载或图形桌面验收。
+主卷占用的 RAM 计入 max_mem。16 KiB 对照中，默认 compressor 预留超过 10 GiB，固定区域需求超过可分配的虚拟地址空间。单独限制压缩池后，在等大空盘对照中观察到 memorystatus_update_available_page_count 访存异常。仅在 QEMU 的 OS 路径按盘外 1 GiB 预算配置压缩池 256 MiB（vm_compression_limit 按内核页计数），并将 memorystatus_critical_threshold_mb 设为 64。两种页大小实测均进入 APFS。恢复盘和负例保持默认值。
+
+XNU 12377.121.6 的 bsd/dev/memdev.c 在 32 位页数上左移 12 位。madrid-md64.patch 在移位前扩展至 64 位，覆盖读写范围、扇区数和范围查询，并限制单次 uiomove64 的长度。补丁已对原始源码做应用检查。主卷的早期虚拟地址容量和内存盘的字节数截断是两个独立问题。两项调整一起使用才进入系统卷启动测试。
+
+#### 主系统卷启动结果
+
+使用 5165bd7 的 CI 原生内核和上一轮同页大小的 RELEASE 参考文件做本地对照，输入为完整 23F77 OS 镜像。两组 APFS 集合各 17 项，缺失和桩均为零。QEMU 详细输出和运行轨迹如下。
+
+| 观测 | 16 KiB | 4 KiB |
+| --- | --- | --- |
+| md0 扇区数（512 字节） | 18,436,096 | 18,436,096 |
+| md0s1 mount-complete，vfs_mountroot 返回值 | 0 | 0 |
+| /sbin/launchd 装载尝试、Darwin Ignition 输出 | 是 | 是 |
+| EL0 SVC 次数 | 48 | 48 |
+| IOAESAccelerator 返回、ignition_blob 返回 | 未观察到 | 未观察到 |
+
+APFS 报告找不到命名根快照（81）后挂载了卷。另有信任缓存查询类型 3 报错。以上只证明完整 OS 容器进入用户态初始化，不证明命名快照认证、SystemOS 搭载、launchd 主入口或 SpringBoard 就绪。未修改 Image4、AMFI 或 APFS 验证。

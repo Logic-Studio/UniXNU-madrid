@@ -64,6 +64,19 @@ def memory_bytes(size):
     return size
 
 
+def memory_args(name, page_size):
+    """Size XNU pools for the 1 GiB beside the wired OS disk, in guest units."""
+    if name != "OS":
+        return []
+    if page_size not in (4096, 16384):
+        raise ValueError("unsupported XNU page size")
+    # XNU counts all owned RAM, including the large RAMDisk. Without a cap
+    # its compressor VA claim alone exceeds the remaining kernel VA budget.
+    pages = (256 << 20) // page_size
+    return [f"vm_compression_limit={pages}".encode("ascii"),
+            b"memorystatus_critical_threshold_mb=64"]
+
+
 def devices(clang, directory, path, start, size):
     """Stage the signed input via a temporary read-only transport, never a host drive."""
     if not path.is_file() or path.stat().st_size != size or start % 16384:

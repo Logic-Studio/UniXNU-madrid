@@ -318,7 +318,7 @@ def probe(args, p):
     disk_size = len(payload)
     mem = (512 if disk_name not in (None, "blank") else 256) << 20
     if system_disk:
-        from qemu_disk import devices, memory_bytes, volume
+        from qemu_disk import devices, memory_args, memory_bytes, volume
         disk_name, raw_path, disk_size = volume(system_disk, p)
         mem = memory_bytes(disk_size)
     config["payload"]["adt"].update(
@@ -380,6 +380,8 @@ def probe(args, p):
         struct.pack_into("<HH4x4Q", boot_args, 0, 2, 2, base, pa, mem, top)
         struct.pack_into("<QI", boot_args, 96, base + off + 16384, len(adt))
         params = [b"rd=md0"] if args.probe_md0 else []
+        if system_disk:
+            params.extend(memory_args(disk_name, record["page_size"]))
         if args.amfi and record["page_size"] == 4096:
             # Native __TEXT shares the prelink region. Keep page attributes
             # consistent when XNU tightens the enclosing range at lockdown.

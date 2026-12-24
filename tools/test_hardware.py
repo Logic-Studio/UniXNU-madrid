@@ -46,6 +46,17 @@ class LargeDiskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             memory_bytes(16 << 30)
 
+    def test_os_memory_budget(self):
+        from qemu_disk import memory_args
+        for page in (4096, 16384):
+            args = memory_args("OS", page)
+            self.assertEqual(args, [b"vm_compression_limit=%d" % ((256 << 20) // page),
+                                    b"memorystatus_critical_threshold_mb=64"])
+            for control in ("RestoreRamDisk", "Cryptex1,SystemOS"):
+                self.assertEqual(memory_args(control, page), [])
+        with self.assertRaises(ValueError):
+            memory_args("OS", 8192)
+
     def test_readonly_disk_transport(self):
         from qemu_disk import devices
         with tempfile.TemporaryDirectory() as temp:

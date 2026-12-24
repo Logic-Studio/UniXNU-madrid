@@ -84,9 +84,10 @@ def audit(work, page):
     }, indent=2) + "\n")
     # Never substitute this diagnostic output for the strict primary file.
     gaps = sum(sum(t.values()) for t in record["missing"].values())
-    # Keep the 23F77 AMFI closure complete even in the extended audit.
-    baseline = {4096: 78, 16384: 68}[page]
-    if (gaps > baseline or gaps_by_provider["references"] or record["stubbed"]
+    # Keep the 23F77 AMFI and APFS closures complete even in the extended audit.
+    baseline = {4096: 33, 16384: 26}[page]
+    if (gaps > baseline or gaps_by_provider["references"] or gaps_fs["references"]
+            or record["stubbed"]
             or set(roots).intersection(record["missing"])):
         raise ValueError("extended collection mapping regression")
     if "--diagnose" in sys.argv:
@@ -100,16 +101,27 @@ def audit(work, page):
     from fileset_emit import write_candidate
     from kernel_inputs import imports
     from qemu_dependencies import PROVIDERS, check_slots
-    with extended_layout():
-        image, trial = emit_images(cache, native, pairing, roots + [AMFI],
-                                   page_size=page, early_security_init=init)
-    if not check("amfi", image, trial, roots + [AMFI]):
-        raise ValueError("incomplete AMFI trial")
-    verify(Image(image), init, int(trial["collection_slide"], 16))
-    check_slots(imports(cache, PROVIDERS)[1], imports(image, PROVIDERS)[1],
-                pairing["functions"], Image(native).symbols(),
-                trial["statistics"]["segment_layout"]["__TEXT_EXEC"], PROVIDERS)
-    write_candidate(image, trial, directory / "amfi.macho", directory / "amfi.json")
+    from kernel_providers import APFS, COMPRESSION, GATE_ABI
+    before = imports(cache, PROVIDERS)[1]
+    symbols = Image(native).symbols()
+    for label, selected in (("amfi", roots + [AMFI]), ("apfs", roots + [AMFI, APFS, COMPRESSION])):
+        with extended_layout():
+            image, trial = emit_images(cache, native, pairing, selected,
+                                       page_size=page, early_security_init=init)
+        if not check(label, image, trial, selected):
+            raise ValueError(f"incomplete {label} trial")
+        verify(Image(image), init, int(trial["collection_slide"], 16))
+        check_slots(before, imports(image, PROVIDERS)[1], pairing["functions"], symbols,
+                    trial["statistics"]["segment_layout"]["__TEXT_EXEC"], PROVIDERS)
+        if label == "apfs":
+            if not {APFS, COMPRESSION} <= Image(image).entries.keys():
+                raise ValueError("missing APFS or compression driver")
+            for wrapper, _, _, _ in GATE_ABI:
+                driver = {APFS: wrapper}
+                check_slots(imports(cache, driver)[1], imports(image, driver)[1],
+                            pairing["functions"], symbols,
+                            trial["statistics"]["segment_layout"]["__TEXT_EXEC"], driver)
+        write_candidate(image, trial, directory / f"{label}.macho", directory / f"{label}.json")
 
 
 if __name__ == "__main__":

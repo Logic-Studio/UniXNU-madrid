@@ -97,6 +97,13 @@ REGISTRATIONS = (
     "_mdevopen",
     "_mountroot",
     "_vfs_mountroot",
+    "_vfs_fsadd",
+    "_mdevstrategy",
+    "_load_init_program",
+    "_exec_activate_image",
+    "_decmpfs_read_compressed",
+    "_load_machfile",
+    "_load_dylinker",
     "_IOKitBSDInit",
 )
 
@@ -123,30 +130,36 @@ def panic_reason(image, pointer):
         return "unknown"
     if value in (b"image4 interface not available", b"amfi interface not available"):
         return value.decode("ascii")
+    for prefix, label in ((b"Gate used is invalid", "invalid gate"),
+                          (b"Process 1 exec of ", "process 1 exec failed"),
+                          (b'"Failed to find the root snapshot', "missing root snapshot"),
+                          (b"rootvp not authenticated", "root authentication failed")):
+        if value.startswith(prefix):
+            return label
     return "unknown"
 
 
 MD_BYTES = 4 << 20
 
 
-def memory_disk(adt, address, end):
+def memory_disk(adt, address, end, size=MD_BYTES):
     tag = struct.pack("<32sI", b"RAMDisk", 16)
     if (adt.count(tag) != 1 or address <= 0 or address % 16384
-            or address + MD_BYTES > end):
+            or size <= 0 or size % 16384 or address + size > end):
         raise ValueError("invalid simulated RAMDisk range")
     offset = adt.index(tag) + len(tag)
     if adt[offset:offset+16] != bytes(16):
         raise ValueError("RAMDisk descriptor already populated")
-    struct.pack_into("<QQ", adt, offset, address, MD_BYTES)
-    return address + MD_BYTES
+    struct.pack_into("<QQ", adt, offset, address, size)
+    return address + size
 
 
-def check_disk_call(name, line, log, disk_va):
+def check_disk_call(name, line, log, disk_va, size):
     # XNU's mdevadd ABI uses 4 KiB units even with 16 KiB CPU pages.
     if name == "_mdevadd":
         fields = dict(re.findall(r"\b(X0[0-3])=([0-9a-fA-F]+)\b", line + " " + next(log, "")))
         args = [int(fields.get(f"X0{i}", "-1"), 16) for i in range(4)]
-        if args != [0xffffffff, disk_va >> 12, MD_BYTES >> 12, 0]:
+        if args != [0xffffffff, disk_va >> 12, size >> 12, 0]:
             raise ValueError("incorrect md0 base, length or registration flags")
     if name == "_mdevlookup" and int(re.search(r"X00=([0-9a-fA-F]+)", line)[1], 16):
         raise ValueError("unexpected memory disk number")
@@ -157,17 +170,32 @@ def reached_md0(seen):
     return "_panic" not in seen and [s for s in seen if s in expected] == expected
 
 
-def trace(log, points, image, disk_va=None):
+def reached_apfs(seen, md0):
+    expected = ["APFS vfs_fsadd caller"]
+    if md0:
+        expected += ["_vfs_mountroot", "_mdevopen", "_mdevstrategy"]
+    return "_panic" not in seen and [s for s in seen if s in expected] == expected
+
+
+def trace(log, points, image, disk_va=None, apfs_text=None, size=MD_BYTES):
     log = iter(log)
     seen = []
+    pending = False
     for line in log:
+        if pending:
+            lr = re.search(r"\bX30=([0-9a-fA-F]+)\b", line)
+            if lr:
+                pending = False
+                if int(lr[1], 16) in apfs_text and "APFS vfs_fsadd caller" not in seen:
+                    seen.append("APFS vfs_fsadd caller")
         match = re.match(r"^\s*PC=([0-9a-fA-F]+)\s+X00=([0-9a-fA-F]+)\b", line)
         if not match:
             continue
         name = points.get(int(match[1], 16))
+        pending = name == "_vfs_fsadd" and apfs_text is not None
         if name and name not in seen:
             if disk_va is not None:
-                check_disk_call(name, line, log, disk_va)
+                check_disk_call(name, line, log, disk_va, size)
             seen.append(name)
             if name == "_panic":
                 return seen, panic_reason(image, int(match[2], 16))
@@ -232,7 +260,7 @@ def probe(args, p):
     # XNU DEVELOPMENT requires a declared CTRR state. virt has no Apple CTRR.
     config["adt"]["chosen"]["u32"]["kernel-ctrr-to-be-enabled"] = 0
     spec = config["kernel"]["prelink"]
-    stem = work / "kernel" / ("amfi" if args.amfi else "kernel")
+    stem = work / "kernel" / ("apfs" if args.apfs else "amfi" if args.amfi else "kernel")
     b = stem.with_suffix(".macho").read_bytes()
     native = (tree / spec["kernel"]).read_bytes()
     record = json.loads(stem.with_suffix(".json").read_bytes())
@@ -248,8 +276,16 @@ def probe(args, p):
         raise ValueError("expected matching, complete D93AP prelink inputs")
     tc, cry = trust_caches(config, work.parents[2], args.ipsw)
     image = Image(b)
+    apfs_text = None
     if args.amfi:
         from kernel_registration import AMFI, verify
+        from kernel_providers import APFS
+        if (APFS in image.entries) != args.apfs:
+            raise ValueError("unexpected filesystem component selection")
+        if args.apfs:
+            driver = Image(b, image.entries[APFS][1])
+            code, = [s for s in driver.segments if s["name"] == "__TEXT_EXEC"]
+            apfs_text = range(code["va"], code["va"] + code["filesize"])
         if AMFI not in image.entries:
             raise ValueError("missing AMFI component")
         init = {AMFI: int(record["early_security_init"][AMFI], 16)}
@@ -262,12 +298,27 @@ def probe(args, p):
     base = image.base
     # Preserve the virtual offset within the 32 MiB bootstrap window.
     pa = 0x42000000 + (base & 0x1FFFFFF)
-    mem = 256 << 20
+    from qemu_mount import disk_payload, return_site, mount_result, user_calls, verified_member
+    disk_name, payload = ("blank", bytes(MD_BYTES)) if args.probe_md0 else (None, b"")
+    if args.disk_component:
+        disk_name, payload = disk_payload(args.disk_component)
+    elif args.restore_md0:
+        from unixnu.ipsw import Ipsw
+        src = Ipsw(SimpleNamespace(board=config, out_root=work.parents[2]),
+                   args.ipsw or config["ipsw"]["url"])
+        raw = src.read("RestoreRamDisk")
+        if hashlib.sha384(raw).digest() != src.identity["Manifest"]["RestoreRamDisk"]["Digest"]:
+            raise ValueError("RestoreRamDisk manifest mismatch")
+        disk_name, payload = verified_member(raw)
+        if disk_name != "RestoreRamDisk":
+            raise ValueError("unexpected restore input")
+        del raw
+    mem = (512 if disk_name not in (None, "blank") else 256) << 20
     config["payload"]["adt"].update(
         owned_memory_size=mem, loader_inputs=True, owned_memory_outside_ranges=16
     )
     (p / "guest.dts").write_text(
-        f'/include/ "madrid.dts"\n/ {{ memory@{pa:x} {{ device_type = "memory"; reg = <0 0x{pa:x} 0 0x10000000>; }}; }};\n' + VIRT_DTS
+        f'/include/ "madrid.dts"\n/ {{ memory@{pa:x} {{ device_type = "memory"; reg = <0 0x{pa:x} 0 0x{mem:x}>; }}; }};\n' + VIRT_DTS
     )
     dtb = p / "guest.dtb"
     subprocess.run(
@@ -314,8 +365,8 @@ def probe(args, p):
         if args.probe_md0:
             disk_va = base + top - pa
             out.seek(top - pa)
-            top = memory_disk(adt, top, pa + mem)
-            out.write(bytes(MD_BYTES))
+            top = memory_disk(adt, top, pa + mem, len(payload))
+            out.write(payload)
         boot_args = bytearray(0x480)
         struct.pack_into("<HH4x4Q", boot_args, 0, 2, 2, base, pa, mem, top)
         struct.pack_into("<QI", boot_args, 96, base + off + 16384, len(adt))
@@ -341,6 +392,8 @@ def probe(args, p):
     )
     if args.amfi:
         points[(init[AMFI] + int(record["collection_slide"], 16)) % (1 << 64)] = "AMFI wrapper"
+    if args.apfs and args.probe_md0:
+        points[return_site(image, points)] = "vfs_mountroot return"
     cmd = [
         args.qemu,
         "-machine",
@@ -370,7 +423,7 @@ def probe(args, p):
         "-device",
         "loader,file=jump.bin,addr=0x41000000,force-raw=on,cpu-num=0",
         "-d",
-        "cpu",
+        "cpu,int" if disk_name == "RestoreRamDisk" else "cpu",
         "-dfilter",
         ",".join(f"{pc:#x}+4" for pc in sorted(points)),
         "-D",
@@ -382,12 +435,21 @@ def probe(args, p):
         pass
 
     with (p / "trace.txt").open(errors="replace") as log:
-        seen, reason = trace(log, points, image, disk_va)
+        seen, reason = trace(log, points, image, disk_va, apfs_text, len(payload))
+        result = None
+        if args.apfs and args.probe_md0:
+            log.seek(0)
+            result = mount_result(log, points)
+        log.seek(0)
+        calls = user_calls(log) if disk_name == "RestoreRamDisk" else None
     print(
         json.dumps(
             {
                 "page_size": record["page_size"],
-                "blank_md0": args.probe_md0,
+                "collection": stem.name,
+                "md0": disk_name,
+                "el0_svc_count": calls,
+                "vfs_mountroot_result": result,
                 "executed_blocks": seen,
                 "panic_reason": reason,
                 "runtime_qualified": False,
@@ -411,6 +473,16 @@ def probe(args, p):
         raise SystemExit("incomplete GIC, timer or BSD root discovery trace")
     if args.probe_md0 and not reached_md0(seen):
         raise SystemExit("missing blank md0 registration, root selection or device open")
+    if args.apfs and args.probe_md0:
+        if disk_name == "Cryptex1,AppOS" or result != (19 if disk_name == "blank" else 0):
+            raise SystemExit("unexpected APFS root result")
+    if disk_name == "RestoreRamDisk":
+        expected = ["vfs_mountroot return", "_load_init_program", "_exec_activate_image",
+                    "_decmpfs_read_compressed", "_load_machfile", "_load_dylinker"]
+        if not calls or [name for name in seen if name in expected] != expected:
+            raise SystemExit("incomplete restore disk exec or EL0 trace")
+    if args.apfs and not reached_apfs(seen, args.probe_md0):
+        raise SystemExit("missing APFS registration call or memory disk I/O")
 
 
 if __name__ == "__main__":
@@ -421,11 +493,24 @@ if __name__ == "__main__":
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--seconds", type=int, choices=range(1, 31), default=6)
     parser.add_argument("--amfi", action="store_true", help="run the separate strict AMFI collection")
+    parser.add_argument("--apfs", action="store_true",
+                        help="include APFS in the AMFI experiment")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--restore-md0", action="store_true",
+                        help="read the 23F77 restore component from the profile IPSW for a virt EL0 test")
+    source.add_argument("--disk-component", type=Path,
+                        help="verified local 23F77 RestoreRamDisk or AppOS member in disposable guest RAM")
     parser.add_argument("--probe-md0", action="store_true",
                         help="test a blank memory disk in virt, without a filesystem")
     parser.add_argument("--check-coretrust", action="store_true",
                         help="test only the CoreTrust milestone, reporting Image4 or AMFI initialization stops")
     options = parser.parse_args()
+    if options.disk_component or options.restore_md0:
+        if options.probe_md0:
+            parser.error("choose a blank disk or an IPSW member")
+        options.apfs = options.probe_md0 = True
+    if options.apfs:
+        options.amfi = True
     if options.probe_md0 and not options.amfi:
         parser.error("--probe-md0 requires --amfi")
     if options.amfi and options.check_coretrust:

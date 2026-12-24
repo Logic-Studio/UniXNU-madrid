@@ -1,7 +1,7 @@
 name: Madrid XNU and Kernel Collection
 on:
   push:
-    paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*', 'tools/qemu_entry.py']
+    paths: ['.github/workflows/kernel.yml', 'profiles/**', 'configs/**', 'board.toml', 'patches/**', 'tools/kernel*', 'tools/qemu_entry.py', 'tools/qemu_mount.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -85,5 +85,15 @@ jobs:
       - name: Verify a blank virtual md0 through VFS device open
         run: |
           python3 madrid/tools/qemu_entry.py --amfi --probe-md0 --seconds 12 \
+            --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
+            --upstream upstream --soc soc
+      - name: Observe APFS registration and block I/O against blank md0
+        run: |
+          python3 madrid/tools/qemu_entry.py --apfs --probe-md0 --seconds 12 \
+            --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
+            --upstream upstream --soc soc
+      - name: Mount verified 23F77 RestoreRamDisk and observe EL0 in QEMU
+        run: |
+          python3 madrid/tools/qemu_entry.py --restore-md0 --seconds 20 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc

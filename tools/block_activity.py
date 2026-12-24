@@ -46,9 +46,14 @@ def sample(devices, stats, disk):
 
 def summarize(samples):
     require(tuple(samples) == CHECKPOINTS, "missing or out-of-order disk sample")
+    return counter_series(samples)
+
+
+def counter_series(samples):
+    """Validate the same two read-only backends across a variable sequence of guest stops."""
     summary = {}
     for label in ("esp", "offline-block"):
-        rows = [samples[stage][label] for stage in CHECKPOINTS]
+        rows = [row[label] for row in samples.values()]
         require(len({(r["node"], r["frontend"]) for r in rows}) == 1, "device changed during boot")
         measurements = [r["counters"] for r in rows]
         for field in FIELDS:
@@ -112,7 +117,7 @@ def virtio_registers(packet, windows, disk_bytes, raw):
 
 
 def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, catalogue=False,
-            page=4096, addresses=None):
+            page=4096, addresses=None, source_args=None):
     """Use upstream GDB packets for breakpoints and QMP for per-device snapshots."""
     from gdb_packets import Packets
     if catalogue:
@@ -139,6 +144,13 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, cata
            "-device", "virtio-blk-pci,drive=esp", "-qmp", "stdio", "-gdb", "tcp:127.0.0.1:0", "-S"]
     samples, raw, registry = {}, {}, {}
     stops = {"entry": physical, **{n: symbols[n] for n in CHECKPOINTS[2:]}}
+    if source_args is not None:
+        import storage_read
+        require(catalogue and page == 4096, "source storage requires the 4 KiB catalogue control")
+        stops.update({name: symbols[name] for name in storage_read.STAGES})
+        require(set(stops.values()) - {physical} <= set(kernel.function_starts()), "missing driver function entry")
+    reverse = {pc: label for label, pc in stops.items()}
+    require(len(stops) == len(reverse) and symbols[TRAP] not in reverse, "ambiguous storage breakpoints")
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as guest:
         def query(name):
             guest.stdin.write(json.dumps(dict(execute=name)) + "\n")
@@ -171,16 +183,27 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, cata
                 for pc in (*stops.values(), symbols[TRAP]):
                     require(packet(f"Z1,{pc:x},4") == "OK", "cannot observe checkpoint")
                 snapshot("prelaunch")
-                for name, pc in stops.items():
+                for _ in stops:
                     connection.settimeout(110)
                     reason = packet("c")
                     connection.settimeout(5)
                     regs = struct.unpack_from("<33Q", bytes.fromhex(packet("g")))
-                    require(reason.startswith("T05") and regs[32] == pc, "unexpected stop before " + name)
+                    pc = regs[32]
+                    name = reverse.get(pc)
+                    require(reason.startswith("T05") and name and name not in raw, f"unexpected guest stop {pc:x}")
                     expected = kernel.read(entry if name == "entry" else pc, 16)
                     require(bytes.fromhex(packet(f"m{pc:x},10")) == expected, "wrong instruction bytes at " + name)
                     snapshot(name, regs)
-                    if catalogue and name in ("entry", "_IOFindBSDRoot", "_panic"):
+                    if source_args is not None:
+                        raw[name].update(code=expected.hex(), x1=hex(regs[1]), x2=hex(regs[2]), x3=hex(regs[3]))
+                        if name == "entry":
+                            command = source_args.encode() + b"\0"
+                            value = packet(f"m{regs[0]+108:x},{len(command):x}")
+                            require(bytes.fromhex(value) == command, "wrong arguments at physical entry")
+                            raw[name]["args"] = source_args
+                        elif name != "_arm_init":
+                            storage_read.observe(packet, symbols, raw[name])
+                    if catalogue and (source_args is not None or name in ("entry", "_IOFindBSDRoot", "_panic")):
                         raw[name]["mmio"] = {}
                         transports[name] = virtio_registers(packet, windows, disk.stat().st_size, raw[name]["mmio"])
                     if catalogue and name in ("_IOFindBSDRoot", "_panic"):
@@ -188,19 +211,26 @@ def capture(out, esp, disk, kernel, symbols, digest, base, entry, physical, cata
                         registry[name] = storage_catalogue.snapshot(
                             packet, symbols, memory, page, addresses, nubs=name == "_IOFindBSDRoot")
                         raw[name].update(catalogue=registry[name], memory=memory)
+                    if name == "_panic":
+                        break
                     require(packet(f"z1,{pc:x},4") == "OK", "cannot retire checkpoint")
         finally:
             timeout.cancel()
             guest.terminate()
             guest.wait(timeout=5)
     placement = handoff(uart.read_text("utf8", errors="replace"), base, entry)
-    require(placement[2] == physical, "unexpected physical entry")
+    require(placement[2] == physical and int(raw["entry"]["x0"], 16) == placement[1]
+            and int(raw["_arm_init"]["x0"], 16) == base + placement[1] - placement[0], "wrong boot handoff")
     failure = failure_record(dict(raw["_panic"], kernel_sha256=digest, skipped_target_hits=0), symbols, kernel)
     require(failure and failure["reason"] == "Failed to mount root device", "expected root mount failure")
     path = out / "qmp.json"
     path.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf8")
-    result = dict(kernel=digest, qemu=version, checkpoints=list(CHECKPOINTS), stops={k: hex(v) for k, v in stops.items()},
-                  counters=summarize(samples), failure=failure, qmp_sha256=sha(path), uart_sha256=sha(uart))
+    counters = summarize(samples) if source_args is None else counter_series(samples)
+    result = dict(kernel=digest, qemu=version, checkpoints=list(samples), stops={k: hex(v) for k, v in stops.items()},
+                  counters=counters, failure=failure, qmp_sha256=sha(path), uart_sha256=sha(uart))
+    if source_args is not None:
+        result["source_storage"] = storage_read.qualify(raw, counters, source_args)
+        result["boot_args"] = source_args
     if catalogue:
         result["catalogue"] = registry
         result["virtio_mmio"] = transports

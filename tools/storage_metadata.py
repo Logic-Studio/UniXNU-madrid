@@ -231,6 +231,8 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--empty-disk-esp", type=Path, help="Use the recorded 4 KiB ESP with a fresh blank disk")
     source.add_argument("--virtio-fdt", type=Path, help="Stage a new MMIO ADT for --catalogue from QEMU's FDT")
+    parser.add_argument("--source-block", choices=("on", "off"),
+                        help="Observe the 4 KiB source driver with or without its boot argument")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--at-panic", action="store_true", help="Observe the expected root failure in the blank control")
     mode.add_argument("--block-activity", action="store_true", help="Compare per-device QMP counters across one boot")
@@ -238,6 +240,8 @@ def main():
     mode.add_argument("--publication-native", type=Path, metavar="NATIVE",
                       help="Compare the native kernel's built-in IOKit table with the collection and live memory")
     args = parser.parse_args()
+    if args.source_block and not (args.catalogue and args.virtio_fdt):
+        parser.error("--source-block requires --catalogue and --virtio-fdt")
     if args.virtio_fdt and not args.catalogue:
         parser.error("--virtio-fdt requires --catalogue")
     if (args.at_panic or args.block_activity or args.catalogue) and not (args.empty_disk_esp or args.virtio_fdt):
@@ -293,6 +297,13 @@ def main():
         original, fdt_digest = esp, sha(args.virtio_fdt)
         esp, expected[KERNEL + ".adt"] = stage_control(upstream, args.virtio_fdt, esp, out, record["counter_hz"])
         verify_esp(esp, expected)
+    source_args = None
+    if args.source_block:
+        from storage_read import CONFIG, configure
+        require(page == 4096 and not args.empty_disk_esp, "expected the isolated 4 KiB blank-disk control")
+        source_args = configure(esp, record["boot_args"], args.source_block == "on")
+        expected[CONFIG] = sha(esp / CONFIG)
+        verify_esp(esp, expected)
     if args.empty_disk_esp or args.virtio_fdt:
         disk = out / "empty.raw"
         with disk.open("xb") as stream:
@@ -302,7 +313,8 @@ def main():
             from block_activity import capture
             sys.path.insert(0, str(upstream / "scripts/qemu-entry"))
             result = capture(out, esp, disk, kernel, names, digest, image.base, targets["entry"],
-                             int(record["physical_entry"], 16), catalogue=args.catalogue, page=page, addresses=addresses)
+                             int(record["physical_entry"], 16), catalogue=args.catalogue, page=page, addresses=addresses,
+                             source_args=source_args)
             verify_esp(esp, expected)
             require(sha(disk) == control["disk_sha256"], "test disk changed")
             result.update(upstream=revision(upstream), disk_sha256=sha(disk), adt_sha256=expected[KERNEL + ".adt"])

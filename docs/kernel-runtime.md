@@ -204,6 +204,30 @@ python3 tools/storage_link.py --upstream UPSTREAM --artifact NATIVE_DIR --object
 
 在 `bsd_init` 的偏移 `0x488`、`0x48c` 依次找到对 `vfsinit` 和实验入口的调用。入口内有扩展加载、元类注册前后钩子和两份构造函数的直接调用点。目录发布函数有对 `IOCatalogue::addDrivers` 的调用，驱动 `start` 的偏移 `0x234` 有对上游首读检查点的调用。静态检查不能证明调用实际发生。提供同一原生内核产生的诊断集合时可追加 `--collection KERNEL`，按各自内核的 `__DATA_CONST` 相对偏移复核两张表。
 
+### 4 KiB 源码块驱动首读与反向对照
+
+同一作业的 RELEASE 参考为 `941d59d00145f8390654ca6040734711811d383fe2ddf29338ccb1d4eba6d8d0`。XnuPrelink 生成诊断集合 `3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354`。用 `storage_link.py --collection` 复核，重排后的两个方法表及直接调用点均通过。正式 ESP 的常规启动再次打印完整参数，五处地址转换和第 17 次 PPI 27 返回通过，两核计数 15 和 2。两个调度窗口的线程分派分别为 159 / 327、175 / 308。AppleImage4 与 Image4 V2 注册成功，严格重放仍有四个 Image4 服务未绑定。
+
+对这个集合做两组开关对照，均使用只读 ESP、菜单、DarwinBoot 和 16 MiB 全零只读磁盘。每组保持内核、EFI、信任缓存与 FDT 相同，除独立随机种子外核对 ADT 属性，仅开启组追加 `madrid-qemu-block=1`。第一组使用本地观察脚本，第二组使用以下仓库工具，独立输出目录必须为空且尚未创建。
+
+```sh
+python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --virtio-fdt FDT --catalogue --source-block on --out DRIVER_ON
+python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --virtio-fdt FDT --catalogue --source-block off --out DRIVER_OFF
+```
+
+| 观察点 | 开启驱动 | 不传参数 |
+| --- | --- | --- |
+| XNU 入口的空盘累计读取 | 22 次，17408 字节 | 22 次，17408 字节 |
+| 根查询时的 VirtIO 状态 | 11，正在配置队列 | 0 |
+| 上游首读检查点 | 23 次，17920 字节 | 未到达 |
+| 挂载失败时的空盘累计读取 | 27 次，19968 字节 | 22 次，17408 字节 |
+| XNU 新增读取 | 5 次，2560 字节 | 0 次 |
+| 最终 IOMedia 与 IOMediaBSDClient 实例 | 各 1 | 均为 0 |
+
+两次开启时，驱动的提供者参数都指向实时注册表中第 31 个控制器。队列配置、扇区读取、首读检查点及后续异步请求的接收者地址相同。第一次请求从扇区 0 读 512 字节，设备状态为 15，返回内容的 SHA-256 与全零扇区相同。QMP 在该次调用前后恰好新增一次 512 字节读取。最终驱动报告 5 次请求、0 次失败，QMP 未记录写入或无效请求。两次关闭时均未执行延迟构造函数，未匹配该驱动。
+
+根查找在首读之前开始。当时 IOMedia 实例为 0，后续在挂载失败时已增至 1。这解释了为什么只看根查找入口会漏掉驱动后续进展。每次最终均在 `_IOFindBSDRoot.cold.6` 报告根设备挂载失败。空盘没有分区和系统卷，尚未通过[官方 Stage 6](https://unixnu.com/porting/bring-up)。结果见 `source_storage`，不外推到默认 16 KiB、物理 UFS 或真机。
+
 ## 五个导入槽
 
 按 [UniXNU 24A446 策略](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)核对 J820AP 对照。严格重放读取同一组镜像与配对文件，移除报告函数参数，核对输入摘要、闭包、页大小、初始化表、匹配器签名和缺项。重放仅写报告。有缺项就以非零退出。上游诊断集合保留报告入口断点，不能作为可加载或已获运行资格的镜像交付。
@@ -212,6 +236,8 @@ python3 tools/storage_link.py --upstream UPSTREAM --artifact NATIVE_DIR --object
 - Image4 `0x3140` 至 `0x3158` 四个入口分别为 32、24、108、120 字节。逐槽核对两套 24A446 输入的函数长度和规范化指令。[上游 macOS 27.3 兼容补丁](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)在没有监控服务时报告失败。[同机型的其他移植记录](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/porting.toml)也未给出经验证的 iOS 服务实现。缺少适用于 D93AP 的服务契约和后端证据，保留未绑定状态。
 
 ### Image4 注册与服务
+
+核对 [UniXNU 的 macOS 补丁](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)后审查过三处移植实现。[iceland](https://github.com/mzakamin-hub/UniXNU-iceland/blob/b30c798718c4750cd07110b6b76572f519745c65/drivers/xnu/libkern/image4/image4_v2.c) 的四个函数仅返回参数无效或监控调用失败。[Switch](https://github.com/brunostjohn/ios-on-switch-lmao/blob/ba7e0fb06767c24f1c5a6ea8a648b6cad55d60b3/kernel/xnu-12377.121.6/libkern/image4/image4_v2.c) 只注册接口。[mondrian](https://github.com/Emilelu/UniXNU-mondrian/blob/dbef68d61974ff5e39310f653d148679b9d67fda/docs/research/ios27/PRELINK-CLOSURE.md) 也记录了 evaluate 定义缺失。未从这些实现确认 iOS 监控服务后端，保持原有严格检查。
 
 严格重放同时读取每个内核的 `__LINKINFO,__symbolsets`，分别核对两份原厂集合、原生 XNU 和最终集合中的 XNU。D93AP 和 J820AP 的这段数据完全相同。24A446 的 `com.apple.kpi.private` 27.0.0 声明六个 Image4 V2 名称。当前 XNU 的 `com.apple.kpi.libkern` 25.5.0 只声明注册入口，原生内核与预链接后也只有该入口具备同名定义。检查按所属内核的段和节取数，全文件字符串搜索会混入原厂遗留数据。
 

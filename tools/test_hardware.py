@@ -293,6 +293,122 @@ class StorageAbiTests(unittest.TestCase):
                 compare_source(report | dict(base=wrong, driver=concrete), test)
 
 
+class StorageReadTests(unittest.TestCase):
+    def test_source_menu(self):
+        from storage_read import CONFIG, configure
+        with tempfile.TemporaryDirectory() as tmp:
+            esp = Path(tmp)
+            menu = esp / CONFIG
+            menu.parent.mkdir(parents=True)
+            original = b'[[entry]]\nargs = "-v smp=1"\n'
+            menu.write_bytes(original)
+            self.assertEqual(configure(esp, "-v smp=1", False), "-v smp=1")
+            self.assertEqual(menu.read_bytes(), original)
+            args = configure(esp, "-v smp=1", True)
+            self.assertEqual(args, "-v smp=1 madrid-qemu-block=1")
+            self.assertEqual(menu.read_bytes(), original.replace(b"-v smp=1", args.encode()))
+            with self.assertRaises(ValueError):
+                configure(esp, args, True)
+
+    @staticmethod
+    def observations(enabled):
+        import hashlib
+        import storage_read as sr
+        control = "-v" + (" madrid-qemu-block=1" if enabled else "")
+        stops = ("prelaunch", "entry", "_arm_init", *(sr.STAGES if enabled else (sr.START,)),
+                 sr.ROOT, "_panic")
+        raw, counts = {}, []
+        for index, label in enumerate(stops):
+            ready = enabled and index >= stops.index(sr.READ)
+            state = dict.fromkeys(sr.FIELDS, 0)
+            state[sr.DIGEST] = "00" * 32
+            if ready:
+                state.update({sr.READY: 1, sr.PHASE: 6, sr.REQUESTS: 1, sr.CAPACITY: sr.SECTORS,
+                              sr.ADDRESS: 0xa003e00, sr.DIGEST: hashlib.sha256(bytes(512)).hexdigest()})
+            counts.append(0 if not index else 22 + int(ready))
+            disk = dict(device_id=2, version=2, sectors=sr.SECTORS, status=15 if ready else 0, address="0xa003e00")
+            raw[label] = dict(driver=state, x0="0x20", x1="0x0", x2="0x200", mmio={sr.SLOT: disk})
+        raw["entry"]["args"] = control
+        if enabled:
+            raw[sr.DRIVER_START]["x1"] = "0x10"
+        raw[sr.ROOT]["catalogue"] = dict(platform_nubs=dict(slot_31_nub="0x10"))
+        raw["_panic"]["catalogue"] = dict(providers={"IOPlatformDevice": ["NativeVirtioBlock"] if enabled else []},
+                                           instance_counts={"IOMedia": int(enabled)})
+        reads = {"offline-block": dict(rd_operations=counts, rd_bytes=[512 * n for n in counts])}
+        return raw, reads, control
+
+    def test_source_reads(self):
+        import storage_read as sr
+        for enabled in (True, False):
+            raw, counters, command = self.observations(enabled)
+            result = sr.qualify(raw, counters, command)
+            self.assertEqual((result["first_read"], result["guest_bytes"]), (enabled, 512 * int(enabled)))
+        raw[sr.ROOT]["driver"][sr.PHASE] = 1
+        with self.assertRaises(ValueError):
+            sr.qualify(raw, counters, command)
+
+    def test_paired_source_read_record(self):
+        import hashlib
+        import storage_read as sr
+        from storage_metadata import KERNEL
+        data = evidence("kernel-runtime")
+        result = data["source_storage"]
+        self.assertEqual(result["page"], 4096)
+        self.assertEqual(result["native"], data["storage_link"]["native"])
+        self.assertEqual(result["collection"], result["registration"]["kernel"])
+        self.assertEqual(result["collection"], result["original_esp"][KERNEL])
+        self.assertFalse(result["strict_mapping_complete"])
+        self.assertFalse(result["registration"]["monitor_services_verified"])
+        self.assertEqual(result["slots"], {"0x18b18": 0, "0x3140": 1, "0x3148": 1, "0x3150": 1, "0x3158": 1})
+        self.assertEqual(result["disk_sha256"], data["read_only_empty_disk"]["disk_sha256"])
+        self.assertEqual(result["runtime"]["core_timers"], [15, 2])
+        on, off = result["enabled"], result["disabled"]
+        self.assertEqual(on["entry_io"], [22, 17408])
+        self.assertEqual(on["first_sector_io"], [23, 17920])
+        self.assertEqual(on["final_io"], [27, 19968])
+        self.assertEqual(on["driver_final"][sr.REQUESTS], 5)
+        self.assertEqual(on["driver_final"][sr.FAILURES], 0)
+        self.assertEqual(on["status"], [0, 11, 15])
+        self.assertEqual(off["status"], [0, 0, 0])
+        self.assertEqual(off["final_io"], off["entry_io"])
+        self.assertEqual(off["menu_sha256"], result["original_esp"][sr.CONFIG])
+        self.assertNotEqual(on["menu_sha256"], off["menu_sha256"])
+        self.assertIn("NativeVirtioBlock", on["drivers"])
+        self.assertNotIn("NativeVirtioBlock", off["drivers"])
+        self.assertEqual(on["failure"], off["failure"])
+        self.assertEqual(on["failure"]["caller"], "_IOFindBSDRoot.cold.6")
+        self.assertEqual(on["failure"]["kernel"], result["collection"])
+        reports = (on, off, *result["independent_checks"])
+        self.assertEqual(len({r["qmp_sha256"] for r in reports}), 4)
+        for row, enabled in zip(reports, (True, False, True, False), strict=True):
+            self.assertEqual(row["first_read"], enabled)
+            self.assertEqual(row["guest_reads"], 5 if enabled else 0)
+            self.assertEqual(row["guest_bytes"], 512 * row["guest_reads"])
+            for cls in ("IOBlockStorageDevice", "IOBlockStorageDriver", "IOMedia", "IOMediaBSDClient"):
+                self.assertEqual(row["final_instances"][cls], int(enabled))
+            if enabled:
+                self.assertEqual(row["sector_sha256"], hashlib.sha256(bytes(512)).hexdigest())
+                self.assertNotEqual(row["device"], row["slot_31_nub"])
+
+    def test_reject_false_first_read(self):
+        import storage_read as sr
+        for key, value in ((sr.DIGEST, "00" * 32), (sr.READY, 0), (sr.PHASE, 4), (sr.ERROR, 1),
+                           (sr.FAILURES, 1), (sr.CAPACITY, 1), (sr.ADDRESS, 0), (sr.REQUESTS, 0)):
+            raw, counters, command = self.observations(True)
+            raw[sr.READ]["driver"][key] = value
+            with self.assertRaises(ValueError):
+                sr.qualify(raw, counters, command)
+        for stop, field in ((sr.DRIVER_START, "x1"), (sr.SECTOR, "x1"), (sr.SECTOR, "x2"), (sr.READ, "x0")):
+            raw, counters, command = self.observations(True)
+            raw[stop][field] = "0x1"
+            with self.assertRaises(ValueError):
+                sr.qualify(raw, counters, command)
+        raw, counters, command = self.observations(True)
+        counters["offline-block"]["rd_bytes"][list(raw).index(sr.READ)] -= 512
+        with self.assertRaisesRegex(ValueError, "first QMP read"):
+            sr.qualify(raw, counters, command)
+
+
 class PlatformInitTests(unittest.TestCase):
     def test_runtime_failure(self):
         from platform_init import failure_record, TRAP

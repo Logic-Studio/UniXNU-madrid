@@ -1,5 +1,8 @@
 """Check D93AP IOKit class layouts before selecting a service provider."""
+import json
+import socket
 import struct
+import subprocess
 
 
 def check_tables(service, crypto, aes):
@@ -32,7 +35,7 @@ def constructor_matches(block, size):
     return words[-1] == (0x52800003 | (size << 5))
 
 
-def audit(image, symbols, layout):
+def service_layout(image, symbols, layout):
     """Follow the constructor arguments and getMetaClass of each table."""
     from kc_image import Image, scan
     family = "com.apple.iokit.IOCryptoAcceleratorFamily"
@@ -116,4 +119,75 @@ def audit(image, symbols, layout):
         raise ValueError("missing service method table")
     check_tables(service, tables[classes[b"IOCryptoAccelerator"][0]],
                  tables[classes[b"IOAESAccelerator"][0]])
-    return {name.decode(): len(tables[meta]) for name, (meta, parent) in classes.items()}
+    return {
+        "IOService": (native("__ZN9IOService10gMetaClassE", "__DATA"), 136, len(service)),
+        **{name.decode(): (meta, sizes[name], len(tables[meta]))
+           for name, (meta, parent) in classes.items()},
+    }
+
+
+def audit(image, symbols, layout):
+    return {name: slots for name, (_, _, slots) in service_layout(image, symbols, layout).items()}
+
+
+def instance_counts(classes, samples):
+    # XNU 12377 OSMetaClass. Counts include active direct subclasses.
+    counts = {}
+    for name, parent in (("IOService", None), ("IOCryptoAccelerator", "IOService"),
+                         ("IOAESAccelerator", "IOCryptoAccelerator")):
+        link, symbol, size, count = struct.unpack("<16xQQII", samples[name])
+        if not symbol or size != classes[name][1] or (parent and link != classes[parent][0]):
+            raise ValueError("incomplete or inconsistent live IOKit hierarchy")
+        counts[name] = count
+    return counts
+
+
+def snapshot(cmd, directory, seconds, classes, base, pa, image_size):
+    """Stop this disposable virt guest and read just three 40-byte class headers."""
+    files = {}
+    commands = [{"execute": "qmp_capabilities"}, {"execute": "stop"}]
+    for name, (addr, _, _) in classes.items():
+        offset = addr - base
+        if offset < 0 or offset + 40 > image_size:
+            raise ValueError("class outside loaded guest image")
+        path = directory / f"meta-{len(files)}.bin"
+        files[name] = path
+        commands.append({"execute": "pmemsave", "arguments": {
+            "val": pa + offset, "size": 40, "filename": path.name}})
+    commands.append({"execute": "quit"})
+    # QEMU connects to a transient loopback listener. QMP over inherited
+    # stdio may hang in the Windows console backend when stdin is a pipe.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(15)
+        endpoint = f"tcp:127.0.0.1:{listener.getsockname()[1]}"
+        with subprocess.Popen([*cmd, "-qmp", endpoint], cwd=directory) as guest:
+            try:
+                conn, _ = listener.accept()
+                listener.close()
+                with conn, conn.makefile("rb") as stream:
+                    conn.settimeout(10)
+                    if "QMP" not in json.loads(stream.readline()):
+                        raise ValueError("expected QEMU monitor")
+                    for i, command in enumerate(commands):
+                        if command["execute"] == "stop":
+                            try:
+                                guest.wait(timeout=seconds)
+                            except subprocess.TimeoutExpired:
+                                pass
+                            else:
+                                raise ValueError("guest exited before class snapshot")
+                        conn.sendall((json.dumps(dict(command, id=i)) + "\n").encode())
+                        reply = json.loads(stream.readline())
+                        while "event" in reply:
+                            reply = json.loads(stream.readline())
+                        if reply.get("id") != i or "return" not in reply:
+                            raise ValueError("incomplete QEMU class snapshot")
+                if guest.wait(timeout=10):
+                    raise ValueError("guest exited with an error")
+            finally:
+                if guest.poll() is None:
+                    guest.kill()
+                    guest.wait()
+    return instance_counts(classes, {k: path.read_bytes() for k, path in files.items()})

@@ -22,6 +22,22 @@ def evidence(name):
 
 
 class ServiceTests(unittest.TestCase):
+    def test_runtime_hierarchy(self):
+        from kernel_service import instance_counts, snapshot
+        classes = {"IOService": (128, 136, 168), "IOCryptoAccelerator": (200, 136, 169),
+                   "IOAESAccelerator": (256, 288, 181)}
+        samples = {
+            "IOService": struct.pack("<16xQQII", 0, 1, 136, 26),
+            "IOCryptoAccelerator": struct.pack("<16xQQII", 128, 1, 136, 0),
+            "IOAESAccelerator": struct.pack("<16xQQII", 200, 1, 288, 0),
+        }
+        self.assertEqual(instance_counts(classes, samples)["IOAESAccelerator"], 0)
+        samples["IOAESAccelerator"] = struct.pack("<16xQQII", 128, 1, 288, 1)
+        with self.assertRaises(ValueError):
+            instance_counts(classes, samples)
+        with self.assertRaises(ValueError):
+            snapshot([], Path("."), 0, classes, 128, 4096, 167)
+
     def test_inherited_slots(self):
         from kernel_service import check_tables
         service = [(i, 1, 0, i + 1, 1) for i in range(168)]

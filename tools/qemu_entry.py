@@ -447,10 +447,16 @@ def probe(args, p):
         "-D",
         "trace.txt",
     ]
-    try:
-        subprocess.run(cmd, cwd=p, timeout=args.seconds, check=True)
-    except subprocess.TimeoutExpired:
-        pass
+    counts = None
+    if getattr(args, "service_snapshot", False):
+        from kernel_service import service_layout, snapshot
+        classes = service_layout(image, symbols, record["statistics"]["segment_layout"])
+        counts = snapshot(cmd, p, args.seconds, classes, base, pa, off)
+    else:
+        try:
+            subprocess.run(cmd, cwd=p, timeout=args.seconds, check=True)
+        except subprocess.TimeoutExpired:
+            pass
 
     with (p / "trace.txt").open(errors="replace") as log:
         seen, reason = trace(log, points, image, disk_va, apfs_text, disk_size)
@@ -472,6 +478,7 @@ def probe(args, p):
                 "md0": disk_name,
                 "el0_svc_count": calls,
                 "image4": ignition,
+                "class_instance_counts": counts,
                 "vfs_mountroot_result": result,
                 "executed_blocks": seen,
                 "panic_reason": reason,
@@ -532,11 +539,15 @@ if __name__ == "__main__":
                         help="test a blank memory disk in virt, without a filesystem")
     parser.add_argument("--check-coretrust", action="store_true",
                         help="test only the CoreTrust milestone, reporting Image4 or AMFI initialization stops")
+    parser.add_argument("--service-snapshot", action="store_true",
+                        help="sample IOKit class counts at the end of an APFS trial")
     options = parser.parse_args()
     if options.disk_component or options.restore_md0 or options.system_disk:
         if options.probe_md0:
             parser.error("choose a blank disk or an IPSW member")
         options.apfs = options.probe_md0 = True
+    if options.service_snapshot and not options.apfs:
+        parser.error("--service-snapshot requires an APFS collection")
     if options.apfs:
         options.amfi = True
     if options.probe_md0 and not options.amfi:

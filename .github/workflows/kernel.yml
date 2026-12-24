@@ -94,6 +94,6 @@ jobs:
             --upstream upstream --soc soc
       - name: Mount verified 23F77 RestoreRamDisk and observe EL0 in QEMU
         run: |
-          python3 madrid/tools/qemu_entry.py --restore-md0 --seconds 20 \
+          python3 madrid/tools/qemu_entry.py --restore-md0 --service-snapshot --seconds 20 \
             --work "upstream/out/madrid/ios-26.5-23F77/${CONFIG%_defconfig}" \
             --upstream upstream --soc soc

@@ -115,3 +115,21 @@ python3 UniXNU-madrid/tools/qemu_entry.py --restore-md0 --seconds 20 --work "$wo
 | IOAESAccelerator 的父类 | IOCryptoAccelerator | IOCryptoAccelerator | IOCryptoAccelerator |
 
 这些结果证明两组来宾都执行了相应的元类构造。尚未验证虚函数表、子类链接、服务发布或请求完成。原生构建中没有 NativeAES，不能依据对象大小相同直接启用驱动。静态注册信息与运行时服务结果分别记录。
+
+#### v0.5.5 大卷输入和内存盘
+
+完整 23F77 IPSW 的 SHA-256 与 profile 一致。分别核对 OS 和 Cryptex1,SystemOS 内层 DMG 的 BuildManifest SHA-384、APFS NXSB 和块数。使用 `--system-disk` 测试，需可用的裸机 AArch64 Clang 和 LLD。原始镜像只以只读 virtio-blk 打开，临时加载程序逐块读入 QEMU RAM，复位虚拟设备后才跳转到 XNU。没有真机路径。镜像和日志均保留在本地。
+
+```sh
+python3 UniXNU-madrid/tools/qemu_entry.py --system-disk "$volume" --seconds 60 --work "$work" --upstream unixnu-upstream --soc UniXNU-sm8975-common --clang clang
+```
+
+以下结果复用此前的 17 项集合，尚未包含本次源码修复。
+
+| 只读输入 | 实测结果 |
+| --- | --- |
+| RestoreRamDisk 原始成员 | 16 和 4 KiB 均挂载成功，各 48 次 EL0 SVC，Image4 等待未返回 |
+| Cryptex1,SystemOS（5,244,977,152 字节） | 16 KiB 详细启动输出显示 md0 注册长度正确，APFS 看到的容量为 950,009,856 字节，检查报错 92。此卷单独作为负例 |
+| OS（9,439,281,152 字节） | 16 和 4 KiB 均在 kmem_scramble_ranges 分配虚拟地址范围时 panic，未到达 APFS |
+
+XNU 12377.121.6 的 bsd/dev/memdev.c 在 32 位页数上左移 12 位。madrid-md64.patch 在移位前扩展至 64 位，覆盖读写范围、扇区数和范围查询，并限制单次 uiomove64 的长度。补丁已对原始源码做应用检查。主卷的早期虚拟地址容量和内存盘的字节数截断是两个独立问题。需要新内核再次验证，仍未通过系统卷挂载或图形桌面验收。

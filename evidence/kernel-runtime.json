@@ -1147,6 +1147,582 @@
       "_cluster_max_io_size"
     ]
   },
+  "timer_writes": [
+    {
+      "page": 4096,
+      "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+      "adt": "45fba5f4573a8909f4abaa582fc1a25a28576c61d3a03d9e3407b755bb880215",
+      "trace": "8c7f2d05ec48d2d48285d0405c02c05f7e7476c803969ea04f96f7ac29d7a3ac",
+      "uart": "187b0267cabdf6cb9d8d2bf574ca9398fdff48380599e774ca491eb15cdd3ec6",
+      "root_index": 786,
+      "first_timer": 965,
+      "midpoint": 5697,
+      "first_stop": 10335,
+      "panic_cpu": 0,
+      "failure": {
+        "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+        "pc": "0xfffffff00b410014",
+        "lr": "0xfffffff00b4c253c",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      },
+      "windows": [
+        {
+          "_rtclock_intr": [
+            10,
+            3
+          ],
+          "_thread_dispatch": [
+            184,
+            331
+          ],
+          "_thread_invoke": [
+            338,
+            415
+          ],
+          "_sched_timeshare_maintenance_continue": [
+            84,
+            151
+          ]
+        },
+        {
+          "_rtclock_intr": [
+            7,
+            1
+          ],
+          "_thread_dispatch": [
+            184,
+            325
+          ],
+          "_thread_invoke": [
+            340,
+            415
+          ],
+          "_sched_timeshare_maintenance_continue": [
+            89,
+            156
+          ]
+        }
+      ],
+      "window_rejection": null,
+      "assignment": {
+        "isolated": [
+          508,
+          662
+        ],
+        "concurrent": 1,
+        "reordered": 0
+      },
+      "timing": [
+        [
+          {
+            "requests": 195,
+            "earlier": 184,
+            "due": 10,
+            "concurrent_pairs": 2,
+            "earlier_with_irq": 0,
+            "due_without_irq": 1
+          },
+          {
+            "requests": 337,
+            "earlier": 333,
+            "due": 3,
+            "concurrent_pairs": 2,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          }
+        ],
+        [
+          {
+            "requests": 191,
+            "earlier": 183,
+            "due": 7,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          },
+          {
+            "requests": 326,
+            "earlier": 324,
+            "due": 1,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          }
+        ]
+      ],
+      "qualified": false,
+      "writes": {
+        "before_first_irq": [
+          123,
+          0
+        ],
+        "windows": [
+          [
+            195,
+            337
+          ],
+          [
+            191,
+            326
+          ]
+        ],
+        "callback_hits": 0,
+        "pending_return": [
+          0,
+          0
+        ],
+        "concurrent": 9,
+        "reordered": 2,
+        "post_msr_retries": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "page": 16384,
+      "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+      "adt": "348e0344661cc0c211a2a50d5cfd9dffad8ecd517c7dfcddc86f3365e484d4fe",
+      "trace": "334818e47f2b309bf0ed2e05d7632072f375682cb7d1cf00dd3a83bff0f67e64",
+      "uart": "d28e2ccda6c3ba348b68244c380aaed76d08dee97f33f1563c3a3ad38aa5b564",
+      "root_index": 632,
+      "first_timer": 915,
+      "midpoint": 5629,
+      "first_stop": 10236,
+      "panic_cpu": 0,
+      "failure": {
+        "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+        "pc": "0xfffffff00b3f733c",
+        "lr": "0xfffffff00b4a8798",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      },
+      "windows": [
+        {
+          "_rtclock_intr": [
+            12,
+            2
+          ],
+          "_thread_dispatch": [
+            310,
+            201
+          ],
+          "_thread_invoke": [
+            404,
+            345
+          ],
+          "_sched_timeshare_maintenance_continue": [
+            144,
+            91
+          ]
+        },
+        {
+          "_rtclock_intr": [
+            7,
+            1
+          ],
+          "_thread_dispatch": [
+            287,
+            220
+          ],
+          "_thread_invoke": [
+            391,
+            359
+          ],
+          "_sched_timeshare_maintenance_continue": [
+            141,
+            104
+          ]
+        }
+      ],
+      "window_rejection": null,
+      "assignment": {
+        "isolated": [
+          738,
+          424
+        ],
+        "concurrent": 0,
+        "reordered": 0
+      },
+      "timing": [
+        [
+          {
+            "requests": 325,
+            "earlier": 312,
+            "due": 12,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 1
+          },
+          {
+            "requests": 205,
+            "earlier": 202,
+            "due": 2,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          }
+        ],
+        [
+          {
+            "requests": 294,
+            "earlier": 286,
+            "due": 7,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          },
+          {
+            "requests": 219,
+            "earlier": 217,
+            "due": 1,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          }
+        ]
+      ],
+      "qualified": false,
+      "writes": {
+        "before_first_irq": [
+          119,
+          0
+        ],
+        "windows": [
+          [
+            325,
+            205
+          ],
+          [
+            294,
+            219
+          ]
+        ],
+        "callback_hits": 0,
+        "pending_return": [
+          0,
+          0
+        ],
+        "concurrent": 0,
+        "reordered": 0,
+        "post_msr_retries": [
+          3,
+          0
+        ]
+      }
+    },
+    {
+      "page": 4096,
+      "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+      "adt": "45fba5f4573a8909f4abaa582fc1a25a28576c61d3a03d9e3407b755bb880215",
+      "trace": "83b8da26bb4047b8cb751e69ec75ed908449dfb99aef9d2e0e81a808bebe5ffb",
+      "uart": "187b0267cabdf6cb9d8d2bf574ca9398fdff48380599e774ca491eb15cdd3ec6",
+      "root_index": 794,
+      "first_timer": 973,
+      "midpoint": 5675,
+      "first_stop": 10302,
+      "panic_cpu": 0,
+      "failure": {
+        "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+        "pc": "0xfffffff00b410014",
+        "lr": "0xfffffff00b4c253c",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      },
+      "windows": [
+        {
+          "_rtclock_intr": [
+            11,
+            1
+          ],
+          "_thread_dispatch": [
+            188,
+            324
+          ],
+          "_thread_invoke": [
+            344,
+            408
+          ],
+          "_sched_timeshare_maintenance_continue": [
+            84,
+            152
+          ]
+        },
+        {
+          "_rtclock_intr": [
+            7,
+            2
+          ],
+          "_thread_dispatch": [
+            192,
+            315
+          ],
+          "_thread_invoke": [
+            344,
+            409
+          ],
+          "_sched_timeshare_maintenance_continue": [
+            93,
+            151
+          ]
+        }
+      ],
+      "window_rejection": null,
+      "assignment": {
+        "isolated": [
+          523,
+          643
+        ],
+        "concurrent": 1,
+        "reordered": 0
+      },
+      "timing": [
+        [
+          {
+            "requests": 201,
+            "earlier": 190,
+            "due": 10,
+            "concurrent_pairs": 2,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          },
+          {
+            "requests": 327,
+            "earlier": 325,
+            "due": 1,
+            "concurrent_pairs": 2,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          }
+        ],
+        [
+          {
+            "requests": 199,
+            "earlier": 191,
+            "due": 7,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          },
+          {
+            "requests": 317,
+            "earlier": 314,
+            "due": 2,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          }
+        ]
+      ],
+      "qualified": false,
+      "writes": {
+        "before_first_irq": [
+          124,
+          0
+        ],
+        "windows": [
+          [
+            201,
+            327
+          ],
+          [
+            199,
+            317
+          ]
+        ],
+        "callback_hits": 0,
+        "pending_return": [
+          0,
+          1
+        ],
+        "concurrent": 3,
+        "reordered": 2,
+        "post_msr_retries": [
+          0,
+          0
+        ]
+      },
+      "backend": {
+        "tval_writes": 1168,
+        "ppi27": [
+          {
+            "rises": 50,
+            "early_pulses": 32,
+            "handled": 18,
+            "no_handler": 0,
+            "multiple": 0,
+            "handler_while_low": 0
+          },
+          {
+            "rises": 3,
+            "early_pulses": 0,
+            "handled": 3,
+            "no_handler": 0,
+            "multiple": 0,
+            "handler_while_low": 0
+          }
+        ]
+      }
+    },
+    {
+      "page": 16384,
+      "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+      "adt": "348e0344661cc0c211a2a50d5cfd9dffad8ecd517c7dfcddc86f3365e484d4fe",
+      "trace": "c8bb2af6e2aa25389c7b01cf75a407de9000f8e5f9d19507f6f0ee41b6685a47",
+      "uart": "d28e2ccda6c3ba348b68244c380aaed76d08dee97f33f1563c3a3ad38aa5b564",
+      "root_index": 608,
+      "first_timer": 891,
+      "midpoint": 5588,
+      "first_stop": 10210,
+      "panic_cpu": 0,
+      "failure": {
+        "kernel": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+        "pc": "0xfffffff00b3f733c",
+        "lr": "0xfffffff00b4a8798",
+        "skipped_hits": 0,
+        "reason": "Failed to mount root device",
+        "caller": "_IOFindBSDRoot.cold.6"
+      },
+      "windows": [
+        {
+          "_rtclock_intr": [
+            11,
+            1
+          ],
+          "_thread_dispatch": [
+            307,
+            204
+          ],
+          "_thread_invoke": [
+            405,
+            348
+          ],
+          "_sched_timeshare_maintenance_continue": [
+            144,
+            92
+          ]
+        },
+        {
+          "_rtclock_intr": [
+            7,
+            2
+          ],
+          "_thread_dispatch": [
+            305,
+            204
+          ],
+          "_thread_invoke": [
+            400,
+            351
+          ],
+          "_sched_timeshare_maintenance_continue": [
+            149,
+            95
+          ]
+        }
+      ],
+      "window_rejection": null,
+      "assignment": {
+        "isolated": [
+          743,
+          412
+        ],
+        "concurrent": 1,
+        "reordered": 0
+      },
+      "timing": [
+        [
+          {
+            "requests": 320,
+            "earlier": 309,
+            "due": 10,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          },
+          {
+            "requests": 207,
+            "earlier": 205,
+            "due": 1,
+            "concurrent_pairs": 0,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          }
+        ],
+        [
+          {
+            "requests": 308,
+            "earlier": 300,
+            "due": 7,
+            "concurrent_pairs": 2,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          },
+          {
+            "requests": 206,
+            "earlier": 203,
+            "due": 2,
+            "concurrent_pairs": 2,
+            "earlier_with_irq": 0,
+            "due_without_irq": 0
+          }
+        ]
+      ],
+      "qualified": false,
+      "writes": {
+        "before_first_irq": [
+          116,
+          0
+        ],
+        "windows": [
+          [
+            320,
+            207
+          ],
+          [
+            308,
+            206
+          ]
+        ],
+        "callback_hits": 0,
+        "pending_return": [
+          0,
+          0
+        ],
+        "concurrent": 3,
+        "reordered": 2,
+        "post_msr_retries": [
+          1,
+          0
+        ]
+      },
+      "backend": {
+        "tval_writes": 1157,
+        "ppi27": [
+          {
+            "rises": 49,
+            "early_pulses": 31,
+            "handled": 18,
+            "no_handler": 0,
+            "multiple": 0,
+            "handler_while_low": 0
+          },
+          {
+            "rises": 3,
+            "early_pulses": 0,
+            "handled": 3,
+            "no_handler": 0,
+            "multiple": 0,
+            "handler_while_low": 0
+          }
+        ]
+      }
+    }
+  ],
   "timer_timeline": [
     {
       "page": 4096,

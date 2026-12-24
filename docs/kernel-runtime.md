@@ -309,6 +309,25 @@ python3 tools/timer_timeline.py --upstream UPSTREAM --kernel KERNEL --runtime RE
 
 16 KiB 第二窗仍未满足双核定时器判据。CPU 1 有 207 次分派和 98 次调度维护，206 对相邻请求均在前次期限前采样。两个样本内所有可比较的已到期对之间均有时钟中断入口。没有覆盖跨窗请求、各窗最后一个请求之后的期限或硬件实际写入时刻。现有证据不足以判定丢中断、长期稳定或推断更早一次失败的原因。两次启动均无法挂载根卷。
 
+### 虚拟定时器写入和 GICv3 输入
+
+在另外四次冷启动中，给同一命令加上 `--timer-writes` 或 `--backend`，每次使用独立输出目录。前者观察 `_ml_set_decrementer` 的回调和直接写入分支、`MSR CNTV_TVAL_EL0` 的下一基本块，以及返回 `_setPop` 的位置。后者还记录 QEMU 的 `arm_gt_tval_write` 和 `gicv3_redist_set_irq`。原始 ESP、内核和分窗依据保持不变。观察只到首个 panic，四次均因根挂载失败退出，报告均为 `qualified=false`。
+
+在每个核上，逐次核对请求、直接分支、写入后的寄存器值和返回时的栈指针。四次均未观察到替代回调。下表的写入数包括从首个内核观察点到首个时钟中断之前的写入。只有后两次还核对了模拟器内部的写入事件。该事件不附带 CPU 编号，因此按两核合计的值和出现次数进行比较。
+
+| 观察范围 | 页大小 | 直接写入 | 观察到返回 | 第一窗时钟入口 | 第二窗时钟入口 |
+| --- | --- | ---: | ---: | --- | --- |
+| TCG | 4 KiB | 1172 | 1172 | 10 / 3 | 7 / 1 |
+| TCG | 16 KiB | 1162 | 1162 | 12 / 2 | 7 / 1 |
+| TCG 和 QEMU 后端 | 4 KiB | 1168 | 1167 | 11 / 1 | 7 / 2 |
+| TCG 和 QEMU 后端 | 16 KiB | 1157 | 1157 | 11 / 1 | 7 / 2 |
+
+4 KiB 后端组中，CPU 1 最后一笔写入的下一基本块紧接着 CPU 0 的 panic。该笔写入已由 QEMU 记录，未在停止点前观察到返回。未将其计为完成返回。两次 16 KiB 观察分别识别到 3 次和 1 次写入后的[基本块执行前中止](https://github.com/qemu/qemu/blob/v11.2.0/accel/tcg/cpu-exec.c)。仅当下一事件的 CPU、基本块地址、PC、寄存器和 PSTATE 全部一致时才将其作为重试单列。
+
+按 [QEMU 定时器实现](https://github.com/qemu/qemu/blob/v11.2.0/target/arm/helper.c) 和 [GICv3 重分发器](https://github.com/qemu/qemu/blob/v11.2.0/hw/intc/arm_gicv3_redist.c) 核对事件含义。排除首个跟踪内核地址前的固件活动，4 KiB 和 16 KiB 后端组在首个时钟入口前分别有 32 和 31 个 CPU 0 的 PPI 27 完整脉冲。尚未确认当时的中断屏蔽和使能状态。从包含首个时钟入口的脉冲开始，两组均观察到 CPU 0 的 18 个、CPU 1 的 3 个高电平区间，每个区间恰有一次该核的 `_rtclock_intr` 入口。
+
+只观察 TCG 的两组在第一窗的 CPU 0 各有一对相邻请求，在前次软件期限到达后再次采样，中间未见时钟入口。XNU 读取时间在先，QEMU 写入相对定时器时重新取当前计数。两者的起点可能不同，不能据此推定丢中断。四次新观察均满足局部分窗判据，之前第二窗缺少 CPU 1 时钟中断的两次失败仍然保留。
+
 ### APFS 依赖的严格预链接
 
 先用 [UniXNU 的依赖闭包和重定位实现](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/kits/XnuPrelink/fileset_emit.py)核对 D93AP 24A446 的原始依赖，再审查 [sheng 的存储启动次序](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)。这里只在离线重放时增加 `com.apple.filesystems.apfs` 根项，它同时引入 AppleARMWatchdogTimer 和 AppleEffaceableStorage。未执行其他设备的存储初始化。

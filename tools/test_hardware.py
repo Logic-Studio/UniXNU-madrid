@@ -353,11 +353,102 @@ class TimerTimelineTests(unittest.TestCase):
         self.assertEqual(events, [(0, WRITE), (1, WRITE), (0, "_panic")])
         self.assertEqual(values[2]["PC"], 8)
         self.assertEqual(overlaps, [(0, 1)])
+        block = header(0, 4) + dump(4)
+        marker = "Stopped execution of TB chain before 123 [0000000000000004] \n"
+        counts = [0, 0]
+        labels = addresses | {4: "after_msr"}
+        valid = block + marker + block + stop
+        self.assertEqual(len(parse(valid, labels, retries=counts)[0]), 2)
+        self.assertEqual(counts, [1, 0])
+        for wrong in (block + marker + stop, valid.replace("before 123", "before 456"),
+                      block + marker + block.replace("EL1t", "EL1h") + stop):
+            with self.assertRaises(ValueError):
+                parse(wrong, labels, retries=[0, 0])
         for text in (leading, stop.replace(" EL1", " EL0"), stop.replace("X30", "X29"),
                      header(2, 8) + dump(8), header(0, 4) + stop, header(0, 12) + dump(12) + stop,
                      header(0, 16) + dump(16), header(0, 8) + dump(4), header(0, 8) + stop):
             with self.assertRaises(ValueError):
                 parse(text, addresses)
+
+    def test_virtual_timer_path(self):
+        from timer_timeline import WRITE, WRITE_PATH, write_proof, write_sites
+        image = Mock()
+        fields = {(28, 8): (0xf9404110, 0xb4000110),
+                  (64, 16): (0x2a0003e8, 0xd51be308, 0xa8c17bfd, 0xd65f0fff), (128, 4): (0xaa1303e0,)}
+        image.read.side_effect = lambda a, size: struct.pack(f"<{size//4}I", *fields[a, size])
+        self.assertEqual(write_sites(image, 0, 128), {36: "callback", 64: "direct", 72: "after_msr", 128: "resume"})
+        fields[64, 16] = (0x2a0003e8, 0xd503201f, 0xa8c17bfd, 0xd65f0fff)
+        with self.assertRaises(ValueError):
+            write_sites(image, 0, 128)
+
+        events, regs = [], {}
+        for cpu in (0, 1, 0, 1):
+            for symbol in (WRITE, *WRITE_PATH):
+                regs[len(events)] = dict(X20=cpu+1, X16=0, X00=10, X08=cpu+1 if symbol == "direct" else 10,
+                                         SP=48 if symbol in ("direct", "after_msr") else 64)
+                events.append((cpu, symbol))
+        self.assertEqual(write_proof(events, regs, [], 0, 8)["windows"], [[1, 1], [1, 1]])
+        for i, change in [(1, dict(X16=1)), (2, dict(X08=12)), (3, dict(X20=2)), (3, dict(SP=60))]:
+            with self.assertRaises(ValueError):
+                write_proof(events, regs | {i: regs[i] | change}, [], 0, 8)
+        terminal = events[:-1] + [(0, "_panic")]
+        self.assertEqual(write_proof(terminal, regs, [], 0, 8)["pending_return"], [0, 1])
+        with self.assertRaises(ValueError):
+            write_proof(events[:-1] + [(1, "_panic")], regs, [], 0, 8)
+        for bad in (events[:-1], events + [(1, "callback")], [events[0], events[2], events[1], *events[3:]]):
+            with self.assertRaises(ValueError):
+                write_proof(bad, regs, [], 0, 8)
+
+    def test_gic_backend_boundaries(self):
+        from timer_timeline import backend_trace, TIMER, WRITE
+        labels = {4: WRITE, 8: TIMER, 12: "_panic"}
+
+        def edge(cpu, level):
+            return f"gicv3_redist_set_irq GICv3 redistributor 0x{cpu} interrupt 27 level changed to {level}"
+
+        entries = [edge(1, 1), "Trace 0: 1 [0/4/0/0]", "arm_gt_tval_write gt_tval_write: timer 1 value 0xa",
+                   edge(0, 1), edge(0, 0), edge(0, 1), "Trace 0: 2 [0/8/0/0]", edge(0, 0),
+                   edge(1, 1), edge(1, 0), "Trace 0: 3 [0/c/0/0]", edge(0, 1)]
+        raw = "\n".join(entries)
+        text, values, lanes = backend_trace(raw, labels)
+        self.assertEqual(values, {10: 1})
+        self.assertEqual(len(text.splitlines()), 3)
+        self.assertEqual((lanes[0]["early_pulses"], lanes[0]["handled"], lanes[1]["no_handler"]), (1, 1, 1))
+        for bad in (raw.replace("timer 1", "timer 0"), raw.replace(edge(0, 0), edge(0, 1)),
+                    raw.replace(edge(1, 0), ""), raw.replace("interrupt 27", "interrupt 28")):
+            with self.assertRaises(ValueError):
+                backend_trace(bad, labels)
+
+    def test_virtual_timer_records(self):
+        from scheduler_trace import TIMER, check_windows
+        data = evidence("kernel-runtime")
+        rows = data["timer_writes"]
+        self.assertEqual([r["page"] for r in rows], [4096, 16384]*2)
+        self.assertEqual(len({r["trace"] for r in rows}), 4)
+        for i, row in enumerate(rows):
+            source = data["timer_timeline"][i % 2]
+            for key in ("page", "kernel", "adt", "failure"):
+                self.assertEqual(row[key], source[key])
+            check_windows(row["windows"])
+            self.assertIsNone(row["window_rejection"])
+            self.assertFalse(row["qualified"])
+            self.assertNotEqual(row["trace"], source["trace"])
+            proof = row["writes"]
+            self.assertEqual(proof["windows"], [[t["requests"] for t in group] for group in row["timing"]])
+            self.assertEqual(proof["callback_hits"], 0)
+            self.assertEqual(proof["pending_return"], [0, int(i == 2)])
+            count = sum(proof["before_first_irq"]) + sum(map(sum, proof["windows"]))
+            self.assertEqual(count, (1172, 1162, 1168, 1157)[i])
+            if i < 2:
+                self.assertNotIn("backend", row)
+                self.assertEqual(row["timing"][0][0]["due_without_irq"], 1)
+                continue
+            self.assertEqual(row["backend"]["tval_writes"], count)
+            for cpu, lane in enumerate(row["backend"]["ppi27"]):
+                self.assertEqual(lane["early_pulses"], ([32, 0], [31, 0])[i-2][cpu])
+                self.assertEqual(lane["rises"], lane["handled"] + lane["early_pulses"])
+                self.assertEqual(lane["handled"], sum(w[TIMER][cpu] for w in row["windows"]))
+                self.assertEqual((lane["no_handler"], lane["multiple"], lane["handler_while_low"]), (0, 0, 0))
 
     def test_cpu_assignment(self):
         from timer_timeline import WRITE, assign_decrementers

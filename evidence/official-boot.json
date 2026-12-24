@@ -1,0 +1,90 @@
+{
+  "qemu": "11.2.0",
+  "cpu": "cortex-a710",
+  "efi_build": 51604925346,
+  "source": "v0.5.2 D93AP strict MH_FILESET",
+  "results": [
+    {
+      "upstream": "0c125dcbc14713d484c1af0867b30b2981103e51",
+      "xnu_prelink": "0ac4483f0ae82dda136c6fb831e43ddeb7924c30",
+      "profile": "ios-27.0.1-24A446",
+      "page": 16384,
+      "sha256": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "a745d729ca12e9f48b778501b287016971637b8cff772aebffdbda7a66b169c3",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "3ea0236064936cda9ab2fbd51d002b97eb91b1f179ad9fb04ae75dad3b85347d",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+        "EFI/UniXNU/unixnu.toml": "ec3cbb2f76e3b5b223e532f0d41f7eb69e0100198936054638bb17c2aa2b90cf"
+      },
+      "physical_entry": "0x4cd71490",
+      "physical_base": "0x49004000",
+      "boot_args": "0x4e958000",
+      "virtual": {
+        "entry": "0xfffffff00ad71490",
+        "_arm_init": "0xfffffff00b42ffbc",
+        "_PE_init_platform": "0xfffffff00b38b700"
+      },
+      "last_stop": "_PE_init_platform",
+      "trace": [
+        {
+          "pc": "0x4cd71490",
+          "x0": "0x4e958000"
+        },
+        {
+          "pc": "0xfffffff00b42ffbc",
+          "x0": "0xfffffff00c958000"
+        }
+      ],
+      "stop_pc": "0xfffffff00b38b700",
+      "registers": {
+        "TCR_EL1": "0x800226519a511",
+        "TTBR0_EL1": "0x49df0000",
+        "TTBR1_EL1": "0x49df4000",
+        "SCTLR_EL1": "0xfc54793d",
+        "CNTFRQ_EL0": "0x3b9aca0"
+      }
+    },
+    {
+      "upstream": "0c125dcbc14713d484c1af0867b30b2981103e51",
+      "xnu_prelink": "0ac4483f0ae82dda136c6fb831e43ddeb7924c30",
+      "profile": "ios-27.0.1-24A446",
+      "page": 4096,
+      "sha256": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "4514a37e2ce31406746a58a6d4d54bd4799d686cfb93450f3896cf2bf648fd2d",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "9319b8ebade7e1597066f8b367f7ecafd12a51430cf9c7ed6b788ba5aa065973",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+        "EFI/UniXNU/unixnu.toml": "ec3cbb2f76e3b5b223e532f0d41f7eb69e0100198936054638bb17c2aa2b90cf"
+      },
+      "physical_entry": "0x4cd82490",
+      "physical_base": "0x49004000",
+      "boot_args": "0x4e95c000",
+      "virtual": {
+        "entry": "0xfffffff00ad82490",
+        "_arm_init": "0xfffffff00b449d54",
+        "_PE_init_platform": "0xfffffff00b3a43b4"
+      },
+      "last_stop": "_PE_init_platform",
+      "trace": [
+        {
+          "pc": "0x4cd82490",
+          "x0": "0x4e95c000"
+        },
+        {
+          "pc": "0xfffffff00b449d54",
+          "x0": "0xfffffff00c95c000"
+        }
+      ],
+      "stop_pc": "0xfffffff00b3a43b4",
+      "registers": {
+        "TCR_EL1": "0x80022a51a251a",
+        "TTBR0_EL1": "0x49de7000",
+        "TTBR1_EL1": "0x49de8000",
+        "SCTLR_EL1": "0xfc54793d",
+        "CNTFRQ_EL0": "0x3b9aca0"
+      }
+    }
+  ]
+}

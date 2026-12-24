@@ -50,7 +50,7 @@ def revision(root):
     return subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
 
 
-def inspect_kernel(kernel, page):
+def inspect_kernel(kernel, page, *, expected_traps=None, native_entry_only=False):
     from kc_image import Image
     meta = json.loads(kernel.with_suffix(".json").read_bytes())
     profile = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))
@@ -60,10 +60,14 @@ def inspect_kernel(kernel, page):
     image = Image(kernel.read_bytes())
     if image.kind == 12:
         require(meta["inputs"]["kernelcache_sha256"] == profile["kernel"]["prelink"]["kernelcache_sha256"]
-                and meta["mapping_complete"] and not meta["missing"] and not meta["stubbed"]
-                and meta["page_size"] == page, "expected strict D93AP fileset")
+                and meta["mapping_complete"] and not meta["missing"] and meta["stubbed"] == (expected_traps or {})
+                and meta["page_size"] == page, "unexpected D93AP fileset or reporting traps")
         inner = Image(image.data, image.entries["com.apple.kernel"][1])
     else:
+        # A bare chained arm64e executable has no collection fixups. Reaching
+        # arm_init on it is not a usable ESP boot. Require a prelinked image.
+        require(native_entry_only or not image.command(0x80000034),
+                "chained native MH_EXECUTE requires kernel_platform.py prelink before ESP staging")
         config = "madrid_ios27" if page == 16384 else "madrid_ios27_4k"
         require(meta["mode"] == "native-only" and meta["native_sha256"] == meta["candidate_sha256"]
                 and f"/{PROFILE}/{config}/" in meta["native"], "expected native 24A446 source kernel")
@@ -141,32 +145,31 @@ def observe(upstream, out, image, targets, page, previous=None):
                 and data[108:].split(b"\0", 1)[0] == BOOT_ARGS.encode(), "boot_args mismatch")
     if stop == "_arm_init":
         require(int(report["x0"], 16) == image.base + args - pa, "unexpected virtual boot_args")
+    verify_mmu(report, page)
+    return placed
+
+
+def verify_mmu(report, page):
     regs = {k: int(v, 16) for k, v in report["system_registers"].items()}
     tcr = regs["TCR_EL1"]
     require((tcr >> 14 & 3, tcr >> 30 & 3) == ((2, 1) if page == 16384 else (0, 2))
             and regs["SCTLR_EL1"] & 1 and regs["TTBR0_EL1"] and regs["TTBR1_EL1"]
             and regs["CNTFRQ_EL0"] == 62500000, "unexpected page tables or timer")
-    return placed
+    return regs
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("upstream", "unixnu-efi", "darwinboot", "kernel", "trust", "out"):
-        parser.add_argument("--" + key, type=Path, required=True)
-    parser.add_argument("--page", type=int, choices=(4096, 16384), required=True)
-    args = parser.parse_args()
-    root, out = args.upstream.resolve(), args.out.resolve()
-    sys.path.insert(0, str(root / "kits/XnuPrelink"))
-    image, targets = inspect_kernel(args.kernel, args.page)
+def stage(args, root, out, *, boot_args=BOOT_ARGS, dt_options=(), prepare_dt=None):
     out.mkdir(parents=True)  # Never reuse logs or pass an existing ESP to stage-esp.
     inputs = out / "inputs"
     inputs.mkdir()
     tree = out / "config/EFI/UniXNU"
     tree.mkdir(parents=True)
-    (tree / "unixnu.toml").write_text(CONFIG, encoding="utf8", newline="\n")
+    (tree / "unixnu.toml").write_text(CONFIG.replace(BOOT_ARGS, boot_args), encoding="utf8", newline="\n")
     adt, trust = inputs / "kernel.macho.adt", inputs / "kernel.macho.trustcache"
     run(root / "scripts/qemu-entry/make-dt.py", "--armvirt", "--armcpu", "--smp", 2,
-        "--owned-memory-size", hex(WINDOW), "--dram-size", "0x40000000", "--trust-cache", "--output", adt)
+        "--owned-memory-size", hex(WINDOW), "--dram-size", "0x40000000", "--trust-cache", *dt_options, "--output", adt)
+    if prepare_dt:
+        prepare_dt(adt)
     run(root / "scripts/bundle-ipsw-trust.py", trust, args.trust)
     require(json.loads(trust.with_suffix(".trustcache.json").read_bytes())["modules_sha256"] == [STATIC],
             "wrong D93AP 24A446 static trust cache")
@@ -180,6 +183,21 @@ def main():
     files["EFI/UniXNU/unixnu.toml"] = tree / "unixnu.toml"
     hashes = {name: sha(path) for name, path in files.items()}
     require(all(sha(out / "esp" / name) == expected for name, expected in hashes.items()), "staging mismatch")
+    return hashes
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("upstream", "unixnu-efi", "darwinboot", "kernel", "trust", "out"):
+        parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--page", type=int, choices=(4096, 16384), required=True)
+    parser.add_argument("--native-entry-only", action="store_true",
+                        help="allow a bare chained MH_EXECUTE for an arm_init-only diagnostic")
+    args = parser.parse_args()
+    root, out = args.upstream.resolve(), args.out.resolve()
+    sys.path.insert(0, str(root / "kits/XnuPrelink"))
+    image, targets = inspect_kernel(args.kernel, args.page, native_entry_only=args.native_entry_only)
+    hashes = stage(args, root, out)
     first = observe(root, out, image, targets, args.page)
     pa, boot_args, pc = observe(root, out, image, targets, args.page, first)
     result = dict(upstream=revision(root), xnu_prelink=revision(root / "kits/XnuPrelink"),

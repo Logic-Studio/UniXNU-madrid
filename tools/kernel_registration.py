@@ -5,7 +5,7 @@ import tomllib
 AMFI = "com.apple.driver.AppleMobileFileIntegrity"
 
 
-def registration(image, starts, index):
+def registration(image, starts, index, *, words=7, edges=15):
     from kc_image import scan
 
     def body(i):
@@ -13,13 +13,13 @@ def registration(image, starts, index):
         return scan(image.read(start, starts[i + 1] - start), start)
 
     calls, refs, shape = body(index)
-    if len(calls) != 1 or not calls[0][2] or refs or len(shape) != 7:
+    if len(calls) != 1 or not calls[0][2] or refs or len(shape) != words:
         raise ValueError("unexpected registration wrapper")
     target = starts.index(calls[0][1])
     calls, _, inner = body(target)
     local = [(site - starts[target], starts.index(dest), link)
              for site, dest, link in calls if dest in starts]
-    if len(local) != 15:
+    if len(local) != edges:
         raise ValueError("insufficient local registration edges")
     return (shape, target, local, len(calls)), inner
 
@@ -43,16 +43,22 @@ def initializer(source, upstream):
     owner, value = spec["early_security_init"].split("=")
     if owner != AMFI or hashlib.sha256(data).hexdigest() != spec["kernelcache_sha256"]:
         raise ValueError("AMFI reference mismatch")
-    ref = Image(data)
-    original = Image(data, ref.entries[owner][1])
+    return matched_initializer(source, Image(data), int(value, 16))
+
+
+def matched_initializer(source, ref, address, **shape):
+    from kc_image import Image
+
+    owner = AMFI
+    original = Image(ref.data, ref.entries[owner][1])
     phone = Image(source.data, source.entries[owner][1])
     before = sorted(original.function_starts())
     after = sorted(phone.function_starts())
     if [v - before[0] for v in before] != [v - after[0] for v in after]:
         raise ValueError("AMFI function boundaries differ")
-    index = before.index(int(value, 16))
-    expected, baseline = registration(original, before, index)
-    actual, code = registration(phone, after, index)
+    index = before.index(address)
+    expected, baseline = registration(original, before, index, **shape)
+    actual, code = registration(phone, after, index, **shape)
     if actual != expected or not same_body(code, baseline):
         raise ValueError("AMFI registration call graph mismatch")
     return {owner: after[index]}

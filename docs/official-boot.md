@@ -2,6 +2,8 @@
 
 **已在 QEMU 命中两组 XNU 的物理入口、`_arm_init` 和 `_PE_init_platform`。** 通过 AArch64 UEFI → UniXNU 图形菜单 → DarwinBoot → XNU，覆盖[官方检查点](https://unixnu.com/porting/bring-up) 1–4 和第 5 项的入口部分。平台初始化返回、内核运行时版本输出、时钟中断、根卷和用户态待验。以下地址仅适用于本次虚拟机。
 
+> 后续的[平台初始化实验](platform-init.md)已定位原生异常并补充第 5 项证据。以下为 v0.5.6 当时结果。
+
 ## 输入与版本
 
 - [手机配置](../os-profiles/ios-27.0.1-24A446/profile.toml)选择 iPhone17,1 / D93AP 的 iOS 27.0.1（24A446）。参照[官方 arm64e 基线](https://unixnu.com/porting/arm64e)，使用开源 XNU 12377.121.6（Darwin 25.5.0）和 Darwin 26 兼容补丁。官网同版本示例针对 iPadOS。Madrid 单独维护手机的 IPSW、内核缓存摘要和预链接参数。尚未验证与[原厂 XNU 13432.2.10](collection.md) 的完整 ABI 兼容性。
@@ -51,5 +53,5 @@ EDK2 启动 UniXNU 0.1.0，读取 `\EFI\UniXNU\unixnu.toml`。菜单显示一个
 
 - **重复构建与复跑**　[提交锁文件后的组件构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51605724804)产出的两份 EFI 与首次构建逐份 SHA-256 相同。在新目录再次组装两组 ESP 后，入口、X0 和符号停点均相同。两组 ADT 相对各自首轮的差异均仅位于 `/chosen/random-seed` 的 256 字节数据区。上游 [make-dt.py](https://github.com/UniXNU/UniXNU/blob/0c125dcbc14713d484c1af0867b30b2981103e51/scripts/qemu-entry/make-dt.py#L97) 每次生成新值，核对本轮生成与装盘的完整摘要时应使用同一轮的 `entry.json`。
 - **反例**　在 16 KiB ESP 的临时副本中仅移除 `kernel.macho.adt`。DarwinBoot 返回 `Not Found`，保留固件控制权。菜单再次出现并停用倒计时。
-- **原生对照**　此前的 16 KiB 原生内核在独立试跑中到达 `_arm_init`。继续到平台入口的试跑超时，观察到 ESR `0x96000006` 和 FAR `0x150`，原因待查。脚本对原生输入只验收到 `_arm_init`。
+- **原生对照**　此前的 16 KiB 原生内核在独立试跑中到达 `_arm_init`。继续到平台入口的试跑超时，观察到 ESR `0x96000006` 和 FAR `0x150`，原因待查。复现此对照请指定 `--native-entry-only`。该选项只验收到 `_arm_init`。
 - **下一步**　按[路线图](roadmap.md)继续第 5 项。模拟 ADT、ESP 和这些地址均不得用于手机。Madrid 真机仍只有原厂 Android 只读证据。

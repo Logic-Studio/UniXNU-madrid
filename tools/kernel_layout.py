@@ -37,12 +37,27 @@ class MadridLayout(Layout):
         super().reserve(name, address)
 
 
+class PlatformLayout(MadridLayout):
+    """D93AP 24A446. Split only a partial L2 block when XNU locks constants."""
+
+    def hole(self, root_name, size):
+        if root_name == "__PRELINK_TEXT" and "__TEXT" in self.placements and self.page_size == 4096:
+            root = self.roots[root_name]
+            end = root["va"] + root["size"]
+            address = (end - 1) & ~0x1fffff
+            if (address < root["va"] or end - address == 0x200000 or address + size > end
+                    or any(address < high and address + size > low for low, high in self.occupied)):
+                raise ValueError("no partial L2 block available for 4K constants")
+            return address
+        return super().hole(root_name, size)
+
+
 @contextmanager
-def extended_layout():
+def extended_layout(layout=MadridLayout):
     """Shared by the extended audit and AMFI experiment, never the control."""
     original = fileset_segmented.Layout
     try:
-        fileset_segmented.Layout = MadridLayout
+        fileset_segmented.Layout = layout
         yield
     finally:
         fileset_segmented.Layout = original

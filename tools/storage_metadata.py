@@ -74,6 +74,21 @@ def observe(report, digest, stop, meta, service):
     return dict(IOBlockStorageDevice=sizes[0], IOService=sizes[1])
 
 
+def physical_address(report, address, slide):
+    # gdb-stop walks the guest TTBR1 tables using physical debugger reads.
+    span = report["kernel_range_translations"][f"{address:x}:50"]
+    require(int(span["address"], 16) == address and span["bytes"] == 80
+            and len(span["pages"]) == 1 and (address & 4095) + 80 <= 4096,
+            "unexpected metaclass range")
+    page = span["pages"][0]
+    va, pa = (int(page[key], 16) for key in ("virtual_address", "physical_address"))
+    require(va == address & ~4095 and page["leaf_bytes"] == 4096 and page["leaf_level"] == 3
+            and page["accessed"] and page["pxn"] and page["uxn"]
+            and int(page["walk"][-1]["descriptor"], 16) & 0x0000fffffffff003 == pa | 3
+            and va - pa == slide, "unexpected translated metaclass page")
+    return hex(pa + (address - va))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("upstream", "kernel", "runtime", "out"):
@@ -110,15 +125,18 @@ def main():
         "--fixture", out, "--esp", esp, "--kernel", esp / KERNEL, "--system-registers",
         "--timeout", 65, "--qemu-accel", "tcg", "--smp", 2, "--gic-version", 3,
         "--qemu-ramfb", "--qemu-memory-mib", 1024, "--read-memory", f"{meta:x}:50",
-        "--read-memory", f"{service:x}:50")
+        "--read-memory", f"{service:x}:50", "--inspect-kernel-range", f"{meta:x}:50",
+        "--inspect-kernel-range", f"{service:x}:50")
     verify_esp()
-    handoff((out / "gdb-uart.log").read_text("utf8", errors="replace"), image.base, targets["entry"])
+    pa, _, _ = handoff((out / "gdb-uart.log").read_text("utf8", errors="replace"), image.base, targets["entry"])
     path = out / "gdb-stop.json"
-    sizes = observe(json.loads(path.read_bytes()), digest, stop, meta, service)
+    report = json.loads(path.read_bytes())
+    sizes = observe(report, digest, stop, meta, service)
+    physical = {hex(va): physical_address(report, va, image.base - pa) for va in (meta, service)}
     result = dict(upstream=revision(upstream), kernel=digest, gdb_sha256=sha(path),
                   root_lookup=hex(stop), vtable=hex(table), authenticated_slots=190, pure_slots=PURE,
                   initializer=hex(init), metaclass=hex(meta), parent=hex(service), live_sizes=sizes,
-                  transport_verified=False, first_read_verified=False)
+                  physical=physical, transport_verified=False, first_read_verified=False)
     (out / "storage.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
     print(json.dumps(result))
 

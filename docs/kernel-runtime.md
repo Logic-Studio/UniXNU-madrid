@@ -48,7 +48,7 @@
 python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --out STORAGE
 ```
 
-不附加磁盘，复用正式 ESP。通过菜单和 DarwinBoot 在 `_IOFindBSDRoot` 停止，核对页表和时钟后读取两份元数据。IOBlockStorageDevice 的父类链接等于 IOService 元类地址，实例大小分别为 144 和 136 字节。启动前后 ESP 的六项摘要一致。此检查未覆盖全部方法签名、构造和析构路径，不能直接套用普通 arm64 的绑定。下一步按[上游 VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block)核对这些接口，在独立模拟配置中记录驱动发布、首次读取和返回值。
+不附加磁盘，复用正式 ESP。通过菜单和 DarwinBoot 在 `_IOFindBSDRoot` 停止，核对时钟并读取两份元数据。上游 `--inspect-kernel-range` 通过物理读取遍历两处 TTBR1 映射，两者均为已访问、不可执行的 4 KiB 页。元类物理地址分别为 `0x4d978bb0` 和 `0x4d7b1de0`，均符合本轮 DarwinBoot 映射。IOBlockStorageDevice 的父类链接等于 IOService 元类地址，实例大小分别为 144 和 136 字节。启动前后 ESP 的六项摘要一致。此检查未覆盖全部方法签名、构造和析构路径，不能直接套用普通 arm64 的绑定。下一步按[上游 VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block)核对这些接口，在独立模拟配置中记录驱动发布、首次读取和返回值。
 
 ## 五个导入槽
 

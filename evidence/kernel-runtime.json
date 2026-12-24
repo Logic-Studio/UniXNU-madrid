@@ -482,7 +482,7 @@
   "storage_metadata": {
     "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
     "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
-    "gdb_sha256": "20a963eea3f01550ed3b16b55d7d812f18fb7a756ca1faf97cafc7ecb1576a18",
+    "gdb_sha256": "5930e24da4b3727b5f296a1defba744efa701088f2d688333d231c33e52ab16e",
     "root_lookup": "0xfffffff00b3747a0",
     "vtable": "0xfffffff008314d88",
     "authenticated_slots": 190,
@@ -508,6 +508,10 @@
     "live_sizes": {
       "IOBlockStorageDevice": 144,
       "IOService": 136
+    },
+    "physical": {
+      "0xfffffff00b978bb0": "0x4d978bb0",
+      "0xfffffff00b7b1de0": "0x4d7b1de0"
     },
     "transport_verified": false,
     "first_read_verified": false

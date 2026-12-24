@@ -190,6 +190,27 @@ class PlatformInitTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observe(report | dict(memory=memory), *args)
 
+    def test_storage_translation(self):
+        from storage_metadata import physical_address
+        probe = evidence("kernel-runtime")["storage_metadata"]
+        self.assertEqual(set(probe["physical"]), {probe["metaclass"], probe["parent"]})
+        for key, value in probe["physical"].items():
+            va, pa = int(key, 16), int(value, 16)
+            slide = 0xfffffff007004000 - 0x49004000
+            page = dict(virtual_address=hex(va & ~4095), physical_address=hex(pa & ~4095),
+                        accessed=True, pxn=True, uxn=True, leaf_bytes=4096, leaf_level=3,
+                        walk=[dict(descriptor=hex((pa & ~4095) | 0x60000000000603))])
+            span = dict(address=key, bytes=80, pages=[page])
+            report = dict(kernel_range_translations={f"{va:x}:50": span})
+            self.assertEqual(physical_address(report, va, slide), value)
+            with self.assertRaises(ValueError):
+                physical_address(report, va, slide + 4096)
+            for change in (dict(accessed=False), dict(pxn=False), dict(leaf_bytes=16384),
+                           dict(walk=[dict(descriptor="0")]), dict(virtual_address="0")):
+                span["pages"] = [page | change]
+                with self.assertRaises(ValueError):
+                    physical_address(report, va, slide)
+
     def test_storage_dispatch(self):
         from storage_metadata import PURE, dispatch
         family = Mock()

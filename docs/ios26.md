@@ -1,5 +1,7 @@
 # Madrid · iOS 26.5 与 XNU 12377
 
+> 本页记录历史内核与直接装载实验。当前以[移植路线图](roadmap.md)和[上游 QEMU 验证](qemu.md)为准。旧实验中的 EL0 调用没有验证由 UniXNU 和 DarwinBoot 启动的完整系统。
+
 设备为 Xiaomi 18 Pro Max（SM8975 / madrid）。[手机 profile](../profiles/os/ios-26.5-23F77/profile.toml) 使用 iPhone17,1 / D93AP 的 [iOS 26.5 正式版](https://updates.cdn-apple.com/2026SpringFCS/fullrestores/122-75601/BB8D0F8A-1430-4123-8782-563C2005AF64/iPhone17,1_26.5_23F77_Restore.ipsw)。不需要手机降级或写入任何分区。
 
 | 用途 | 系统或来源 | XNU |
@@ -87,7 +89,7 @@ python3 UniXNU-madrid/tools/qemu_entry.py --restore-md0 --seconds 20 --work "$wo
 - 独立定位时，在模拟器观察 EL0 的 sysctl 查询名，以及 `lck_mtx_gate_wait` 的调用方。两组最后查询 `security.mac.img4.ignition_blob`，第 48 次 SVC 后的等待调用来自 AppleImage4 可执行段。16 KiB 还读到 libignition 的启动信息。观察期内未确认该请求返回。未修改 Image4 或伪造认证输入。
 - 仅验证恢复环境。未确认系统卷、launchd 主入口、持续服务或 SpringBoard。未通过真机 UEFI、固件交接或物理存储验证，`runtime_qualified` 保持 false。
 
-### v0.5.5 进行中 · Image4 服务与恢复环境
+### v0.5.5 旧实验 · Image4 服务与恢复环境
 
 沿用上方恢复盘命令。使用 UniXNU `6a8a3639b16b2bae452034e3701b03d8d9a4b111`、XnuPrelink `0ac4483f0ae82dda136c6fb831e43ddeb7924c30` 和 v0.5.4 的本地 17 项集合。两组各运行 20 秒。输出中的 `image4` 只报告本次启动，`null` 表示没有对应的观测，不能当作返回 0。
 

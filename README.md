@@ -1,12 +1,16 @@
 # UniXNU-madrid
 
-Xiaomi 18 Pro Max（`madrid`，SM8975）社区移植。目标为 **[iOS 26.5（23F77）与 XNU 12377](docs/ios26.md)**，手机身份为 iPhone17,1 / D93AP。[v0.5.4 恢复环境实验](docs/ios26.md)已在两种页大小的 QEMU 中挂载 23F77 恢复盘，进入 EL0 用户态。当前观测停在 Image4 等待，尚未确认 launchd 主入口或完整系统启动。此前的 iOS 27 预链接和模拟记录仅作历史对照。v0.4.1 已在 QEMU 验证 DarwinBoot 到合成 ARM64 入口的交接。CPU 默认使用 16 KiB 页，另有 4 KiB 对照配置。已验证 Format 2 配置、板级 DTB 与使用模拟内存的 ADT 序列化。已在 OS4.0.36.0 真机确认 Art v2、Android 内存布局、initrd 与双屏合成参数。动态区基址和固件扫描缓冲仍待核实。主机配置跟踪上游 main，使用 v4 内嵌分块载荷格式。没有可启动镜像。
+Xiaomi 18 Pro Max（`madrid`，SM8975 Art v2）社区移植。目标为 [iOS 26.5（23F77）与 XNU 12377](docs/ios26.md)，使用设备库维护的 iPhone17,1 / D93AP profile。CPU 默认使用 16 KiB 页，另有 4 KiB 对照配置。当前按[官方八步与七个启动检查点](docs/roadmap.md)推进。
+
+- [通用 QEMU 环境](docs/qemu.md)使用独立 AArch64 UEFI、只读 ESP 和上游测试包。记录原版测试结果与兼容复核。
+- [旧恢复盘实验](docs/ios26.md)直接装载内核，曾观察到 EL0 调用与服务等待。尚未通过官方链路启动 23F77 或确认 launchd、桌面。
+- [真机证据](docs/runtime.md)限于原厂 Android。已核对内存段、initrd 与双屏合成参数。尚缺动态区基址、固件交接与扫描缓冲。没有可交付的真机启动镜像。
 
 对国行 OS4.0.31.0 和 OS4.0.36.0 的每版 11 个分区做了离线校验。每版各有一个 Madrid DTBO，可与四份 Art / ArtP 基础树合并。八份结果中的 41 个节点所选字段、六组面板时序和内存保留表一致。无法由 OTA 确定实际使用的基础树、可分配 RAM 或临时启动能力。
 
 | 资料 | 内容 |
 | --- | --- |
-| [iOS 26.5 适配路线图](docs/roadmap.md) | v0.5.0 证据、上游迁移差异、下一阶段验收与真机限制 |
+| [iOS 26.5 适配路线图](docs/roadmap.md) | 移植顺序、启动检查点、历史证据与真机限制 |
 | [真机运行时核对](docs/runtime.md) | 实测内存、动态保留区推算、双屏行距与适用边界 |
 | [v0.5.0 内核构建](docs/kernel.md) | 24A446 源码基线、双页大小构建、交接结构与产物验证 |
 | [v0.4.0 板级配置](docs/ios27.md) | 固定依赖、五组 DTB、iOS 27 目标及验证范围 |
@@ -29,4 +33,4 @@ python3 -B tools/runtime.py
 python3 tools/check_board.py --soc ../UniXNU-sm8975-common --upstream ../unixnu-upstream
 ```
 
-上游 [移植步骤](https://unixnu.com/porting/steps) 和 [设备仓库规范](https://unixnu.com/porting/device-repository) 对后续阶段有完整要求。v0.4.1 选用 ArmCpu 和 ArmDTPlatform 作为内核候选，DarwinBoot 用于模拟固件加载，尚未验证 iOS 26.5 驱动 ABI 或手机固件交接。禁止将这里的地址表用作固件加载配置。
+上游 [移植步骤](https://unixnu.com/porting/steps) 和 [设备仓库规范](https://unixnu.com/porting/device-repository) 对后续阶段有完整要求。设备端候选为 ArmCpu、ArmDTPlatform 和 DarwinBoot，尚未验证 iOS 26.5 驱动 ABI 或手机固件交接。禁止将这里的地址表用作固件加载配置。

@@ -69,6 +69,19 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 
 三个快照中均未看到存活的块存储设备、驱动或媒体对象。不能据此排除各次启动在采样前曾短暂创建实例，也没有首次读取或返回值证据。优先核对设备创建与驱动匹配，再判断卷格式。[上游 sheng 的源码存储实现](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)先加载 IOStorageFamily、查找原始元类并验证大小，随后核验根策略和注册源代码类。该实现依赖 UFS 和对应的策略交接，当前 QEMU 对照未使用这些板级输入。
 
+### 设备节点发布与内建驱动匹配
+
+用同一 4 KiB 候选分别启动原 ESP 和空盘对照。在两次 `_IOFindBSDRoot` 停止时，同时读取 ArmDTPlatform 计数、内建 IOKit 表和上述六个类的实例数。`NATIVE` 是本次预链接输入的独立内核，摘要必须匹配预链接记录。
+
+```sh
+python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --publication-native NATIVE --out BASE
+python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime RESULT --publication-native NATIVE --empty-disk-esp DISK_ESP --out DISK
+```
+
+[ArmDTPlatform](https://github.com/UniXNU/ArmDTPlatform/blob/8491e9868afb0571385a875a9c1a4cb3f0dadd18/ArmDTPlatform.cpp) 在挂接并注册设备节点后计数。增加 32 个 MMIO 窗口并附加一块只读空盘后，`device_count` 从 3 增至 35，另六项计数不变。两次均有 21 个 IOService 实例，五个存储类的实例数均为零。节点数不能用作磁盘数或成功匹配的驱动数。
+
+用 XnuPrelink 分别解析原生内核和集合中 `_gIOKernelConfigTables` 的指针重定位。核对运行时指针及含结尾零字节的 704 字节表。三个阶段的表内容一致，仅列出 ArmCpu、ArmVirtPlatform、ArmDTPlatform、IOPanicPlatform 和 IOExclaveProxy。当前构建从原生内核阶段就缺少 [NativeVirtioBlock 内建匹配项](https://github.com/UniXNU/UniXNU/blob/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66/patches/xnu-12377/native-aes-personality.patch)。检查范围限于内建表，未枚举动态加入 IOCatalogue 的条目。[上游构建脚本](https://github.com/UniXNU/UniXNU/blob/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66/scripts/build-xnu-4k-baseline.sh)要求先满足原始存储和 NativeAES 的预链接依赖。当前 arm64e 目标仍需核对这些依赖与 IOStorageFamily 的绑定。
+
 ### 同一次启动中的块读取
 
 沿用上述空盘对照，增加一次独立启动。使用上游 `gdb_packets.Packets` 在 XNU 物理入口及三个内核符号处停止，逐点核对目标指令。暂停时使用 QMP [query-blockstats](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html#command-query-blockstats) 读取累计计数。按块节点和前端标识区分 ESP 与空盘，核对只读状态、设备身份、无写入、无失败或无效请求。

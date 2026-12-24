@@ -1,7 +1,9 @@
 """Observe D93AP storage metadata at root lookup and in the read-only empty disk control."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import sys
 
@@ -18,6 +20,48 @@ CLASSES = {
     "IOMedia": ("IOStorage", 208),
     "IOMediaBSDClient": ("IOService", 176),
 }
+COUNTERS = ("configured", "child_count", "cpu_count", "bus_count", "defaults_count",
+            "nvram_proxy", "device_count")
+
+
+def config_table(image, kernel, names):
+    slot = names["_gIOKernelConfigTables"]
+    target = image.fixups()[slot][0]
+    table = kernel.cstring(target)
+    require(table and table.startswith("(") and table.endswith(")"), "missing built-in IOKit table")
+    return slot, target, table.encode("ascii") + b"\0"
+
+
+def publication_ranges(native, digest, image, kernel, names):
+    from kc_image import Image
+    data = native.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == digest, "native kernel does not match the prelink plan")
+    original = Image(data)
+    labels = {name: va for va, group in original.symbols().items() for name in group}
+    before = config_table(original, original, labels)
+    slot, target, table = config_table(image, kernel, names)
+    require(before[2] == table, "prelink changed the built-in IOKit table")
+    base = names["_armdt_platform_configured"]
+    require(all(names["_armdt_platform_" + key] == base + 4 * i for i, key in enumerate(COUNTERS)),
+            "unexpected ArmDTPlatform counter layout")
+    return {f"{slot:x}:8": struct.pack("<Q", target), f"{target:x}:{len(table):x}": table,
+            f"{base:x}:{len(COUNTERS) * 4:x}": None}
+
+
+def publication(memory, ranges):
+    pointer, text, counters = ranges
+    require(all(bytes.fromhex(memory[key]) == ranges[key] for key in (pointer, text)),
+            "live IOKit table or pointer differs from the collection")
+    table = ranges[text]
+    classes = re.findall(rb"'IOClass'\s*=\s*([a-zA-Z0-9_]+)\s*;", table)
+    require(len(classes) == table.count(b"IOClass") and {b"ArmDTPlatform", b"ArmCpu"} <= set(classes),
+            "incomplete built-in IOKit class list")
+    raw = bytes.fromhex(memory[counters])
+    require(len(raw) == 4 * len(COUNTERS), "short ArmDTPlatform counter read")
+    values = dict(zip(COUNTERS, struct.unpack("<7I", raw)))
+    require(values["configured"] == 1, "ArmDTPlatform is not configured")
+    return dict(armdt_platform=values, builtin_classes=[name.decode("ascii") for name in classes],
+                table_sha256=hashlib.sha256(table).hexdigest(), ranges=list(ranges))
 
 
 def dispatch(family, fixups, symbols):
@@ -144,6 +188,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--at-panic", action="store_true", help="Observe the expected root failure in the blank control")
     mode.add_argument("--block-activity", action="store_true", help="Compare per-device QMP counters across one boot")
+    mode.add_argument("--publication-native", type=Path, metavar="NATIVE",
+                      help="Compare the native kernel's built-in IOKit table with the collection and live memory")
     args = parser.parse_args()
     if (args.at_panic or args.block_activity) and not args.empty_disk_esp:
         parser.error("a blank disk observation requires --empty-disk-esp")
@@ -186,6 +232,10 @@ def main():
     options = []
     for addr in addresses.values():
         options.extend(["--read-memory", f"{addr:x}:50"])
+    if args.publication_native:
+        ranges = publication_ranges(args.publication_native, plan["inputs"]["native_sha256"], image, kernel, names)
+        for key in ranges:
+            options.extend(["--read-memory", key])
     if args.empty_disk_esp:
         disk = out / "empty.raw"
         with disk.open("xb") as stream:
@@ -224,6 +274,10 @@ def main():
                   initializer=hex(init), metaclass=hex(meta), parent=hex(service), live_sizes=sizes,
                   physical=physical, transport_verified=False, first_read_verified=False,
                   stop=hex(stop), instance_counts=counts(report, addresses))
+    if args.publication_native:
+        require(args.empty_disk_esp or not report.get("virtio_block_input"), "unexpected control disk")
+        result.update(publication=publication(report["memory"], ranges),
+                      native_sha256=plan["inputs"]["native_sha256"])
     if args.empty_disk_esp:
         require(report["virtio_block_input"] == control["disk"] and sha(disk) == control["disk_sha256"],
                 "blank disk changed or was not attached read-only")

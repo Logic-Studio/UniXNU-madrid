@@ -746,6 +746,88 @@
     "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
     "adt_sha256": "f000bf6ad9f27fbec0bf3d033dce174d6ac5e9855eff14fc2a6c39f1816ceb7f"
   },
+  "storage_publication": {
+    "base": {
+      "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
+      "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+      "native_sha256": "a1f944376f423a977df6bf589c6ee1c69d51fcbcfc958074ef6497f15e106087",
+      "stop": "0xfffffff00b3747a0",
+      "gdb_sha256": "0eeb9a9d0094d8f53fd5e61d598eeacf268f3c324d60f8cb110826b6ab72ceb8",
+      "instance_counts": {
+        "IOBlockStorageDevice": 0,
+        "IOBlockStorageDriver": 0,
+        "IOMedia": 0,
+        "IOMediaBSDClient": 0,
+        "IOStorage": 0,
+        "IOService": 21
+      },
+      "publication": {
+        "armdt_platform": {
+          "configured": 1,
+          "child_count": 11,
+          "cpu_count": 2,
+          "bus_count": 1,
+          "defaults_count": 1,
+          "nvram_proxy": 1,
+          "device_count": 3
+        },
+        "builtin_classes": [
+          "ArmCpu",
+          "ArmVirtPlatform",
+          "ArmDTPlatform",
+          "IOPanicPlatform",
+          "IOExclaveProxy"
+        ],
+        "table_sha256": "902cf470825da85f00b3c3dace2679d2733fd6864339057cf79d2c6792b848dc",
+        "ranges": [
+          "fffffff00b6d4898:8",
+          "fffffff0072c5090:2c0",
+          "fffffff00b7b45b0:1c"
+        ]
+      }
+    },
+    "disk": {
+      "upstream": "5bb9d48032176c21a7c6e6d5defbe60c5dec9b66",
+      "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",
+      "native_sha256": "a1f944376f423a977df6bf589c6ee1c69d51fcbcfc958074ef6497f15e106087",
+      "stop": "0xfffffff00b3747a0",
+      "gdb_sha256": "152e3a6c8fbd95b896c6978ba24edf99b40e5aaff88c717cd4e8793a2344c7dd",
+      "instance_counts": {
+        "IOBlockStorageDevice": 0,
+        "IOBlockStorageDriver": 0,
+        "IOMedia": 0,
+        "IOMediaBSDClient": 0,
+        "IOStorage": 0,
+        "IOService": 21
+      },
+      "publication": {
+        "armdt_platform": {
+          "configured": 1,
+          "child_count": 11,
+          "cpu_count": 2,
+          "bus_count": 1,
+          "defaults_count": 1,
+          "nvram_proxy": 1,
+          "device_count": 35
+        },
+        "builtin_classes": [
+          "ArmCpu",
+          "ArmVirtPlatform",
+          "ArmDTPlatform",
+          "IOPanicPlatform",
+          "IOExclaveProxy"
+        ],
+        "table_sha256": "902cf470825da85f00b3c3dace2679d2733fd6864339057cf79d2c6792b848dc",
+        "ranges": [
+          "fffffff00b6d4898:8",
+          "fffffff0072c5090:2c0",
+          "fffffff00b7b45b0:1c"
+        ]
+      },
+      "disk_sha256": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+      "adt_sha256": "f000bf6ad9f27fbec0bf3d033dce174d6ac5e9855eff14fc2a6c39f1816ceb7f"
+    }
+  },
   "read_only_empty_disk": {
     "failure": {
       "kernel": "dd6e474e01e8dc143a53657ae025fab375cc7feda6404ba77583ad8cfd4c9819",

@@ -294,6 +294,45 @@ class PlatformInitTests(unittest.TestCase):
             self.assertGreater(inst["IOService"], 0)
             self.assertEqual({key: inst[key] for key in CLASSES}, dict.fromkeys(CLASSES, 0))
 
+    def test_storage_publication(self):
+        from storage_metadata import publication
+        table = b"({'IOClass'=ArmDTPlatform;},{'IOClass'=ArmCpu;},{'IOClass'=NativeVirtioBlock;})\0"
+        ranges = {"10:8": struct.pack("<Q", 32), "text": table, "stats": None}
+        raw = struct.pack("<7I", 1, 11, 2, 1, 1, 1, 35)
+        memory = {key: (value or raw).hex() for key, value in ranges.items()}
+        result = publication(memory, ranges)
+        self.assertEqual(result["builtin_classes"], ["ArmDTPlatform", "ArmCpu", "NativeVirtioBlock"])
+        self.assertEqual(result["armdt_platform"]["device_count"], 35)
+        for key, value in (("10:8", bytes(8)), ("text", table[:-1]), ("stats", raw[:-4]), ("stats", bytes(28))):
+            with self.assertRaises(ValueError):
+                publication(memory | {key: value.hex()}, ranges)
+        for changed in (table.replace(b"ArmCpu", b"Other"), table.replace(b"=Native", b"='Native")):
+            with self.assertRaises(ValueError):
+                publication(memory | {"text": changed.hex()}, ranges | {"text": changed})
+
+    def test_recorded_storage_publication(self):
+        from storage_metadata import KERNEL
+        data = evidence("kernel-runtime")
+        runtime, = [r for r in data["candidates"] if r["page"] == 4096]
+        pair, disk = data["storage_publication"], data["read_only_empty_disk"]
+        self.assertNotIn("disk_sha256", pair["base"])
+        self.assertEqual(pair["disk"]["disk_sha256"], disk["disk_sha256"])
+        self.assertEqual(pair["disk"]["adt_sha256"], disk["esp"][KERNEL + ".adt"])
+        self.assertNotEqual(pair["base"]["gdb_sha256"], pair["disk"]["gdb_sha256"])
+        for row in pair.values():
+            self.assertEqual(row["kernel"], runtime["sha256"][KERNEL])
+            self.assertEqual(row["native_sha256"], runtime["native"])
+            self.assertEqual(row["upstream"], runtime["upstream"])
+            self.assertEqual(row["stop"], data["storage_metadata"]["root_lookup"])
+            self.assertEqual(row["instance_counts"], data["storage_metadata"]["instance_counts"])
+        first, second = (pair[name]["publication"] for name in ("base", "disk"))
+        self.assertEqual(first["builtin_classes"], ["ArmCpu", "ArmVirtPlatform", "ArmDTPlatform",
+                                                    "IOPanicPlatform", "IOExclaveProxy"])
+        platform = first["armdt_platform"]
+        self.assertEqual(platform["device_count"], 3)
+        count = platform["device_count"] + disk["probe_mmio"] - disk["original_mmio"]
+        self.assertEqual(second, first | {"armdt_platform": platform | {"device_count": count}})
+
     def test_storage_translation(self):
         from storage_metadata import physical_address
         probe = evidence("kernel-runtime")["storage_metadata"]

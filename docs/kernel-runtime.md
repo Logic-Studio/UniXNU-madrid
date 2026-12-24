@@ -119,6 +119,18 @@ python3 tools/storage_metadata.py --upstream UPSTREAM --kernel KERNEL --runtime 
 
 三个停点均只有 `/device-tree/arm-io/virtio-mmio-31` 报告块设备。QEMU 物理地址为 `0x0a003e00`，标识为 `0x74726976`，版本和设备类型均为 2。容量为 32768 个 512 字节扇区，与附加的 16 MiB 空盘一致。三个停点的设备状态寄存器均为 0，未看到 DRIVER_OK。读取寄存器的是模拟器调试器，不能据此认定 XNU 驱动已映射寄存器或读取扇区。以上地址只适用于该 QEMU 对照。
 
+### 单独编译 QEMU 块驱动
+
+[存储 ABI 作业](../.github/workflows/storage-abi.yml)使用独立设备目录，在组件列表和归档顺序中加入 [VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block)。原 Madrid 配置保持不变。上游按 4 KiB XNU 编译记录生成驱动对象与归档。作业不设置 `XNU_NATIVE_VIRTIO_BLOCK`，不把驱动链接进内核，不生成启动包。macOS 主机可从同级的 `madrid`、`upstream`、`soc` 三个检出目录复现。
+
+```sh
+python3 madrid/tools/storage_abi.py --stage probe
+bash probe/tools/kernel.sh upstream soc madrid_ios27_4k_defconfig
+python3 madrid/tools/storage_abi.py --tree upstream/out/madrid/ios-27.0.1-24A446/madrid_ios27_4k/tree --output storage-abi.json
+```
+
+检查参考[上游接口审计](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/audit-storage-interface.py)和[驱动绑定脚本](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/scripts/build-virtio-mmio-bindings.py)。上游原检查要求普通 arm64 与 iOS 17。此处使用实际 arm64e、iOS 27 编译参数生成独立的 IOBlockStorageDevice 参考对象，检查两个对象的 190 个方法槽、14 个纯虚方法位置、重定位类型和覆盖方法。成功时只上传 JSON 报告。报告仅比较源码对象。仍需与 D93AP 的原始类、构造与析构函数以及运行时实例独立核对。
+
 ## 五个导入槽
 
 按 [UniXNU 24A446 策略](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)核对 J820AP 对照。严格重放读取同一组镜像与配对文件，移除报告函数参数，核对输入摘要、闭包、页大小、初始化表、匹配器签名和缺项。重放仅写报告。有缺项就以非零退出。上游诊断集合保留报告入口断点，不能作为可加载或已获运行资格的镜像交付。

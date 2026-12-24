@@ -78,6 +78,57 @@ DARWINBOOT: inputs validated; exiting boot services"""
                 self.boot.handoff(value, 0x1000, 0x2000)
 
 
+class StorageAbiTests(unittest.TestCase):
+    def test_probe_profile(self):
+        from storage_abi import COMPONENT, stage
+        original = (ROOT / "board.toml").read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp) / "probe"
+            stage(probe)
+            board = tomllib.loads((probe / "board.toml").read_text("utf8"))
+            self.assertEqual(board["components"]["include"].pop(), COMPONENT)
+            self.assertEqual(board["kernel"]["archives"].pop(), "component:" + COMPONENT)
+            self.assertEqual(board, tomllib.loads(original.decode()))
+            self.assertEqual((ROOT / "board.toml").read_bytes(), original)
+
+    def test_storage_relocations(self):
+        from storage_abi import methods
+        # One vtable address point and two external 8-byte method relocations.
+        data = bytearray(400)
+        struct.pack_into("<6I", data, 0, 0xfeedfacf, 0x100000c, 2, 1, 3, 200)
+        struct.pack_into("<II", data, 32, 0x19, 152)
+        struct.pack_into("<I", data, 96, 1)
+        struct.pack_into("<QQ4I", data, 136, 0x80, 32, 232, 3, 264, 2)
+        struct.pack_into("<6I", data, 184, 2, 24, 280, 3, 328, 72)
+        struct.pack_into("<6I", data, 208, 0x32, 24, 2, 27 << 16, 0, 0)
+        struct.pack_into("<4I", data, 264, 24, 0xbe000002, 16, 0x0e000001)
+        for i, (ix, name) in enumerate(((1, b"__ZTV4Disk"), (16, b"first"), (32, b"second"))):
+            struct.pack_into("<IBBHQ", data, 280 + i * 16, ix, 15 if not i else 1, 1 if not i else 0, 0, 0x80)
+            data[328 + ix:328 + ix + len(name)] = name
+        self.assertEqual(methods(data, "Disk"), [("first", 0), ("second", 11)])
+        for offset, value in ((8, 0), (220, 17 << 16), (268, 0xbe000003), (272, 24)):
+            invalid = data.copy()
+            struct.pack_into("<I", invalid, offset, value)
+            with self.assertRaises(ValueError):
+                methods(invalid, "Disk")
+
+    def test_storage_overrides(self):
+        from storage_abi import compare, PURE
+        base = [("___cxa_pure_virtual" if i in PURE else "__ZN9IOService4testEv", 11) for i in range(190)]
+        driver = [("__ZN17NativeVirtioBlock4testEv", 11) if i in PURE or i == 5 else base[i] for i in range(190)]
+        names = {"__ZN9IOService4testEv": "IOService::test()",
+                 "__ZN17NativeVirtioBlock4testEv": "NativeVirtioBlock::test()"}
+        self.assertEqual(compare(base, driver, lambda _: names), [5, *PURE])
+        for index, change in ((5, (driver[5][0], 0)), (PURE[0], base[PURE[0]])):
+            invalid = driver.copy()
+            invalid[index] = change
+            with self.assertRaises(ValueError):
+                compare(base, invalid, lambda _: names)
+        names["__ZN17NativeVirtioBlock4testEv"] = "NativeVirtioBlock::test(int)"
+        with self.assertRaises(ValueError):
+            compare(base, driver, lambda _: names)
+
+
 class PlatformInitTests(unittest.TestCase):
     def test_runtime_failure(self):
         from platform_init import failure_record, TRAP

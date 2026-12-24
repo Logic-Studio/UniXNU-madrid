@@ -1,0 +1,56 @@
+name: Madrid QEMU storage ABI
+on:
+  push:
+    paths: ['.github/workflows/storage-abi.yml', 'tools/storage_abi.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ${{ github.run_attempt == '2' && 'macos-26-intel' || 'macos-26' }}
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: madrid
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: main
+          path: upstream
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Logic-Studio/UniXNU-sm8975-common
+          ref: 5176230be635d8ea5c54af475d7ab642c3f2717e
+          path: soc
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Select tools and stage the QEMU component
+        run: |
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          for tool in cmake ninja unifdef; do
+            if ! command -v "$tool"; then brew install "$tool"; fi
+          done
+          python3 madrid/tools/storage_abi.py --stage probe
+      - name: Compile VirtioMmioBlock with the 4 KiB XNU records
+        run: bash probe/tools/kernel.sh upstream soc madrid_ios27_4k_defconfig
+      - name: Compare unlinked arm64e objects
+        run: |
+          python3 madrid/tools/storage_abi.py \
+            --tree upstream/out/madrid/ios-27.0.1-24A446/madrid_ios27_4k/tree \
+            --output storage-abi.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storage-abi-arm64e
+          if-no-files-found: error
+          retention-days: 7
+          path: storage-abi.json

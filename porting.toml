@@ -189,14 +189,14 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", ".github/workflows/storage-abi.yml"]
 inputs = ["UFS 与应用 SMMU"]
-configuration = ["只记录 std、mcq、ice"]
-procedure = ["解析 iommus 引用"]
-findings = ["apps SMMU 在 0x2e00000，SID 为 0x60"]
+configuration = ["只记录 std、mcq、ice", "QEMU 的 arm64e 对象检查在单独的 4 KiB 设备目录选择 VirtioMmioBlock，不修改实机组件列表"]
+procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
+findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 VirtioMmioBlock 排在第六项。主机测试检查解析、拒绝错误槽位与配置隔离。独立归档不启用内核块驱动。"]
 completion = ["RAM 根卷隔离与无持久化写入经核实"]
-limits = ["未启用任何存储驱动"]
-next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件"]
+limits = ["未启用任何存储驱动", "源码编译检查不能代替与 D93AP 集合的 ABI 核对和实际读盘"]
+next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "用 4 KiB XNU 编译记录对比独立基类对象和 VirtioMmioBlock 的虚表"]
 
 [[area.evidence]]
 kind = "source"

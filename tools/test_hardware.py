@@ -335,6 +335,83 @@ class StorageAbiTests(unittest.TestCase):
                 compare_source(report | dict(base=wrong, driver=concrete), test)
 
 
+class StoragePrelinkTests(unittest.TestCase):
+    def test_storage_replay_rejects_incomplete_evidence(self):
+        from storage_prelink import check_strict, IMAGE4, TRAPS
+        expected = {IMAGE4: TRAPS[IMAGE4]}
+        report = dict(stubbed={}, stub_symbol=None, loadable=False, runtime_qualified=False, mapping_complete=False,
+                      missing=expected, collection_slide="0x0")
+        check_strict(report, expected)
+        for change in (dict(stubbed=expected), dict(stub_symbol="_report"), dict(loadable=True),
+                       dict(runtime_qualified=True), dict(mapping_complete=True), dict(missing={}),
+                       dict(collection_slide="0x1000"), dict(missing=expected | {"other": {"0x100": 1}})):
+            with self.assertRaises(ValueError):
+                check_strict(report | change, expected)
+
+    def test_apfs_smr_alias(self):
+        from storage_prelink import verify_clock, SMR
+        image = Mock()
+        image.read.return_value = struct.pack("<QQ", 2, 2)
+        names = {SMR: 0x80, "__vfs_smr": 0x80, "_vfs_smr": 0x100}
+        pointers = {0x100: (0x80,)}
+        verify_clock(image, names, pointers)
+        image.read.assert_called_once_with(0x80, 16)
+        for bad in ({SMR: 0x100}, {"__vfs_smr": 0x100}, {"_vfs_smr": 0x80}):
+            with self.assertRaises(ValueError):
+                verify_clock(image, names | bad, pointers)
+        with self.assertRaises(ValueError):
+            verify_clock(image, names, {0x100: (0x108,)})
+        image.read.return_value = bytes(16)
+        with self.assertRaises(ValueError):
+            verify_clock(image, names, pointers)
+
+    def test_storage_thread_fields(self):
+        from storage_prelink import verify_short
+        for name, code, field in [
+                ("_thread_tid", [0xd503245f, 0xb4000040, 0xf9427400, 0xd65f03c0], 0xf9427800),
+                ("_throttle_lowpri_window", [0xd503245f, 0xd538d088, 0x395cc508, 0x12000100, 0xd65f03c0], 0x395d0508)]:
+            peer = code[:2] + [field] + code[3:]
+            verify_short(name, code, peer)
+            for index in range(len(code)):
+                bad = code.copy()
+                bad[index] ^= 1
+                with self.assertRaises(ValueError):
+                    verify_short(name, bad, peer)
+            with self.assertRaises(ValueError):
+                verify_short(name, code, code)
+
+    def test_storage_mapping_delta(self):
+        from storage_prelink import APFS, WATCHDOG, IMAGE4, TRAPS, SITES
+        data = evidence("kernel-runtime")
+        report = data["storage_prelink"]
+        self.assertEqual((report["page"], report["kernel"]), (4096, data["partition_control"]["kernel"]))
+        self.assertEqual(report["native"], data["storage_link"]["native"])
+        self.assertEqual(report["added"], sorted([APFS, WATCHDOG, "com.apple.driver.AppleEffaceableStorage"]))
+        self.assertEqual(report["before"], {IMAGE4: 4, APFS: 8, WATCHDOG: 1})
+        self.assertEqual(report["remaining"], {IMAGE4: TRAPS[IMAGE4]})
+        self.assertFalse(report["mapping_complete"] or report["runtime_verified"])
+        for field in ("matcher", "fixture", "release"):
+            self.assertRegex(report[field], r"^[a-f0-9]{64}$")
+        sites = {(owner, int(off, 16)): name for owner, rows in report["sites"].items() for off, name in rows.items()}
+        self.assertEqual(sites, {(o, off): v[0] for (o, _, off), v in SITES.items()})
+        self.assertEqual((len(sites), len(set(sites.values()))), (9, 8))
+
+    def test_default_storage_link_record(self):
+        data = evidence("kernel-runtime")
+        current, old = data["storage_link16"], data["storage_link"]
+        self.assertEqual(current["page"], 16384)
+        self.assertEqual(current["patches"], 104)
+        self.assertEqual(current["objects"], old["objects"])
+        self.assertFalse(current["runtime_verified"])
+        for field in ("native", "manifest", "archive", "status", "compile_record"):
+            self.assertRegex(current[field], r"^[a-f0-9]{64}$")
+            self.assertNotEqual(current[field], old.get(field))
+        self.assertNotEqual(current["linked"]["data_const_offsets"], old["linked"]["data_const_offsets"])
+        for key in ("methods_per_table", "unique_import_names", "automatic_initializers", "bsd_init_offsets",
+                    "registration_offsets", "add_drivers_offset", "read_checkpoint_offset"):
+            self.assertEqual(current["linked"][key], old["linked"][key])
+
+
 class StoragePartitionTests(unittest.TestCase):
     def test_gpt_layout(self):
         import uuid

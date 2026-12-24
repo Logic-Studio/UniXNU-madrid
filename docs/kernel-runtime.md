@@ -206,6 +206,8 @@ python3 tools/storage_link.py --upstream UPSTREAM --artifact NATIVE_DIR --object
 
 在 `bsd_init` 的偏移 `0x488`、`0x48c` 依次找到对 `vfsinit` 和实验入口的调用。入口内有扩展加载、元类注册前后钩子和两份构造函数的直接调用点。目录发布函数有对 `IOCatalogue::addDrivers` 的调用，驱动 `start` 的偏移 `0x234` 有对上游首读检查点的调用。静态检查不能证明调用实际发生。提供同一原生内核产生的诊断集合时可追加 `--collection KERNEL`，按各自内核的 `__DATA_CONST` 相对偏移复核两张表。
 
+[默认 16 KiB 构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51666687565/job/159708762998)在提交 `cd8e80f` 生成独立的 DEVELOPMENT 内核，大小为 24,456,296 字节。核对 `qemu-storage-native16` 压缩包 SHA-256 为 `ef4d51a6400040e2be729d3724d18b1b18d938e9ce01ac021e17199cd98574af`。归档标明 16 KiB，使用本次编译记录。两张表各 190 个方法、202 个导入和 101 项自动初始化检查通过。两个方法表在原生 `__DATA_CONST` 中的偏移为 `0xd30c0` 和 `0xd3760`。这是 `storage_link16` 的静态链接结果，运行情况单独验收。
+
 ### 4 KiB 源码块驱动首读与反向对照
 
 同一作业的 RELEASE 参考为 `941d59d00145f8390654ca6040734711811d383fe2ddf29338ccb1d4eba6d8d0`。XnuPrelink 生成诊断集合 `3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354`。用 `storage_link.py --collection` 复核，重排后的两个方法表及直接调用点均通过。正式 ESP 的常规启动再次打印完整参数，五处地址转换和第 17 次 PPI 27 返回通过，两核计数 15 和 2。两个调度窗口的线程分派分别为 159 / 327、175 / 308。AppleImage4 与 Image4 V2 注册成功，严格重放仍有四个 Image4 服务未绑定。
@@ -246,6 +248,29 @@ python3 tools/storage_partition.py --upstream UPSTREAM --kernel KERNEL --runtime
 | 根设备挂载 | 失败 | 失败 |
 
 核对 IOStorageFamily 的调用地址和实际注册表对象，排除探测期间临时出现的分区类型。`disk0s1` 对应的对象同时给出测试分区 UUID、类型和内容提示。整盘上最终选中了 GUID 分区方案。此处 UUID 由测试输入指定，只用于判定分区归属。驱动首扇区摘要、只读输入和运行后的文件内容均通过核对。两次启动都在 `_IOFindBSDRoot.cold.6` 报告挂载失败。当前诊断集合没有 `com.apple.filesystems.apfs`，也没有提供系统卷。按[官方 Stage 6](https://unixnu.com/porting/bring-up) 仍需单独证明目标卷发布、根卷 UUID 匹配、挂载和 launchd 启动。证据见 `partition_control`。
+
+### APFS 依赖的严格预链接
+
+先用 [UniXNU 的依赖闭包和重定位实现](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/kits/XnuPrelink/fileset_emit.py)核对 D93AP 24A446 的原始依赖，再审查 [sheng 的存储启动次序](https://github.com/UniXNU/UniXNU-sheng/blob/a9c02a6c2ed1648cc15b93a6afe209f6fcc630b8/package/SourceStorage.cpp)。这里只在离线重放时增加 `com.apple.filesystems.apfs` 根项，它同时引入 AppleARMWatchdogTimer 和 AppleEffaceableStorage。未执行其他设备的存储初始化。
+
+```sh
+python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820AP --native NATIVE --reference RELEASE --kernel KERNEL --out STORAGE_REPORT.json
+```
+
+使用同组原生内核、RELEASE、诊断集合和配对记录。两次严格预链接均未配置占位符。第一次沿用原有符号配对。第二次在临时目录提供新的设备符号表，用上游匹配器重新生成配对，核对两次的原始输入、保留组件和早期注册。只保存 JSON 报告。
+
+| 4 KiB 额外依赖 | 首次未绑定的引用 | 复验未绑定的引用 |
+| --- | ---: | ---: |
+| APFS | 8 | 0 |
+| AppleARMWatchdogTimer | 1 | 0 |
+| AppleEffaceableStorage | 0 | 0 |
+| 原有 Image4 | 4 | 4 |
+
+九处存储引用指向八个原生定义。使用两个 24A446 缓存的同尺寸常量表、相邻导入和[上游已审查的 J820AP 记录](https://github.com/UniXNU/UniXNU/blob/d87c345bbbb7e47f686d7463ad8489bd9a0138e0/kits/XnuPrelink/fixtures/fileset-24A446-symbols.json)核对。另以历史 23F77 的同名导入邻项辅助审查函数身份。对两个释放函数检查清零与释放调用，对线程字段读取检查指令差异，对事件记录检查调用目标和引用位置。
+
+APFS 的两个槽位都需要 SMR 时钟对象。D93AP 中六个 VFS 函数引用同一对象，初值为两个 2。两个页大小的原生内核中，`_apfs_smr` 和 `__vfs_smr` 指向该对象，`_vfs_smr` 则保存其地址。复验检查重排后的对象、看门狗回调、九处实际目标和重定位属性。
+
+`storage_prelink` 记录此项结果。严格重放因四个 Image4 依赖仍以非零状态退出。未写入或启动带 APFS 的内核集合，前述 GPT 实验使用的集合保持不变。
 
 ## 五个导入槽
 

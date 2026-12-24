@@ -1,0 +1,254 @@
+"""Replay D93AP APFS imports with XnuPrelink. Only save the strict audit report."""
+import argparse
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import struct
+import sys
+import tempfile
+import tomllib
+
+from kernel_inputs import imports
+from kernel_platform import diagnostic_policy, linked_rpc
+from kernel_providers import APFS, WATCHDOG, compare
+from kernel_registration import AMFI
+from official_boot import DEVICE, PROFILE, require, revision, sha
+from platform_init import TRAPS
+
+IMAGE4 = "com.apple.security.Image4"
+SMR = "_apfs_smr"
+HOOK = "_PE_arm_debug_panic_hook"
+# These offsets are in equal-sized D93AP/J820AP 24A446 __DATA_CONST segments.
+# The size column describes the original D93AP function, never the replacement.
+SITES = {
+    (WATCHDOG, 0x1ae8, 0x1a30): (HOOK, None, "_vm_kernel_addrperm_external", "_PE_halt_restart"),
+    (APFS, 0xfbd8, 0x5228): (SMR, None, None, None),
+    (APFS, 0xfbd8, 0xede0): ("_cluster_max_io_size", 120, "_cluster_lock_direct_read", "_cluster_pagein"),
+    (APFS, 0xfbd8, 0xef18): ("_decmpfs_cnode_free", 84, "_decmpfs_cnode_destroy", "_decmpfs_cnode_get_vnode_cached_nchildren"),
+    (APFS, 0xfbd8, 0xf128): ("_ktriage_record", 416, "_kernel_thread_start", "_ktriage_register_subsystem_strings"),
+    (APFS, 0xfbd8, 0xf4d0): ("_thread_tid", 16, "_thread_terminate", "_throttle_info_reset_window"),
+    (APFS, 0xfbd8, 0xf4e8): ("_throttle_lowpri_window", 20, "_throttle_lowpri_io", "_throttle_set_thread_io_policy"),
+    (APFS, 0xfbd8, 0xfa68): ("_zfree", 80, "_zdestroy", "_zone_create"),
+    (APFS, 0xfbd8, 0xfb48): (SMR, None, "___stack_chk_guard", "_bdevsw"),
+}
+
+
+def sizes(image):
+    starts = sorted(image.function_starts())
+    return {a: b-a for a, b in zip(starts, starts[1:])}
+
+
+def verify_short(name, code, peer):
+    # A single field displacement differs in each pair of these leaf functions.
+    if name == "_thread_tid":
+        expected = [0xd503245f, 0xb4000040, 0xf9427400, 0xd65f03c0]
+        other = 0xf9427800
+    else:
+        require(name == "_throttle_lowpri_window", "unexpected leaf function")
+        expected = [0xd503245f, 0xd538d088, 0x395cc508, 0x12000100, 0xd65f03c0]
+        other = 0x395d0508
+    require(code == expected and peer == expected[:2] + [other] + expected[3:], "unexpected thread field access")
+
+
+def verify_clock(native, labels, fixups):
+    # The exported APFS alias is the clock object. The native _vfs_smr is a
+    # pointer to that object, so using the latter directly would add a load.
+    address = labels[SMR]
+    require(labels["__vfs_smr"] == address != labels["_vfs_smr"]
+            and fixups[labels["_vfs_smr"]][0] == address
+            and native.read(address, 16) == struct.pack("<QQ", 2, 2), "incorrect APFS SMR indirection")
+
+
+def verify_triage(left, right, names):
+    calls, refs, code = left
+    peer_calls, peer_refs, peer = right
+    require(len(code) == 104 and len(peer) == 105 and code[70:] == peer[71:]
+            and [i for i in range(65) if code[i] != peer[i]] == [15, 24, 43, 47],
+            "unexpected ktriage code shape")
+    require([names.get(dst) for _, dst, link in calls if link] == ["_kdebug_storage_alloc", "__enable_preemption_underflow"]
+            and [link for _, _, link in calls] == [link for _, _, link in peer_calls]
+            and len(refs) == len(peer_refs) == 5
+            and [a[0] - refs[0][0] for a in refs] == [b[0] - peer_refs[0][0] for b in peer_refs],
+            "unexpected ktriage calls or references")
+
+
+def review(phone, tablet, native, pairing, fixture):
+    from fileset_names import external_definitions
+    from kc_image import scan
+    kernel, slots = imports(phone.data, (APFS, WATCHDOG))
+    other, peers = imports(tablet.data, (APFS, WATCHDOG))
+    labels, pointers = external_definitions(native), native.fixups()
+    known = {int(row["original"], 16): row for key in ("data", "functions") for row in fixture[key]}
+    mapped = {int(addr, 16): row["name"] for key in ("data", "functions") for addr, row in pairing[key].items()}
+    lengths, other_lengths = sizes(kernel), sizes(other)
+    result = dict(inputs=fixture["inputs"] | dict(kernelcache_sha256=hashlib.sha256(phone.data).hexdigest()),
+                  functions=[], data=[])
+    checked = {}
+    for site, (name, size, before, after) in SITES.items():
+        owner, length, offset = site
+        target, peer = slots[site], peers[site]
+        require(name in labels and lengths.get(target) == size and target not in mapped,
+                "absent native symbol or unexpected existing mapping for " + name)
+        if before:
+            require((mapped.get(slots[owner, length, offset-8]), mapped.get(slots[owner, length, offset+8]))
+                    == (before, after), "unexpected neighboring imports for " + name)
+        reviewed = known.get(peer)
+        if name in (SMR, "_ktriage_record", "_throttle_lowpri_window", "_cluster_max_io_size"):
+            require(reviewed and reviewed["native_symbol"] == ("_vfs_smr" if name == SMR else name),
+                    "different upstream identity for " + name)
+        if name in checked:
+            require(checked[name] == (target, peer), "inconsistent APFS SMR sites")
+            continue
+        checked[name] = target, peer
+        row = dict(original=hex(target), native_symbol=name, evidence=f"Reviewed D93AP/J820AP {owner} slot {offset:#x}")
+        if name == SMR:
+            verify_clock(native, labels, pointers)
+            require(kernel.read(target, 16) == other.read(peer, 16) == struct.pack("<QQ", 2, 2), "wrong VFS clock")
+            refs = {symbol for addr, symbol in mapped.items() if symbol in (
+                "_nchinit", "_resize_namecache", "_vntblinit", "_vfs_mountroot", "_mount_common", "_dounmount")
+                and any(ref[1] == target for ref in scan(kernel.read(addr, lengths[addr]), addr)[1])}
+            require(len(refs) == 6, "missing VFS clock references")
+        elif name == HOOK:
+            require(kernel.read(target, 8) == other.read(peer, 8) == bytes(8)
+                    and pointers[labels[HOOK]][0] == labels["_PE_arm_panic_hook"], "wrong watchdog hook")
+        else:
+            code = kernel.read(target, size)
+            ref_size = other_lengths[peer]
+            reference = other.read(peer, ref_size)
+            if reviewed:
+                require(reviewed["original_size"] == ref_size
+                        and reviewed["original_sha256"] == hashlib.sha256(reference).hexdigest(), "changed J820AP body")
+            left, right = scan(code, target), scan(reference, peer)
+            if name in ("_thread_tid", "_throttle_lowpri_window"):
+                verify_short(name, left[2], right[2])
+            elif name == "_ktriage_record":
+                verify_triage(left, right, mapped)
+            else:
+                require(compare(name, kernel, other, target, peer, size, ref_size), "invalid provider " + name)
+                if name in ("_decmpfs_cnode_free", "_zfree"):
+                    require([mapped.get(dst) for _, dst, _ in left[0]] == ["___bzero", "_zfree_ext"],
+                            "unexpected deallocation calls")
+                else:
+                    require(name == "_cluster_max_io_size" and mapped.get(target + size) == "_cluster_throttle_io_limit",
+                            "unexpected cluster routine order")
+            row.update(original_size=size, original_sha256=hashlib.sha256(code).hexdigest())
+        if size is None:
+            row["addend"] = 0
+        result["data" if size is None else "functions"].append(row)
+    return result, {site: slots[site] for site in SITES}
+
+def check_strict(report, expected):
+    require(not report["stubbed"] and report["stub_symbol"] is None and not report["loadable"]
+            and not report["runtime_qualified"] and not report["mapping_complete"]
+            and report["missing"] == expected and int(report["collection_slide"], 16) == 0,
+            "unexpected strict prelink result")
+
+
+def verify_sites(image, original, targets):
+    from kc_image import Image
+    from fileset_names import external_definitions
+    kernel = Image(image.data, image.entries["com.apple.kernel"][1])
+    labels = external_definitions(kernel)
+    old, new = original.fixups(), image.fixups()
+    verify_clock(kernel, labels, new)
+    require(new[labels[HOOK]][0] == labels["_PE_arm_panic_hook"], "watchdog callback moved after prelink")
+    checked = {}
+    for owner in (APFS, WATCHDOG):
+        def segment(cache):
+            child = Image(cache.data, cache.entries[owner][1])
+            const, = [s for s in child.segments if s["name"] == "__DATA_CONST"]
+            return const
+
+        source, dest = segment(original), segment(image)
+        for site, target in targets.items():
+            identifier, size, offset = site
+            if identifier != owner:
+                continue
+            name, length, _, _ = SITES[site]
+            attrs = (1, 0, 0, 1) if length else (0, None, None, None)
+            require(source["size"] == dest["size"] == size and offset + 8 <= size
+                    and old[source["va"] + offset] == (target, *attrs)
+                    and new[dest["va"] + offset] == (labels[name], *attrs), "incorrect linked site for " + name)
+            checked.setdefault(owner, {})[hex(offset)] = name
+    require(sum(map(len, checked.values())) == len(SITES), "incomplete storage site coverage")
+    return checked
+
+
+def audit(args, kit):
+    from fileset_emit import Image, emit_images
+    from fileset_match import match_images
+    from kernel_layout import PlatformLayout, extended_layout
+    spec = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))["kernel"]["prelink"]
+    meta = json.loads(args.kernel.with_suffix(".json").read_bytes())
+    diagnostic_policy(meta, {IMAGE4: TRAPS[IMAGE4]})
+    fixture = json.loads((kit / "fixtures/fileset-24A446-symbols.json").read_bytes())
+    require(sha(args.kernel) == meta["candidate_sha256"] and sha(args.native) == meta["inputs"]["native_sha256"]
+            and sha(args.phone) == spec["kernelcache_sha256"] == meta["inputs"]["kernelcache_sha256"]
+            and sha(args.tablet) == fixture["inputs"]["kernelcache_sha256"]
+            and sha(args.reference) == meta["reference_sha256"] and meta["page_size"] in (4096, 16384)
+            and meta["platform_probe"]["profile"] == PROFILE and meta["stubbed"] == {IMAGE4: TRAPS[IMAGE4]},
+            "incorrect input files")
+    phone, tablet, native = (Image(p.read_bytes()) for p in (args.phone, args.tablet, args.native))
+    pairs = json.loads(args.kernel.with_suffix(".map.json").read_bytes())
+    review_record, targets = review(phone, tablet, native, pairs, fixture)
+    init = {key: int(value, 16) for key, value in meta["early_security_init"].items()}
+    require(set(init) == {AMFI}, "unexpected early registrations")
+    roots = [*spec["roots"], AMFI, APFS]
+
+    def replay(mapping):
+        with extended_layout(PlatformLayout):
+            return emit_images(phone.data, native.data, mapping, roots, early_security_init=init,
+                               page_size=meta["page_size"])
+
+    expected = {IMAGE4: TRAPS[IMAGE4]}
+    for owner in (APFS, WATCHDOG):
+        expected[owner] = dict(Counter(hex(t) for site, t in targets.items() if site[0] == owner))
+    original, before = replay(pairs)
+    del original
+    check_strict(before, expected)
+    require(before["reference_sha256"] == meta["reference_sha256"]
+            and before["matcher_signature"] == meta["matcher_signature"], "mismatched source pairing")
+    extra = {APFS, WATCHDOG, "com.apple.driver.AppleEffaceableStorage"}
+    require(set(before["closure"]) == set(meta["closure"]) | extra and set(meta["closure"]).isdisjoint(extra),
+            "unexpected storage dependency change")
+    # The temporary fixture participates in the upstream matcher signature.
+    # Rebuild the entire pairing from the original inputs and matching RELEASE.
+    path = kit / "fixtures/fileset-madrid-storage-symbols.json"
+    with path.open("x", encoding="utf8", newline="\n") as stream:
+        json.dump(review_record, stream, indent=2)
+    changed = match_images(phone.data, native.data, reference_data=args.reference.read_bytes())
+    candidate, after = replay(changed)
+    check_strict(after, {IMAGE4: TRAPS[IMAGE4]})
+    for key in ("inputs", "closure", "page_size", "reference_sha256", "early_security_init", "personalities_dropped"):
+        require(before[key] == after[key], "different strict replay " + key)
+    image = Image(candidate)
+    require(APFS not in after["personalities_dropped"] and "com.apple.iokit.IOStorageFamily" not in after["personalities_dropped"],
+            "missing storage personalities")
+    linked_rpc(native, image)
+    sites = verify_sites(image, phone, targets)
+    return dict(upstream=revision(args.upstream), kernel=meta["candidate_sha256"], page=meta["page_size"],
+                native=meta["inputs"]["native_sha256"], release=meta["reference_sha256"],
+                added=sorted(extra), sites=sites, before={k: sum(v.values()) for k, v in expected.items()},
+                remaining=after["missing"], mapping_complete=after["mapping_complete"],
+                fixture=sha(path), matcher=after["matcher_signature"], runtime_verified=False)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("upstream", "native", "reference", "phone", "tablet", "kernel", "out"):
+        parser.add_argument("--" + option, type=Path, required=True)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(dir=args.out.resolve().parent) as work:
+        kit = Path(work) / "XnuPrelink"
+        shutil.copytree(args.upstream / "kits/XnuPrelink", kit, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        fixture = "fixtures/fileset-d93ap-symbols.json"
+        shutil.copyfile(args.kernel.resolve().parent / "XnuPrelink" / fixture, kit / fixture)
+        sys.path.insert(0, str(kit))
+        report = audit(args, kit)
+    with args.out.open("x", encoding="utf8") as stream:
+        json.dump(report, stream, indent=2)
+        stream.write("\n")
+    if not report["mapping_complete"]:
+        raise SystemExit("Storage sites verified. Strict prelink still lacks four Image4 services. See " + str(args.out))

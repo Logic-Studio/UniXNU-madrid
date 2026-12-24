@@ -210,14 +210,14 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**"]
 inputs = ["UFS 与应用 SMMU"]
 configuration = ["只记录 std、mcq、ice", "单独的 QEMU arm64e 构建选择 VirtioMmioBlock，默认 16 KiB，可手动选择 4 KiB，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
 findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 VirtioMmioBlock 排在第六项。主机测试检查解析、拒绝错误槽位与配置隔离。独立归档不启用内核块驱动。独立的 QEMU 4 KiB 内核在两个开启组都观察到首次读取和 IOMedia 实例。"]
 completion = ["RAM 根卷隔离与无持久化写入经核实"]
-limits = ["常规设备配置未启用块传输驱动", "4 KiB 验证了 QEMU 全零盘与单分区 GPT，系统卷、16 KiB 驱动和真机 UFS 均未验证"]
-next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "检查 D93AP 系统卷依赖和根卷匹配条件，保持存储验证策略"]
+limits = ["常规设备配置未启用块传输驱动", "4 KiB 验证了 QEMU 全零盘与单分区 GPT，16 KiB 驱动通过原生链接。系统卷、16 KiB 驱动运行和真机 UFS 均未验证"]
+next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "检查默认页模式的 APFS 依赖和根卷匹配条件，保持存储验证策略"]
 
 [[area.evidence]]
 kind = "source"
@@ -230,6 +230,13 @@ reference = "tools/qemu_storage/build.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py -k qemu_storage_page_mode"
 result = "用实际构建目录名与 XNU 页模式文件核对 16 KiB 和 4 KiB，拒绝反向配置和无效标记。两个页大小分别记录归档和实际编译记录摘要。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/storage_prelink.py"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820AP --native NATIVE --reference RELEASE --kernel KERNEL --out STORAGE_REPORT.json"
+result = "4 KiB 严格重放加入 APFS 后新增九处存储引用。八个原生符号经独立重配和重定位核对后，九处全部绑定。四个 Image4 服务仍缺失，命令退出 1。未输出带 APFS 的集合。"
 
 [[area.evidence]]
 kind = "host"
@@ -257,7 +264,7 @@ kind = "host"
 reference = "tools/storage_link.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/storage_link.py --upstream UPSTREAM --artifact NATIVE_DIR --objects storage-abi.json --out linked.json"
-result = "隔离 4 KiB DEVELOPMENT 原生内核的 202 个导入各有唯一同名定义。基类和驱动各 190 个链接方法的实际目标、认证重定位属性与编译器报告吻合。101 个自动初始化项均未指向这两份延迟构造函数。可见注册和首读调用点，运行结果另验。"
+result = "隔离 4 KiB 和默认 16 KiB DEVELOPMENT 原生内核的 202 个导入各有唯一同名定义。基类和驱动各 190 个链接方法的实际目标、认证重定位属性与编译器报告吻合。101 个自动初始化项均未指向这两份延迟构造函数。可见注册和首读调用点，运行结果另验。"
 
 [[area.evidence]]
 kind = "host"
@@ -437,6 +444,13 @@ findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异�
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。已核对 4 KiB 的 GPT 分区与媒体发布，继续核对默认页模式及根卷依赖。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/kernel-runtime.json"
+revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
+command = "python3 tools/test_hardware.py StoragePrelinkTests"
+result = "核对 16 KiB 原生链接、SMR 时钟对象与间接指针、线程字段读取、严格预链接前后的依赖与错误状态。保留未完成映射和运行未验证的结果。"
 
 [[area.evidence]]
 kind = "host"

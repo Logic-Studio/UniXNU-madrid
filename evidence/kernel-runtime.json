@@ -950,6 +950,50 @@
       "monitor_services_verified": false
     }
   ],
+  "storage_prelink": {
+    "upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+    "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+    "page": 4096,
+    "native": "fe3d9368a3c7b7e1213febe3b94d7ce42c45284c544062688bad24b853f2340b",
+    "release": "941d59d00145f8390654ca6040734711811d383fe2ddf29338ccb1d4eba6d8d0",
+    "added": [
+      "com.apple.driver.AppleARMWatchdogTimer",
+      "com.apple.driver.AppleEffaceableStorage",
+      "com.apple.filesystems.apfs"
+    ],
+    "sites": {
+      "com.apple.filesystems.apfs": {
+        "0x5228": "_apfs_smr",
+        "0xede0": "_cluster_max_io_size",
+        "0xef18": "_decmpfs_cnode_free",
+        "0xf128": "_ktriage_record",
+        "0xf4d0": "_thread_tid",
+        "0xf4e8": "_throttle_lowpri_window",
+        "0xfa68": "_zfree",
+        "0xfb48": "_apfs_smr"
+      },
+      "com.apple.driver.AppleARMWatchdogTimer": {
+        "0x1a30": "_PE_arm_debug_panic_hook"
+      }
+    },
+    "before": {
+      "com.apple.security.Image4": 4,
+      "com.apple.filesystems.apfs": 8,
+      "com.apple.driver.AppleARMWatchdogTimer": 1
+    },
+    "remaining": {
+      "com.apple.security.Image4": {
+        "0xfffffff00b11beac": 1,
+        "0xfffffff00b11bf24": 1,
+        "0xfffffff00b11bf90": 1,
+        "0xfffffff00b11bfb0": 1
+      }
+    },
+    "mapping_complete": false,
+    "fixture": "5aa3de7a3a0b90e3d95d27cf44cdbf1f7ba39eae1488e92831a0f314b722be22",
+    "matcher": "f4173c1d0437711aabcd2537900fc370d174310db3abdb0a0634d484f04c861d",
+    "runtime_verified": false
+  },
   "partition_control": {
     "page": 4096,
     "kernel": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
@@ -1398,6 +1442,42 @@
         "first_read": false
       }
     ]
+  },
+  "storage_link16": {
+    "native": "e32b843ba31d52c72310806d8f71a3d58ddc16aa632b0489441d7f7cc43bb46e",
+    "native_bytes": 24456296,
+    "manifest": "a10aa9decfab49d79fed8228bf05fd83e79acbdf1e596374670b57a48de9f832",
+    "archive": "1321fcee70d64b0a3492bd66eb04acf5efb1714bbb156c955e35456460c20750",
+    "status": "badf744e1c414edef17ec40ce894add156a1b4e78a8a0532deb8f5b7d9309401",
+    "patches": 104,
+    "objects": "8bb0015887053faea987a06c660c77ffda87587e802bbb55539d2ffd2f6b5583",
+    "linked": {
+      "data_const_offsets": {
+        "base": "0xd30c0",
+        "driver": "0xd3760"
+      },
+      "methods_per_table": 190,
+      "unique_import_names": 202,
+      "automatic_initializers": 101,
+      "bsd_init_offsets": [
+        1160,
+        1164
+      ],
+      "registration_offsets": [
+        44,
+        328,
+        456,
+        468,
+        472,
+        480,
+        500
+      ],
+      "add_drivers_offset": 508,
+      "read_checkpoint_offset": 564
+    },
+    "runtime_verified": false,
+    "page": 16384,
+    "compile_record": "a664a18576bb89351b6508818a578d4d7319ce10e610d8e22263d32ee37e6e47"
   },
   "storage_link": {
     "native": "fe3d9368a3c7b7e1213febe3b94d7ce42c45284c544062688bad24b853f2340b",

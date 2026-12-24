@@ -21,6 +21,13 @@ next_action = ["获取默认 16 KiB 配对产物，复核四个未绑定的 Imag
 
 [[area.evidence]]
 kind = "host"
+reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51641351762/job/159640966697"
+revision = "7894a5873d79cb8623e3d4e0b5776e7414401225"
+command = "bash madrid/tools/kernel.sh upstream soc madrid_ios27_defconfig"
+result = "16 KiB 的原生 arm64e 文件为 24426712 字节，SHA-256 为 f7caf93970dc9f60276f53b5269b430fc15f314ae0fae6682153455a66d6591b。配套配置解析出 103 个补丁，顺序和模块锁与同轮 4 KiB 一致。独立存储作业仅在临时目录增加 VirtioMmioBlock。"
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51626846881/job/159576142388"
 revision = "994740641788e5850753515036c5d2110df6e78c"
 command = "brew install cmake ninja bison dtc llvm lld pkgconf zstd"
@@ -367,6 +374,13 @@ findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异�
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，并获取 16 KiB 候选实测。核对 NativeVirtioBlock 的 arm64e 基类接口及构建依赖，验证节点匹配和首读。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_hardware.py"
+revision = "5dafe1837c4d1c98eef68efe6c35b8d99f6a4d25"
+command = "python3 tools/test_hardware.py StorageAbiTests"
+result = "三项独立对象检查通过。覆盖临时 4 KiB 组件选择、普通和认证的 arm64e 对象重定位、抽象方法计数与错误覆盖签名。不代表驱动已链接或已运行。"
 
 [[area.evidence]]
 kind = "host"

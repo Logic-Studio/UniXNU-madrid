@@ -55,19 +55,51 @@ def apple_handles(blob):
     return bytes(out)
 
 
-def trace(log, symbols, layout):
+REGISTRATIONS = (
+    "_coretrust_interface_register",
+    "_img4_interface_register",
+    "_image4_v2_interface_register",
+    "_amfi_interface_register",
+)
+
+
+def watchpoints(symbols, layout):
     delta = int(layout["new"], 16) - int(layout["old"], 16)
+    wanted = set(MILESTONES + REGISTRATIONS)
+    points = {}
+    for address, names in symbols.items():
+        for name in wanted.intersection(names):
+            if address + delta in points or name in points.values():
+                raise ValueError("ambiguous early boot symbol")
+            points[address + delta] = name
+    if set(points.values()) != wanted:
+        raise ValueError("missing early boot symbol")
+    return points
+
+
+def panic_reason(image, pointer):
+    # Only report known diagnostics. Guest strings can contain sensitive data.
+    try:
+        value = image.read(pointer, 64).split(b"\0", 1)[0].split(b" @", 1)[0]
+    except ValueError:
+        return "unknown"
+    if value in (b"image4 interface not available", b"amfi interface not available"):
+        return value.decode("ascii")
+    return "unknown"
+
+
+def trace(log, points, image):
     seen = []
     for line in log:
-        match = re.match(r"^0x([0-9a-fA-F]+):", line)
+        match = re.match(r"^\s*PC=([0-9a-fA-F]+)\s+X00=([0-9a-fA-F]+)\b", line)
         if not match:
             continue
-        for name in symbols.get(int(match[1], 16) - delta, ()):
-            if name in MILESTONES and name not in seen:
-                seen.append(name)
-                if name == "_panic":
-                    return seen
-    return seen
+        name = points.get(int(match[1], 16))
+        if name and name not in seen:
+            seen.append(name)
+            if name == "_panic":
+                return seen, panic_reason(image, int(match[2], 16))
+    return seen, None
 
 
 def trust_caches(config, cache, source):
@@ -81,6 +113,11 @@ def trust_caches(config, cache, source):
         if hashlib.sha384(data).digest() != s.identity["Manifest"][component]["Digest"]:
             raise ValueError(f"bad manifest digest: {component}")
         yield ipsw.im4p_payload(data)
+
+
+def reached_coretrust(seen):
+    expected = [*MILESTONES[:4], "_coretrust_interface_register", "_trust_cache_runtime_init"]
+    return [s for s in seen if s in expected] == expected
 
 
 def probe(args, p):
@@ -182,6 +219,9 @@ def probe(args, p):
             "<4I2Q", 0x58000080, 0x580000A1, 0xD61F0020, 0xD503201F, x0, pa + pc - base
         )
     )
+    points = watchpoints(
+        Image(native).symbols(), record["statistics"]["segment_layout"]["__TEXT_EXEC"]
+    )
     cmd = [
         args.qemu,
         "-machine",
@@ -211,7 +251,9 @@ def probe(args, p):
         "-device",
         "loader,file=jump.bin,addr=0x41000000,force-raw=on,cpu-num=0",
         "-d",
-        "in_asm,int",
+        "cpu",
+        "-dfilter",
+        ",".join(f"{pc:#x}+4" for pc in sorted(points)),
         "-D",
         "trace.txt",
     ]
@@ -221,24 +263,24 @@ def probe(args, p):
         pass
 
     with (p / "trace.txt").open(errors="replace") as log:
-        seen = trace(
-            log,
-            Image(native).symbols(),
-            record["statistics"]["segment_layout"]["__TEXT_EXEC"],
-        )
+        seen, reason = trace(log, points, image)
     print(
         json.dumps(
             {
                 "page_size": record["page_size"],
-                "translated": seen,
+                "executed_blocks": seen,
+                "panic_reason": reason,
                 "runtime_qualified": False,
             }
         )
     )
+    if not reached_coretrust(seen):
+        raise SystemExit("incomplete early boot trace through CoreTrust registration")
     if "_panic" in seen:
-        raise SystemExit("guest panic, inspect the last translated milestone")
-    if seen != list(MILESTONES[:-1]):
-        raise SystemExit("incomplete early boot trace")
+        if args.check_coretrust and reason == "image4 interface not available":
+            print("::warning::CoreTrust entry observed. Guest panicked at Image4 initialization.")
+            return
+        raise SystemExit("guest panic, inspect panic_reason")
 
 
 if __name__ == "__main__":
@@ -248,6 +290,8 @@ if __name__ == "__main__":
     parser.add_argument("--ipsw", help="local 24A446 IPSW or profile URL by default")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--seconds", type=int, choices=range(1, 31), default=6)
+    parser.add_argument("--check-coretrust", action="store_true",
+                        help="test only the CoreTrust milestone, reporting the known Image4 panic")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         probe(options, Path(temp))

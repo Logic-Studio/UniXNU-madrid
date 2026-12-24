@@ -39,6 +39,26 @@ def imports(raw, owners):
     return kernel, slots
 
 
+# Only these reviewed imports differ solely in repeated unsigned LDR/STR
+# displacements. Both cache digests are pinned before this comparison.
+OFFSET_IMPORTS = {
+    "_code_signing_configuration", "_vnode_setmountedon", "_vnode_clearmountedon",
+    "_cp_os_version", "_csfg_get_teamid", "_proc_parent", "_proc_getexecutablevnode",
+    "_proc_getexecutablevnode_noblock",
+}
+
+
+def offset_match(symbol, phone, reference):
+    if symbol not in OFFSET_IMPORTS or len(phone) != len(reference):
+        return False
+    changes = [(a, b) for a, b in zip(phone, reference) if a != b]
+    # Require the same displacement change for every differing access.
+    return (2 <= len(changes) <= 4
+            and len({a - b for a, b in changes}) == 1
+            and all(a & 0xff800000 == 0xb9000000 and not (a ^ b) & ~0x3ffc00
+                    for a, b in changes))
+
+
 def derive(phone, reference, fixture, owners):
     from kc_image import scan
 
@@ -71,10 +91,14 @@ def derive(phone, reference, fixture, owners):
             baseline = other.read(origin, item["original_size"])
             if hashlib.sha256(baseline).hexdigest() != item["original_sha256"]:
                 raise ValueError("reference function mismatch")
-            if scan(code, target)[2] != scan(baseline, origin)[2]:
-                continue
+            left, right = scan(code, target)[2], scan(baseline, origin)[2]
+            evidence = "Same reviewed import slot and identical relocation-masked code"
+            if left != right:
+                if not offset_match(item["native_symbol"], left, right):
+                    continue
+                evidence = "Same reviewed import slot and uniform LDR/STR displacement change"
             row.update(original_size=len(code), original_sha256=hashlib.sha256(code).hexdigest(),
-                       evidence="Same reviewed import slot and identical relocation-masked code")
+                       evidence=evidence)
             result["functions"].append(row)
         elif item["native_symbol"].endswith("9metaClassE") and item.get("addend") == 0:
             row.update(addend=0, evidence="Same reviewed metaclass slot in equal-sized extension constant segments")

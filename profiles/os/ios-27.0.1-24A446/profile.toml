@@ -14,7 +14,7 @@ trustcache_tag = "xnu-8796.101.5"
 [kernel.prelink]
 tool = "kits/XnuPrelink/emit_prelink.py"
 kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
-roots = ["com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.iokit.IOStorageFamily"]
+roots = ["com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.iokit.IOStorageFamily", "com.apple.kext.CoreTrust"]
 extra_args = ["--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"]
 kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
 

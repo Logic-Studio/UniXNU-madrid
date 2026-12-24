@@ -138,7 +138,7 @@ XNU 12377.121.6 的 bsd/dev/memdev.c 在 32 位页数上左移 12 位。madrid-m
 
 #### 主系统卷启动结果
 
-使用 5165bd7 的 CI 原生内核和上一轮同页大小的 RELEASE 参考文件做本地对照，输入为完整 23F77 OS 镜像。两组 APFS 集合各 17 项，缺失和桩均为零。QEMU 详细输出和运行轨迹如下。
+使用 5165bd7 的 CI 原生内核和完整 23F77 OS 镜像。首次复用上一轮同页大小的 RELEASE 参考文件，再用 Actions 51532812522 的配套参考文件重新预链接。两种页大小各自的 APFS 集合逐字节一致，SHA-256 也与 CI 记录一致。两组 APFS 集合各 17 项，缺失和桩均为零。QEMU 详细输出和运行轨迹如下。
 
 | 观测 | 16 KiB | 4 KiB |
 | --- | --- | --- |
@@ -149,3 +149,53 @@ XNU 12377.121.6 的 bsd/dev/memdev.c 在 32 位页数上左移 12 位。madrid-m
 | IOAESAccelerator 返回、ignition_blob 返回 | 未观察到 | 未观察到 |
 
 APFS 报告找不到命名根快照（81）后挂载了卷。另有信任缓存查询类型 3 报错。以上只证明完整 OS 容器进入用户态初始化，不证明命名快照认证、SystemOS 搭载、launchd 主入口或 SpringBoard 就绪。未修改 Image4、AMFI 或 APFS 验证。
+
+将 Cryptex1,SystemOS 单独传给 16 KiB 模拟器作负例，APFS 识别 10,244,096 个 512 字节扇区。缺少命名根快照时该密封卷拒绝作为根卷启动。这个测试不代表联合挂载。
+
+#### D93AP 服务接口核对
+
+对主卷使用的 17 项 APFS 集合运行 `tools/kernel_collection.py` 时，`kernel_service.py` 检查原生 IOService 和 IOCryptoAcceleratorFamily 的派生类。按本次预链接的段布局解析元类构造、父类引用、实例大小及 getMetaClass 返回对象，随后核对继承槽的重定位属性和覆盖位置。只检查生成物，不写入方法地址。使用 5165bd7 两种页大小的原生内核，结果一致。
+
+| 类 | 方法槽数 | 相对于父类覆盖的槽（从 0 开始） |
+| --- | --- | --- |
+| IOService | 168 | 基准 |
+| IOCryptoAccelerator | 169 | 0、1、7 |
+| IOAESAccelerator | 181 | 0、1、7、86、111、117、168 |
+
+第 168 槽已由父类声明，子类覆盖该槽。上游 SoftwareAES f0a7489 的 OriginalAESABI.h 对 getAlgorithmName 有两种声明方式，默认分支只在子类声明。单凭槽位无法证明方法名或整个 C++ 接口兼容。当前版本未链接 NativeAES。下一步需要同版本的接口符号和编译验证，不能采用其他设备的地址表，也不能从这项检查推断服务已发布。
+
+#### QEMU 运行时实例计数
+
+主卷或恢复盘命令增加 `--service-snapshot`。在运行时间结束时，QEMU 通过本机临时 QMP 连接暂停，仅从当前集合映射的三个元类各读取 40 字节，随即退出。按 XNU 12377 的 OSMetaClass 布局核对父类、名称指针和实例大小，只输出 `class_instance_counts`。instanceCount 包含活跃直接子类的贡献，不能视为匹配服务数量。
+
+本地 QEMU 11.2，UniXNU 6a8a363，XnuPrelink 0ac4483。主卷采样 25 秒，恢复盘采样 14 秒。两组页面配置的三个类大小分别为 136、136、288 字节，父类链与预链接一致。四次测试均观察到 IOService 计数 26，IOCryptoAccelerator 和 IOAESAccelerator 均为 0。IOAESAccelerator 的类已加载，采样时未见活动实例。不能由单个时刻推断整个启动期间均无实例。
+
+上游 scripts/audit-aes-interface.py 固定检查另一份内核的来源摘要，并依赖 KDK 参考符号及 4 KiB 运行时记录。本地没有该符号文件。当前检查仅描述 D93AP 观测结果，未替代上游驱动绑定审核。
+
+#### 服务提供者构建审查
+
+UniXNU 6a8a363 的组件清单指定 SoftwareAES f0a7489 和 build-arm-driver.py。支持目标未列 23F77。检查官方设备记录后，对下列仓库的 board.toml 和 package/SoftwareAesProbe.cpp 做静态审查，未运行第三方代码。
+
+| 仓库及审查版本 | 目标 | 适用性 |
+| --- | --- | --- |
+| [KMUIPRO/UniXNU-iceland](https://github.com/KMUIPRO/UniXNU-iceland/tree/541e892903f6f54b3ddadb331697264b7bbb3964) | macOS 26C5035r | 使用专用绑定和独立服务探针，不能复用其系统布局 |
+| [jcs66/UniXNU-liuqin-ipados27](https://github.com/jcs66/UniXNU-liuqin-ipados27/tree/fe6b6f3808751a1d5d5b11ebfb5d01cca143e231) | iPadOS 24A446 | 仓库包含自有驱动副本，未采用 |
+| [Mrioosts/UniXNU-fuxi](https://github.com/Mrioosts/UniXNU-fuxi/tree/f959840017b5c4c93ae399975bcb80faebe5a75c) | V57AP 24A446 | 板级探针依赖 NativeAES 类和特定编译器初始化符号 |
+
+三份探针都会显式分配 NativeAES，检查 attach 和 start。只有父类元数据时这条路径不成立。其人工初始化顺序与目标布局未经 D93AP 验证，不引入第三方探针或地址数据。
+
+在 macOS 完成原生构建后运行 `bash madrid/tools/kernel_provider.sh upstream "$CONFIG"`。脚本将同一上游提交对应的组件和构建工具导出到独立目录，使用本次 IOKit 编译记录。检查 arm64e 目标、入口、方法表和父类引用。失败时仍运行原有预链接和恢复盘对照，最终工作流保留失败结果。产物不进入发布集合。该步骤不能证明服务已注册。
+
+#### 23F77 编译及运行对照
+
+[Actions 51544659056 的 16 KiB 作业](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51544659056/job/159301708127) 使用 UniXNU 6a8a363 和 SoftwareAES f0a7489。官方工具通过 arm64e-apple-ios26.0 对象检查，nm 确认 NativeAES::start 与虚函数表均已定义，另有 11 个 IOAESAccelerator 父类导入。原生内核和现有 APFS 集合的符号表未提供这些具名定义。缺少符号名不意味着代码不存在，不能据此认定链接已完成。
+
+复用 51532812522 的基线集合做独立 QEMU 诊断。以各自原生符号和集合段布局定位 g_crypto_funcs，在主卷运行 20 秒后仅查看指针是否非空。16 KiB 和 4 KiB 均非空，IOCryptoAccelerator 和 IOAESAccelerator 实例计数均为 0。未验证具体回调和 NativeAES 自检。16 KiB CI 恢复盘也仍在第 48 次 EL0 SVC 进入 ignition_blob 等待。
+
+后续核对 UniXNU 0c125dcbc14713d484c1af0867b30b2981103e51。该提交只更新 GopFramebuffer 子模块，未改变 SoftwareAES 或 XnuPrelink。两组各 94 个补丁、5 个 DTB 和模拟 ADT 通过。未对显示交接作运行时认定。
+
+#### Image4 服务验收
+
+在主卷或恢复盘命令中追加 `--require-ignition`，仅在目标服务查询返回非空对象、观察到的同一 gate 等待已返回、首个 ignition_blob 处理函数返回 0 时通过这项检查。直接完成且没有等待 gate 的请求也可通过。不要求恰好 48 次系统调用。默认命令仍按既有挂载和 EL0 目标验收，新增的 `image4_status` 单独描述服务阶段。handler-succeeded 不代表用户态服务持续运行。
+
+两组 23F77 主卷的 20 秒轨迹均为 waiting-for-service。第 48 次 SVC 进入处理函数，观测结束时仍未收到匹配服务。没有将对象编译、类存在或实例计数单独作为服务注册成功的证据。

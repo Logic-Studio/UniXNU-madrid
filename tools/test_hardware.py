@@ -21,6 +21,66 @@ def evidence(name):
     return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
 
 
+class ServiceTests(unittest.TestCase):
+    def test_ignition_status(self):
+        from qemu_ignition import ignition_status
+        report = dict(ioaes_wait_svc=0, ioaes_return_nonnull=True, ignition_svc=48,
+                      same_gate_wait=True, gate_return=True, handler_errno=0)
+        self.assertEqual(ignition_status(report), "handler-succeeded")
+        for key, value, expected in (
+            ("ioaes_wait_svc", None, "lookup-not-seen"),
+            ("ioaes_return_nonnull", None, "waiting-for-service"),
+            ("ioaes_return_nonnull", False, "service-returned-null"),
+            ("ignition_svc", None, "ignition-not-seen"),
+            ("gate_return", False, "waiting-for-gate"),
+            ("handler_errno", None, "handler-pending"),
+            ("handler_errno", 5, "handler-error"),
+        ):
+            self.assertEqual(ignition_status({**report, key: value}), expected)
+        direct = dict(report, same_gate_wait=False, gate_return=False)
+        self.assertEqual(ignition_status(direct), "handler-succeeded")
+
+    def test_runtime_hierarchy(self):
+        from kernel_service import instance_counts, snapshot
+        classes = {"IOService": (128, 136, 168), "IOCryptoAccelerator": (200, 136, 169),
+                   "IOAESAccelerator": (256, 288, 181)}
+        samples = {
+            "IOService": struct.pack("<16xQQII", 0, 1, 136, 26),
+            "IOCryptoAccelerator": struct.pack("<16xQQII", 128, 1, 136, 0),
+            "IOAESAccelerator": struct.pack("<16xQQII", 200, 1, 288, 0),
+        }
+        self.assertEqual(instance_counts(classes, samples)["IOAESAccelerator"], 0)
+        samples["IOAESAccelerator"] = struct.pack("<16xQQII", 128, 1, 288, 1)
+        with self.assertRaises(ValueError):
+            instance_counts(classes, samples)
+        with self.assertRaises(ValueError):
+            snapshot([], Path("."), 0, classes, 128, 4096, 167)
+
+    def test_inherited_slots(self):
+        from kernel_service import check_tables
+        service = [(i, 1, 0, i + 1, 1) for i in range(168)]
+        crypto = service + [(168, 1, 0, 169, 1)]
+        aes = crypto + [(i, 1, 0, i + 1, 1) for i in range(169, 181)]
+        for table, changes in ((crypto, (0, 1, 7)), (aes, (0, 1, 7, 86, 111, 117, 168))):
+            for i in changes:
+                table[i] = (len(table) * 100 + i, *table[i][1:])
+        check_tables(service, crypto, aes)
+        for i, bad in ((168, crypto[168]), (168, (aes[168][0], 1, 0, 42, 1)),
+                       (50, (1000, *aes[50][1:]))):
+            with self.assertRaises(ValueError):
+                check_tables(service, crypto, aes[:i] + [bad] + aes[i + 1:])
+        with self.assertRaises(ValueError):
+            check_tables(service, crypto, aes[:-1])
+
+    def test_constructor_uses_argument_registers(self):
+        from kernel_service import constructor_matches
+        words = [0x90000000, 0x91000000, 0x90000001, 0x91000021,
+                 0x90000002, 0x91000042, 0x52802403]
+        self.assertTrue(constructor_matches(struct.pack("<7I", *words), 288))
+        words[3] += 1
+        self.assertFalse(constructor_matches(struct.pack("<7I", *words), 288))
+
+
 class LargeDiskTests(unittest.TestCase):
     def test_large_disk_panic_diagnostic(self):
         from qemu_entry import panic_reason
@@ -94,6 +154,17 @@ class IgnitionTests(unittest.TestCase):
     @staticmethod
     def frame(pc, x0=0, x1=0, lr=0, sp=64):
         return [f" PC={pc:x} X00={x0:x} X01={x1:x}", f"X30={lr:x} SP={sp:x}"]
+
+    def test_late_service_return_preserves_first_handler_result(self):
+        from qemu_ignition import observe, ignition_status
+        f = self.frame
+        lookup = f(9, 8, lr=11) + f(11, 55) + f(10, 55, lr=12)
+        handler = self.svc + f(2, 1, lr=3) + f(3, 5)
+        later = f(3, 0) + f(12, 100)
+        report = observe(lookup + handler + later, self.sites)
+        self.assertTrue(report["ioaes_return_nonnull"])
+        self.assertEqual(report["handler_errno"], 5)
+        self.assertEqual(ignition_status(report), "handler-error")
 
     def test_matching_dictionary_and_return(self):
         from qemu_ignition import observe

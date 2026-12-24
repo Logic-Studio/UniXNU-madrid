@@ -67,6 +67,24 @@ def verify_rpc(image, address):
     require(image.fixups().get(RPC_SLOT) == (address, 1, 0, 0, 1), "wrong platform RPC fixup")
 
 
+def linked_rpc(native, collection):
+    from kc_image import Image
+    # XnuPrelink moves each native segment independently. collection_slide
+    # describes the donor, not the new address of native __TEXT_EXEC.
+    def displacement(kernel):
+        address = rpc_address(kernel)
+        text, = [s for s in kernel.segments if s["name"] == "__TEXT_EXEC"]
+        offset = address - text["va"]
+        require(0 <= offset < text["size"], "RPC outside executable text")
+        return address, offset
+
+    linked = Image(collection.data, collection.entries["com.apple.kernel"][1])
+    address, offset = displacement(linked)
+    require(displacement(native)[1] == offset, "moved RPC inside executable text")
+    verify_rpc(collection, address)
+    return address
+
+
 def review_rpc(phone, kernel, target, size):
     require(target == RPC_TARGET and size == 480 and
             hashlib.sha256(kernel.read(target, size)).hexdigest() == RPC_SHA, "unknown RPC implementation")
@@ -163,7 +181,7 @@ def main():
     phone, tablet = Image(args.phone.read_bytes()), Image(args.tablet.read_bytes())
     roots = list(dict.fromkeys([*spec["roots"], AMFI]))
     if args.platform_rpc:
-        address = rpc_address(native)
+        rpc_address(native)
     allowed = identities(phone, tablet, kit, root, roots, platform_rpc=args.platform_rpc)
     owner, value = ref["early_security_init"].split("=")
     require(owner == AMFI, "wrong registration owner")
@@ -178,7 +196,7 @@ def main():
     report["platform_probe"] = {"profile": PROFILE, "reference_cache": ref["kernelcache_sha256"]}
     if args.platform_rpc:
         require(int(report["collection_slide"], 16) == 0, "unexpected D93AP slide")
-        verify_rpc(Image(result), address)
+        address = linked_rpc(native, Image(result))
         report["platform_probe"]["rpc"] = hex(address)
     write_candidate(result, report, out / "kernel.macho", out / "kernel.json")
 

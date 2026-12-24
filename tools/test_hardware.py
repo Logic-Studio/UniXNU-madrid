@@ -1,12 +1,15 @@
 """Host-only regression checks. No stock files needed for CI."""
 import json
+import os
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runtime
@@ -76,6 +79,142 @@ DARWINBOOT: inputs validated; exiting boot services"""
 
 
 class PlatformInitTests(unittest.TestCase):
+    def test_rpc_relocation(self):
+        from kernel_platform import linked_rpc, RPC, RPC_SLOT
+        native, linked, image = Mock(), Mock(), Mock()
+        for k, start in ((native, 0x1000), (linked, 0x8000)):
+            k.symbols.return_value = {start + 4: [RPC]}
+            k.function_starts.return_value = {start + 4}
+            k.segments = [dict(name="__TEXT_EXEC", va=start, size=64)]
+        image.entries = {"com.apple.kernel": (0, 256)}
+        image.fixups.return_value = {RPC_SLOT: (0x8004, 1, 0, 0, 1)}
+        with patch.dict(sys.modules, kc_image=Mock(Image=Mock(return_value=linked))):
+            self.assertEqual(linked_rpc(native, image), 0x8004)
+            for target in ((0x1004, 1, 0, 0, 1), (0x8004, 0, 0, 0, 1)):
+                image.fixups.return_value = {RPC_SLOT: target}
+                with self.assertRaisesRegex(ValueError, "fixup"):
+                    linked_rpc(native, image)
+            linked.segments[0]["va"] -= 4
+            with self.assertRaisesRegex(ValueError, "moved RPC"):
+                linked_rpc(native, image)
+            linked.symbols.return_value = {}
+            with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
+                linked_rpc(native, image)
+
+    def test_recorded_runtime(self):
+        from platform_init import check_frequency, check_progress
+        from scheduler_trace import check_windows
+        data = evidence("kernel-runtime")
+        self.assertEqual(data["target"], "iPhone17,1")
+        self.assertEqual([r["page"] for r in data["controls"]], [16384, 4096])
+        self.assertEqual([s["offset"] for s in data["slots"]], ["0x18b18", "0x3140", "0x3148", "0x3150", "0x3158"])
+        self.assertTrue(all(s["same_masked_code"] for s in data["slots"]))
+        for negative, rows in ((True, data["controls"]), (False, data["candidates"])):
+            for r in rows:
+                runtime = r["runtime"]
+                check_frequency(runtime["adt_hz"], r["counter_hz"])
+                self.assertEqual(check_progress(runtime["counters"]), runtime["core_timers"])
+                check_windows(runtime["scheduler"]["windows"])
+                self.assertEqual(runtime["model"], data["target"])
+                self.assertEqual(runtime["command_printed"], not negative)
+                self.assertEqual(runtime["rpc"] is None, negative)
+                self.assertEqual("0x18b18" in r["unresolved"], negative)
+                self.assertEqual(len(r["unresolved"]), r["reporting_slots"])
+                self.assertEqual(r["strict_mapping_complete"], not r["unresolved"])
+
+    def test_platform_rpc(self):
+        compiler = os.environ.get("CXX") or shutil.which("c++")
+        if not compiler:
+            self.skipTest("Set CXX to a C++ compiler or Zig to test the host RPC harness")
+        command = [compiler]
+        if Path(compiler).stem == "zig":
+            command.extend(["c++", "-nostdlib++", "-fno-rtti", "-fno-exceptions"])
+        patch_path = ROOT / "os-profiles/ios-27.0.1-24A446/patches/xnu/madrid-platform-rpc.patch"
+        body = [s[1:] for s in patch_path.read_text().splitlines() if s.startswith("+") and not s.startswith("+++")]
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "rpc.inc").write_text("\n".join(body) + "\n")
+            exe = Path(tmp) / ("rpc.exe" if os.name == "nt" else "rpc")
+            subprocess.run([*command, "-std=c++17", "-I", tmp, str(ROOT / "tools/test_platform_rpc.cpp"),
+                            "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
+    def test_runtime_console(self):
+        from platform_init import printed_args, console
+        cmd = "-v madrid-log-args=1"
+        line = "[    9.000145]: XNU boot arguments: " + cmd
+        self.assertTrue(printed_args("other\n" + line + "\n", cmd))
+        for bad in (line[:-1], line + " extra", line.replace("9.000145", "EFI"),
+                    "DARWINBOOT: command line: " + cmd, cmd):
+            self.assertFalse(printed_args(bad, cmd))
+        msg = (line + "\nkprintf initialized\nDarwin Kernel Version 25.5.0:\n"
+               "Serial mode specified: 00000003\ncpu_start() cpu: 0\n").encode()
+
+        def read(magic=0x63061, used=len(msg), pointer=0x100, buf=msg):
+            header = struct.pack("<IIIIQ", magic, 256, used, 0, pointer)
+            return console(dict(memory={"10:18": header.hex()}, indirect_memory={
+                "20:0:1000": dict(address="0x100", bytes=buf.hex())}), 16)
+
+        self.assertEqual(read(), msg.decode())
+        for changes in (dict(magic=1), dict(used=256), dict(used=0), dict(pointer=0x1100), dict(buf=msg[:-1])):
+            with self.assertRaises(ValueError):
+                read(**changes)
+
+    def test_runtime_timer(self):
+        from platform_init import check_frequency, check_progress
+        hz = 62500000
+        check_frequency(dict(cpu0=hz, cpu1=hz), hz)
+        for bad in (dict(cpu0=hz), dict(cpu0=hz, cpu1=hz - 1), dict(cpu0=0, cpu1=0)):
+            with self.assertRaises(ValueError):
+                check_frequency(bad, hz)
+        good = dict(_armcpu_registered=1, _armcpu_gic_ready=1, _armcpu_timer_interrupts=17,
+                    _armcpu_irq_id=27, _armcpu_irq_phase=2, _processor_avail_count=2,
+                    _armcpu_core_timer=(2 << 32) + 15, _sched_tick=418)
+        self.assertEqual(check_progress(good), [15, 2])
+        for changes in (dict(_armcpu_core_timer=17), dict(_processor_avail_count=1),
+                        dict(_armcpu_timer_interrupts=18), dict(_sched_tick=1)):
+            with self.assertRaises(ValueError):
+                check_progress({**good, **changes})
+
+    def test_scheduler_windows(self):
+        from scheduler_trace import progress, check_windows, SCHEDULER, ROOT, STOP
+        names = dict(enumerate((*SCHEDULER, ROOT, *STOP)))
+
+        def event(cpu, name):
+            return f"Trace {cpu}: 123 [00005104/{name:x}/00000031/ff028200]\n"
+
+        both = "".join(event(cpu, i) for cpu in range(2) for i in (1, 2, 3))
+        early = event(0, 0) * 7 + event(1, 0) + both + event(0, 4) + event(0, 0)
+        late = both + event(0, 0) * 7 + event(1, 0)
+        groups = progress(early + late, names)
+        check_windows(groups)
+        for index in (0, 1):
+            for key in SCHEDULER:
+                frozen = groups.copy()
+                frozen[index] = {**groups[index], key: [17, 0]}
+                with self.assertRaises(ValueError):
+                    check_windows(frozen)
+        self.assertIsNone(progress(early + late.replace("Trace 1", "Trace 0"), names))
+        self.assertIsNone(progress(early, names))
+        for bad in (event(0, 5), event(1, 6), event(2, 0), event(0, 7), "Trace ???"):
+            with self.assertRaises(ValueError):
+                progress(early + late + bad, names)
+
+    def test_strict_replay(self):
+        from binding_audit import check_replay
+        from platform_init import TRAPS
+        common = dict(inputs={}, reference_sha256="a", page_size=4096, closure=[], early_security_init={},
+                      collection_slide="0x0", matcher_signature="sig")
+        meta = dict(common, missing={}, stubbed=TRAPS)
+        strict = dict(common, missing=TRAPS, stubbed={}, stub_symbol=None, mapping_complete=False)
+        check_replay(meta, strict)
+        for changes in ([{key: None} for key in common] +
+                        [dict(missing={}), dict(stubbed=TRAPS), dict(stub_symbol="other"), dict(mapping_complete=True)]):
+            with self.assertRaises(ValueError):
+                check_replay(meta, {**strict, **changes})
+        wrong = {"stray": {"0x21": 1}}
+        with self.assertRaises(ValueError):
+            check_replay({**meta, "stubbed": wrong}, {**strict, "missing": wrong})
+
     def test_diagnostic_policy(self):
         from kernel_platform import diagnostic_policy
         from platform_init import TRAPS

@@ -1,0 +1,56 @@
+# v0.5.8 内核日志、调度与绑定
+
+本轮沿用 iPhone17,1（D93AP）iOS 27.0.1 24A446，XNU 12377.121.6，UniXNU [3f02e34](https://github.com/UniXNU/UniXNU/tree/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3)，XnuPrelink 0ac4483。设备型号写入模拟 ADT 的 model。compatible 仍为 linux,dummy-virt，CPU、GICv3 和内存均来自 QEMU virt。实验没有使用 Madrid 手机或写入任何设备分区。
+
+## 核对范围
+
+[Stage 5](https://unixnu.com/porting/bring-up) 逐项核对内核打印、映射内核窗口的启动页表、Platform Expert 与 ADT 的匹配，以及 CPU、总线、默认值、选项和 NVRAM 代理。沿用[正式 ESP](official-boot.md) 与[平台初始化](platform-init.md)的校验。保留早期与晚期两次 PE 返回、页表寄存器、交接窗口、平台计数和中断处理函数的返回地址检查。
+
+- 仅在 DEVELOPMENT 或 DEBUG 内核显式传入 `madrid-log-args=1` 时打印启动参数。用 XNU 消息缓冲区检查完整的带时间戳记录。UEFI 的参数回显、内存中参数副本、缺字或多出参数都不足以通过。真实内核输出可以从 `console.log` 和 `runtime.log` 查看。尚未验证 PL011 上直接显示内核日志。
+- 读取第 17 次 `_rtclock_intr` 返回点。确认调用方、栈、PPI 27、可用处理器数、每核定时器及调度维护计数。两个 CPU 节点的时基都须与 CNTFRQ_EL0 一致。`gCPUsRunning` 是布尔值，处理器数量取自 `processor_avail_count`。
+- 使用相同的只读 ESP 单独运行一次 QEMU TCG。只跟踪指定内核入口，按首次定时器之后的事件顺序平分为两段。每一段的两个 vCPU 均需执行时钟处理、线程调度、线程切换和调度维护。遇到 panic、未绑定调用或超时直接失败。GDB 测量与 TCG 事件属于不同冷启动，不能把计数相加。
+- 不挂根盘。看见 `IOFindBSDRoot` 和等待 IOMedia 只说明已进入根设备查询。长时间等待可触发根设备挂载失败。Stage 6、用户态和桌面尚未验收。
+
+## 证据
+
+[原始测量摘要](../evidence/kernel-runtime.json) 记录每组 ESP 摘要、时基、定时器、调度和严格重放结果。表内一对数字依次为 CPU0 与 CPU1。
+
+| v0.5.7 对照内核 | 第 17 次返回时的两核计数 | TCG 前半段线程调度 | TCG 后半段线程调度 | XNU 参数打印 | 未绑定 |
+| --- | --- | --- | --- | --- | --- |
+| 16 KiB | 13 / 4 | 223 / 220 | 232 / 210 | 缺失 | 5 |
+| 4 KiB | 15 / 2 | 215 / 167 | 192 / 186 | 缺失 | 5 |
+
+另一次 16 KiB 对照跟踪中，CPU1 的两次定时器均出现在前半段，随后系统进入 panic。该次测量单独记录为失败。无根盘的观察结果不能推断长时间稳定性。
+
+## 五个导入槽
+
+按 [UniXNU 24A446 策略](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)核对 J820AP 对照。严格重放读取同一组镜像与配对文件，移除报告函数参数，核对输入摘要、闭包、页大小、初始化表、匹配器签名和缺项。重放仅写报告。有缺项就以非零退出。上游诊断集合保留报告入口断点，不能作为可加载或已获运行资格的镜像交付。
+
+- AppleARMPlatform `0x18b18` 的六参数字典 RPC 参考了[经审查的 shennong 实现](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/profiles/os/ios-27.0.1-24A446-iphone16pro/patches/xnu/shennong-platform-rpc.patch)和 [Apple IORPC 定义](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/IOKit/IORPC.h)。核对 D93AP 的 480 字节函数摘要、调用槽认证字段、消息标识、请求 140 字节和带尾部的接收空间 152 字节。拒绝旧的同名五参数平台调用。集合中按独立移动的可执行段检查最终目标。主机测试覆盖直接派发、Invoke、错误回复、空对象、对象类型和引用释放，尚无远端服务实际应答证据。
+- Image4 `0x3140` 至 `0x3158` 四个入口分别为 32、24、108、120 字节。逐槽核对两套 24A446 输入的函数长度和规范化指令。[上游 macOS 27.3 兼容补丁](https://github.com/UniXNU/UniXNU/blob/3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)在没有监控服务时报告失败。[同机型的其他移植记录](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/porting.toml)也未给出经验证的 iOS 服务实现。缺少适用于 D93AP 的服务契约和后端证据，保留未绑定状态。
+
+## 复现
+
+从设备仓库执行。上游工作树要带有对应的 XnuPrelink，QEMU 固件使用与上游脚本相同的 share/qemu 布局。每次选用新的输出目录。两个页大小分别使用同一次构建的原生文件、相邻的 kernel.json 和 RELEASE 参考文件。手机与平板原始输入单独校验，平板只参与交叉核对。
+
+```sh
+set -e
+for k in 16 4; do
+  page=$((k * 1024))
+  src="../inputs/${k}k"
+  python3 tools/kernel_platform.py --platform-rpc --upstream ../UniXNU --page "$page" \
+    --phone ../inputs/D93AP.macho --tablet ../inputs/J820AP.macho \
+    --native "$src/kernel.macho" --reference "$src/release.macho" --out "../runtime-kc-$k"
+  python3 tools/platform_init.py --runtime --upstream ../UniXNU --page "$page" \
+    --kernel "../runtime-kc-$k/kernel.macho" --trust ../inputs/StaticTrustCache \
+    --unixnu-efi ../efi/UniXNU.efi --darwinboot ../efi/DarwinBoot.efi --out "../runtime-$k"
+done
+```
+
+严格重放按页大小独立执行。以下示例检查 16 KiB。历史对照改用 v0.5.7 的集合生成方式和 `--control` 启动，输出 `control.json`。通过对照检查不代表通过本版验收。
+
+```sh
+python3 tools/binding_audit.py --upstream ../UniXNU --native ../inputs/16k/kernel.macho \
+  --kernel ../runtime-kc-16/kernel.macho --phone ../inputs/D93AP.macho \
+  --tablet ../inputs/J820AP.macho --out ../strict-16.json
+```

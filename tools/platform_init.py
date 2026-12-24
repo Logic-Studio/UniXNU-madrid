@@ -3,10 +3,11 @@ import argparse
 from argparse import Namespace
 import json
 from pathlib import Path
+import re
 import struct
 import sys
 
-from kernel_platform import TRAP, diagnostic_policy
+from kernel_platform import RPC_OWNER, TRAP, diagnostic_policy, rpc_address, verify_rpc
 from official_boot import (BOOT_ARGS, PROFILE, handoff, inspect_kernel, require,
                            revision, run, sha, stage, verify_mmu)
 
@@ -27,12 +28,13 @@ COUNTERS = {"_armcpu_timer_interrupts": 8, "_armcpu_irq_id": 4, "_armcpu_irq_pha
             "_armcpu_irq_drain_most": 4, "_armcpu_gic_ready": 4, "_armcpu_registered": 4}
 
 
-def qemu_dt(path):
+def qemu_dt(path, *, runtime=False):
     """Describe the QEMU CPU without Apple CTRR in the generated chosen node."""
     from unixnu.devicetree import node
 
     raw = path.read_bytes()
     seen = set()
+    counters = {}
 
     def visit(at, parent):
         n, count = struct.unpack_from("<II", raw, at)
@@ -49,6 +51,11 @@ def qemu_dt(path):
         key = parent + "/" + name
         require(key not in seen, "duplicate ADT node")
         seen.add(key)
+        if key == "/device-tree" and runtime:
+            require(props["compatible"] == b"linux,dummy-virt\0", "expected QEMU virt")
+            props["model"] = b"iPhone17,1\0"
+        if parent == "/device-tree/cpus":
+            counters[name], = struct.unpack("<I", props["timebase-frequency"])
         if key == "/device-tree/chosen":
             require("nvram-proxy-data" in props and props["crypto-hash-method"] == b"sha2-384\0"
                     and props["amfi-only-platform-code"] == struct.pack("<I", 1), "invalid chosen")
@@ -63,6 +70,26 @@ def qemu_dt(path):
     require(end == len(raw) and all("/device-tree/" + n in seen for n in
             ("chosen", "options", "defaults", "cpus", "arm-io/intc")), "incomplete QEMU ADT")
     path.write_bytes(tree)
+    return counters
+
+
+def check_frequency(counters, hz):
+    require(hz > 0 and counters == {"cpu0": hz, "cpu1": hz}, "ADT / CNTFRQ_EL0 mismatch")
+
+
+def printed_args(log, command):
+    # Only XNU msgbuf records count. A firmware echo or a prefix is insufficient.
+    return bool(command) and any(re.fullmatch(r"\[ *\d+\.\d+\]: XNU boot arguments: " + re.escape(command), line)
+                                 for line in log.splitlines())
+
+
+def check_progress(counts):
+    check_irq(counts, 17)
+    cores = list(struct.unpack("<II", counts["_armcpu_core_timer"].to_bytes(8, "little")))
+    require(counts["_processor_avail_count"] == 2 and all(cores)
+            and sum(cores) == counts["_armcpu_timer_interrupts"] and counts["_sched_tick"] > 1,
+            "insufficient CPU or timer evidence")
+    return cores
 
 
 def check_return(d, address):
@@ -94,6 +121,7 @@ def console(d, msg):
         entry = d["indirect_memory"][f"{msg+16:x}:{offset:x}:1000"]
         require(int(entry["address"], 16) == pointer + offset, "msgbuf pointer mismatch")
         chunks.append(bytes.fromhex(entry["bytes"]))
+        require(len(chunks[-1]) >= min(4096, used - offset), "truncated kernel console")
     log = b"".join(chunks)[:used].decode("utf8", "replace")
     require("kprintf initialized" in log and "Darwin Kernel Version 25.5.0:" in log
             and "Serial mode specified: 00000003" in log and "cpu_start() cpu: 0" in log,
@@ -111,6 +139,13 @@ def verify(args):
     diagnostic_policy(meta, TRAPS)
     image, targets = inspect_kernel(args.kernel, args.page, expected_traps=meta["stubbed"])
     kernel = Image(image.data, image.entries["com.apple.kernel"][1])
+    if args.runtime and not args.control:
+        address = rpc_address(kernel)
+        require(meta["platform_probe"].get("rpc") == hex(address) and RPC_OWNER not in meta["stubbed"],
+                "unbound AppleARMPlatform RPC")
+        verify_rpc(image, address)
+    if args.control:
+        require(meta["stubbed"] == TRAPS and "rpc" not in meta["platform_probe"], "wrong v0.5.7 control")
     symbols = {n: addr for addr, names in kernel.symbols().items() for n in names}
     starts = sorted(kernel.function_starts())
 
@@ -123,18 +158,27 @@ def verify(args):
     early, late = returns("_arm_init", "_PE_init_platform")
     clocks = [returns(f, "_mach_absolute_time")[0] for f in ("_rtclock_init", "_rtclock_intr", "_timer_intr")]
     command = BOOT_ARGS + " smp=1 ml-timeout-global-scale=100"
+    if args.runtime:
+        command += " madrid-log-args=1"
     if args.page == 4096:
         command += " use_contiguous_hint=0"
     dt_options = ("--nvram-proxy", "--qemu-vmm-present", "--crypto-hash-method",
                   "sha2-384", "--amfi-platform-only")
-    hashes = stage(args, root, out, boot_args=command, prepare_dt=qemu_dt, dt_options=dt_options)
+    counters = {}
+
+    def prepare(path):
+        current = qemu_dt(path, runtime=args.runtime)
+        require(not counters or current == counters, "inconsistent self-IPI ADT")
+        counters.update(current)
+
+    hashes = stage(args, root, out, boot_args=command, prepare_dt=prepare, dt_options=dt_options)
     esp = out / "esp"
     msg = symbols["_msgbuf"]
     boot = f"{symbols['_BootArgs']:x}:6c:100"
 
     ipi_command = command + " armcpu-self-ipi=1"
 
-    def probe(name, function, traces=(), *, finish=False, skip=0, capture=False, ipi=False):
+    def probe(name, function, traces=(), *, finish=False, skip=0, capture=False, ipi=False, timeout=60):
         directory = out / name
         options = ["--skip-target-hits", skip]
         if finish:
@@ -144,9 +188,11 @@ def verify(args):
         for n in ("_panic", TRAP):
             options.extend(("--also-stop", hex(symbols[n])))
         fields = dict(COUNTERS)
+        if args.runtime:
+            fields.update(_processor_avail_count=4, _armcpu_core_timer=8, _sched_tick=4)
         if ipi:
             fields.update(_armcpu_core_sgi=8, _armcpu_core_timer=8, _armcpu_ipi_interrupts=8,
-                          _armcpu_smp_requested=4, _gCPUsRunning=4)
+                          _armcpu_smp_requested=4, _gCPUsRunning=1)
         for n, size in fields.items():
             options.extend(("--read-memory", f"{symbols[n]:x}:{size:x}"))
         if capture:
@@ -157,7 +203,7 @@ def verify(args):
         volume = out / "self-ipi/esp" if ipi else esp
         run(root / "scripts/qemu-entry/gdb-stop.py", hex(symbols[function]), "--fixture", directory,
             "--esp", volume, "--kernel", volume / "EFI/UniXNU/Payloads/kernel.macho", "--system-registers",
-            "--timeout", 60, "--qemu-accel", "tcg", "--smp", 2, "--gic-version", 3,
+            "--timeout", timeout, "--qemu-accel", "tcg", "--smp", 2, "--gic-version", 3,
             "--qemu-ramfb", "--qemu-memory-mib", 1024, *options)
         d = json.loads((directory / "gdb-stop.json").read_bytes())
         log = (directory / "gdb-uart.log").read_text("utf8", errors="replace")
@@ -172,7 +218,7 @@ def verify(args):
             check_return(d, symbols[function])
         else:
             require(pc == symbols[function], "unexpected PC " + name)
-        verify_mmu(d, args.page)
+        check_frequency(counters, verify_mmu(d, args.page)["CNTFRQ_EL0"])
         counts = {n: int.from_bytes(bytes.fromhex(d["memory"][f"{symbols[n]:x}:{size:x}"]), "little")
                   for n, size in fields.items()}
         return d, counts, placed
@@ -210,7 +256,7 @@ def verify(args):
     check_ticks(ticks)
     # This separate boot may see a software interrupt before the first PPI.
     extra = Namespace(**{**vars(args), "out": out / "self-ipi"})
-    ipi_hashes = stage(extra, root, extra.out, boot_args=ipi_command, prepare_dt=qemu_dt,
+    ipi_hashes = stage(extra, root, extra.out, boot_args=ipi_command, prepare_dt=prepare,
                        dt_options=dt_options)
     _, ipi, _ = probe("ipi", "_rtclock_intr", skip=4, ipi=True)
     check_irq(ipi, 5)
@@ -230,7 +276,36 @@ def verify(args):
                   first=irq, drained=drained, irq_return=done["pc"], third=timer, timer_return=third["pc"],
                   ipi=ipi, ipi_adt=ipi_hashes["EFI/UniXNU/Payloads/kernel.macho.adt"],
                   ipi_config=ipi_hashes["EFI/UniXNU/unixnu.toml"])
-    (out / "platform.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
+    if args.runtime:
+        from scheduler_trace import observe
+        names = ["_thread_dispatch", "_thread_invoke", "_sched_timeshare_maintenance_continue",
+                 "_IOFindBSDRoot"]
+        watch = [symbols[n] for n in names]
+        later, counts, place = probe("runtime", "_rtclock_intr", watch, finish=True, skip=16,
+                                     capture=True, timeout=100)
+        require(place == placement and int(later["pc"], 16) in returns(IRQ, "_rtclock_intr"),
+                "invalid late timer return")
+        require({int(e["pc"], 16) for e in later["trace_events"]} == set(watch),
+                "missing scheduler or BSD root lookup")
+        late_log = console(later, msg)
+        (out / "runtime.log").write_text(late_log, encoding="utf8")
+        require("arm_cpu_init(): cpu 1 online" in late_log, "second CPU not online")
+        timers = check_progress(counts)
+        printed = printed_args(log, command) and printed_args(late_log, command)
+        if not args.control:
+            require(printed, "XNU command not printed")
+        for line in late_log.splitlines():
+            if "Darwin Kernel Version" in line or "XNU boot arguments:" in line:
+                print(line)
+        scheduler = observe(out, symbols, image.base, targets["entry"], placement, command, meta["candidate_sha256"])
+        result["runtime"] = dict(counters=counts, adt_hz=counters, timer_return=later["pc"],
+                                 trace=names, command_printed=printed, model="iPhone17,1", core_timers=timers,
+                                 scheduler=scheduler, rpc=meta["platform_probe"].get("rpc"),
+                                 awaiting_media="IOMedia" in late_log and "Waiting on" in late_log)
+    filename = "control.json" if args.control else "platform.json"
+    (out / filename).write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
+    if args.control:
+        print("v0.5.7 negative control only. No runtime qualification.")
     print(f"{args.page} bytes: PE return, console, GICv3 PPI 27, handler returns, ticks {ticks}")
 
 
@@ -239,6 +314,10 @@ if __name__ == "__main__":
     for key in ("upstream", "unixnu-efi", "darwinboot", "kernel", "trust", "out"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--page", type=int, choices=(4096, 16384), required=True)
+    parser.add_argument("--runtime", action="store_true", help="Require D93AP kernel log and 17th timer return")
+    parser.add_argument("--control", action="store_true", help="Observe the v0.5.7 negative control separately")
     args = parser.parse_args()
+    if args.control:
+        args.runtime = True
     sys.path[:0] = [str(args.upstream / "kits/XnuPrelink"), str(args.upstream / "scripts")]
     verify(args)

@@ -1,0 +1,311 @@
+{
+  "target": "iPhone17,1",
+  "board": "D93AP",
+  "os": "iOS 27.0.1 24A446",
+  "source": "12377.121.6",
+  "upstream": "3f02e3456d2b9ae254108d70fb49ee6c8fe3e4b3",
+  "xnu_prelink": "0ac4483f0ae82dda136c6fb831e43ddeb7924c30",
+  "qemu": "11.2.0 TCG cortex-a710 GICv3 2 vCPUs 1024 MiB",
+  "controls": [
+    {
+      "page": 16384,
+      "sha256": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "33947c7b727133cbd4918f6e20842ba9c4765b0e7e72b71242f32b1ad55f51ed",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "b1c48a997ec196de0796640adbbcf8830a32dcdfba61e3df975b2b01f1ad140f",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+        "EFI/UniXNU/unixnu.toml": "e58cd2bd03f409ea0f01f39a57a336acbc280e739ef05b2f992124f4bd492c1f"
+      },
+      "native": "32c1e8b5787650d38112a59411c2168edaf873d769469748848634b535ab623d",
+      "reference": "7e5d35dd3853358c95d2df361c7cd39722c9a5b64ee6930d0865a21ebf78991b",
+      "physical_entry": "0x4cd71490",
+      "boot_args": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1",
+      "pe_returns": [
+        "0xfffffff00b4306e4",
+        "0xfffffff00b430ba4"
+      ],
+      "platform": [
+        1,
+        11,
+        2,
+        1,
+        1,
+        1,
+        3
+      ],
+      "console_bytes": 17847,
+      "version": "Darwin Kernel Version 25.5.0: Sat Dec 19 17:33:15 UTC 2026; runner:ios-obj/DEVELOPMENT_ARM64_BCM2837",
+      "counter_hz": 62500000,
+      "ticks": [
+        525887675,
+        569551418,
+        569562175
+      ],
+      "reporting_slots": 5,
+      "runtime": {
+        "counters": {
+          "_armcpu_timer_interrupts": 17,
+          "_armcpu_irq_id": 27,
+          "_armcpu_irq_phase": 2,
+          "_armcpu_irq_drain_most": 1,
+          "_armcpu_gic_ready": 1,
+          "_armcpu_registered": 1,
+          "_processor_avail_count": 2,
+          "_armcpu_core_timer": 17179869197,
+          "_sched_tick": 443
+        },
+        "adt_hz": {
+          "cpu0": 62500000,
+          "cpu1": 62500000
+        },
+        "timer_return": "0xfffffff00b3e422c",
+        "trace": [
+          "_thread_dispatch",
+          "_thread_invoke",
+          "_sched_timeshare_maintenance_continue",
+          "_IOFindBSDRoot"
+        ],
+        "command_printed": false,
+        "model": "iPhone17,1",
+        "core_timers": [
+          13,
+          4
+        ],
+        "scheduler": {
+          "windows": [
+            {
+              "_rtclock_intr": [
+                10,
+                1
+              ],
+              "_thread_dispatch": [
+                223,
+                220
+              ],
+              "_thread_invoke": [
+                328,
+                326
+              ],
+              "_sched_timeshare_maintenance_continue": [
+                105,
+                99
+              ]
+            },
+            {
+              "_rtclock_intr": [
+                5,
+                1
+              ],
+              "_thread_dispatch": [
+                232,
+                210
+              ],
+              "_thread_invoke": [
+                331,
+                321
+              ],
+              "_sched_timeshare_maintenance_continue": [
+                113,
+                100
+              ]
+            }
+          ],
+          "trace_sha256": "a254d9449e5f549ed8ffa9282c58245db96a9fe10d54b36e0664f5df0e9eaca2",
+          "uart_sha256": "c44a73aa0be36acf223ae9e5afd47dd4350f262d2bda6e4442a78c4bad7518a9"
+        },
+        "rpc": null,
+        "awaiting_media": true
+      },
+      "log_sha256": {
+        "console.log": "1b822af5f51539706823ebc7d09191f750def4e928b13c9d3f0e77d830932a98",
+        "runtime.log": "62e6c0f0842c7f67366dc84c7126cd3b5b089fdaba71eab4f6b11ca521580f5e",
+        "runtime/gdb-stop.json": "bd906fff0ed8d06f12fe0c39cec196e996ab9f06f52bca5838c13c39e1aef941",
+        "runtime/gdb-uart.log": "c44a73aa0be36acf223ae9e5afd47dd4350f262d2bda6e4442a78c4bad7518a9"
+      },
+      "strict_mapping_complete": false,
+      "unresolved": [
+        "0x18b18",
+        "0x3140",
+        "0x3148",
+        "0x3150",
+        "0x3158"
+      ]
+    },
+    {
+      "page": 4096,
+      "sha256": {
+        "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+        "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+        "EFI/UniXNU/Payloads/kernel.macho": "fc92aaaa7589fc4280ef0f5d76c98348152f798d8533197fa3c7ee765bb9d164",
+        "EFI/UniXNU/Payloads/kernel.macho.adt": "a3fa6672961b7e3c4c1370500ad12b2055d33e79192548a82cfceaf629750780",
+        "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d716524c9b09ac7f90aeef97b48f36509c51b3c58ef27d289b90475e12b932d7",
+        "EFI/UniXNU/unixnu.toml": "426d07400e6a94e2dbb04cab93d81b285b4da0f20b5549aecdb0ca9e706553a8"
+      },
+      "native": "d010fd9ee61ac9f3f30f9fdd0c87c1c7aeda0f22e9205778c7c7aa6a477466a8",
+      "reference": "aa8372b4c4eab3ed4c85b931b16be71a7eed120c124acbbe435dc8a0916526c9",
+      "physical_entry": "0x4cd82490",
+      "boot_args": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 use_contiguous_hint=0",
+      "pe_returns": [
+        "0xfffffff00b44a47c",
+        "0xfffffff00b44a940"
+      ],
+      "platform": [
+        1,
+        11,
+        2,
+        1,
+        1,
+        1,
+        3
+      ],
+      "console_bytes": 17846,
+      "version": "Darwin Kernel Version 25.5.0: Sat Dec 19 17:33:17 UTC 2026; runner:ios-obj/DEVELOPMENT_ARM64_BCM2837",
+      "counter_hz": 62500000,
+      "ticks": [
+        527104606,
+        570529656,
+        570540518
+      ],
+      "reporting_slots": 5,
+      "runtime": {
+        "counters": {
+          "_armcpu_timer_interrupts": 17,
+          "_armcpu_irq_id": 27,
+          "_armcpu_irq_phase": 2,
+          "_armcpu_irq_drain_most": 1,
+          "_armcpu_gic_ready": 1,
+          "_armcpu_registered": 1,
+          "_processor_avail_count": 2,
+          "_armcpu_core_timer": 8589934607,
+          "_sched_tick": 402
+        },
+        "adt_hz": {
+          "cpu0": 62500000,
+          "cpu1": 62500000
+        },
+        "timer_return": "0xfffffff00b3fcee0",
+        "trace": [
+          "_thread_dispatch",
+          "_thread_invoke",
+          "_sched_timeshare_maintenance_continue",
+          "_IOFindBSDRoot"
+        ],
+        "command_printed": false,
+        "model": "iPhone17,1",
+        "core_timers": [
+          15,
+          2
+        ],
+        "scheduler": {
+          "windows": [
+            {
+              "_rtclock_intr": [
+                8,
+                2
+              ],
+              "_thread_dispatch": [
+                215,
+                167
+              ],
+              "_thread_invoke": [
+                291,
+                269
+              ],
+              "_sched_timeshare_maintenance_continue": [
+                101,
+                73
+              ]
+            },
+            {
+              "_rtclock_intr": [
+                6,
+                2
+              ],
+              "_thread_dispatch": [
+                192,
+                186
+              ],
+              "_thread_invoke": [
+                281,
+                279
+              ],
+              "_sched_timeshare_maintenance_continue": [
+                94,
+                87
+              ]
+            }
+          ],
+          "trace_sha256": "fdc774bc0826d1f58afb61f8e6f9159fc6308d61a96c52b83112e0aafeb03b37",
+          "uart_sha256": "b5c642b1d32dcd4a89d64603846acf10e141588b3285052360efcbd5de141b1a"
+        },
+        "rpc": null,
+        "awaiting_media": true
+      },
+      "log_sha256": {
+        "console.log": "b3c4bb46520b8e2b0a632c176a9427a19a8361c34894973364540e6f01f517c3",
+        "runtime.log": "b5cd1aaed4779707982f3ea822309bdb6bc33f32cb9bb932e3e2168cf287a834",
+        "runtime/gdb-stop.json": "7070aa865fde9697527bcfc957999804ea83b6ac3f6fa3738ba3d6c3cd46824a",
+        "runtime/gdb-uart.log": "b5c642b1d32dcd4a89d64603846acf10e141588b3285052360efcbd5de141b1a"
+      },
+      "strict_mapping_complete": false,
+      "unresolved": [
+        "0x18b18",
+        "0x3140",
+        "0x3148",
+        "0x3150",
+        "0x3158"
+      ]
+    }
+  ],
+  "candidates": [],
+  "slots": [
+    {
+      "owner": "com.apple.driver.AppleARMPlatform",
+      "offset": "0x18b18",
+      "d93ap": "0xfffffff00b2ab224",
+      "j820ap": "0xfffffe000b433e68",
+      "same_masked_code": true,
+      "bytes": 480
+    },
+    {
+      "owner": "com.apple.security.Image4",
+      "offset": "0x3140",
+      "d93ap": "0xfffffff00b11bf90",
+      "j820ap": "0xfffffe000b2a1778",
+      "same_masked_code": true,
+      "bytes": 32
+    },
+    {
+      "owner": "com.apple.security.Image4",
+      "offset": "0x3148",
+      "d93ap": "0xfffffff00b11bfb0",
+      "j820ap": "0xfffffe000b2a1798",
+      "same_masked_code": true,
+      "bytes": 24
+    },
+    {
+      "owner": "com.apple.security.Image4",
+      "offset": "0x3150",
+      "d93ap": "0xfffffff00b11bf24",
+      "j820ap": "0xfffffe000b2a170c",
+      "same_masked_code": true,
+      "bytes": 108
+    },
+    {
+      "owner": "com.apple.security.Image4",
+      "offset": "0x3158",
+      "d93ap": "0xfffffff00b11beac",
+      "j820ap": "0xfffffe000b2a1694",
+      "same_masked_code": true,
+      "bytes": 120
+    }
+  ],
+  "additional_observation": {
+    "page": 16384,
+    "trace_sha256": "1df9bb2e7410c0698a248edf25f1b09661f71d07d64a33728a23a660478ce8de",
+    "result": "failed",
+    "reason": "CPU1 timers only in first half, _panic after 17th IRQ during no-root-disk run",
+    "firmware": "official read-only ESP"
+  }
+}

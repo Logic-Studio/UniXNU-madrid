@@ -2,7 +2,7 @@
 
 Xiaomi 18 Pro Max（`madrid`，SM8975 Art v2）社区移植。目标为 [iOS 27.0.1（24A446）与 XNU 12377.121.6](docs/official-boot.md)，使用设备库维护的 iPhone17,1 / D93AP profile。CPU 默认使用 16 KiB 页，另有 4 KiB 对照配置。当前按[官方八步与七个启动检查点](docs/roadmap.md)推进。
 
-- [v0.5.7 平台初始化](docs/platform-init.md)沿用 [v0.5.6 正式启动链](docs/official-boot.md)。QEMU 两组均验证平台初始化返回、内核控制台、GICv3 定时器和中断返回。[断点与寄存器](evidence/platform-init.json)记录了受控的诊断启动。仍有 5 个未绑定函数使用上游报告入口，完整系统卷及持续双核调度待验。
+- [v0.5.8 内核运行验证](docs/kernel-runtime.md)沿用 [v0.5.6 正式启动链](docs/official-boot.md)和 [v0.5.7 平台验证](docs/platform-init.md)。iPhone17,1 对照集合在两个页大小下均验证了第 17 次 PPI 返回和两核持续调度。严格预链接与系统卷挂载仍待完成。
 - [通用 QEMU 环境](docs/qemu.md)使用独立 AArch64 UEFI、只读 ESP 和上游测试包。记录原版测试结果与兼容复核。
 - [旧恢复盘实验](docs/ios26.md)直接装载内核，曾观察到 EL0 调用与服务等待。尚未通过官方链路启动 23F77 或确认 launchd、桌面。
 - [真机证据](docs/runtime.md)限于原厂 Android。已核对内存段、initrd 与双屏合成参数。尚缺动态区基址、固件交接与扫描缓冲。没有可交付的真机启动镜像。

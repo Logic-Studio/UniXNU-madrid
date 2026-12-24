@@ -2,7 +2,7 @@
 
 目标是 Xiaomi 18 Pro Max（SM8975 Art v2）。当前使用 [iPhone17,1 / D93AP 的 iOS 27.0.1（24A446）配置](../os-profiles/ios-27.0.1-24A446/profile.toml)。参照[官方 arm64e 开发基线](https://unixnu.com/porting/arm64e)，保留 XNU 12377.121.6 和 Darwin 26 兼容补丁。IPSW、内核缓存和信任缓存均按手机型号核对，不能与 iPadOS 互换。默认 CPU 16 KiB、GPU 4 KiB，CPU 4 KiB 只作对照。
 
-**[v0.5.7](platform-init.md) 已在 QEMU 跑通启动 CPU 的平台初始化、内核消息输出与定时器中断。** 两组均从只读 ESP 经菜单和 DarwinBoot 启动。先复核长时间调度、串口输出和报告入口，再扩展到虚拟块设备与根卷。[通用 QEMU 测试](qemu.md)和[旧 23F77 直接装载实验](ios26.md)单独保留。旧实验的 EL0、Image4 和 IOAESAccelerator 等待不计入 24A446 启动进度。真机仍限原厂 Android 只读观察。
+**[v0.5.8](kernel-runtime.md) 正在验证 iPhone17,1 的内核运行状态。** 两种页大小均从只读 ESP 经菜单和 DarwinBoot 启动，已在对照内核观察到两核持续调度。内核打印、严格绑定与系统卷挂载分别验收。[通用 QEMU 测试](qemu.md)和[旧 23F77 直接装载实验](ios26.md)单独保留。旧实验的 EL0、Image4 和 IOAESAccelerator 等待不计入 24A446 启动进度。真机仍限原厂 Android 只读观察。
 
 ## 按官方八步推进
 
@@ -44,6 +44,7 @@ python3 scripts/porting-record.py check --device "$device"
 | v0.5.5 重新建立基线 | QEMU 公共测试 | [六组场景和合成 DarwinBoot 交接兼容复核通过](qemu.md)。原版菜单断言和合成测试仍有差异。保留日志、截图与独立的 ArmVirt ADT。 |
 | [v0.5.6 Official Boot Chain](official-boot.md) | 1 UEFI → 2 UniXNU → 3 Payload → 4 DarwinBoot → 5 XNU 入口 | QEMU 两组均命中物理入口、`_arm_init`、`_PE_init_platform`，核对参数与指令。16 KiB 缺 ADT 时返回菜单。 |
 | [v0.5.7 XNU Platform Initialization](platform-init.md) | 5 XNU 平台初始化 | 双页配置通过两次 PE 返回、ArmDTPlatform、内核版本与启动参数副本、62.5 MHz 时间基准、PPI 27 及中断返回。SGI 单独测量。UART 直出、辅核持续运行与未绑定接口单列复核。 |
+| [v0.5.8 Kernel Runtime Stabilization](kernel-runtime.md) | 5 内核日志和持续调度 | XNU 逐字打印版本和启动参数，验证第 17 次定时器返回、两段双核调度、逐槽重放和未绑定接口。官方 Stage 5 与项目的严格预链接结果分列。 |
 | v0.6.x | 6 存储与根卷 | 分别验证模拟块设备与 Madrid UFS。对照分区容量、OS/SystemOS 窗口、根 UUID、只读挂载返回及首个进程。若复现服务等待，先核对上游驱动选择、链接与注册证据。 |
 | v0.7.x | 7 用户态 | 记录来自根卷的 launchd、Data 挂载、首个可见进程与显示服务，另验 SpringBoard 和主屏输入。 |
 | v0.8.x 至 RC | 硬件回归与发布 | 逐项补齐步骤 6 的驱动证据，按步骤 8 复核源码、可复现构建、启动日志、恢复路径和已知限制。 |

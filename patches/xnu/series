@@ -1,2 +1,3 @@
 madrid-armcpu.patch
 madrid-md64.patch
+madrid-qemu-log.patch

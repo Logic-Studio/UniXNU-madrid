@@ -68,6 +68,25 @@ jobs:
             madrid/unixnu.lock
             upstream/out/status.json
           if-no-files-found: error
+      - name: Build matching iOS 27 RELEASE reference for XnuPrelink
+        if: ${{ !inputs.legacy }}
+        working-directory: upstream
+        run: |
+          case "$CONFIG" in
+            madrid_ios27_defconfig) export XNU_ARM64_16K_PAGES=1 ;;
+            madrid_ios27_4k_defconfig) export XNU_ARM64_16K_PAGES=0 ;;
+            *) exit 2 ;;
+          esac
+          export UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0
+          python3 scripts/build-fileset-release-reference.py --lto \
+            --tree "out/madrid/ios-27.0.1-24A446/${CONFIG%_defconfig}/tree"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.legacy }}
+        with:
+          name: reference-${{ matrix.config }}
+          retention-days: 7
+          if-no-files-found: error
+          path: upstream/out/madrid/*/*/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf
       - name: Build RELEASE reference and prelink D93AP
         if: inputs.legacy
         run: bash madrid/tools/kernel_collection.sh upstream soc "$CONFIG"

@@ -11,8 +11,11 @@ case "$3" in
   madrid_ios26_defconfig|madrid_ios26_4k_defconfig) profile=ios-26.5-23F77 ;;
   *) exit 2 ;;
 esac
-args=(-D "$device" --os "$profile")
+args=(-D "$device")
+# For the board's default OS, --os would reselect package.defconfig
+# on every subsequent command, losing the explicit 4 KiB defconfig.
 if [[ "$profile" == ios-26* ]]; then
+  args+=(--os "$profile")
   test ! -e "profiles/os/$profile"
   cp -R "$device/profiles/os/$profile" profiles/os/
   args+=(--local-module "soc:sm8975=$soc")

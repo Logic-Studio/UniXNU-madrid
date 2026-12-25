@@ -2,7 +2,9 @@
 
 目标是 Xiaomi 18 Pro Max（SM8975 Art v2）。当前使用 [iPhone17,1 / D93AP 的 iOS 27.0.1（24A446）配置](../os-profiles/ios-27.0.1-24A446/profile.toml)。参照[官方 arm64e 开发基线](https://unixnu.com/porting/arm64e)，保留 XNU 12377.121.6 和 Darwin 26 兼容补丁。IPSW、内核缓存和信任缓存均按手机型号核对，不能与 iPadOS 互换。默认 CPU 16 KiB、GPU 4 KiB，CPU 4 KiB 只作对照。
 
-**[v0.5.8](kernel-runtime.md) 正在验证 iPhone17,1 的内核运行状态。** 默认 16 KiB 与 4 KiB 诊断集合均从只读 ESP 经菜单和 DarwinBoot 启动。两种配置均已观察到完整内核参数、五处地址转换和两段双核调度。严格重放仍缺四项 Image4 服务，系统卷未挂载。[通用 QEMU 测试](qemu.md)和[旧 23F77 直接装载实验](ios26.md)单独保留。旧实验的 EL0、Image4 和 IOAESAccelerator 等待不计入 24A446 启动进度。真机仍限原厂 Android 只读观察。
+**[v0.5.8](kernel-runtime.md) 正在验证 iPhone17,1 的内核运行状态。** 默认 16 KiB 与 4 KiB 诊断集合均从只读 ESP 经菜单和 DarwinBoot 启动。两种配置均已观察到完整内核参数、五处地址转换和两段双核调度。严格重放仍缺四项 Image4 服务。[通用 QEMU 测试](qemu.md)和[旧 23F77 直接装载实验](ios26.md)单独保留。旧实验的 EL0、Image4 和 IOAESAccelerator 等待不计入 24A446 启动进度。真机仍限原厂 Android 只读观察。
+
+**Stage 6 仍在验证。** [16 KiB 双卷对照](../evidence/system-volume.json)已确认 OS UUID 匹配、原厂 SystemVolume 交接和只读挂载。恢复包中的 OS 卷没有根快照，根认证仍返回 EAUTH 80。下一步需要同版本已安装的签名系统卷和配套引导交接，再验证 SystemOS 挂载与来自根卷的 launchd。
 
 ## 按官方八步推进
 

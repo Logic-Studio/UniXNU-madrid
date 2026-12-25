@@ -1,0 +1,116 @@
+{
+  "scope": "QEMU virt, iPhone17,1 D93AP 24A446, 16 KiB diagnostic only",
+  "build_run": 51726783606,
+  "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+  "kernel": "45830a6909a0df291a3d5432ffbc76d9960aa7e84fae98201725a76608000af8",
+  "cases": {
+    "control": {
+      "forwarded_system_volume": false,
+      "report": "d582cf93f212a8faa18397b5f84f0a379731c9a1d676cc411dcaac1c3d51dcab",
+      "uart": "5be218c3302397ebe320a8949f1608bb199e152f21506d7159660da3b6c74865",
+      "counters": {
+        "_madrid_qemu_aes_phase": 6,
+        "_madrid_qemu_aes_error": 0,
+        "_native_aes_kat_status": 1,
+        "_native_aes_interface_status": 1,
+        "_native_aes_registered": 1,
+        "_native_aes_local_hw_key_uses": 0,
+        "_madrid_qemu_storage_phase": 6,
+        "_madrid_qemu_storage_error": 0,
+        "_native_virtio_verified_devices": 2,
+        "_native_virtio_integrity_failures": 0,
+        "_native_virtio_ambiguous_policies": 0,
+        "_native_virtio_read_requests": 281,
+        "_native_virtio_read_failures": 0,
+        "_native_virtio_ready": 1,
+        "_native_verified_block_root_uuid_match": 1,
+        "_native_virtio_verified_blocks": 281,
+        "_verified_root_policy_count": 2,
+        "_native_owner_root_apple_autherr": 80,
+        "_native_owner_root_decision": 1,
+        "_native_owner_root_readonly": 1,
+        "_native_owner_root_trust_enabled": 0
+      },
+      "stop": "panic",
+      "pid1_shared_region_query": false,
+      "ignition_blob_errno": null,
+      "boot": {
+        "bsd_root": "disk2s1",
+        "os_mounted": true,
+        "auth_blob_missing": true,
+        "root_hash_import_attempted": true,
+        "root_hash_extract_error": true,
+        "snapshot_lookup_errno": 81,
+        "boot_xid": 0,
+        "snapshot_name_missing": true,
+        "root_auth_panic": true,
+        "ignition_handler_entered": false
+      },
+      "adt": "9f4ab956aaa6ce0471af76ce5d270eb346080fa15de67937f4cb5151fef14214",
+      "console_sha256": "1a5652fa78ecfe0b9e011228b2ed2571bccebcf978f3a7385e80a1c6441a1b2c"
+    },
+    "system_volume": {
+      "forwarded_system_volume": true,
+      "report": "4c8996eecde0b0b1db789e41fdf6e1f3c0dcb580a031f5da1254dfe8a353b94e",
+      "uart": "5be218c3302397ebe320a8949f1608bb199e152f21506d7159660da3b6c74865",
+      "counters": {
+        "_madrid_qemu_aes_phase": 6,
+        "_madrid_qemu_aes_error": 0,
+        "_native_aes_kat_status": 1,
+        "_native_aes_interface_status": 1,
+        "_native_aes_registered": 1,
+        "_native_aes_local_hw_key_uses": 0,
+        "_madrid_qemu_storage_phase": 6,
+        "_madrid_qemu_storage_error": 0,
+        "_native_virtio_verified_devices": 2,
+        "_native_virtio_integrity_failures": 0,
+        "_native_virtio_ambiguous_policies": 0,
+        "_native_virtio_read_requests": 281,
+        "_native_virtio_read_failures": 0,
+        "_native_virtio_ready": 1,
+        "_native_verified_block_root_uuid_match": 1,
+        "_native_virtio_verified_blocks": 281,
+        "_verified_root_policy_count": 2,
+        "_native_owner_root_apple_autherr": 80,
+        "_native_owner_root_decision": 1,
+        "_native_owner_root_readonly": 1,
+        "_native_owner_root_trust_enabled": 0
+      },
+      "stop": "panic",
+      "pid1_shared_region_query": false,
+      "ignition_blob_errno": null,
+      "boot": {
+        "bsd_root": "disk3s1",
+        "os_mounted": true,
+        "auth_blob_missing": false,
+        "root_hash_import_attempted": true,
+        "root_hash_extract_error": false,
+        "snapshot_lookup_errno": 2,
+        "boot_xid": 0,
+        "snapshot_name_missing": true,
+        "root_auth_panic": true,
+        "ignition_handler_entered": false
+      },
+      "adt": "34afaaf889a685d4cb4ed3de95d9bcc83e28b3149363f94fd3d9048860760012",
+      "console_sha256": "150bad6d89b06e86e326cb0fb6db523d45b8a8ca469991cc710393fcee9ef47d"
+    }
+  },
+  "apfs": {
+    "OS": {
+      "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+      "xid": 497,
+      "incompatible_features": "0x8",
+      "sealed_flag": false,
+      "snapshots": 0,
+      "integrity_meta_oid": 0
+    },
+    "SystemOS": {
+      "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+      "xid": 15,
+      "incompatible_features": "0x28",
+      "sealed_flag": true,
+      "snapshots": 0,
+      "integrity_meta_oid": 1293
+    }
+  }
+}

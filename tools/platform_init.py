@@ -28,7 +28,7 @@ COUNTERS = {"_armcpu_timer_interrupts": 8, "_armcpu_irq_id": 4, "_armcpu_irq_pha
             "_armcpu_irq_drain_most": 4, "_armcpu_gic_ready": 4, "_armcpu_registered": 4}
 
 
-def qemu_dt(path, *, runtime=False, root_policies=False):
+def qemu_dt(path, *, runtime=False, root_policies=False, system_volume=None):
     """Describe the QEMU CPU without Apple CTRR in the generated chosen node."""
     from unixnu.devicetree import node
 
@@ -64,6 +64,11 @@ def qemu_dt(path, *, runtime=False, root_policies=False):
             require("nvram-proxy-data" in props and props["crypto-hash-method"] == b"sha2-384\0"
                     and props["amfi-only-platform-code"] == struct.pack("<I", 1), "invalid chosen")
             require(props.setdefault("kernel-ctrr-to-be-enabled", bytes(4)) == bytes(4), "unexpected CTRR")
+            if system_volume is not None:
+                require(runtime and root_policies and props.get("osenvironment") == b"main\0"
+                        and "root-matching" in props and "system-volume-auth-blob" not in props,
+                        "unexpected root hash handoff")
+                props["system-volume-auth-blob"] = system_volume
         children = []
         for _ in range(count):
             child, at = visit(at, key)

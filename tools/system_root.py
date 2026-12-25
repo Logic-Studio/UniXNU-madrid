@@ -20,6 +20,7 @@ from restore_root import collection
 from root_stop import ADT, CONFIG, KERNEL, hashes, inputs
 from storage_metadata import check_control_tree
 from storage_read import ARGUMENT
+from system_volume import inspect_apfs, restore_inputs
 
 # The 121 MiB policy bundle lives in the handoff, the loader's protected
 # copy and two drivers' snapshots. Leave room for XNU and the APFS caches.
@@ -50,9 +51,10 @@ def menu(raw, command):
     return raw.replace(key, f'args = "{updated}"'.encode()), updated
 
 
-def check_tree(original, adt, uuid):
+def check_tree(original, adt, uuid, system_volume):
     tree = unpack_adt(adt.read_bytes())
     chosen = tree["/device-tree/chosen"]
+    require(chosen.pop("system-volume-auth-blob", None) == system_volume, "changed OS root hash")
     rule = chosen.pop("root-matching")
     require(rule.endswith(b"\0") and plistlib.loads(b'<?xml version="1.0"?>' + rule[:-1]) ==
             {"IOProviderClass": "IOMedia", "IOPropertyMatch": {"UUID": uuid}}
@@ -65,7 +67,7 @@ def check_tree(original, adt, uuid):
     check_control_tree(expected, tree)
 
 
-def stage(args, baseline, record, policy, digest):
+def stage(args, baseline, record, policy, digest, system_volume):
     out, upstream = args.out.resolve(), args.upstream.resolve()
     adt = out / "system.adt"
     uuid = policy["windows"]["OS"]["uuid"]
@@ -74,8 +76,8 @@ def stage(args, baseline, record, policy, digest):
         "--nvram-proxy", "--qemu-vmm-present", "--crypto-hash-method", "sha2-384",
         "--amfi-platform-only", "--virtio-mmio-fdt", args.fdt, "--root-match-volume-uuid", uuid,
         "--osenvironment", "main", "--output", adt)
-    check_frequency(qemu_dt(adt, runtime=True, root_policies=True), 62500000)
-    check_tree(baseline / ADT, adt, uuid)
+    check_frequency(qemu_dt(adt, runtime=True, root_policies=True, system_volume=system_volume), 62500000)
+    check_tree(baseline / ADT, adt, uuid, system_volume)
     esp = out / "esp"
     shutil.copytree(baseline, esp)
     data, command = menu((baseline / CONFIG).read_bytes(), record["boot_args"])
@@ -90,7 +92,7 @@ def stage(args, baseline, record, policy, digest):
 
 
 def media(disks, policy):
-    results = {}
+    results, volumes = {}, {}
     for key, disk, name in zip(("virtio_block_input", "virtio_extra_block_input"), disks, ("OS", "SystemOS"),
                                strict=True):
         window = policy["windows"][name]
@@ -98,9 +100,10 @@ def media(disks, policy):
                 "wrong raw disk for " + name)
         with disk.open("rb") as source:
             first = hashlib.sha256(source.read(512)).hexdigest()
+            volumes[name] = inspect_apfs(source, window)
         results[key] = dict(name=disk.name, bytes=window["size"], read_only=True, format="raw",
                             device_attached=True, first_sector_sha256=first)
-    return results
+    return results, volumes
 
 
 def capture(observer, folder, esp, names, handler, disks, fields):
@@ -137,8 +140,14 @@ def boot_state(log, report, uuid, stop, handler):
     mounted = bool(root and f" {root} vol-uuid: {uuid} " in log and
                    f" {root} mount-complete volume Rave24A446.D93OS," in log)
     panic = report.get("argument_memory", {}).get("x0", "") if stop == "panic" else ""
+    missing = re.findall(rf" {root} failed to find named root snapshot: [^\n]*?\((\d+)\)", log) if root else []
+    boot_xid = re.findall(rf" {root} Release kext, booting xid: (\d+)", log) if root else []
     return dict(bsd_root=root, os_mounted=mounted,
                 auth_blob_missing="could not retrieve system-volume-auth-blob from device tree" in log,
+                root_hash_import_attempted="importing root hash (basesystem ? 0)" in log,
+                root_hash_extract_error="apfs_extract_root_hash_and_manifest failed" in log,
+                snapshot_lookup_errno=int(missing[0]) if len(missing) == 1 else None,
+                boot_xid=int(boot_xid[0]) if len(boot_xid) == 1 else None,
                 snapshot_name_missing="failed to get root-snapshot-name from DT" in log,
                 root_auth_panic=panic.startswith("rootvp not authenticated after mounting"),
                 ignition_handler_entered=report.get("finished_function_entry") == hex(handler))
@@ -158,9 +167,10 @@ def observe(args):
     fields = FIELDS | {n: 4 for n in AUDIT if n in names}
     require(set(fields) <= names.keys(), "missing VerifiedRoot or storage counters")
     disks = args.os, args.systemos
-    expected_media = media(disks, policy)
+    root_hash, components = restore_inputs(args.ipsw, out, policy) if args.ipsw else (None, {})
+    expected_media, volumes = media(disks, policy)
     out.mkdir(parents=True)
-    esp, expected, command = stage(args, baseline, record, policy, digest)
+    esp, expected, command = stage(args, baseline, record, policy, digest, root_hash)
     observer, folder = upstream / "scripts/qemu-entry/gdb-stop.py", out / "capture"
     capture(observer, folder, esp, names, points["handler"], disks, fields)
     path, uart = folder / "gdb-stop.json", folder / "gdb-uart.log"
@@ -185,6 +195,7 @@ def observe(args):
     pid1 = "[1(launchd)] check_np(" in log
     state = boot_state(log, report, policy["windows"]["OS"]["uuid"], stop, points["handler"])
     data = dict(upstream=policy["upstream"], page=record["page"], esp=expected, windows=policy["windows"],
+                apfs=volumes, system_volume_inputs=components, forwarded_system_volume=root_hash is not None,
                 observer=sha(observer), report=sha(path), uart=sha(uart), counters=counts, stop=stop,
                 pid1_shared_region_query=pid1, ignition_blob_errno=errno, boot=state)
     (out / "system.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf8")
@@ -200,12 +211,15 @@ def observe(args):
     if state["root_auth_panic"]:
         code = counts.get("_native_owner_root_apple_autherr")
         raise SystemExit(f"XNU rejected the mounted root (Apple errno {code}). See system.json and console.log")
+    require(counts.get("_native_owner_root_apple_autherr") == 0, "no successful Apple root authentication")
     require(state["os_mounted"] and state["ignition_handler_entered"] and stop == "returned"
             and errno == 0 and pid1, "no successful ignition observation on the OS root")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ipsw", type=Path, help="forward stock SystemVolume from the pinned D93AP IPSW; "
+                        "omit only to reproduce the no-blob control")
     for option in ("upstream", "runtime", "kernel", "diagnostic", "policy", "trust", "os", "systemos", "fdt", "out"):
         parser.add_argument("--" + option, type=Path, required=True)
     args = parser.parse_args()

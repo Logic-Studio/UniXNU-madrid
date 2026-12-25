@@ -18,6 +18,7 @@ python3 ../UniXNU/scripts/bundle-ipsw-trust.py ../root.trustcache \
   ../inputs/043-70165-666.dmg.aea.trustcache ../inputs/043-69419-713.dmg.aea.trustcache
 python3 tools/system_root.py --upstream ../UniXNU --runtime ../runtime-16 \
   --kernel ../runtime-kc-16/kernel.macho --diagnostic ../apfs-16/kernel.macho \
+  --ipsw ../inputs/iPhone17,1_27.0.1_24A446_Restore.ipsw \
   --policy ../qemu-verified-root --trust ../root.trustcache --fdt ../virt.dtb \
   --os ../inputs/OS.raw --systemos ../inputs/SystemOS.raw --out ../system-16
 ```
@@ -30,7 +31,22 @@ python3 tools/system_root.py --upstream ../UniXNU --runtime ../runtime-16 \
 
 [16 KiB 实测记录](../evidence/system-root.json)使用同次构建的 DEVELOPMENT 和 RELEASE。DarwinBoot 报告 `owned=0x40000000`。两份策略和两个只读设备已就绪，281 次读取、281 个已验证块，无读取或完整性错误。OS 通过 UUID 匹配，APFS 在 `disk2s1` 完成 `Rave24A446.D93OS` 只读挂载。设备编号随枚举顺序变化。SystemOS 仅确认设备接入，未确认文件系统挂载。
 
-随后 XNU 因 `rootvp not authenticated after mounting` 停止。上游卷策略审核返回 1，Apple 根认证返回 `EAUTH`（80）。APFS 报告无法从设备树获取 `system-volume-auth-blob` 和 `root-snapshot-name`。D93AP 的 SystemVolume 和 Cryptex1,SystemVolume 两份 `.root_hash` 均匹配 BuildManifest 摘要，格式为需个性化的 IM4P。当前没有可用的原厂认证交接数据。保留[签名系统卷认证](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)。本次未进入 `ignition_blob`，其 errno 为空。严格预链接仍报告四项 Image4 未绑定。
+### 原厂 SystemVolume 交接
+
+上游 [QEMU 设备树工具](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/scripts/qemu-entry/make-dt.py)提供 UUID 选根。Madrid 在模拟设备树里补充原厂卷输入。属性位置参考了 [fuxi 的设备树代码](https://github.com/bangprovn/ios-fuxi/blob/main/tools/mkadt-fuxi27.py)（审阅文件 Git blob `1f5d6dc58fd0d65fedcfc75c569ead407953cf41`）。没有采用其他板卡的输入或内核修改。
+
+`--ipsw` 复用本机 profile 的整包 SHA-256 和上游 IPSW 解析器，核对正常抹除安装与升级两份 BuildIdentity。恢复环境也有同机型的 Erase 身份，不能据此选取其根卷。逐卷核对磁盘、组件路径、SHA-384 及 IM4P 类型，只有 OS 的 `SystemVolume`（isys）原样传给 `/chosen/system-volume-auth-blob`。Cryptex1,SystemVolume（cssy）单独核对。二者均标为需个性化。落盘后重读 ADT 核对属性字节，不生成快照名、票据或签名。省略 `--ipsw`、更换输出目录即可重现对照组。Windows 运行前设置 `$env:PYTHONUTF8="1"`，以便子进程打印观察结果。
+
+[两次正式 ESP 冷启动](../evidence/system-volume.json)使用同一 16 KiB 诊断内核、策略、信任缓存和双卷。归一化随机种子后，ADT 唯一差异为上述 229 字节的属性。两次均按 UUID 挂载 OS，读取和验证各 281 块，无读取或完整性错误。
+
+| QEMU 输入 | APFS 提取根哈希报错 | 查找具名根快照 | 启动 XID | Apple 根认证 | ignition_blob |
+| --- | --- | --- | --- | --- | --- |
+| 无 SystemVolume | 缺少属性 | 81 | 0 | EAUTH 80 | 未进入 |
+| 原厂 SystemVolume | 日志未见提取错误 | 2 | 0 | EAUTH 80 | 未进入 |
+
+对两份完整哈希匹配的原始磁盘，按 [Apple APFS 结构定义](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf)从容器对象映射定位当前卷超级块并复核 UUID。OS 事务 497 的不兼容特性值为 `0x8`，封印标志未置位，完整性元数据 OID 为 0，快照数为 0。SystemOS 事务 15 的特性值为 `0x28`，封印标志已置位，完整性元数据 OID 为 1293，快照数为 0。容器事务号与 APFS 启动时选用的快照 XID 是不同字段。
+
+两组均在 `rootvp not authenticated after mounting` 停止并退出 1。卷策略审核返回 1，仍未通过 [Apple 签名系统卷认证](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)。原始 OS 没有可供选择的根快照。继续核对同构建安装完成后的签名系统卷和配套引导交接。SystemOS 挂载、PID 1、`ignition_blob` 返回仍待验证。严格预链接仍报告四项 Image4 未绑定。
 
 ## AppleImage4 与 IOAESAccelerator
 

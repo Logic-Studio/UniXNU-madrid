@@ -224,7 +224,7 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**", "tools/qemu_root/**", "tools/system_root.py", "evidence/qemu-root.json", "evidence/system-root.json"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**", "tools/qemu_root/**", "tools/system_root.py", "tools/system_volume.py", "evidence/qemu-root.json", "evidence/system-root.json", "evidence/system-volume.json"]
 inputs = ["UFS 与应用 SMMU"]
 configuration = ["只记录 std、mcq、ice", "单独的 QEMU arm64e 构建选择 VirtioMmioBlock，默认 16 KiB，可手动选择 4 KiB，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
@@ -272,6 +272,13 @@ reference = "evidence/system-root.json"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/system_root.py --upstream UPSTREAM --runtime BASE --kernel KC --diagnostic DIAG --policy POLICY --trust TRUST --fdt FDT --os OS --systemos SYSTEMOS --out RUN"
 result = "16 KiB QEMU 正式 ESP 的两个策略和两个设备就绪，281 次读取无失败。OS UUID 匹配并完成只读挂载。APFS 缺少 system-volume-auth-blob 与根快照名，Apple 根认证错误 80，未进入 ignition_blob。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/system-volume.json"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/system_root.py --upstream UPSTREAM --runtime BASE --kernel KC --diagnostic DIAG --policy POLICY --trust TRUST --fdt FDT --os OS --systemos SYSTEMOS --ipsw IPSW --out RUN"
+result = "16 KiB QEMU 原厂 SystemVolume 经 ADT 交接后未再见根哈希提取报错。对照组与交接组具名根快照查找分别返回 81、2。24A446 OS 的封印标志未置位，快照数为 0，两次均以 XID 0 挂载，认证返回 80，未进入 ignition_blob。"
 
 [[area.evidence]]
 kind = "host"
@@ -527,7 +534,7 @@ kind = "host"
 reference = "tools/platform_init.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "双卷 QEMU 设备树生成 17664 字节，62.5 MHz。核对 32 个 VirtIO 节点、OS UUID 与 RootPolicies 占位。测试区分 ignition_blob 返回、错误、异常和等待。C++ 主机测试核对 64 位范围换算、错误传递与非只读请求拒绝，采集回归核对传给观察器的计数器和日志参数，并按 BSD 根设备和卷 UUID 关联挂载结果。"
+result = "双卷 QEMU 基线设备树 17664 字节，62.5 MHz。核对 32 个 VirtIO 节点、OS UUID 与 RootPolicies 占位。验证正常安装与升级身份、拒绝恢复环境与错误摘要、APFS 单卷对象映射边界、根快照错误归属和 ignition_blob 返回。反解析设备树检查错误的 SystemVolume。C++ 主机测试核对 64 位范围换算、错误传递与非只读请求拒绝。"
 
 [[area.evidence]]
 kind = "host"

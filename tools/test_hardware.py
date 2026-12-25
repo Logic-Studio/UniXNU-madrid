@@ -522,6 +522,104 @@ class TimerTimelineTests(unittest.TestCase):
 
 
 class QemuRootMediaTests(unittest.TestCase):
+    def test_system_volume_identity(self):
+        from hashlib import sha384
+        from types import SimpleNamespace
+        from system_volume import component
+        # Only a host-side type/identity fixture. No guest or firmware required.
+        member = "example.dmg.aea"
+        path = "Firmware/" + member + ".root_hash"
+        windows = {"OS": dict(member=member, component="OS")}
+        sample = b"\x30\x81\xe2\x16\x04IM4P\x16\x04isys".ljust(229, b"\0")
+
+        def row(variant, behavior):
+            info = dict(DeviceClass="d93ap", Variant=variant, RestoreBehavior=behavior)
+            entry = dict(Info=dict(Path=path, Personalize=True), Digest=sha384(sample).digest())
+            return dict(Info=info, ApBoardID="0x0C", ApChipID="0x8140",
+                        Manifest=dict(OS=dict(Info=dict(Path=member)), SystemVolume=entry))
+
+        erase = row("Customer Erase Install (IPSW)", "Erase")
+        update = row("Customer Upgrade Install (IPSW)", "Update")
+        recovery = row("Recovery Customer Install", "Erase")
+        archive = SimpleNamespace(zip=Mock(), identity=erase,
+                                  manifest={"BuildIdentities": [erase, update, recovery]})
+        archive.zip.getinfo.return_value.file_size = len(sample)
+        archive.zip.read.return_value = sample
+
+        def read(tag=b"isys"):
+            return component(archive, windows, "OS", "SystemVolume", tag)
+
+        self.assertEqual(read()[0], sample)
+        archive.zip.read.assert_called_once_with(path)
+        with self.assertRaises(ValueError):
+            read(b"cssy")
+        archive.identity = recovery
+        with self.assertRaises(ValueError):
+            read()
+        archive.identity = erase
+        with patch.dict(update["Manifest"]["SystemVolume"], Digest=bytes(48)), self.assertRaises(ValueError):
+            read()
+        with patch.dict(erase["Manifest"]["OS"]["Info"], Path="wrong"), self.assertRaises(ValueError):
+            read()
+        archive.zip.read.return_value = sample[:-1] + b"!"
+        with self.assertRaises(ValueError):
+            read()
+
+    def test_pinned_apfs_volume_map(self):
+        import io
+        from system_volume import inspect_apfs
+        window = dict(blocks=4, uuid="12345678-1234-5678-90AB-123456789ABC")
+        nx, omap, root, volume = (bytearray(4096) for _ in range(4))
+        struct.pack_into("<Q", nx, 16, 8)
+        struct.pack_into("<4sIQ", nx, 32, b"NXSB", 4096, 4)
+        struct.pack_into("<Q", nx, 160, 1)
+        struct.pack_into("<Q", nx, 184, 1026)
+        struct.pack_into("<QQQ", omap, 8, 1, 8, 0x4000000b)
+        struct.pack_into("<Q", omap, 48, 2)
+        struct.pack_into("<QQIIHHIHH", root, 8, 2, 8, 0x40000002, 11, 7, 0, 1, 0, 448)
+        struct.pack_into("<HH", root, 56, 0, 16)
+        struct.pack_into("<QQ", root, 504, 1026, 8)
+        struct.pack_into("<IIQ", root, 4040, 0, 4096, 3)
+        struct.pack_into("<QQQ4s", volume, 8, 1026, 8, 13, b"APSB")
+        volume[240:256] = bytes.fromhex(window["uuid"].replace("-", ""))
+
+        def inspect():
+            return inspect_apfs(io.BytesIO(nx + omap + root + volume), window)
+
+        self.assertFalse(inspect()["sealed_flag"])
+        volume[56], volume[216], volume[1024] = 0x28, 3, 7
+        self.assertEqual(inspect(), dict(uuid=window["uuid"], xid=8, incompatible_features="0x28",
+                                        sealed_flag=True, snapshots=3, integrity_meta_oid=7))
+        for block, offset, wrong in ((root, 4048, 4), (root, 58, 0), (root, 512, 2),
+                                     (volume, 16, 1), (volume, 240, 0), (nx, 192, 1)):
+            old, block[offset] = block[offset], wrong
+            with self.assertRaises(ValueError):
+                inspect()
+            block[offset] = old
+
+    def test_system_volume_esp_comparison(self):
+        from system_root import KERNEL, check_tree
+        base = evidence("system-root")["result"]
+        pair = evidence("system-volume")
+        self.assertEqual((pair["kernel"], pair["upstream"]), (base["esp"][KERNEL], base["upstream"]))
+        for name, disk in base["windows"].items():
+            self.assertEqual(pair["apfs"][name]["uuid"], disk["uuid"])
+        for name, code in (("control", 81), ("system_volume", 2)):
+            case = pair["cases"][name]
+            boot = case["boot"]
+            self.assertEqual(case["forwarded_system_volume"], name == "system_volume")
+            self.assertEqual(boot["root_hash_extract_error"], name == "control")
+            self.assertEqual(boot["snapshot_lookup_errno"], code)
+            self.assertTrue(boot["os_mounted"] and boot["root_auth_panic"])
+            self.assertEqual(case["counters"]["_native_owner_root_apple_autherr"], 80)
+            self.assertFalse(boot["ignition_handler_entered"])
+            self.assertIsNone(case["ignition_blob_errno"])
+        # A different blob or a foreign blob on the control ESP fails readback.
+        for expected in (None, b"os"):
+            tree = {"/device-tree/chosen": {"system-volume-auth-blob": b"other"}}
+            with patch("system_root.unpack_adt", return_value=tree), self.assertRaisesRegex(ValueError, "OS root hash"):
+                check_tree(Mock(), Mock(), "uuid", expected)
+
     def test_qemu_virtio_memory_protection(self):
         compiler = os.environ.get("CXX") or shutil.which("c++")
         if not compiler:
@@ -614,6 +712,15 @@ int main() {
         self.assertFalse(boot_state(log, report, "XYZ", "panic", 0x70)["os_mounted"])
         self.assertFalse(boot_state(log.replace("disk3s1 mount-", "disk2s1 mount-"),
                                     report, "ABC", "panic", 0x70)["os_mounted"])
+        errors = (" importing root hash (basesystem ? 0)...\n"
+                  " apfs_extract_root_hash_and_manifest failed with error: No such file or directory (2)\n"
+                  " disk2s1 failed to find named root snapshot: Need authenticator (81)\n"
+                  " disk3s1 failed to find named root snapshot: No such file or directory (2)\n"
+                  " disk3s1 Release kext, booting xid: 0\n")
+        state = boot_state(errors + log, report, "ABC", "panic", 0x70)
+        self.assertEqual((state["snapshot_lookup_errno"], state["boot_xid"]), (2, 0))
+        self.assertTrue(state["root_hash_import_attempted"] and state["root_hash_extract_error"])
+        self.assertIsNone(boot_state(errors, report, "ABC", "panic", 0x70)["snapshot_lookup_errno"])
 
     def test_distinguish_ignition_return(self):
         from system_root import classify, TRAP

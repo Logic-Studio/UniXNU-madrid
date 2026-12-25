@@ -14,17 +14,17 @@ paths = ["board.toml", ".gitignore", ".gitattributes", ".github/**", "configs/**
 inputs = ["UniXNU main 4a9aab7，SM8975 公共树 5176230，iPhone17,1 24A446"]
 configuration = ["Format 2，madrid_defconfig 为 16 KiB，madrid_4k_defconfig 为对照。madrid_virt_defconfig 单独使用上游 16 KiB 独立 arm64e 链接方式"]
 procedure = ["在临时导出的上游提交中解析三份配置，编译 DTB 并检查 ADT"]
-findings = ["原生静态链接报告七个 ArmCpu 可选导入缺少提供方。只给虚拟板提供弱定义。两种页大小都先引入 boot-progress 依赖的条件块，保持 sheng PMGR 关闭"]
+findings = ["原生静态链接报告七个 ArmCpu 可选导入缺少提供方。设备级补丁为当前无硬件后端的配置提供六个弱变量与一个本地 GPU 活跃查询。弱函数残留一个 chained import，XnuPrelink 拒绝，故为无 GPU 的构建提供本地函数。独立 QEMU 对照内核使用 16 KiB 和 __thread_starts，默认配置保留集合链接。两种页大小都先引入 boot-progress 依赖的条件块，保持 sheng PMGR 关闭"]
 completion = ["配置、板型和内存负例均通过"]
-limits = ["只验证配置与序列化，未验证编译或引导"]
-next_action = ["核验 QEMU 原生内核的 __thread_starts、入口和驱动匹配"]
+limits = ["可选符号只承担静态链接，不提供真机待机、面板或 GPU 功能"]
+next_action = ["真实后端接入前复核七个可选符号的提供者"]
 
 [[area.evidence]]
 kind = "host"
 reference = "tools/check_board.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/check_board.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common"
-result = "两份配置和五个 DTB 通过，缺失 DRAM 被拒绝，模拟 ADT 10800 字节"
+result = "三份配置和五个 DTB 通过，缺失 DRAM 被拒绝，模拟 ADT 10800 字节"
 
 [[area]]
 id = "firmware"

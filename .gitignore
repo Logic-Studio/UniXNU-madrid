@@ -21,3 +21,10 @@ out/
 local.toml
 __pycache__/
 *.py[cod]
+*.ipsw
+*.im4p
+*.trustcache
+*.aea
+*.dmg
+*.macho
+*.efi

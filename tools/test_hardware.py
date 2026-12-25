@@ -6,10 +6,11 @@ import sys
 import tempfile
 import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runtime
+from check_inputs import check_profile, verify, verify_member
 from extract import PARTS, assemble, extract, message, sha
 from inventory import memory, nodes
 from trees import FDT, overlay, split_vendor
@@ -19,457 +20,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def evidence(name):
     return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
-
-
-class OfficialBootTests(unittest.TestCase):
-    def setUp(self):
-        import official_boot
-        self.boot = official_boot
-        self.log = """UNIXNU: config: loaded
-DARWINBOOT: loader v2 installed EL1
-UNIXNU: menu: shown 1 entries
-UNIXNU: boot: entry 'madrid-ios27'
-UNIXNU: xnu: handing off 0 staged kext(s) to loader
-DARWINBOOT: ARM64 va=0x1000 pa=0x4000 args=0x6000 entry=0x5000 owned=0x20000000
-DARWINBOOT: inputs validated; exiting boot services"""
-
-    def test_resolved_sources(self):
-        pins = tomllib.loads((ROOT / "unixnu.lock").read_text("utf8"))["source"]
-        profile = tomllib.loads((ROOT / "os-profiles" / self.boot.PROFILE / "profile.toml").read_text("utf8"))
-        feed, = tomllib.loads((ROOT / "feeds.toml").read_text("utf8"))["source"]
-        self.assertEqual(pins["xnu"]["commit"], profile["os"]["xnu_revision"])
-        self.assertEqual(pins[feed["name"]]["commit"], feed["commit"])
-
-    def test_entry_evidence(self):
-        records = evidence("official-boot")["results"]
-        self.assertEqual({r["page"] for r in records}, {4096, 16384})
-        for record in records:
-            virt = record["virtual"]
-            physical, mapped = record["trace"]
-            self.assertEqual(physical["pc"], record["physical_entry"])
-            self.assertEqual(physical["x0"], record["boot_args"])
-            self.assertEqual(mapped["pc"], virt["_arm_init"])
-            self.assertEqual(record["stop_pc"], virt["_PE_init_platform"])
-            self.assertEqual(int(mapped["x0"], 16) - int(physical["x0"], 16),
-                             int(virt["entry"], 16) - int(physical["pc"], 16))
-
-    def test_esp_configuration(self):
-        config = tomllib.loads(self.boot.CONFIG)
-        entry, = config["entry"]
-        self.assertEqual(config["boot"]["default"], entry["id"])
-        self.assertEqual((entry["type"], entry["path"]), ("xnu", "Payloads/kernel.macho"))
-        self.assertEqual(config["driver"], [{"path": "Payloads/DarwinBoot.efi"}])
-        self.assertFalse(config["kits"]["autoload"])
-
-    def test_darwinboot_relocation(self):
-        self.assertEqual(self.boot.handoff(self.log, 0x1000, 0x2000), (0x4000, 0x6000, 0x5000))
-        for field in ["va=0x1000", "entry=0x5000", "args=0x6000", "owned=0x20000000"]:
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                self.boot.handoff(self.log.replace(field, field.split("=")[0] + "=0x0"), 0x1000, 0x2000)
-
-    def test_incomplete_or_synthetic_boot(self):
-        for value in [self.log.split("inputs validated")[0], self.log.replace("madrid-ios27", "hello"),
-                      self.log + "\nDARWINBOOT-FIXTURE: PASS", self.log + "\nDARWINBOOT: boot refused",
-                      self.log.replace("menu: shown", "missing"), self.log + "\nASSERT"]:
-            with self.assertRaises(ValueError):
-                self.boot.handoff(value, 0x1000, 0x2000)
-
-
-class PlatformInitTests(unittest.TestCase):
-    def test_diagnostic_policy(self):
-        from kernel_platform import diagnostic_policy
-        from platform_init import TRAPS
-        report = dict(mapping_complete=True, missing={}, stubbed=TRAPS, loadable=False,
-                      runtime_qualified=False)
-        diagnostic_policy(report, TRAPS)
-        for changes in (dict(missing={"owner": {}}), dict(stubbed={"other": {"0x10": 1}}),
-                        dict(loadable=True), dict(runtime_qualified=True)):
-            with self.assertRaises(ValueError):
-                diagnostic_policy({**report, **changes}, TRAPS)
-
-    def test_clock_progress(self):
-        from platform_init import check_ticks
-        check_ticks([23, 54, 55])
-        for ticks in ([1, 2], [0, 2, 3], [1, 2, 2], [1, 4, 2]):
-            with self.assertRaises(ValueError):
-                check_ticks(ticks)
-
-    def test_irq_phase_and_return(self):
-        from platform_init import check_irq
-        values = dict(_armcpu_registered=1, _armcpu_gic_ready=1, _armcpu_timer_interrupts=3,
-                      _armcpu_irq_id=27, _armcpu_irq_phase=2, _armcpu_irq_drain_most=1)
-        check_irq(values, 3)
-        with self.assertRaises(ValueError):
-            check_irq(values, 1, returned=True)
-        for key in values.keys() - {"_armcpu_irq_drain_most"}:
-            with self.assertRaises(ValueError):
-                check_irq({**values, key: 0}, 3)
-        check_irq(dict(values, _armcpu_irq_id=1023, _armcpu_irq_phase=0), 1, returned=True)
-
-    def test_function_return(self):
-        from platform_init import check_return
-        d = dict(finished_function_entry="0x10", function_return_stack_matched=True,
-                 pc="0x20", sp="0x30", function_return_target="0x20", function_entry_stack="0x30")
-        check_return(d, 16)
-        for changes in (dict(pc="0x10"), dict(sp="0x31"), dict(function_return_stack_matched=False)):
-            with self.assertRaises(ValueError):
-                check_return({**d, **changes}, 16)
-
-    def test_uefi_log_is_not_kernel_output(self):
-        from platform_init import console
-        buf = b"DARWINBOOT: hand-off to the kernel"
-        header = struct.pack("<IIIIQ", 0x63061, 131072, len(buf), 0, 0x80)
-        d = dict(memory={"10:18": header.hex()},
-                 indirect_memory={"20:0:1000": {"address": "0x80", "bytes": buf.hex()}})
-        with self.assertRaisesRegex(ValueError, "kernel console"):
-            console(d, 16)
-
-    def test_platform_evidence(self):
-        from platform_init import check_irq, check_ticks
-        rows = evidence("platform-init")["results"]
-        self.assertEqual([r["page"] for r in rows], [16384, 4096])
-        for r in rows:
-            check_ticks(r["ticks"])
-            check_irq(r["first"], 1)
-            check_irq(r["drained"], 1, returned=True)
-            check_irq(r["third"], 3)
-            self.assertEqual(r["counter_hz"], 62500000)
-            self.assertEqual(r["native"], r["control"]["sha256"])
-            self.assertEqual(int(r["control"]["far"], 16), int(r["control"]["x10"], 16) + 8)
-            self.assertTrue(all(r["ipi"]["_armcpu_core_sgi"]))
-            self.assertNotEqual(*r["pe_returns"])
-            self.assertIn("Darwin Kernel Version 25.5.0", r["version"])
-
-
-class LargeDiskTests(unittest.TestCase):
-    def test_large_disk_panic_diagnostic(self):
-        from qemu_entry import panic_reason
-        class Guest:
-            def read(self, address, length):
-                return b"kmem_range_init: vm_map_store_lookup_hole() failing for claim"
-        self.assertEqual(panic_reason(Guest(), 1), "kmem range allocation failed")
-
-    def test_large_disk_capacity_and_adt(self):
-        from qemu_disk import check_container, memory_bytes
-        from qemu_entry import memory_disk
-        size = 5244977152
-        self.assertEqual(size & 0xffffffff, 950009856)
-        header = bytes(32) + struct.pack("<4sIQ", b"NXSB", 4096, size // 4096)
-        check_container(header, size)
-        for bad in (size & 0xffffffff, size + 4096, 0):
-            with self.assertRaises(ValueError):
-                check_container(header, bad)
-        adt = bytearray(struct.pack("<32sIQQ", b"RAMDisk", 16, 0, 0))
-        start = 0x50000000
-        self.assertEqual(memory_disk(adt, start, start + memory_bytes(size), size), start + size)
-        self.assertEqual(struct.unpack_from("<QQ", adt, 36), (start, size))
-        with self.assertRaises(ValueError):
-            memory_bytes(16 << 30)
-
-    def test_os_memory_budget(self):
-        from qemu_disk import memory_args
-        for page in (4096, 16384):
-            args = memory_args("OS", page)
-            self.assertEqual(args, [b"vm_compression_limit=%d" % ((256 << 20) // page),
-                                    b"memorystatus_critical_threshold_mb=64"])
-            for control in ("RestoreRamDisk", "Cryptex1,SystemOS"):
-                self.assertEqual(memory_args(control, page), [])
-        with self.assertRaises(ValueError):
-            memory_args("OS", 8192)
-
-    def test_readonly_disk_transport(self):
-        from qemu_disk import devices
-        with tempfile.TemporaryDirectory() as temp:
-            p = Path(temp)
-            disk = p / "simulated volume,1.dmg"
-            disk.write_bytes(bytes(16384))
-            with patch("qemu_disk.subprocess.run") as build:
-                cmd = devices("clang", p, disk, 0x50000000, 16384)
-                self.assertTrue(build.call_args.kwargs["check"])
-                node = json.loads(cmd[cmd.index("-blockdev") + 1])
-                self.assertTrue(node["read-only"] and node["file"]["read-only"])
-                self.assertEqual(node["file"]["filename"], str(disk.resolve()))
-                with self.assertRaises(ValueError):
-                    devices("clang", p, disk, 0x50000001, 16384)
-
-    def test_large_disk_rejects_wrong_digest(self):
-        from qemu_disk import volume
-        with tempfile.TemporaryDirectory() as temp:
-            p = Path(temp)
-            f = p / "os.dmg"
-            f.write_bytes(bytes(32) + struct.pack("<4sIQ", b"NXSB", 4096, 4))
-            with self.assertRaisesRegex(ValueError, "digest"):
-                volume(f, p)
-
-
-class IgnitionTests(unittest.TestCase):
-    def setUp(self):
-        from qemu_ignition import Sites
-        self.sites = Sites(oid=1, handler=2, frame_size=16, dispatch_return=3,
-                           close=4, close_return=5, gate=6, gate_return=7,
-                           service_name=8, match=9, service=10, pairs={11: 12, 13: 14})
-        self.svc = ["Exception return from AArch64 EL1 to AArch64 EL0 PC 0x4",
-                    "Taking exception 2 [SVC] on CPU 0", "...from EL0 to EL1"]
-
-    @staticmethod
-    def frame(pc, x0=0, x1=0, lr=0, sp=64):
-        return [f" PC={pc:x} X00={x0:x} X01={x1:x}", f"X30={lr:x} SP={sp:x}"]
-
-    def test_matching_dictionary_and_return(self):
-        from qemu_ignition import observe
-        f = self.frame
-        match = f(9, 8, lr=11) + f(11, 55)
-        for wrong in (f(10, 56, lr=12), f(10, 55, lr=14), f(10, 55, lr=12, sp=80)):
-            self.assertIsNone(observe(match + wrong, self.sites)["ioaes_wait_svc"])
-        waiting = match + f(10, 55, lr=12) + f(12, 3, sp=80)
-        report = observe(waiting, self.sites)
-        self.assertEqual(report["ioaes_wait_svc"], 0)
-        self.assertIsNone(report["ioaes_return_nonnull"])
-        for value in (0, 9):
-            self.assertIs(observe(waiting + f(12, value), self.sites)["ioaes_return_nonnull"],
-                          bool(value))
-
-    def test_gate_and_handler_have_separate_returns(self):
-        from qemu_ignition import observe
-        f = self.frame
-        waiting = (f(4, 10, 11, 5) + self.svc + f(2, 1, lr=3)
-                   + f(6, 10, 11, 7, 48) + f(7, sp=64) + f(3, sp=48))
-        report = observe(waiting, self.sites)
-        self.assertEqual(report["ignition_svc"], 1)
-        self.assertTrue(report["same_gate_wait"])
-        self.assertFalse(report["gate_return"])
-        self.assertIsNone(report["handler_errno"])
-        done = observe(waiting + f(7, sp=48) + f(3, 13), self.sites)
-        self.assertTrue(done["gate_return"])
-        self.assertEqual(done["handler_errno"], 13)
-
-    def test_reject_unrelated_sysctl_and_gate(self):
-        from qemu_ignition import observe
-        f = self.frame
-        for entry in (f(2, 9, lr=3), f(2, 1, lr=9), f(2, 1, lr=3, sp=0)):
-            self.assertIsNone(observe(self.svc + entry + f(3), self.sites)["handler_errno"])
-        before = f(4, 10, 11, 5) + self.svc + f(2, 1, lr=3)
-        for gate in (f(6, 10, 12, 7, 48), f(6, 12, 11, 7, 48), f(6, 10, 11, 8, 48),
-                     f(6, 10, 11, 7, 32), f(6, 10, 11, 7, 48)[:1] + f(0)):
-            self.assertFalse(observe(before + gate, self.sites)["same_gate_wait"])
-
-
-class RegistrationTests(unittest.TestCase):
-    def test_reviewed_offset_changes_only(self):
-        from kernel_inputs import offset_match
-        name = "_proc_parent"
-        base = [0xb9400000, 0xb9400001]
-        moved = [word + 1024 for word in base]
-        self.assertTrue(offset_match(name, moved, base))
-        self.assertFalse(offset_match("_unknown", moved, base))
-        for changed in ([moved[0], moved[1] + 1024], [moved[0] + 1, moved[1]],
-                        [moved[0], base[1]], moved + [0]):
-            self.assertFalse(offset_match(name, changed, base))
-
-    def test_kprintf_only_allows_one_store_offset(self):
-        from kernel_inputs import offset_match
-        base = [0xb9000000] * 100
-        shifted = base.copy()
-        shifted[10] += 1024
-        self.assertTrue(offset_match("_kprintf", shifted, base))
-        shifted[11] += 1024
-        self.assertFalse(offset_match("_kprintf", shifted, base))
-        shifted[10] = base[10]
-        shifted[11] += 1
-        self.assertFalse(offset_match("_kprintf", shifted, base))
-
-    def test_registration_rejects_changed_control_flow(self):
-        from kernel_registration import same_body
-        self.assertTrue(same_body([0x39000400], [0x39000000]))
-        self.assertFalse(same_body([0x94000400], [0x94000000]))
-        self.assertFalse(same_body([0x39000401], [0x39000000]))
-        self.assertFalse(same_body([0x39000400] * 4, [0x39000000] * 4))
-
-
-class GuestTests(unittest.TestCase):
-    def test_apple_phandle_alias(self):
-        from qemu_entry import apple_handles
-        parent = struct.pack("<II", 0, 1)
-        child = struct.pack("<II32sII", 1, 0, b"phandle", 4, 17)
-        data = apple_handles(parent + child)
-        self.assertEqual(data[8:12], struct.pack("<I", 2))
-        self.assertTrue(data.endswith(struct.pack("<32sII", b"AAPL,phandle", 4, 17)))
-        self.assertEqual(apple_handles(data), data)
-        with self.assertRaises(ValueError):
-            apple_handles(data + b"x")
-
-    def test_guest_trace_exact_entry_and_stop(self):
-        from qemu_entry import trace
-        from unittest.mock import Mock
-        image = Mock()
-        image.read.return_value = b"image4 interface not available @%s:%d"
-        log = ["0x18:", " PC=15 X00=0", " PC=14 X00=0", " PC=14 X00=0",
-               " PC=18 X00=ff", " PC=1c X00=22"]
-        points = {20: "_arm_init", 24: "_panic", 28: "_arm_vm_init"}
-        self.assertEqual(trace(log, points, image),
-                         (["_arm_init", "_panic"], "image4 interface not available"))
-        image.read.assert_called_once_with(255, 64)
-        image.read.return_value = b"private guest text"
-        self.assertEqual(trace(log, points, image)[1], "unknown")
-
-    def test_watchpoints_require_unique_symbols(self):
-        from qemu_entry import MILESTONES, REGISTRATIONS, watchpoints
-        layout = {"old": "10", "new": "20"}
-        symbols = {i: [s] for i, s in enumerate(MILESTONES + REGISTRATIONS)}
-        self.assertEqual(watchpoints(symbols, layout)[16], "_arm_init")
-        symbols[99] = ["_panic"]
-        with self.assertRaises(ValueError):
-            watchpoints(symbols, layout)
-        with self.assertRaises(ValueError):
-            watchpoints({}, layout)
-
-    def test_coretrust_before_trust_cache(self):
-        from qemu_entry import MILESTONES, reached_coretrust
-        self.assertFalse(reached_coretrust(MILESTONES))
-        registration = "_coretrust_interface_register"
-        self.assertTrue(reached_coretrust([*MILESTONES[:4], registration, *MILESTONES[4:]]))
-        self.assertFalse(reached_coretrust([*MILESTONES, registration]))
-
-    def test_registration_slot_requires_name_and_relocated_target(self):
-        from qemu_dependencies import check_slots
-        site = ("provider", 8, 0)
-        functions = {"0x1": {"name": "_register", "native": "0x30"}}
-        layout = {"old": "10", "new": "20"}
-        expected = {"provider": "_register"}
-        def check(after, names):
-            return check_slots({site: 1}, after, functions, {48: names}, layout, expected)
-        self.assertEqual(check({site: 64}, ["_register"]), expected)
-        with self.assertRaises(ValueError):
-            check({site: 48}, ["_register"])
-        with self.assertRaises(ValueError):
-            check({site: 64}, ["_other"])
-
-    def test_apfs_registration_caller_and_disk_io(self):
-        from qemu_entry import reached_apfs, trace
-        points = {1: "_vfs_fsadd", 2: "_vfs_mountroot", 3: "_mdevopen", 4: "_mdevstrategy"}
-        disk = ["PC=2 X00=0", "PC=3 X00=0", "PC=4 X00=0"]
-        def observe(lines):
-            return trace(lines, points, None, apfs_text=range(32, 64))[0]
-        other = ["PC=1 X00=0", "X30=40"]
-        self.assertFalse(reached_apfs(observe(other + disk), True))
-        self.assertFalse(reached_apfs(observe(["PC=1 X00=0", *disk, "X30=20"]), True))
-        seen = observe(other + ["PC=1 X00=0", "X30=20"] + disk)
-        self.assertTrue(reached_apfs(seen, True))
-        self.assertFalse(reached_apfs(seen[:-1], True))
-        self.assertFalse(reached_apfs(seen + ["_panic"], True))
-
-    def test_gate_abi_requires_second_argument(self):
-        from kernel_providers import verify_gate_abi
-        verify_gate_abi([0xb9401028, 0x52a000c9, 0x6a28013f], 0)
-        with self.assertRaises(ValueError):
-            verify_gate_abi([0xb9401008, 0x52a000c9, 0x6a28013f], 0)
-
-    def test_mount_return_requires_caller_and_stack(self):
-        from qemu_mount import mount_result
-        points = {1: "_vfs_mountroot", 2: "vfs_mountroot return", 3: "_panic"}
-        entry = [" PC=1 X00=00", "X30=2  SP=40"]
-        self.assertIsNone(mount_result(entry + [" PC=3 X00=ff"], points))
-        for status in (0, 19):
-            lines = entry + [f" PC=2 X00={status:x}", "X30=1  SP=40"]
-            self.assertEqual(mount_result(lines, points), status)
-            for index, bad in [(1, "X30=4 SP=40"), (3, "X30=1 SP=50")]:
-                with self.assertRaises(ValueError):
-                    mount_result(lines[:index] + [bad] + lines[index+1:], points)
-
-    def test_el0_supervisor_calls(self):
-        from qemu_mount import user_calls
-        svc = "Taking exception 2 [SVC] on CPU 0"
-        ret = "Exception return from AArch64 EL1 to AArch64 EL0 PC 0x4"
-        origin = "...from EL0 to EL1"
-        self.assertEqual(user_calls([svc, origin, ret, svc, "...from EL1 to EL1"]), 0)
-        self.assertEqual(user_calls([ret, svc, origin, ret, svc, origin]), 2)
-
-    def test_free_import_wrapper(self):
-        from kernel_providers import same_free_body
-        for args in ([0xaa1603e1], [0xaa0103e0, 0xaa1603e1]):
-            phone = [1, *args, 0x94000000, 2]
-            reference = [1, 0xd503419f, *args, 0x94000000, 0xd503409f, 2]
-            self.assertTrue(same_free_body(phone, reference))
-            self.assertFalse(same_free_body(phone, reference[:-2] + [2]))
-            self.assertFalse(same_free_body(phone, [0] + reference[1:]))
-            self.assertFalse(same_free_body(phone, reference[:2] + [3] + reference[3:]))
-
-    def test_unique_provider_interval(self):
-        from kernel_providers import locate
-        slots = {("driver", 64, i * 8): address for i, address in enumerate([10, 20, 30])}
-        names = {10: "left", 30: "right"}
-        self.assertEqual(locate(slots, names, "driver", "left", "right", 1),
-                         [("driver", 64, 8)])
-        with self.assertRaises(ValueError):
-            locate(slots, names, "driver", "left", "other", 1)
-        slots.update({("driver", 64, 32 + i * 8): a for i, a in enumerate([10, 40, 30])})
-        with self.assertRaises(ValueError):
-            locate(slots, names, "driver", "left", "right", 1)
-
-    def test_amfi_requires_return_from_static_load(self):
-        from qemu_entry import reached_amfi
-        events = ["_coretrust_interface_register", "_img4_interface_register", "AMFI wrapper",
-                  "_amfi_interface_register", "_amfi_core_entitlements_register",
-                  "_trust_cache_runtime_init", "_load_static_trust_cache",
-                  "_OSKextRemoveKextBootstrap", "_machine_lockdown"]
-        self.assertTrue(reached_amfi(events))
-        self.assertFalse(reached_amfi(events[:-1] + ["_panic"]))
-        self.assertFalse(reached_amfi(events[:1] + events[2:]))
-        events[2], events[3] = events[3], events[2]
-        self.assertFalse(reached_amfi(events))
-
-    def test_memory_disk_bounds(self):
-        from qemu_entry import MD_BYTES, memory_disk
-        tag = struct.pack("<32sI16x", b"RAMDisk", 16)
-        adt = bytearray(tag)
-        top = 0x8000
-        end = top + MD_BYTES
-        self.assertEqual(memory_disk(adt, top, end), end)
-        self.assertEqual(struct.unpack_from("<QQ", adt, 36), (top, MD_BYTES))
-        for data, start, limit in [(adt, top, end), (tag, top, end-1), (tag, top-1, end),
-                                   (tag, 0, end), (tag*2, top, end), (b"", top, end)]:
-            with self.assertRaises(ValueError):
-                memory_disk(bytearray(data), start, limit)
-
-    def test_memory_disk_trace(self):
-        from qemu_entry import trace, reached_md0
-        order = ["_IOFindBSDRoot", "_mdevadd", "_mdevlookup", "_vfs_mountroot", "_mdevopen"]
-        points = dict(enumerate(order))
-        log = ["PC=0 X00=0", "PC=1 X00=ffffffff X01=80", "X02=400 X03=0",
-               "PC=2 X00=0", "PC=3 X00=0", "PC=4 X00=2000000"]
-        seen, _ = trace(log, points, None, 0x80000)
-        self.assertTrue(reached_md0(seen))
-        self.assertFalse(reached_md0(seen[:-1]))
-        self.assertFalse(reached_md0(seen + ["_panic"]))
-        for index, bad in [(1, "PC=1 X00=ffffffff X01=81"), (2, "X02=100 X03=0"),
-                           (3, "PC=2 X00=1")]:
-            with self.assertRaises(ValueError):
-                trace(log[:index] + [bad] + log[index+1:], points, None, 0x80000)
-
-    def test_require_bsd_and_irq_paths(self):
-        from qemu_entry import reached_root_search
-        events = ["_machine_lockdown", "_PE_lockdown_iokit", "__ZN6ArmCpu6mapGicEv",
-                  "_bsd_init", "_IOKitBSDInit", "_IOFindBSDRoot",
-                  "__ZN6ArmCpu9enableGicEv", "__ZN6ArmCpu9interruptEv", "_rtclock_intr"]
-        self.assertTrue(reached_root_search(events))
-        self.assertTrue(reached_root_search(events[:3] + events[6:] + events[3:6]))
-        self.assertFalse(reached_root_search(events + ["_panic"]))
-        for i in range(len(events)):
-            self.assertFalse(reached_root_search(events[:i] + events[i+1:]))
-        events[3], events[4] = events[4], events[3]
-        self.assertFalse(reached_root_search(events))
-
-    def test_platform_policy(self):
-        profile = ROOT / "profiles/os/ios-26.5-23F77/profile.toml"
-        self.assertEqual(tomllib.loads(profile.read_text())["adt"]["chosen"]["u32"]["amfi-only-platform-code"], 1)
-        for source in (profile, ROOT / "board.toml"):
-            self.assertNotIn("vmm-present", source.read_text())
-
-    def test_provider_targets_counted_once(self):
-        from qemu_dependencies import counts
-        gaps = {"a": {"x": 2}, "b": {"x": 1}, "c": {"y": 1}}
-        self.assertEqual(counts(gaps, {"a", "b"}),
-                         {"references": 3, "targets": 1, "owners": {"a": 2, "b": 1}})
 
 
 class ParserTests(unittest.TestCase):
@@ -561,21 +111,48 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(int(board["payload"]["adt"]["chip_id"], 16), phone["ipsw"]["chip_id"])
         self.assertEqual(phone["ipsw"]["board_id"], phone["adt"]["chosen"]["u32"]["board-id"])
         self.assertEqual(board["kernel"]["defconfig"], board["package"]["defconfig"][name])
-        self.assertRegex(phone["ipsw"]["sha256"], r"^[0-9a-f]{64}$")
+        check_profile(phone["ipsw"])
 
-    def test_fileset_inputs(self):
-        profile = ROOT / "profiles/os/ios-26.5-23F77/profile.toml"
-        spec = tomllib.loads(profile.read_text(encoding="utf8"))["kernel"]["prelink"]
-        self.assertEqual(spec["tool"], "kits/XnuPrelink/emit_prelink.py")
-        self.assertEqual(spec["kernelcache_sha256"],
-                         "68abc4f433d537034b1db928f2dc860bf9127c598f29b49020d49c61543db712")
-        self.assertNotIn("slide", spec)
-        self.assertNotIn("early_security_init", spec)
-        self.assertNotIn("--allow-missing", spec["extra_args"])
-        self.assertIn("--fileset-reference", spec["extra_args"])
-        self.assertIn("com.apple.kec.Libm", spec["roots"])
-        self.assertIn("com.apple.kext.CoreTrust", spec["roots"])
-        self.assertIn("com.apple.security.AppleImage4", spec["roots"])
+    def test_component_pins(self):
+        spec = tomllib.loads((ROOT / "os-profiles/ios-27.0.1-24A446/profile.toml").read_text(encoding="utf8"))["ipsw"]
+        for invalid in (dict(spec, sha256=spec["archive_sha256"]), dict(spec, fetch=spec["fetch"][:-1]),
+                        dict(spec, sha256={}), dict(spec, archive_sha256="bad")):
+            with self.assertRaises(ValueError):
+                check_profile(invalid)
+
+    def test_member_digests(self):
+        import hashlib
+        data = b"test component"
+        sha256 = hashlib.sha256(data).hexdigest()
+        digest = hashlib.sha384(data).digest()
+        verify_member(data, sha256, digest)
+        for pin, manifest in [("0" * 64, digest), (sha256, bytes(48)), (sha256, None)]:
+            with self.assertRaises(ValueError):
+                verify_member(data, pin, manifest)
+
+    def test_wrong_restore_variant_and_swapped_caches(self):
+        spec = tomllib.loads((ROOT / "os-profiles/ios-27.0.1-24A446/profile.toml").read_text(encoding="utf8"))["ipsw"]
+        ipsw = Mock()
+        ipsw.identity = {"Info": {"Variant": "Recovery Customer Install"}}
+        with self.assertRaisesRegex(ValueError, "variant"):
+            verify(ipsw, spec)
+        ipsw.identity["Info"]["Variant"] = "Customer Erase Install (IPSW)"
+        members = {"KernelCache": "kernelcache.release.iphone17", "DeviceTree": "DeviceTree.d93ap.im4p",
+                   "OS": "043-70165-666.dmg.aea", "Cryptex1,SystemOS": "043-69419-713.dmg.aea",
+                   "StaticTrustCache": "043-69419-713.dmg.aea.trustcache",
+                   "Cryptex1,SystemTrustCache": "043-70165-666.dmg.aea.trustcache"}
+        ipsw.member.side_effect = members.__getitem__
+        with self.assertRaisesRegex(ValueError, "pairing"):
+            verify(ipsw, spec)
+        ipsw.extract.assert_not_called()
+
+    def test_firmware_manifest(self):
+        parts = evidence("firmware")["36"]["partitions"]
+        rows = [row.split(" | ") for row in (ROOT / "proprietary-files.txt").read_text().splitlines()
+                if row and not row.startswith("#")]
+        self.assertEqual(len(rows), len(parts))
+        self.assertEqual({Path(name).stem: digest for name, source, digest, consumer in rows},
+                         {name: data["sha256"] for name, data in parts.items()})
 
     def test_firmware(self):
         a, b = (evidence("firmware")[v] for v in ("31", "36"))

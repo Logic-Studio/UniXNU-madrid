@@ -4,162 +4,79 @@ schema_version = 1
 name = "madrid"
 soc = "SM8975"
 os_profile = "ios-27.0.1-24A446"
-summary = "iOS 27.0.1 适配。Madrid Art v2 真机只读核对内存、Android 引导交接与双屏。未验证替代固件启动。"
+summary = "重建后的主机基线覆盖 Madrid 板级、原厂 IPSW 和 UniXNU 配置。旧 QEMU 结果只作历史对照，尚未验收新启动链。"
 
 [[area]]
 id = "configuration"
 status = "host-verified"
-components = ["ArmDTPlatform","ArmCpu", "DarwinBoot", "XnuPrelink"]
-paths = ["board.toml",".gitignore",".gitattributes",".github/**","tools/kernel*","configs/**","feeds.toml","unixnu.lock","os-profiles/**","profiles/**","patches/**","evidence/patches-v2.json","dts/madrid.dts"]
-inputs = ["SM8975 5176230，UniXNU deffe51，iOS 27.0.1 24A446 的 iPhone17,1 身份"]
-configuration = ["Format 2，madrid_ios27_defconfig 与 madrid_ios27_4k_defconfig，主机构建使用上游 v4 内嵌载荷格式"]
-procedure = ["在隔离的临时上游副本中解析本仓库的手机 profile，编译五个板级变体"]
-findings = ["24A446 双配置使用无未解析导入的原生内核。XnuPrelink 将链式指针转换成集合格式。4 KiB 常量段放入末尾未占满的 L2 区间。","使用主框架 defconfig、fetch、status、tree 和 build package 单独生成 ESP 的 EFI 输入。","v0.5.6 恢复 24A446 手机 profile、Darwin 26 兼容补丁和双页大小的 XNU 12377.121.6 原生构建。","XNU 12377 的 mdSize 按 4 KiB 页计数，先转 64 位再计算字节范围和扇区数。保留原 mdevadd ABI 与认证路径。", "v0.5.4 新增 17 项 APFS 与 AppleFSCompression 验证集合，核对两个读写锁 gate 包装函数使用第二个参数，核对簇 I/O、vnode、释放函数、uiomove 和看门狗调试回调。UniXNU 6a8a363 两种页大小各解析 93 个补丁，五组 DTB 和模拟 ADT 验证通过。v0.5.3 记录 APFS 依赖缺口，验证虚拟 GIC、定时器和 BSD 根设备查询。对照 23F77 与 23F84 的导入槽、代码及虚方法，单独生成 AMFI 集合。按依赖单独统计 AMFI 未解析引用，保留开源 RELEASE 参考构建供复核。主集合纳入 AppleImage4 与 IOCryptoAcceleratorFamily。检查 23F77 的 kprintf、元类间接指针及 redirect 虚函数表。切换到 23F77 和 XNU 12377.121.6，移除 27 专用补丁。历史 v0.5.2 主集合加入 CoreTrust，五个条目零缺失零桩。在扩展诊断中核验 AMFI 入口及重定位元数据，限定八个经核对的导入只允许重复的加载存储偏移差异。构建机根据公开上游 fixture 与两份按摘要核验的输入临时生成 D93AP 映射，归档只包含汇总。按 DarwinBoot 的 32 MiB 放置规则验证首核页表。为 KC 启用 chained fixups 和分段重定位。集成 iPhone17,1 XnuPrelink 和双页大小 fileset 检查。ArmCpu 的六个弱变量（ArmCpu 13a27d4 新增外接显示活动状态）及无 GPU 配置的活动查询在本地绑定，原生模式使用源码初始化。使用上游 corecrypto 与 libpthread 归档配方。增加 iPhone 24A446 原生内核双页大小构建，独立于预链接。CI 跟踪上游 main。基线五份 DTB 通过，16K 和 4K 两组配置均核对 99 个补丁的顺序和摘要。模拟 ADT 为 D93AP，只有首核、GIC 和 timer"]
-completion = ["配置、静态树和模拟 ADT 的身份与资源检查通过"]
-limits = ["最小集合预链接通过。未验证常驻内存布局、固件或 arm64e 运行时 ABI"]
-next_action = ["复核 5 个报告未绑定调用的入口。独立核实固件内存图与 CPU 特性"]
-
-[[area.evidence]]
-kind = "host"
-reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51604925346"
-revision = "e029e2f39181ce3712e1bcaf818828234e8d9a53"
-command = "./unixnu defconfig madrid_ios27_defconfig -D ../madrid && ./unixnu fetch && ./unixnu status --json && ./unixnu tree && ./unixnu build package"
-result = "UniXNU 0c125dc 直接从设备 os-profiles 解析 24A446，101 项补丁。生成 unixnu.lock 和 UniXNU.efi，并构建 DarwinBoot 28bf7ae。"
-
-[[area.evidence]]
-kind = "host"
-reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51599834477"
-revision = "3c120578d4fa54e5b17644c72f228252bb7a5f0b"
-command = "JOBS=8 bash package/Scripts/smoke.sh"
-result = "UniXNU 0c125dc 的前两组通过。无配置时有 Tools 在内共四项，原脚本仍期待三项，退出码 1。"
-
-[[area.evidence]]
-kind = "host"
-reference = "docs/kernel.md"
-revision = "f9a4136c990283480627a811958165ac9cca70b4"
-command = "bash UniXNU-madrid/tools/kernel.sh unixnu-upstream UniXNU-sm8975-common madrid_ios26_defconfig"
-result = "Actions 50506372654 两组 arm64e 最终链接均成功，boot_args 布局与 Mach-O 入口检查通过"
-
-[[area.evidence]]
-kind = "host"
-reference = "docs/roadmap.md"
-revision = "8819a879cafe04186fc8dd342baa2bff69c878ff"
-command = """python3 -c "import sys,tempfile,pathlib; sys.path.insert(0,'tools'); import check_board as b; b.UPSTREAM='0f59c6709de4cab67de1e0dc5e69942ebda2d3d5'; t=tempfile.TemporaryDirectory(); p=pathlib.Path; b.resolve(p(t.name),p('../out/upstream-0f59c67').resolve(),p('../UniXNU-sm8975-common').resolve())" """
-result = "在隔离副本中用 UniXNU 0f59c67 和 Madrid 本地 iOS profile 解析到 93 条补丁路径。早期试验未应用补丁。"
+components = ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"]
+paths = ["board.toml", ".gitignore", ".gitattributes", ".github/**", "configs/**", "feeds.toml", "unixnu.lock", "os-profiles/**", "patches/**", "dts/madrid.dts", "local.toml.example", "tools/check_board.py"]
+inputs = ["UniXNU main 4a9aab7，SM8975 公共树 5176230，iPhone17,1 24A446"]
+configuration = ["Format 2，madrid_defconfig 为 16 KiB，madrid_4k_defconfig 为对照"]
+procedure = ["在临时导出的上游提交中解析两份配置，编译 DTB 并检查 ADT"]
+findings = ["旧 Madrid 内核补丁已撤下。两种页大小均解析到上游目录中的 106 项补丁"]
+completion = ["配置、板型和内存负例均通过"]
+limits = ["只验证配置与序列化，未验证编译或引导"]
+next_action = ["按上游组件清单重新验证固件与菜单"]
 
 [[area.evidence]]
 kind = "host"
 reference = "tools/check_board.py"
-result = "双配置、93 条有序补丁摘要、DTB 和临时 ADT 验证通过，缺少 RAM 的真实树拒绝 ADT 生成"
-command = "python3 tools/check_board.py --soc ../UniXNU-sm8975-common --upstream ../unixnu-upstream"
-revision = "ccf33ec3aef8858c63e894fc33b666eb5ab76661"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/check_board.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common"
+result = "两份配置和五个 DTB 通过，缺失 DRAM 被拒绝，模拟 ADT 10800 字节"
 
 [[area]]
 id = "firmware"
-status = "host-verified"
+status = "planned"
 components = ["DarwinBoot"]
-paths = ["evidence/firmware.json"]
-inputs = ["uefi、uefi_dtb、xbl_config、cpucp_dtb"]
-configuration = ["原厂 ELF 仅作离线输入","QEMU 使用原版 DarwinBoot、合成 Mach-O 和独立虚拟内存图"]
-procedure = ["用 trees.py 解码内嵌 FDT","比对两次只读采集与原厂清单"]
-findings = ["QEMU 中两种载荷均经 DarwinBoot 到达 EL1 合成入口","Android 交接的 initrd 由运行树与 iomem 共同确认，FDT 物理地址和 EFI 内存图仍未知"]
-completion = ["能解释固件选择及 RAM 交接"]
-limits = ["原厂 UEFI 存在不代表可临时启动"]
-next_action = ["确认原厂交接寄存器、内存图与正常启动保障"]
-
-[[area.evidence]]
-kind = "host"
-reference = "https://github.com/Logic-Studio/uefi-madrid/actions/runs/50478755361"
-result = "QEMU virt 经 /chosen 和 v4 BootShim 交接均通过，PC 0x42000000，x0 0x42004000。未执行 XNU。"
-command = "cd ../uefi-madrid && python3 tools/handoff.py"
-revision = "1e87c05ca55da0feea87c8dc1f50339b04d07193"
-
-[[area.evidence]]
-kind = "source"
-reference = "evidence/firmware.json"
-result = "两版各 23 份辅助 FDT，按索引哈希匹配"
-
-[[area.evidence]]
-kind = "device"
-reference = "evidence/runtime.json"
-result = "Android 交接的 initrd 由运行树与 iomem 共同确认，FDT 物理地址和 EFI 内存图仍未知"
-command = "python3 -B tools/runtime.py --collect"
-revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
+paths = ["evidence/firmware.json", "proprietary-files.txt"]
+inputs = ["Madrid OS4.0.36.0.XEOCNXM 原厂 OTA 和历史只读记录"]
+configuration = ["记录原厂分区文件摘要，未绑定可启动 FD"]
+procedure = ["核对原厂输入来源、体积和板型，另行检查 Mu-Silicium 交接"]
+findings = ["原厂 11 份分区摘要来自同版记录，Art v2 的 FDT 与启动索引相符"]
+completion = ["固件卷尺寸、内存图和日志能独立重现"]
+limits = ["未验证新固件执行"]
+next_action = ["先在 QEMU 验证上游 UEFI 至菜单的串口输出"]
 
 [[area]]
 id = "cpu"
-status = "host-verified"
-components = ["ArmCpu","ArmDTPlatform"]
+status = "planned"
+components = ["ArmCpu", "ArmDTPlatform"]
 paths = ["evidence/hardware.json"]
-inputs = ["ARMv8 CPU、GICv3、PSCI"]
-configuration = ["原厂 CPU reg 0 到 0x700"]
-procedure = ["比对八份合并树的 CPU、中断与 timer","比对两次只读采集与原厂清单"]
-findings = ["QEMU virt 双配置验证平台初始化返回、62.5 MHz 时间基准、PPI 27、定时器处理与中断返回。独立自发中断测试两个逻辑槽位均观察到 SGI。","Android 8 核在线，MIDR 分为 3、3、2 三组，4 KiB 页，运行树 timer 19.2 MHz"]
-completion = ["实际核心拓扑和计时与描述相符"]
-limits = ["未验证虚拟双核持续调度和真机运行时亲和性。19.2 MHz 来自 Android 设备树。"]
-next_action = ["核实 MPIDR 与 CNTFRQ，追踪虚拟辅核持续调度"]
-
-[[area.evidence]]
-kind = "host"
-reference = "evidence/platform-init.json"
-revision = "deffe51c6859491d8cc51e464691863a6ff01153"
-command = "python3 tools/platform_init.py --upstream ../UniXNU --kernel kernel.macho --trust StaticTrustCache --unixnu-efi UniXNU.efi --darwinboot DarwinBoot.efi --page 4096 --out run4"
-result = "QEMU virt 两种页大小下的 GICv3、PPI 27、三个递增的 mach_absolute_time 样本、ArmCpu 回到上层处理函数和独立 SGI 测试通过。"
-
-[[area.evidence]]
-kind = "source"
-reference = "evidence/hardware.json"
-result = "8 个节点且 timer 为 19.2 MHz，GIC 中断为三个单元"
-
-[[area.evidence]]
-kind = "device"
-reference = "evidence/runtime.json"
-result = "8 核在线，MIDR 分为 3、3、2 三组，4 KiB 页，运行树 timer 19.2 MHz"
-command = "python3 -B tools/runtime.py --collect"
-revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
+inputs = ["SM8975 CPU、GICv3 和 19.2 MHz timer 静态描述"]
+configuration = ["最小 ADT 只序列化首核与中断及定时器"]
+procedure = ["比对 DTB、生成树寄存器及中断映射"]
+findings = ["Android 曾观测八核在线，模拟 ADT 缩减为一核"]
+completion = ["观察真实内核入口、连续中断、时基与调度"]
+limits = ["未重建内核，静态频率不能证明计时器工作"]
+next_action = ["分别验证 QEMU 和 Madrid 的频率与 IRQ 路由"]
 
 [[area]]
 id = "memory"
 status = "planned"
 components = []
-paths = ["evidence/runtime.json","evidence/memory-map.json","dts/madrid-reserved.dtsi"]
+paths = ["evidence/runtime.json", "evidence/memory-map.json", "dts/madrid-reserved.dtsi"]
 inputs = ["memory 与 reserved-memory"]
 configuration = ["左闭右开，usable_ram 未赋值"]
-procedure = ["对 64 个静态区排序查重叠","比对两次只读采集与原厂清单"]
+procedure = ["对 64 个静态区排序查重叠", "比对两次只读采集与原厂清单"]
 findings = ["运行树主内存 22 对记录对应 20 段 System RAM，14 个 CMA 池共 530 MiB，单靠保留段覆盖无法确定显示池地址"]
 completion = ["运行时内存边界完整且保留集合已确认"]
 limits = ["未取得带名称的物理基址，推算结果不用于内存分配"]
 next_action = ["核对带名称的动态保留区基址和固件占用"]
 
-[[area.evidence]]
-kind = "source"
-reference = "evidence/memory-map.json"
-result = "静态区没有重叠，另有 12 个动态区及 1 个其他节点"
-
-[[area.evidence]]
-kind = "device"
-reference = "evidence/runtime.json"
-result = "运行树主内存 22 对记录对应 20 段 System RAM，14 个 CMA 池共 530 MiB"
-command = "python3 -B tools/runtime.py --collect"
-revision = "6181540eca6c462b00406f0cec5f4288514527e0"
-
 [[area]]
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json"]
-inputs = ["UFS 与应用 SMMU"]
-configuration = ["只记录 std、mcq、ice"]
-procedure = ["解析 iommus 引用"]
-findings = ["apps SMMU 在 0x2e00000，SID 为 0x60"]
-completion = ["RAM 根卷隔离与无持久化写入经核实"]
-limits = ["未启用任何存储驱动"]
-next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件"]
-
-[[area.evidence]]
-kind = "source"
-reference = "evidence/hardware.json"
-result = "apps SMMU 在 0x2e00000，SID 为 0x60"
+paths = ["evidence/hardware.json", "tools/check_inputs.py"]
+inputs = ["D93AP 24A446 的原厂 IPSW 与 Customer Erase Install 身份"]
+configuration = ["按上游成员名绑定 KernelCache、DeviceTree 和两份信任缓存"]
+procedure = ["核对归档、卷名配对、每项 SHA-256 与清单 SHA-384"]
+findings = ["旧分支默认组在挂载后报 EAUTH 80，双匹配组在选根前报 magazine 7。新分支尚无运行结果"]
+completion = ["严格预链接无未绑定接口，根卷认证、ignition_blob 返回与 launchd 启动分别有证据"]
+limits = ["当前只读核验输入，未挂载系统卷或启用 UFS"]
+next_action = ["完成前五阶段后再核对双卷身份和独立运行日志"]
 
 [[area]]
 id = "display"
@@ -168,29 +85,17 @@ components = []
 paths = ["evidence/hardware.json"]
 inputs = ["HFI DSI 与面板时序"]
 configuration = ["区分面板时序、Android 合成缓冲和启动扫描缓冲"]
-procedure = ["读取六个 Madrid 面板节点","比对两次只读采集与原厂清单"]
+procedure = ["读取六个 Madrid 面板节点", "比对两次只读采集与原厂清单"]
 findings = ["主背屏面板名已确认。Android AB24 合成缓冲的行跨度分别为 1216 和 640 像素。显示堆关联 200 MiB 动态池，SDE 地址不能直接用于扫描"]
 completion = ["取得实际主屏型号、格式与 stride"]
 limits = ["六组电源组合已观察，Android 图形参数不能证明固件显示交接"]
 next_action = ["确认启动扫描缓冲地址、格式与行跨度"]
 
-[[area.evidence]]
-kind = "source"
-reference = "evidence/hardware.json"
-result = "正屏 1208×2624，背屏 596×976"
-
-[[area.evidence]]
-kind = "device"
-reference = "evidence/runtime.json"
-result = "主背屏面板名已确认。Android AB24 合成缓冲的行跨度分别为 1216 和 640 像素"
-command = "python3 -B tools/runtime.py --collect"
-revision = "6181540eca6c462b00406f0cec5f4288514527e0"
-
 [[area]]
 id = "input"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json","evidence/interaction.json"]
+paths = ["evidence/hardware.json", "evidence/interaction.json"]
 inputs = ["两路 GENI SPI 与 TLMM"]
 configuration = ["主屏 Input_0 竖屏坐标按 100 单位每像素换算"]
 procedure = ["解析 GPIO 引用并比对输入范围，逐点匹配主屏五个目标"]
@@ -199,16 +104,6 @@ completion = ["正背屏控制器和实际输入映射得到确认"]
 limits = ["未验证触控固件与背屏触控方向"]
 next_action = ["核对控制器身份与固件版本"]
 
-[[area.evidence]]
-kind = "source"
-reference = "evidence/hardware.json"
-result = "GT9926 与 GT9615 各有独立 SPI 控制器"
-
-[[area.evidence]]
-kind = "source"
-reference = "docs/runtime.md"
-result = "主屏五点与六组显示电源状态已记录，背屏触控跳过"
-
 [[area]]
 id = "gpu"
 status = "planned"
@@ -216,30 +111,11 @@ components = []
 paths = ["evidence/firmware.json"]
 inputs = ["KGSL 与 GPU SMMU"]
 configuration = ["每个基础树独立记录 chipid"]
-procedure = ["对照四组 msm-id 和 GPU compatible","比对两次只读采集与原厂清单"]
+procedure = ["对照四组 msm-id 和 GPU compatible", "比对两次只读采集与原厂清单"]
 findings = ["GPU 0x44051401 与 soc_id 707、2.0、dtb_idx 0 共同确认 Art v2"]
 completion = ["明确当前硬件修订和固件接口"]
 limits = ["没有 GPU 驱动"]
 next_action = ["核实 GPU 固件和实际 IOMMU 交接条件"]
-
-[[area.evidence]]
-kind = "host"
-reference = "https://github.com/Logic-Studio/uefi-madrid/actions/runs/50478755361"
-result = "QEMU virt 经 /chosen 和 v4 BootShim 交接均通过，PC 0x42000000，x0 0x42004000。未执行 XNU。"
-command = "cd ../uefi-madrid && python3 tools/handoff.py"
-revision = "1e87c05ca55da0feea87c8dc1f50339b04d07193"
-
-[[area.evidence]]
-kind = "source"
-reference = "evidence/firmware.json"
-result = "两个修订 ID 为 0x44051400 和 0x44051401"
-
-[[area.evidence]]
-kind = "device"
-reference = "evidence/runtime.json"
-result = "GPU 0x44051401 与 soc_id 707、2.0、dtb_idx 0 共同确认 Art v2"
-command = "python3 -B tools/runtime.py --collect"
-revision = "3234670ad8a35edcff2d84c5388984cddc35f989"
 
 [[area]]
 id = "network"
@@ -254,11 +130,6 @@ completion = ["总线枚举与固件版本可追溯"]
 limits = ["无线型号未实测"]
 next_action = ["核对 PCIe 设备身份"]
 
-[[area.evidence]]
-kind = "source"
-reference = "evidence/hardware.json"
-result = "发现 wcn8850-bt 兼容串"
-
 [[area]]
 id = "audio"
 status = "planned"
@@ -271,11 +142,6 @@ findings = ["三个功放地址为 0x34、0x35、0x36"]
 completion = ["确认音频拓扑与实际 codec"]
 limits = ["未实现音频"]
 next_action = ["核对 codec 选择与 DSP 依赖"]
-
-[[area.evidence]]
-kind = "source"
-reference = "evidence/hardware.json"
-result = "三个功放地址为 0x34、0x35、0x36"
 
 [[area]]
 id = "power"
@@ -290,16 +156,11 @@ completion = ["供电和热保护条件经过验证"]
 limits = ["未配置电源管理"]
 next_action = ["整理温度监控和被动保护要求"]
 
-[[area.evidence]]
-kind = "source"
-reference = "evidence/hardware.json"
-result = "两路地址同为 0x55，父总线不同"
-
 [[area]]
 id = "packaging"
 status = "planned"
 components = []
-paths = ["tools/extract.py","tools/trees.py"]
+paths = ["tools/extract.py", "tools/trees.py", "package/**"]
 inputs = ["两份固定 OTA 前缀"]
 configuration = ["仅允许离线还原 11 个分区"]
 procedure = ["校验操作及最终分区摘要并解码镜像头"]
@@ -308,97 +169,22 @@ completion = ["两版输入可重复核验"]
 limits = ["没有生成启动包"]
 next_action = ["保持禁用打包，等待安全性与平台评估"]
 
-[[area.evidence]]
-kind = "source"
-reference = "docs/hardware.md"
-result = "boot 内核体相同，vendor_boot DTB 偏移有差异"
-
 [[area]]
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/platform_init.py","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
-inputs = ["Python 3.12 与 JSON 摘要"]
-configuration = ["默认离线回归，显式启用真机只读采集"]
-procedure = ["python3 tools/test_hardware.py -v"]
-findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异常与重定位对照、XNU 消息缓冲区和真实定时器中断已核对。","QEMU 从只读 ESP 经 UniXNU 菜单和 DarwinBoot 加载 24A446 严格预链接集合。16K 与 4K 均在物理入口、_arm_init 和 _PE_init_platform 停止，并核对内存指令和寄存器。","仅 QEMU 主卷使用 256 MiB 压缩池和 64 MiB 内存压力临界值。两种页大小在旧内核上均到达 APFS，主卷 9439281152 字节被截断成 849346560 字节。", "只读 virtio-blk 装入已核对的 23F77 镜像。SystemOS 对照卷为 5244977152 字节，旧内核只报告 950009856 字节。", "D93AP 通过 AppleImage4 的 sysctl_oid 和重定位后的 XNU 调用点区分 IOAESAccelerator 服务等待、同一把锁与 gate 的等待、系统调用处理函数返回。两种页大小下服务等待均早于首个 EL0 SVC，第 48 次 SVC 进入 ignition_blob。", "23F77 RestoreRamDisk 在 QEMU 双配置中以相同栈指针返回挂载结果 0，进入动态加载器路径并各观察到 48 次 EL0 SVC。检查 vfs_fsadd 返回地址属于 APFS 可执行段，以及 mdevstrategy 入口。4 MiB 空白模拟盘在两种页大小下均以 4 KiB 单位传给 mdevadd，核对设备号、长度和地址，进入 vfs_mountroot 与 mdevopen。没有挂载文件系统。QEMU virt 使用虚拟 GICv3、定时器和实际 CTRR 状态，省略未提供的 RAMDisk。双配置观察到 BSD 根设备查询和时钟中断。追踪 AMFI 包装入口、信任缓存加载与 OSKextRemoveKextBootstrap。增加 23F77 内核日志函数单一存储偏移回归。23F77 只跟踪 AppleImage4，原厂不含独立 Image4 v2 扩展。此前 30 项回归。核对主集合与扩展集合的注册导入槽、原生符号和重定位目标。QEMU 通过 PC 和 X0 确认两组都进入 CoreTrust 注册入口，随后报告 Image4 接口不可用。测试覆盖导入偏移与 AMFI 调用目标检查。QEMU virt 中两组内核进入 trust_cache_runtime_init 后 panic。模拟 ADT 补充 AAPL,phandle。检查 D93AP 摘要、chained fixups 和 XnuPrelink 组件，归档上游 OS 补丁依赖，检查 DarwinBoot 组件和 v4 封装配置，记录上游提交，基线强校验补丁顺序和摘要，新提交报告差异，另有五组板级 DTB 和模拟 ADT 检查"]
-completion = ["回归测试稳定通过且不需要原厂数据"]
-limits = ["没有跨重启或自定义固件启动验证"]
-next_action = ["沿用 ESP 检查虚拟块设备、根卷窗口、持续调度与中断。"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py"]
+inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
+configuration = ["使用新临时目录，禁止复用历史提取缓存"]
+procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属"]
+findings = ["旧整包摘要字段与上游按文件名查表的接口不兼容。已拆分归档摘要与四项成员摘要"]
+completion = ["原厂输入通过，摘要错误、解包身份错误及缓存配对错误在主机检查被拒绝"]
+limits = ["只能说明文件和元数据相符，不能证明 Image4 或根卷认证"]
+next_action = ["为新 ESP 记录独立的固件和载荷版本"]
 
 [[area.evidence]]
 kind = "host"
-reference = "evidence/platform-init.json"
-revision = "deffe51c6859491d8cc51e464691863a6ff01153"
-command = "python3 tools/platform_init.py --upstream ../UniXNU --kernel kernel.macho --trust StaticTrustCache --unixnu-efi UniXNU.efi --darwinboot DarwinBoot.efi --page 16384 --out run16"
-result = "两组各五次独立启动。PE 两次返回、控制台、XNU 参数副本、PPI 27 与计数器递增均核对。五处诊断入口未命中。未验证持久 SMP、完整根卷或硬件启动。"
-
-[[area.evidence]]
-kind = "host"
-reference = "evidence/official-boot.json"
-revision = "e029e2f39181ce3712e1bcaf818828234e8d9a53"
-command = "python3 tools/official_boot.py --upstream ../UniXNU --kernel kernel.macho --trust StaticTrustCache --unixnu-efi UniXNU.efi --darwinboot DarwinBoot.efi --page 16384 --out run16"
-result = "本次构建的 EFI 和此前 24A446 的严格预链接集合在双页配置均经过物理入口与 _arm_init，到达 _PE_init_platform。未验证根卷、用户态或手机启动。"
-
-[[area.evidence]]
-kind = "host"
-reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51601791773"
-revision = "c8633085fb7e8555ab0dad331de47afdc6c5ac3d"
-command = "JOBS=8 bash ../madrid/tools/reference-qemu.sh"
-result = "UniXNU 0c125dc 公共六组兼容复核完成。DarwinBoot 28bf7ae 保留原版失败，独立测试样本通过 33 个请求和 8 组 GOP 拒绝检查及退出固件后的合成接收器检查。未启动真实 XNU。"
-
-[[area.evidence]]
-kind = "host"
-reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51600546664"
-revision = "223aff0326d869cfa0c2afab52950bd031968482"
-command = "JOBS=8 bash ../madrid/tools/reference-qemu.sh"
-result = "四项回退菜单单独复核通过，块切片、14 个 kext 样本与两种布局通过。原版 DarwinBoot 28bf7ae 合成测试输出两处 FAIL，详见 docs/qemu.md。"
-
-[[area.evidence]]
-kind = "host"
-reference = "tools/test_hardware.py"
-result = "21 项离线测试通过，另有五组板级 DTB 和模拟 ADT 检查"
-command = "python3 tools/test_hardware.py -v"
-revision = "6181540eca6c462b00406f0cec5f4288514527e0"
-
-[[area.evidence]]
-kind = "host"
-reference = "docs/collection.md"
-revision = "271650a256ba40daa01e7e67990965a64790619e"
-command = "python3 tools/test_hardware.py -v"
-result = "25 项回归通过。另在 QEMU virt 复测两份最小集合，进入内核启动线程后在信任缓存初始化时 panic"
-
-[[area.evidence]]
-kind = "host"
-reference = "docs/collection.md"
-revision = "0640fb04e4c76d432495d6bf361a55bf646d3044"
-command = "python3 tools/qemu_entry.py --work WORK --upstream UPSTREAM --soc SOC"
-result = "本地 16 KiB 与 4 KiB 模拟均进入 CoreTrust 注册函数，随后 panic。两组 X0 指向同一 Image4 接口缺失提示。未验证真机引导。"
-
-[[area.evidence]]
-kind = "host"
-reference = "docs/ios26.md"
-revision = "90372655bea0cab00673a9a28fb34633a50bc208"
-command = "GitHub Actions 50595921580"
-result = "UniXNU f6d2ecb。23F77 两组主集合 7 个条目、零缺失零桩。QEMU 均到达 Image4 注册入口，随后 AMFI 接口不可用。"
-
-[[area.evidence]]
-kind = "host"
-reference = "docs/ios26.md"
-revision = "74afefdeed542959a14f0b10ea83ec467e5f8d53"
-command = "python3 tools/qemu_entry.py --restore-md0 --seconds 20 --work WORK --upstream UPSTREAM --soc SOC"
-result = "复用 23F77 双配置原生构建，XnuPrelink 0ac4483。恢复盘挂载返回 0，EL0 SVC 各 48 次，另观察到 AppleImage4 等待。空白盘返回 19，AppOS 因缺少根快照中止。"
-
-[[area.evidence]]
-kind = "host"
-reference = "docs/ios26.md"
-revision = "1824230a2e9632929f519e0860c31c6f5b914520"
-command = "python3 tools/qemu_entry.py --disk-component RESTORE --seconds 20 --work WORK --upstream UPSTREAM --soc SOC"
-result = "23F77 双配置各观察到 48 次 EL0 SVC。IOAESAccelerator 服务等待和 ignition_blob 的 gate 等待均未观察到返回。另独立跟踪 OSMetaClass 构造，两组 IOCryptoAccelerator 为 136 字节，IOAESAccelerator 为 288 字节，确认父类关系。未验证服务发布。"
-
-[[area.evidence]]
-kind = "host"
-reference = "docs/ios26.md"
-revision = "5165bd7c173ac68b1587705db0c691fee9b3a775"
-command = "python3 tools/qemu_entry.py --system-disk OS --clang clang --seconds 60 --work WORK --upstream UPSTREAM --soc SOC"
-result = "新原生内核与前一轮 RELEASE 参考文件配对，调整模拟内存参数。两种页大小下完整 23F77 主卷各识别 18436096 个扇区，挂载返回 0，出现 Darwin Ignition，各 48 次 EL0 SVC。命名根快照、Image4 等待、SystemOS 和桌面仍未通过。"
+reference = "tools/check_inputs.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/check_inputs.py --upstream ../UniXNU --ipsw ../iPhone17,1_27.0.1_24A446_Restore.ipsw"
+result = "主机实测整包及四成员均匹配 D93AP 24A446。工具未启动设备。"

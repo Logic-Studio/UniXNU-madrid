@@ -24,7 +24,7 @@ kind = "host"
 reference = ".github/workflows/qemu-root.yml"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "macOS 作业 51717558482 记录 OS 和 SystemOS 的 UUID 及原始卷摘要。QEMU 内核使用同一次工作流的验证锚和策略，存储驱动与手机 profile 的变更一并触发构建，不归档私钥或固件。"
+result = "macOS 作业 51717558482 记录 OS 和 SystemOS 的 UUID 及原始卷摘要。QEMU 内核使用同一次工作流的验证锚和策略，存储驱动与手机 profile 变更触发双卷构建。策略作业把实际 UniXNU SHA 传给内核作业，不归档私钥或固件。"
 
 [[area.evidence]]
 kind = "host"
@@ -278,7 +278,7 @@ kind = "host"
 reference = "tools/qemu_root/media.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "24A446 的 OS 与 Cryptex1,SystemOS 共 3969536 块通过上游 VerifiedRoot 检查。模拟桥复用 sheng 策略加载器和 VirtioMmioBlock 双策略模式。挂载和 ignition_blob 仍需单独记录。"
+result = "24A446 的 OS 与 Cryptex1,SystemOS 共 3969536 块通过上游 VerifiedRoot 检查。模拟桥复用 sheng 加载器和 VirtioMmioBlock。首次构建缺少 XNU 12377 分配与保护声明，按 sheng 使用 vm_kern_xnu.h 和 mach_vm_protect，只允许收紧为只读。"
 
 [[area.evidence]]
 kind = "host"

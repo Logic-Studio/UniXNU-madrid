@@ -28,6 +28,10 @@ void madrid_qemu_aes_start(void);
 #ifdef MADRID_VERIFIED_ROOT
 bool native_source_root_policies_load(void);
 extern uint64_t verified_root_policy_count;
+// No UFS driver is linked on virt. The optional provider's -1 result means
+// "not a UFS window", so only the verified VirtIO ancestor can authenticate.
+int native_ufs_block_authenticates(IOService *, const char *, uint8_t *);
+int native_ufs_block_authenticates(IOService *, const char *, uint8_t *) { return -1; }
 #endif
 const OSMetaClass *madrid_block_parent(void);
 volatile uint32_t madrid_qemu_storage_phase = 0;

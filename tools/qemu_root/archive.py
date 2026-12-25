@@ -41,7 +41,10 @@ def compile_verified(directory, tree, record, driver, out):
                 kit / "adapters/xnu_crypto.c"):
         rec = c if src.suffix == ".c" else record
         obj = out / (src.stem + ".o")
-        subprocess.run(compile_command(rec, src, obj, inc, flags), cwd=rec["directory"], check=True)
+        options = flags
+        if src.name == "NativeVirtioBlock.cpp":
+            options = flags + ["-include", str(Path(__file__).resolve().with_name("VirtioVm.h"))]
+        subprocess.run(compile_command(rec, src, obj, inc, options), cwd=rec["directory"], check=True)
         objects.append(obj)
     ordinary, attrs, imports = object_info(driver.read_bytes(), "NativeVirtioBlock")
     verified, actual, used = object_info(objects[0].read_bytes(), "NativeVirtioBlock")

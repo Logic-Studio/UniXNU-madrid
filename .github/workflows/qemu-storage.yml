@@ -4,6 +4,9 @@ on:
     paths: ['.github/workflows/qemu-storage.yml', 'tools/qemu_storage/**']
   workflow_call:
     inputs:
+      upstream_sha:
+        type: string
+        required: true
       verified:
         type: boolean
         default: false
@@ -32,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU
-          ref: main
+          ref: ${{ inputs.upstream_sha || 'main' }}
           path: upstream
           persist-credentials: false
       - uses: actions/checkout@v4

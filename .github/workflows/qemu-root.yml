@@ -16,6 +16,8 @@ jobs:
     # Prefer the same host as the kernel. Use Apple silicon on a retry.
     runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 80
+    outputs:
+      upstream_sha: ${{ steps.revision.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,6 +32,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Record the upstream revision for both jobs
+        id: revision
+        run: echo "sha=$(git -C upstream rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Prepare the upstream macOS policy tools
         run: |
           git -C upstream log -1 --format="UniXNU %H"
@@ -63,3 +68,4 @@ jobs:
     uses: ./.github/workflows/qemu-storage.yml
     with:
       verified: true
+      upstream_sha: ${{ needs.policies.outputs.upstream_sha }}

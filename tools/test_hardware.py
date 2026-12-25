@@ -79,6 +79,13 @@ DARWINBOOT: inputs validated; exiting boot services"""
 
 
 class StorageAbiTests(unittest.TestCase):
+    def test_qemu_aes_dispatch(self):
+        from qemu_storage.software_aes import METHODS, verify_attrs
+        self.assertEqual(sorted(METHODS), list(range(173, 181)))
+        for count in (180, 181, 182):
+            with self.assertRaises(ValueError):
+                verify_attrs([(1, 0, 0, 1)] * count)
+
     def test_qemu_storage_page_mode(self):
         from qemu_storage.build import build_page
         with tempfile.TemporaryDirectory() as tmp:

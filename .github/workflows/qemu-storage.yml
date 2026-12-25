@@ -36,6 +36,12 @@ jobs:
           ref: 5176230be635d8ea5c54af475d7ab642c3f2717e
           path: soc
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/SoftwareAES
+          ref: f0a748968973a1eb865d431e358cf1be902dbb11
+          path: software-aes
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -61,6 +67,8 @@ jobs:
           echo "PAGE_MODE=$mode" >> "$GITHUB_ENV"
           python3 madrid/tools/qemu_storage/build.py --stage probe
       - name: Build source transport and DEVELOPMENT kernel
+        env:
+          MADRID_SOFTWARE_AES: ${{ github.workspace }}/software-aes
         run: |
           export XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,$(pwd -P)/upstream/$WORK/tree/build/madrid-qemu-storage/libMadridQemuStorage.a"
           bash probe/tools/kernel.sh upstream soc "$CONFIG"

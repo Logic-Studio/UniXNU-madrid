@@ -24,6 +24,7 @@ extern "C" {
 void madrid_base_init(void) __asm__("__GLOBAL__sub_I_IOBlockStorageDevice.cpp");
 void madrid_block_init(void) __asm__("__GLOBAL__sub_I_NativeVirtioBlock.cpp");
 void madrid_qemu_storage_start(void);
+void madrid_qemu_aes_start(void);
 const OSMetaClass *madrid_block_parent(void);
 volatile uint32_t madrid_qemu_storage_phase = 0;
 volatile uint32_t madrid_qemu_storage_error = 0;
@@ -78,6 +79,10 @@ static bool publishTransport()
 
 extern "C" void madrid_qemu_storage_start(void)
 {
+    uint32_t aes = 0;
+    if (PE_parse_boot_argn("madrid-qemu-aes", &aes, sizeof(aes)) && aes == 1 && isVirt()) {
+        madrid_qemu_aes_start();
+    }
     uint32_t enabled = 0;
     if (!PE_parse_boot_argn("madrid-qemu-block", &enabled, sizeof(enabled)) || enabled != 1) return;
     madrid_qemu_storage_phase = 1;

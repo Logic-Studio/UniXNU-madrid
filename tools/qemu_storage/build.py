@@ -121,7 +121,9 @@ def build(tree):
     inventory = evidence["storage_import_check"]
     require(hashlib.sha256(json.dumps(imports).encode()).hexdigest() == inventory["imports_sha256"],
             "driver imports changed since the D93AP comparison")
-    objects = [defer(base, BASE), defer(driver, DRIVER), bridge]
+    from software_aes import archive_objects
+    objects = [defer(base, BASE), defer(driver, DRIVER), bridge, compile_cpp(HERE / "MadridQemuAes.cpp")]
+    objects.extend(archive_objects(tree, record, out, defer))
     definitions = subprocess.check_output(["llvm-nm", "--defined-only", "--extern-only", objects[0]], text=True)
     exported = {line.split()[-1] for line in definitions.splitlines() if line.strip()}
     require(set(inventory["storage_imports"]) <= exported, "source base lacks a driver import")
@@ -146,6 +148,8 @@ def check(work):
     labels = {n: pc for pc, names in image.symbols().items() for n in names}
     require(image.fixups(), "missing chained fixups")
     for name in ("_madrid_qemu_storage_phase", "_madrid_qemu_storage_error",
+                 "_madrid_qemu_aes_phase", "_madrid_qemu_aes_error", "_native_aes_registered",
+                 "_native_aes_kat_status", "__ZTV9NativeAES",
                  "_native_virtio_sectors", "_native_virtio_ready", "_native_virtio_mmio_physical",
                  "_native_virtio_first_sector_sha256", "__ZTV17NativeVirtioBlock",
                  "__ZTV20IOBlockStorageDevice", "_native_virtio_read_checkpoint"):

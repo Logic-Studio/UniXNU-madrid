@@ -22,6 +22,13 @@ next_action = ["复核两种页大小下四个未绑定的 Image4 入口及其�
 [[area.evidence]]
 kind = "host"
 reference = ".github/workflows/qemu-storage.yml"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py -k qemu_aes_dispatch"
+result = "独立 QEMU 构建选用 UniXNU SoftwareAES f0a7489，沿用对应原生内核的编译参数。按 D93AP 的 181 个槽检查元数据。主机测试拒绝错误表。未改动正式板级组件。"
+
+[[area.evidence]]
+kind = "host"
+reference = ".github/workflows/qemu-storage.yml"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/qemu_storage/build.py --stage ../probe"
 result = "独立 QEMU 配置保留常规 103 个补丁顺序，另在 vfsinit 后添加仅 DEVELOPMENT 或 DEBUG 可用的延迟注册调用。上游分别解析为 16 KiB 和 4 KiB，各 104 项补丁。每次单独选择一个页大小配对构建，归档顺序第六项是 VirtioMmioBlock，第七项是本地源类与注册代码。未改动正式板级组件。"
@@ -244,6 +251,13 @@ reference = "tools/qemu_storage/build.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/test_hardware.py -k qemu_storage_page_mode"
 result = "用实际构建目录名与 XNU 页模式文件核对 16 KiB 和 4 KiB，拒绝反向配置和无效标记。两个页大小分别记录归档和实际编译记录摘要。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/qemu_storage/software_aes.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py -k qemu_aes_dispatch"
+result = "两套 24A446 D93AP 恢复集合的 IOAESAccelerator 均验证 181 个方法槽、原厂元类、构造与析构引用及 8 个继承方法。主机测试拒绝长度或属性不符的表。该检查不能证明驱动注册。"
 
 [[area.evidence]]
 kind = "host"
@@ -493,6 +507,13 @@ reference = "tools/timer_timeline.py"
 revision = "05f072f7f908975a5ac302588f08e2759a978f8c"
 command = "python3 tools/test_hardware.py TimerTimelineTests"
 result = "两次独立 TCG 观测均在根挂载失败时停止。16 KiB 第二窗 CPU 1 有 207 次分派和 207 次定时器设定请求，206 对同窗相邻请求均早于前次期限，没有时钟中断入口，保留原分窗不合格结论。4 KiB 两个窗口均有双核时钟中断。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_hardware.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py -k qemu_aes_dispatch"
+result = "IOAESAccelerator 接口负例覆盖 180、181 和 182 项，包含槽数正确但元数据错误的输入。"
 
 [[area.evidence]]
 kind = "host"

@@ -1,0 +1,41 @@
+{
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+  "cpus": 8,
+  "edk2": "67b319d14dc0d20333950b22df5732c8f1a5d39de22208783341be2f9052d3c0",
+  "build": "4201e7e403da9aeeb6bc8ae3a0341ba0710280b2",
+  "esp": {
+    "EFI/BOOT/BOOTAA64.EFI": "bac7b3ca5ba5f73070afd169476b09f5dc8a1cd2423e45fd857cdee5ca6d2289",
+    "EFI/UniXNU/unixnu.toml": "0d2ba07aa6f5509457f8d08c9a0494a60e5c7baabd66f45542f1dd0b403ac922",
+    "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+    "EFI/UniXNU/Payloads/kernel.macho": "cd5d7b5db34d2dec09572749b2d0d25731376b108ce20dc9416d1e27861c0239",
+    "EFI/UniXNU/Payloads/kernel.macho.adt": "18f7d2c853c83f61e3617675c6ea8a07720fc8774d3f7f40e0558862a60cfa5a",
+    "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c"
+  },
+  "handoff": {
+    "ramfb": "DARWINBOOT: video base=0x46220000 display=1 row=3200 width=800 height=600 depth=32",
+    "arm_init_pc": "0xfffffff007bec468",
+    "el": 1,
+    "page_bytes": 16384,
+    "adt_bytes": 12552,
+    "owned_bytes": 536870912,
+    "tcr_el1": "0x800226519a511",
+    "entry_pa": "0x4952d490",
+    "boot_args": "0x4a9a4000",
+    "virtual_base": "0xfffffff007004000",
+    "ttbr0": "0x491bc000",
+    "ttbr1": "0x491c0000",
+    "physical_base": "0x49004000",
+    "clock_hz": 62500000,
+    "command": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100"
+  },
+  "kind": "native-only control without prelinked extensions",
+  "run": 51754196960,
+  "stage5": false,
+  "thread_starts_bytes": 100,
+  "panic_pc": "0xfffffff007bb1588",
+  "message": "image4 interface not available @%s:%d",
+  "platform_configured": 0,
+  "trace_sha256": "71f6d5f21489f3ae64e4620827411acb6b924774d5eecc73c458aee417ee65c8",
+  "console_sha256": "d49720349fd0a864a5ea97673e5fa37e9e9401103b4ea8299482a106eca65806"
+}

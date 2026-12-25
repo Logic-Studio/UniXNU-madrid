@@ -1,0 +1,72 @@
+# Madrid 的两条 QEMU 启动路径
+
+按 [UniXNU 分阶段验收](https://unixnu.com/porting/bring-up) 与 [上游 QEMU 说明](https://unixnu.com/reference/qemu) 分开记录虚拟固件和真实内核。所有模拟地址只属于 QEMU。真机条件见 [硬件交接要求](bring-up.md)。
+
+| 项目 | Madrid Mu-Silicium | 上游 EDK II 与正式 ESP |
+| --- | --- | --- |
+| 固件 | [uefi-madrid 093bd1c](https://github.com/Logic-Studio/uefi-madrid/tree/093bd1cde46ffd280e6867afc0d21c8f824d6733)，2 MiB FD | QEMU 自带 edk2-aarch64-code.fd，临时变量盘 |
+| 机器 | virt，8 个 Cortex-A710，GICv3，2 GiB，固件在启动核运行 | virt，TCG，8 个 Cortex-A710，GICv3，2 GiB，PSCI HVC |
+| 图形 | 主屏 1208×2624、行宽 1216，背屏 596×976、行宽 640。测试图形绘制和隔离 | ramfb 800×600，32 bpp，行宽 3200 字节 |
+| 入口 | 两种 RAM 卷交接，菜单交互与退出，DarwinBoot 进入 EL1 最小接收器 | 只读 FAT，UniXNU.efi 加载 DarwinBoot.efi，启动 XNU 12377.121.6 |
+| 范围 | [固件工作流](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51754089580)包含镜像检查、菜单帧、串口和正负例 | [构建记录](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51762265408)和[模拟结果](../evidence/stage5.json) |
+
+两条路径分别冷启动。Mu 测试由 MadridDxe 从卷中加载菜单，未验证 UniXNUDxe 设置持久 BootOrder 或手机 Advanced Logger。没有把 XNU 在 EDK II 上的运行归给 Mu。没有调用 fastboot 或连接手机。SM8975 的 CPU 微架构、19.2 MHz 时钟、DRAM、动态保留区、物理面板、UFS、SMMU 和电源管理都不能由这些检查确认。
+
+## 重新构建
+
+[组件工作流](../.github/workflows/components.yml)记录编译器、工具安装和输出目录。在两个新的 UniXNU main 工作区中分别检出同一提交，设备仓库置于相邻的 madrid 目录。两端先运行以下命令。
+
+```sh
+./unixnu defconfig madrid_defconfig -D ../madrid
+./unixnu fetch
+./unixnu status --json
+./unixnu tree
+```
+
+本次成功构建使用 macOS 26 Intel、Xcode 26.6（17F113）与 Apple Clang 21.0.0。Xcode 26.3 是候选环境，尚未完成编译验证。工作流在编译前探测驱动的警告选项，仅对不认识该选项的 Clang 移除这一项并重新探测，保留 -Werror。随后先用 `./unixnu build kernel --skip-prelink` 交付待组装的 16 KiB arm64e 原生内核，检查 chained fixups 可由 XnuPrelink 读取。用同一棵树和上游 `build-fileset-release-reference.py --lto` 生成含符号的 RELEASE 参考。Linux 用 `./unixnu build package` 与上游 `scripts/build-darwinboot.sh` 生成菜单和驱动。三份归档均记录设备和上游版本、三个 gitlink 及文件摘要。Intel 主机先实际编译 arm64e 对象，随后核实 XNU 的 CPU 子类型。
+
+- 24A446 补丁序列依赖上游 PMGR 条件块，按顺序纳入该补丁，保持 PMGR 关闭。
+- 静态链接时 [ArmCpu](https://github.com/UniXNU/ArmCpu/tree/13a27d44b1693cfe9073af6ab6264f8a307eccf7) 的七个可选导入缺少提供者。[设备补丁](../patches/xnu/virt-armcpu-optional.patch)提供六个弱变量与一个本地函数。弱函数在集合构建中留下一个不受支持的导入，因此 GPU 查询由当前虚拟板直接定义。三个函数指针为空，面板及休眠标志为零，GPU 活跃查询返回假。此补丁位于共享设备序列，三种配置都解析它。未接入相应硬件驱动。
+- 在 [原生对照](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51754196960)中，`madrid_virt_defconfig` 使用上游 ld-classic 和 100 字节 `__thread_starts`。独立内核进入 arm_init，输出版本后在 kern_trustcache.c 报缺少 Image4 提供方。[失败记录](../evidence/native-control.json)保留本次原生内核的入口和 panic 证据。开发版[日志补丁](../patches/xnu/madrid-qemu-log.patch)只有在显式传入 `madrid-log-args=1` 时才打印 XNU 收到的参数。
+- [参考顺序](roadmap.md)沿用 popsicle 的板型取证、双屏分开检查和 sheng 的 24A446 配置组织方式。没有复用它们的硬件地址、设备身份或启动加载器。
+
+## 本地复验
+
+从同一构建下载并解压 `madrid-kernel`、`madrid-package` 和 `madrid-reference`，先与 Actions 公布的归档摘要比对。准备 Python 3.12、Git、QEMU AArch64 和自带 EDK II 文件，确保 qemu-system-aarch64 在 PATH。上游工作区按构建提交检出并初始化 kits/XnuPrelink。给出从原厂 IPSW 解压的 D93AP 和 J820AP 24A446 kernelcache 文件，分别核对本板与上游平板 profile 的 SHA-256。后者只用于比对，执行的原厂组件全部来自手机集合。使用当前仓库目录和全新输出路径。
+
+[本板输入](../tools/d93ap.py)沿用历史提交 c147e8f 中已复核的 D93AP 导入槽。比对同版 J820AP 的段长度、常量槽、上游已审查符号及指令特征，另对 20 个设备导入位置进行固定映射。仅在隔离副本的 fixtures 中写入本次生成的符号清单。通过两机型 AMFI 包装器、被调函数及 16 条本地调用边核实注册入口，再检查输出集合的注册元数据。
+
+[布局](../tools/d93_layout.py)对 D93AP 16 KiB 的只读常量实施板级放置策略。原生 `__DATA_CONST` 与保留扩展重叠时，在同为只读的 `__PRELINK_TEXT` 中找空位，保留 `__LASTDATA_CONST` 的原区域和上游重叠检查。策略仅在本地组装进程中临时设置，退出即恢复，不改上游文件。
+
+[组装器](../tools/collection.py)先按严格模式写出 strict.json。省略 `--report-unmapped` 时发现缺失即停止。QEMU 的诊断选项使用[上游 24A446 基线](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)与[不可返回的 panic 例程](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/patches/xnu-12377/fileset-unmapped-call.patch)。只允许表中有对应来源的项目，数量与原始缺口须逐项相符。没有给未实现的函数提供返回值，触达任一报告点都会中止验收。
+
+```sh
+python3 tools/test_stage5.py -v
+python3 tools/collection.py --upstream ../UniXNU \
+  --kernel ../madrid-kernel --package ../madrid-package \
+  --phone ../D93AP/kernelcache.decompressed --tablet ../J820AP/kernelcache.decompressed \
+  --reference ../madrid-reference/mach.release.bcm2837.unstripped.noctf \
+  --report-unmapped --out ../collection
+python3 tools/stage5.py --collection ../collection --upstream ../UniXNU \
+  --kernel ../madrid-kernel --package ../madrid-package \
+  --firmware ../qemu/share/qemu/edk2-aarch64-code.fd \
+  --ipsw ../iPhone17,1_27.0.1_24A446_Restore.ipsw --out ../stage5-run
+```
+
+先核验本地原厂整包、四个成员和清单。只为本次 ESP 提取并合并两份信任缓存。调用上游 make-dt.py 构造 virt 树，核对八核、GICv3、HVC、时基、必要节点与 NVRAM 代理，再由 stage-esp.py 放入菜单、配置和四个载荷文件。重新读取六个文件并比对摘要。无物理磁盘、网络或外部系统卷。
+
+虚拟树的唯一附加属性是 `/chosen/kernel-ctrr-to-be-enabled`。第一次集合启动识别了八个 CPU，随后在 `ml_unsafe_kernel_text` 断言。核对 [Apple XNU 的初始化条件](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/arm64/machine_routines.c#L3140-L3166) 后，仅给 QEMU virt 声明该机不具备 Apple CTRR。沿用上游序列化函数，写入前要求原树逐字节往返一致。
+
+两套 Image4 注册槽应保留各自的原始指针。根据[上游 Darwin 26 KPI 适配](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/patches/xnu-12377/darwin26-kpi.patch#L387-L421)，AMFI v5 会复制到内核的 `amfi_darwin26`，须比对复制后的对象。三个注册调用均须早于 trust_cache_runtime_init。注册成功不能证明系统卷认证或用户态启动。
+
+[启动检查](../tools/stage5.py)调用原版 gdb-stop.py。对同一 ESP 冷启动四次，分别捕获 arm_init、IOFindBSDRoot、第 9 次 rtclock_intr，以及首次时钟中断之后的第 3 次 thread_dispatch。使用内核符号和寄存器校验启动参数、16 KiB 页、平台状态、计时器、每核 SGI 和线程指针。读取内核 msgbuf，拒绝单独的固件回显。保留每个目录下的串口和 GDB JSON，仅提交不含原始转储的精简证据。NVRAM 使用易失代理，不向手机或持久变量写入。
+
+## 本轮结果
+
+[平台报告](../evidence/stage5.json)使用 3f070a9 构建的 arm64e 内核，进入 `arm_init` 时 PC 为 `0xfffffff00b430468`。页表为 16 KiB，计时器为 62.5 MHz。ArmDTPlatform 发布 8 个 CPU、1 条总线和 3 个设备，NVRAM 代理已配置。短时观测的在线位图为 0xff，时钟中断计数 9，SGI 总数 33。调度样本收到不同线程指针。延长运行未通过。
+
+## 验收范围
+
+- [Stage 5](https://unixnu.com/porting/bring-up#stage-5-kernel-entry)检查版本与启动参数、引导映射、平台专家、设备树节点和 NVRAM。到达 IOFindBSDRoot 证明已开始寻找根设备。未附加 iOS 系统卷。
+- 项目额外验证 PPI 27、线程切换和副核。启用 `armcpu-self-ipi=1` 后每核应有 SGI 记录，不主张跨核发送或线程迁移。ArmCpu [启动辅助线程](https://github.com/UniXNU/ArmCpu/blob/13a27d44b1693cfe9073af6ab6264f8a307eccf7/ArmCpu.cpp#L942-L949)可能晚于[副核自身](https://github.com/UniXNU/ArmCpu/blob/13a27d44b1693cfe9073af6ab6264f8a307eccf7/ArmCpu.cpp#L978-L1005)写入步骤编号。以在线位图、Mach CPU 数、副核运行数、PSCI 返回码、MPIDR 和失败码联合判断。调度样本取自另一轮冷启动，可能早于副核全部上线。
+- 追加 `--extended` 会在上述检查后保留原定的第 17 次时钟中断目标。它另启一轮并在早停时返回失败。未开启自发 SGI 的早期对照曾命中第 17 次，开启后连续三轮分别在第 15、12 和 15 次之后停在 [AMFI 缺少 PMGR](../evidence/pmgr-stop.json)。三轮 ESP 的 ADT 只有上游生成的 random-seed 不同，其他文件相同。没有证据证明 SGI 是原因。报告分别保留第 9 次的短时采样和第 17 次的延长结果，不将前者作为后者通过的依据。[上游组件检查](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/scripts/check-apfs-component-checkpoints.py#L55-L60)也记录过同一错误。此处没有伪造 PMGR 或修改认证策略。

@@ -1,0 +1,16 @@
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -529,4 +529,12 @@ kernel_bootstrap(void)
+ 	printf("%s\n", version); /* log kernel version */
++#if DEVELOPMENT || DEBUG
++	/* Opt in only from the Madrid QEMU diagnostic ESP. */
++	uint32_t madrid_log_args = 0;
++	if (PE_parse_boot_argn("madrid-log-args", &madrid_log_args, sizeof(madrid_log_args)) &&
++	    madrid_log_args == 1) {
++		printf("XNU boot arguments: %s\n", PE_boot_args());
++	}
++#endif
+
+ #if HAS_UPSI_FAILURE_INJECTION
+ 	check_for_failure_injection(XNU_STAGE_BOOTSTRAP_START);

@@ -1,0 +1,49 @@
+"""Madrid 16 KiB constant placement for the 24A446 virtual board."""
+from contextlib import contextmanager
+import struct
+
+import fileset_segmented
+from fileset_layout import Layout, align
+
+
+class MadridLayout(Layout):
+    def reserve(self, name, address):
+        if name == "__DATA_CONST":
+            required = align(self.segment(name)["size"]) + self.segment("__LASTDATA_CONST")["size"]
+            if self.room(name, address) < required:
+                # The original D93AP constants start before the end of DEVELOPMENT
+                # constants. Use an existing read-only gap, preserving protections.
+                if self.page_size != 16384:
+                    raise ValueError("expected D93AP 16 KiB layout")
+                region = "__PRELINK_TEXT"
+                for root in (region, name):
+                    command = self.roots[root]["command_offset"]
+                    if struct.unpack_from("<II", self.cache.data, command + 56) != (1, 1):
+                        raise ValueError("unexpected parent permissions")
+                start = self.roots[region]["va"]
+                used = (start, align(self.end("__TEXT")))
+                self.occupied.append(used)
+                try:
+                    address = self.hole(region, align(required))
+                finally:
+                    self.occupied.pop()
+        if name == "__LASTDATA_CONST":
+            # arm_vm_init derives the beginning of PLK_DATA_CONST from this
+            # segment's end. Keep it in the parent, before every retained kext.
+            root = self.roots["__DATA_CONST"]["va"]
+            if address < root:
+                address = root
+            if self.room("__DATA_CONST", address) < self.segment(name)["size"]:
+                raise ValueError("LASTDATA_CONST would cover a retained extension")
+        super().reserve(name, address)
+
+
+@contextmanager
+def d93_layout():
+    """Scope this device policy to an isolated copy of the upstream emitter."""
+    original = fileset_segmented.Layout
+    try:
+        fileset_segmented.Layout = MadridLayout
+        yield
+    finally:
+        fileset_segmented.Layout = original

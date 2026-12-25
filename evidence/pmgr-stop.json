@@ -1,0 +1,158 @@
+{
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "build": "3f070a94aae62e228eb11efdd8e2e02e70f46057",
+  "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+  "esp": {
+    "EFI/BOOT/BOOTAA64.EFI": "bf0c1ecc5a3fcfe860e662645943a08a1acc3386da9f95622dc25a9ac5e77829",
+    "EFI/UniXNU/unixnu.toml": "72c72376897c6b47a53b4402ba078fd1bf1ab27ee52fd2b7d6f8ea1fb0196bb2",
+    "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+    "EFI/UniXNU/Payloads/kernel.macho": "209113961ae11f3693c00b816082e4d1c2c64359bc0618afdef1fa83c7c39c35",
+    "EFI/UniXNU/Payloads/kernel.macho.adt": "922d1f5232c0be31258287404a62b0642128c274929685d69f46781835fc9fff",
+    "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c"
+  },
+  "handoff": {
+    "ramfb": "DARWINBOOT: video base=0x46220000 display=1 row=3200 width=800 height=600 depth=32",
+    "arm_init_pc": "0xfffffff00b430468",
+    "el": 1,
+    "page_bytes": 16384,
+    "adt_bytes": 12632,
+    "owned_bytes": 536870912,
+    "tcr_el1": "0x800226519a511",
+    "entry_pa": "0x4cd71490",
+    "boot_args": "0x4e958000",
+    "virtual_base": "0xfffffff007004000",
+    "ttbr0": "0x49338000",
+    "ttbr1": "0x4933c000",
+    "physical_base": "0x49004000",
+    "clock_hz": 62500000,
+    "command": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 armcpu-self-ipi=1"
+  },
+  "timer_stop_failed": true,
+  "trace_sha256": "fb27c75cee51f2a5113c97afaa6f8eeeaac09233b0facdac42c045e5d8a9058e",
+  "hit_bsd_root_lookup": true,
+  "panic_pc": "0xfffffff00b3f5588",
+  "message": "\"AMFI: No PMGR?\\n\" @%s:%d",
+  "timer_breakpoints_skipped": 15,
+  "providers": [
+    "img4_interface_register",
+    "image4_v2_interface_register",
+    "amfi_interface_register",
+    "trust_cache_runtime_init"
+  ],
+  "snapshot": {
+    "armdt_platform_configured": 1,
+    "armdt_platform_cpu_count": 8,
+    "armdt_platform_bus_count": 1,
+    "armdt_platform_device_count": 3,
+    "armdt_platform_defaults_count": 1,
+    "armdt_platform_nvram_proxy": 1,
+    "_ZL15gCoreOnlineMask": 255,
+    "armcpu_ipi_sent": 35,
+    "processor_avail_count": 8,
+    "sched_tick": 58,
+    "armcpu_registered": 1,
+    "armcpu_gic_ready": 1,
+    "armcpu_timer_interrupts": 15,
+    "armcpu_irq_phase": 0,
+    "armcpu_irq_id": 1023,
+    "armcpu_ipi_interrupts": 35,
+    "armcpu_smp_running": 7,
+    "armcpu_core_sgi": [
+      3,
+      14,
+      9,
+      4,
+      2,
+      1,
+      1,
+      1
+    ],
+    "armcpu_smp_requested": 1,
+    "armcpu_smp_conduit": 2,
+    "armcpu_smp_step": [
+      0,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "armcpu_smp_fail": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "armcpu_smp_seen_mpidr": [
+      0,
+      2147483649,
+      2147483650,
+      2147483651,
+      2147483652,
+      2147483653,
+      2147483654,
+      2147483655
+    ],
+    "armcpu_smp_psci_rc": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "armcpu_core_timer": [
+      11,
+      2,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "repeat": {
+    "pc": "0xfffffff00b3f5588",
+    "message": "\"AMFI: No PMGR?\\n\" @%s:%d",
+    "sha256": "73282e15b27c28d06ef0d0b00bb9d2c13c59433dbf9f3e248bbb58845967b896",
+    "timer_breakpoints_skipped": 12,
+    "esp": {
+      "EFI/BOOT/BOOTAA64.EFI": "bf0c1ecc5a3fcfe860e662645943a08a1acc3386da9f95622dc25a9ac5e77829",
+      "EFI/UniXNU/unixnu.toml": "72c72376897c6b47a53b4402ba078fd1bf1ab27ee52fd2b7d6f8ea1fb0196bb2",
+      "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+      "EFI/UniXNU/Payloads/kernel.macho": "209113961ae11f3693c00b816082e4d1c2c64359bc0618afdef1fa83c7c39c35",
+      "EFI/UniXNU/Payloads/kernel.macho.adt": "f79cc37e150c6c126045f8c8ff47908805ac5b309161959e340c0cab12f7fec5",
+      "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c"
+    }
+  },
+  "control_without_self_ipi": {
+    "timer_hits": 17,
+    "pc": "0xfffffff00ad7dc9c",
+    "command": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1",
+    "sha256": "7d9fbbcf8360c6d694e4c972e79e2752bda270c36d662bd4f6bd4d1e5e031f72",
+    "kernel_sha256": "209113961ae11f3693c00b816082e4d1c2c64359bc0618afdef1fa83c7c39c35"
+  },
+  "extended_stage5_run": {
+    "pc": "0xfffffff00b3f5588",
+    "message": "\"AMFI: No PMGR?\\n\" @%s:%d",
+    "sha256": "3223530cd6394047a51c769e91ced8ee05d91b985e2905fc1058f7c3baec0057",
+    "timer_breakpoints_skipped": 15,
+    "esp": {
+      "EFI/BOOT/BOOTAA64.EFI": "bf0c1ecc5a3fcfe860e662645943a08a1acc3386da9f95622dc25a9ac5e77829",
+      "EFI/UniXNU/unixnu.toml": "72c72376897c6b47a53b4402ba078fd1bf1ab27ee52fd2b7d6f8ea1fb0196bb2",
+      "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+      "EFI/UniXNU/Payloads/kernel.macho": "209113961ae11f3693c00b816082e4d1c2c64359bc0618afdef1fa83c7c39c35",
+      "EFI/UniXNU/Payloads/kernel.macho.adt": "e25dcf79a3afae6fd5a5b9d2fe1b7679d37cbc12c34feef4db92cc9ad1158a89",
+      "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c"
+    }
+  }
+}

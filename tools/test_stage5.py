@@ -1,0 +1,188 @@
+"""Regression tests for the Madrid QEMU evidence reader. No guest artifacts needed."""
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+import stage5 as s
+
+
+class Handoff(unittest.TestCase):
+    def setUp(self):
+        self.uart = f"""UNIXNU: config: loaded
+UNIXNU: config: 1 entries, 1 drivers, 0 dt patches, 0 acpi tables, 0 slices, 0 kits loaded, 0 skipped
+DARWINBOOT: loader v2 installed EL1
+UNIXNU: menu: shown 1 entries
+UNIXNU: menu: timeout, booting default 0
+UNIXNU: boot: entry 'madrid'
+DARWINBOOT: command line: {s.BOOT_ARGS}
+DARWINBOOT: video base=0x46220000 display=1 row=3200 width=800 height=600 depth=32
+DARWINBOOT: ARM64 va=0xfffffff007004000 pa=0x49004000 args=0x4a85c000 entry=0x4952d490 owned=0x20000000
+DARWINBOOT: inputs validated
+DARWINBOOT: hand-off to the kernel"""
+        args = bytearray(0x480)
+        struct.pack_into("<HH4xQQQ", args, 0, 2, 2, 0xfffffff007004000, 0x49004000, 512 << 20)
+        struct.pack_into("<I", args, 104, 12552)
+        args[108:108 + len(s.BOOT_ARGS)] = s.BOOT_ARGS.encode()
+        self.entry = dict(x0=hex(0xfffffff007004000 + 0x4a85c000 - 0x49004000), pstate="0x3c4",
+                          qemu_memory_mib=2048, qemu_cpu_model="cortex-a710", qemu_accelerator="tcg",
+                          pc="0xfffffff007bec468", entry_regions={"0:0:480": {"bytes": args.hex()}},
+                          system_registers=dict(TCR_EL1="0x800226519a511", SCTLR_EL1="0xfc54793d",
+                                                TTBR0_EL1="0x491bc000", TTBR1_EL1="0x491c0000",
+                                                CNTFRQ_EL0="0x3b9aca0"))
+
+    def test_decode(self):
+        self.assertEqual(s.check_entry(self.entry, self.uart, 12552)["clock_hz"], 62500000)
+
+    def test_wrong_entry(self):
+        for field in ["pstate", "x0"]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                s.check_entry({**self.entry, field: "0x8"}, self.uart, 12552)
+        with self.assertRaises(ValueError):
+            s.check_entry(self.entry, self.uart, 12551)
+
+    def test_missing_transition(self):
+        with self.assertRaises(ValueError):
+            s.check_entry(self.entry, self.uart.replace("menu: timeout", "menu: cancelled"), 12552)
+
+    def test_mmu_or_clock(self):
+        for reg in self.entry["system_registers"]:
+            changed = {**self.entry["system_registers"], reg: "0x0"}
+            with self.subTest(reg=reg), self.assertRaises(ValueError):
+                s.check_entry({**self.entry, "system_registers": changed}, self.uart, 12552)
+
+
+class Artifacts(unittest.TestCase):
+    def test_kernel_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kernel = Path(tmp) / "kernel.macho"
+            kernel.write_bytes(struct.pack("<IIII", 0xfeedfacf, 0x100000c, 2, 2))
+            meta = dict(mode="native-only", format="MH_EXECUTE", prelink_skipped=True,
+                        kernelcache_kexts_added=False, candidate_bytes=16,
+                        candidate_sha256=s.sha(kernel), native_sha256=s.sha(kernel))
+            kernel.with_suffix(".json").write_text(json.dumps(meta))
+            s.check_native(kernel)
+            kernel.write_bytes(bytes(16))
+            with self.assertRaisesRegex(ValueError, "data mismatch"):
+                s.check_native(kernel)
+
+    def test_reference_provenance(self):
+        from collection import check_reference
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kernel = root / "native"
+            kernel.mkdir()
+            ref = root / "mach.release.bcm2837.unstripped.noctf"
+            ref.write_bytes(b"Reference")
+            for name in ["device.txt", "upstream.txt", "modules.txt"]:
+                (root / name).write_text(name)
+                (kernel / name).write_text(name)
+            manifest = "".join(f"{s.sha(path)}  {path.name}\n" for path in root.iterdir() if path.is_file())
+            (root / "SHA256SUMS").write_text(manifest)
+            check_reference(kernel, ref)
+            (kernel / "device.txt").write_text("another commit")
+            with self.assertRaisesRegex(ValueError, "mixed reference inputs"):
+                check_reference(kernel, ref)
+            (kernel / "device.txt").write_text("device.txt")
+            ref.write_bytes(b"Modified")
+            with self.assertRaisesRegex(ValueError, "wrong RELEASE file"):
+                check_reference(kernel, ref)
+
+    def test_console(self):
+        report = {"memory": {"10:18": struct.pack("<IIIIQ", 0x63061, 16384, 4, 0, 0x1200).hex()},
+                  "indirect_memory": {"20:0:1000": {"address": "0x1200", "bytes": b"XNU\n".hex()}}}
+        self.assertEqual(s.console(report, 16), "XNU\n")
+        report["indirect_memory"]["20:0:1000"]["address"] = "0x100"
+        with self.assertRaises(ValueError):
+            s.console(report, 16)
+
+
+class Platform(unittest.TestCase):
+    def test_published_checkpoints(self):
+        folder = s.ROOT / "evidence"
+        proof = json.loads((folder / "stage5.json").read_bytes())
+        stop = json.loads((folder / "pmgr-stop.json").read_bytes())
+        control = json.loads((folder / "native-control.json").read_bytes())
+        self.assertTrue(proof["qemu_stage5"])
+        self.assertFalse(control["stage5"])
+        self.assertIn("image4 interface not available", control["message"])
+        self.assertEqual(proof["cpus"], 8)
+        self.assertEqual(proof["console"]["boot_args"], proof["handoff"]["command"])
+        self.assertEqual(proof["providers"][-1], "trust_cache_runtime_init")
+        self.assertEqual(set(proof["providers"][:-1]), set(s.PROVIDERS))
+        self.assertEqual(proof["dispatch_hits_after_timer"], 3)
+        self.assertEqual(len(proof["traces"]), 4)
+        self.assertEqual(len(proof["esp"]), 6)
+        self.assertEqual(proof["handoff"]["page_bytes"], 16384)
+        self.assertEqual(proof["handoff"]["clock_hz"], 62500000)
+        s.validate_runtime(proof)
+        # Never lose the later failure when refreshing the platform proof.
+        extended = stop["extended_stage5_run"]
+        self.assertEqual(extended["esp"], proof["esp"])
+        self.assertEqual(stop["build"], proof["build"])
+        self.assertFalse(proof["timer_17"])
+        self.assertIn("No PMGR?", extended["message"])
+        self.assertLess(extended["timer_breakpoints_skipped"], 17)
+        self.assertEqual({k: len(v) for k, v in proof["prelink"]["stubbed"].items()},
+                         {"com.apple.security.Image4": 4, "com.apple.driver.AppleARMPlatform": 1})
+
+    def test_console_origin(self):
+        version = "[ 8.0]: Darwin Kernel Version 25.5.0: test\n"
+        line = "[ 8.1]: XNU boot arguments: " + s.BOOT_ARGS
+        self.assertEqual(s.kernel_log(version + line)["boot_args"], s.BOOT_ARGS)
+        for sample in [version, line, version + line[:-1], version + "DARWINBOOT: command line: " + s.BOOT_ARGS]:
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                s.kernel_log(sample)
+
+    def test_providers(self):
+        keys = [*s.PROVIDERS, "trust_cache_runtime_init", *s.PROVIDERS.values()]
+        names = {key: n * 8 for n, key in enumerate(keys, start=10)}
+        report = {"memory": {}, "trace_events": []}
+        for value, (routine, slot) in enumerate(s.PROVIDERS.items(), start=11):
+            report["trace_events"].append({"pc": hex(names[routine]), "x0": hex(value)})
+            report["memory"][f"{names[slot]:x}:8"] = struct.pack("<Q", value).hex()
+        names["amfi_darwin26"] = 0x1280
+        report["memory"][f"{names['amfi']:x}:8"] = struct.pack("<Q", names["amfi_darwin26"]).hex()
+        report["trace_events"].append({"pc": hex(names["trust_cache_runtime_init"])})
+        self.assertEqual(len(s.registrations(report, names)), 4)
+        bad_order = {**report, "trace_events": list(reversed(report["trace_events"]))}
+        with self.assertRaises(ValueError):
+            s.registrations(bad_order, names)
+        report["memory"][f"{names['img4if']:x}:8"] = "00" * 8
+        with self.assertRaises(ValueError):
+            s.registrations(report, names)
+
+    def test_prohibited_diagnostic_fallback(self):
+        from collection import AMFI, TRAP, validate_report
+        report = dict(missing={}, mapping_complete=True, page_size=16384, collection_slide="0x0",
+                      runtime_qualified=False, loadable=False, stub_symbol=TRAP, stubbed={},
+                      closure=[AMFI, "com.apple.security.AppleImage4", "com.apple.security.Image4"])
+        validate_report(report, {})
+        for change in [dict(stubbed={"foreign": {"0x0": 1}}), dict(missing={"x": 1}),
+                       dict(stub_symbol="return_success"), dict(closure=[AMFI]), dict(page_size=4096)]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_report({**report, **change}, {})
+
+    def test_cpu_start(self):
+        state = dict.fromkeys(s.COUNTERS, 1)
+        state.update(_ZL15gCoreOnlineMask=255, armcpu_smp_running=7, armcpu_ipi_sent=8, sched_tick=2,
+                     armdt_platform_cpu_count=8, processor_avail_count=8, armcpu_smp_conduit=2,
+                     armcpu_smp_seen_mpidr=list(range(8)), armcpu_smp_fail=[0] * 8,
+                     armcpu_smp_step=[7] * 8, armcpu_smp_psci_rc=[0] * 8,
+                     armcpu_core_sgi=[1] * 8, armcpu_core_timer=[3] * 8, armcpu_irq_id=27, armcpu_irq_phase=2,
+                     armcpu_timer_interrupts=24)
+        result = dict(cpus=8, timer_hits=9, timer=state, scheduler=state, distinct_threads=True)
+        s.validate_runtime(result)
+        for change in [dict(_ZL15gCoreOnlineMask=127), dict(armcpu_smp_running=6),
+                       dict(armcpu_smp_step=[6] * 8), dict(armcpu_smp_fail=[1] * 8),
+                       dict(armcpu_gic_ready=0), dict(armcpu_core_timer=[0] * 8),
+                       dict(armdt_platform_nvram_proxy=0), dict(armcpu_smp_conduit=1)]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                s.validate_runtime({**result, "timer": {**state, **change}})
+        with self.assertRaises(ValueError):
+            s.validate_runtime({**result, "distinct_threads": False})
+
+
+if __name__ == "__main__":
+    unittest.main()

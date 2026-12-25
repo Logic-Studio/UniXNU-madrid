@@ -51,7 +51,7 @@ def resolve(tmp, upstream, soc):
     with zipfile.ZipFile(archive) as files:
         files.extractall(stage)
     profile = ROOT / "os-profiles" / PROFILE
-    for config, page in [(CONFIG, 16384), ("madrid_4k_defconfig", 4096)]:
+    for config, page in [(CONFIG, 16384), ("madrid_4k_defconfig", 4096), ("madrid_virt_defconfig", 16384)]:
         check_config(tmp, stage, soc, config, page)
     return stage, profile
 
@@ -78,19 +78,24 @@ def check_config(tmp, stage, soc, config_name, page):
     check(board["device_tree"] == {"source": "device:dts/madrid.dts", "include_dirs": ["soc:dts"]},
           "DTS paths")
     check(state["patch_order"] and all(Path(p).is_file() for p in state["patch_order"]), "patch order")
-    config = Path(state["config_path"]).read_text()
-    for option in ("KERNEL_CHAINED_FIXUPS", "BUILD_ARCHIVES", "SOURCE_CORECRYPTO14", "SOURCE_PTHREAD", "ARMCPU", "ARM_DT_PLATFORM", "NATIVE_ARCH_TIMER", "NATIVE_CS_HASH_CACHE"):
-        check(f"CONFIG_XNU_{option}=y" in config, option)
+    standalone = config_name == "madrid_virt_defconfig"
+    # Config fragments and the defconfig may both set the same option.
     # Resolve through upstream's actual config parser, including the explicit 4K override.
     check(board["arch"]["page_size"] == 16384, "board default")
     active = run(sys.executable, "-c", """
 import json, sys
 from types import SimpleNamespace
 sys.path.insert(0, sys.argv[1])
-from unixnu.config import active_page_size
-print(active_page_size(SimpleNamespace(config_path=sys.argv[2], board=json.loads(sys.argv[3]))))
+from pathlib import Path
+from unixnu.config import active_page_size, parse_config
+ctx = SimpleNamespace(config_path=sys.argv[2], board=json.loads(sys.argv[3]))
+print(json.dumps([active_page_size(ctx), parse_config(Path(sys.argv[2]).read_text())]))
 """, stage / "scripts", state["config_path"], json.dumps({"arch": board["arch"]}))
-    active = int(active)
+    active, resolved = json.loads(active)
+    check(resolved.get("XNU_KERNEL_CHAINED_FIXUPS") is (not standalone), "wrong link format")
+    for option in ("BUILD_ARCHIVES", "SOURCE_CORECRYPTO14", "SOURCE_PTHREAD", "ARMCPU",
+                   "ARM_DT_PLATFORM", "NATIVE_ARCH_TIMER", "NATIVE_CS_HASH_CACHE"):
+        check(resolved.get(f"XNU_{option}") is True, option)
     check(active == page, "wrong effective CPU page size")
     # Geometry only. Never enable a GPU or treat a synthetic range as physical RAM.
     gpu_page = 4096
@@ -100,8 +105,16 @@ print(active_page_size(SimpleNamespace(config_path=sys.argv[2], board=json.loads
         check(len(chunks) == page // 4096 and chunks[-1] + gpu_page == cpu_offset + page,
               "incomplete SMMU granule coverage")
     paths = [Path(p).resolve() for p in state["patch_order"]]
-    check(all(p.is_relative_to(stage.resolve()) for p in paths), "unexpected external patch")
+    local = [p for p in paths if not p.is_relative_to(stage.resolve())]
+    check(local == [(ROOT / "patches/xnu" / name).resolve()
+                    for name in ("virt-armcpu-optional.patch", "madrid-qemu-log.patch")],
+          "unexpected board patch set")
     check(board["os"]["xnu_version"] == "12377.121.6" and board["os"]["ios_version"] == "27.0", "iOS 27 source ABI")
+    order = [p.name for p in paths]
+    check("arm64e-threaded-starts.patch" in order, "standalone arm64e linker support")
+    check(order.index("sheng-platform-power.patch") < order.index("zzz-boot-progress.patch"),
+          "boot progress requires the upstream conditional PMGR block")
+    check(not resolved.get("XNU_SHENG_PMGR"), "foreign PMGR enabled")
     check("darwin26-syscalls.patch" in {p.name for p in paths}, "missing Darwin 26 system calls")
     check(ipsw["sha256"] == read(f"os-profiles/{PROFILE}/profile.toml")["ipsw"]["sha256"],
           "IPSW pins lost in profile resolution")

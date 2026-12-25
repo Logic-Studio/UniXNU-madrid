@@ -15,6 +15,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 tools/test_hardware.py -v
+      - run: python3 tools/test_stage5.py -v
   board:
     runs-on: ubuntu-latest
     steps:

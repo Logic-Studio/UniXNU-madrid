@@ -1,3 +1,5 @@
 # Upstream zzz-boot-progress.patch expects this conditional in bsd_init.
 # PMGR stays disabled on Madrid. No board-specific implementation is linked.
 arch:../../../patches/xnu/sheng-platform-power.patch
+# Board definitions for the seven optional ArmCpu imports on a static XNU link.
+virt-armcpu-optional.patch

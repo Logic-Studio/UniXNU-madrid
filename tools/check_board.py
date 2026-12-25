@@ -100,7 +100,9 @@ print(active_page_size(SimpleNamespace(config_path=sys.argv[2], board=json.loads
         check(len(chunks) == page // 4096 and chunks[-1] + gpu_page == cpu_offset + page,
               "incomplete SMMU granule coverage")
     paths = [Path(p).resolve() for p in state["patch_order"]]
-    check(all(p.is_relative_to(stage.resolve()) for p in paths), "unexpected external patch")
+    local = [p for p in paths if not p.is_relative_to(stage.resolve())]
+    check(local == [(ROOT / "patches/xnu/virt-armcpu-optional.patch").resolve()],
+          "unexpected board patch set")
     check(board["os"]["xnu_version"] == "12377.121.6" and board["os"]["ios_version"] == "27.0", "iOS 27 source ABI")
     order = [p.name for p in paths]
     check(order.index("sheng-platform-power.patch") < order.index("zzz-boot-progress.patch"),

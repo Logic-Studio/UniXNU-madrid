@@ -18,7 +18,7 @@ include = ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"]
 defconfig = "madrid_defconfig"
 config_fragments = ["arch:configs/common.config", "soc:configs/sm8975.config", "os:configs/ios.config"]
 # Resolve the upstream 24A446 compatibility series in place. No iPad IPSW or board overrides.
-patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "arch:../../os/ipados-27.0.1-24A446/patches/xnu/series", "device:patches/xnu/series"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/series", "arch:../../os/ipados-27.0.1-24A446/patches/xnu/series"]
 archives = [
   "build-corecrypto-14.py",
   "build-corecrypto-14.py --namespace",

@@ -102,6 +102,10 @@ print(active_page_size(SimpleNamespace(config_path=sys.argv[2], board=json.loads
     paths = [Path(p).resolve() for p in state["patch_order"]]
     check(all(p.is_relative_to(stage.resolve()) for p in paths), "unexpected external patch")
     check(board["os"]["xnu_version"] == "12377.121.6" and board["os"]["ios_version"] == "27.0", "iOS 27 source ABI")
+    order = [p.name for p in paths]
+    check(order.index("sheng-platform-power.patch") < order.index("zzz-boot-progress.patch"),
+          "boot progress requires the upstream conditional PMGR block")
+    check("CONFIG_XNU_SHENG_PMGR=y" not in config, "foreign PMGR enabled")
     check("darwin26-syscalls.patch" in {p.name for p in paths}, "missing Darwin 26 system calls")
     check(ipsw["sha256"] == read(f"os-profiles/{PROFILE}/profile.toml")["ipsw"]["sha256"],
           "IPSW pins lost in profile resolution")

@@ -86,6 +86,15 @@ jobs:
           xcodebuild -version
           xcrun clang --version
           xcrun --sdk iphoneos --show-sdk-version
+          # Apple clang 17 predates this suppression used in build-arm-driver.py.
+          # Remove just that argument when unsupported. Keep -Werror and test again.
+          probe=(xcrun --sdk iphoneos clang++ -Werror -Wno-unnecessary-virtual-specifier -x c++ -fsyntax-only /dev/null)
+          if ! "${probe[@]}" 2> ../probe.log; then
+            grep -F "unknown warning option '-Wno-unnecessary-virtual-specifier'" ../probe.log
+            export CCC_OVERRIDE_OPTIONS='#x-Wno-unnecessary-virtual-specifier'
+            "${probe[@]}"
+            echo "CCC_OVERRIDE_OPTIONS=$CCC_OVERRIDE_OPTIONS" >> "$GITHUB_ENV"
+          fi
           ./unixnu build kernel --skip-prelink -j "$(sysctl -n hw.ncpu)"
           xcrun otool -hv "$WORK/kernel/kernel.macho"
           python3 - "$WORK/kernel/kernel.macho" <<'PY'

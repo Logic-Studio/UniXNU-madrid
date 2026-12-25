@@ -5,8 +5,8 @@ on:
       kernel_host:
         description: Apple build host
         type: choice
-        options: [macos-15, macos-26]
-        default: macos-15
+        options: [macos-26-intel, macos-15, macos-26]
+        default: macos-26-intel
   push:
     paths:
       - .github/workflows/components.yml
@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - target: kernel
-            runner: ${{ inputs.kernel_host || 'macos-15' }}
+            runner: ${{ inputs.kernel_host || 'macos-26-intel' }}
           - target: package
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
@@ -86,6 +86,15 @@ jobs:
           xcodebuild -version
           xcrun clang --version
           xcrun --sdk iphoneos --show-sdk-version
+          uname -m
+          echo 'int madrid_arch_check(void) { return 0; }' | xcrun --sdk iphoneos clang -arch arm64e -c -x c - -o ../arch.o
+          python3 - <<'PY'
+          import struct
+          with open("../arch.o", "rb") as obj:
+              magic, cpu, subtype = struct.unpack("<III", obj.read(12))
+          if (magic, cpu, subtype & 0xffffff) != (0xfeedfacf, 0x0100000c, 2):
+              raise ValueError("Apple arm64e cross-compiler required")
+          PY
           # Apple clang 17 predates this suppression used in build-arm-driver.py.
           # Remove just that argument when unsupported. Keep -Werror and test again.
           probe=(xcrun --sdk iphoneos clang++ -Werror -Wno-unnecessary-virtual-specifier -x c++ -fsyntax-only /dev/null)
@@ -103,6 +112,10 @@ jobs:
           sys.path.insert(0, "kits/XnuPrelink")
           from kc_image import Image
           image = Image(Path(sys.argv[1]).read_bytes())
+          import struct
+          cpu, subtype = struct.unpack_from("<II", image.data, 4)
+          if cpu != 0x100000c or subtype & 0xffffff != 2:
+              raise ValueError("expected an arm64e device kernel")
           if not image.fixups():
               raise ValueError("expected native chained fixups for XnuPrelink")
           PY

@@ -63,21 +63,24 @@ jobs:
           mkdir ../results
           git rev-parse HEAD | tee ../results/upstream.txt
           git -C ../madrid rev-parse HEAD > ../results/device.txt
-          ./unixnu defconfig madrid_defconfig -D ../madrid
+          ./unixnu defconfig madrid_virt_defconfig -D ../madrid
           ./unixnu fetch
           ./unixnu status --json > ../results/status.json
           ./unixnu tree
           git submodule status drivers/ArmCpu drivers/DarwinBoot kits/XnuPrelink > ../results/modules.txt
-          echo "WORK=$PWD/out/madrid/ios-27.0.1-24A446/madrid" >> "$GITHUB_ENV"
+          echo "WORK=$PWD/out/madrid/ios-27.0.1-24A446/madrid_virt" >> "$GITHUB_ENV"
       - name: Build 16 KiB native XNU before collection assembly
         if: matrix.target == 'kernel'
         working-directory: upstream
         run: |
           unset CLANG_BIN
           xcodebuild -version
+          xcrun --sdk iphoneos --find ld-classic
           xcrun --sdk iphoneos --show-sdk-version
           ./unixnu build kernel --skip-prelink -j "$(sysctl -n hw.ncpu)"
           xcrun otool -hv "$WORK/kernel/kernel.macho"
+          xcrun otool -l "$WORK/kernel/kernel.macho" > ../segments.txt
+          grep -F "sectname __thread_starts" ../segments.txt
           cp "$WORK"/kernel/kernel.{macho,json} ../results/
       - name: Build UniXNU and the selected DarwinBoot
         if: matrix.target == 'package'
@@ -96,22 +99,5 @@ jobs:
         with:
           name: madrid-${{ matrix.target }}
           path: results/
-          if-no-files-found: error
-          retention-days: 7
-      - name: Build the matching RELEASE symbol reference
-        if: matrix.target == 'kernel'
-        working-directory: upstream
-        env:
-          XNU_ARM64_16K_PAGES: '1'
-          UNIXNU_XNU_ARCH: arm64e
-          UNIXNU_IOS_VERSION: '27.0'
-        run: |
-          unset CLANG_BIN
-          python3 scripts/build-fileset-release-reference.py --lto --tree "$WORK/tree"
-      - uses: actions/upload-artifact@v4
-        if: matrix.target == 'kernel'
-        with:
-          name: madrid-reference
-          path: upstream/out/madrid/ios-27.0.1-24A446/madrid/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf
           if-no-files-found: error
           retention-days: 7

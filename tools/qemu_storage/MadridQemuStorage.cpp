@@ -25,6 +25,10 @@ void madrid_base_init(void) __asm__("__GLOBAL__sub_I_IOBlockStorageDevice.cpp");
 void madrid_block_init(void) __asm__("__GLOBAL__sub_I_NativeVirtioBlock.cpp");
 void madrid_qemu_storage_start(void);
 void madrid_qemu_aes_start(void);
+#ifdef MADRID_VERIFIED_ROOT
+bool native_source_root_policies_load(void);
+extern uint64_t verified_root_policy_count;
+#endif
 const OSMetaClass *madrid_block_parent(void);
 volatile uint32_t madrid_qemu_storage_phase = 0;
 volatile uint32_t madrid_qemu_storage_error = 0;
@@ -50,10 +54,10 @@ static bool isVirt()
     return match;
 }
 
-static bool publishTransport()
+static bool publishTransport(uint64_t offset)
 {
-    // Only match the controller in slot 31 of our two-vCPU QEMU virt FDT.
-    const uint64_t range[] = {0x02003e00, 0x200};
+    // Last two virtio-mmio slots in the observed two-vCPU virt FDT.
+    const uint64_t range[] = {offset, 0x200};
     const char compatible[] = "virtio,mmio";
     OSArray *drivers = OSArray::withCapacity(1);
     OSDictionary *personality = IOService::serviceMatching("IOPlatformDevice");
@@ -108,5 +112,9 @@ extern "C" void madrid_qemu_storage_start(void)
     madrid_qemu_storage_phase = 5;
     // This is catalogue acceptance only. Use the driver's own first-read
     // checkpoint, device registers and backend counters to assess I/O.
-    if (publishTransport()) madrid_qemu_storage_phase = 6;
+#ifdef MADRID_VERIFIED_ROOT
+    if (!native_source_root_policies_load() || verified_root_policy_count != 2) return;
+    if (!publishTransport(0x02003c00)) return;
+#endif
+    if (publishTransport(0x02003e00)) madrid_qemu_storage_phase = 6;
 }

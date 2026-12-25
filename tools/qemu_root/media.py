@@ -44,6 +44,18 @@ def source(ctx, ipsw):
     return Ipsw(ctx, str(ipsw.resolve())), digest
 
 
+def check_profile(info):
+    board = tomllib.loads(PROFILE.read_text("utf8"))
+    require(info["ipsw"] == board["ipsw"]["sha256"] and
+            board["userdata"]["windows"] == [dict(name=n, component=c) for n, c in WINDOWS] and
+            list(info["windows"]) == [n for n, _ in WINDOWS], "wrong source or window order")
+    for name, component in WINDOWS:
+        window = info["windows"][name]
+        require(window["component"] == component and window["size"] == 4096 * window["blocks"] > 0 and
+                window["sha256"] == board["root"][name.lower() + "_image_sha256"] and
+                window["uuid"] == board["root"][name.lower() + "_volume_uuid"], "unexpected " + name)
+
+
 def volume_uuid(devices, containers):
     # Only consider containers backed by the read-only attachment we created.
     matches = []
@@ -124,6 +136,7 @@ def prepare(upstream, ipsw, out):
                 path.unlink()
         require(len(anchors) == 1 and len({w["size"] for w in info["windows"].values()}) == 2 and
                 len({w["uuid"] for w in info["windows"].values()}) == 2, "ambiguous root binding")
+        check_profile(info)
         anchor, = anchors
         # Like build-sheng-source-storage.py, the verification anchor is linked
         # independently of the ESP. The private signing key stays in scratch.

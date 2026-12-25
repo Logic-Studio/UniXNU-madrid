@@ -24,7 +24,7 @@ kind = "host"
 reference = ".github/workflows/qemu-root.yml"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "macOS 独立作业按手机 profile 固定整包，交给上游 IPSW 和 VerifiedRoot。仅归档策略、编译后的验证锚和摘要，不提供固件、私钥或真机包。"
+result = "macOS 作业 51717558482 按手机 profile 固定整包，记录 OS 和 SystemOS 的 UUID 及原始卷摘要。QEMU 内核使用同一次作业的验证锚和策略，不归档私钥或固件。"
 
 [[area.evidence]]
 kind = "host"
@@ -271,7 +271,7 @@ kind = "host"
 reference = "tools/qemu_root/media.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "24A446 的 OS 与 Cryptex1,SystemOS 均存在。主机测试核对只读附加的 APFS 卷选择和两个完整策略的 DarwinBoot 布局。尚未证明挂载。"
+result = "24A446 的 OS 与 Cryptex1,SystemOS 共 3969536 块通过上游 VerifiedRoot 检查。模拟桥复用 sheng 策略加载器和 VirtioMmioBlock 双策略模式。挂载和 ignition_blob 仍需单独记录。"
 
 [[area.evidence]]
 kind = "host"

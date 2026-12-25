@@ -42,6 +42,16 @@ crypto-hash-method = "sha2-384"
 board-id = 12
 security-domain = 1
 
+# D93AP 24A446 whole-disk bytes. Physical partition geometry is not selected here.
+[userdata]
+windows = [{ name = "OS", component = "OS" }, { name = "SystemOS", component = "Cryptex1,SystemOS" }]
+
+[root]
+os_volume_uuid = "C3A4D926-411E-4365-9855-1B66A5CE0263"
+os_image_sha256 = "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095"
+systemos_volume_uuid = "ECFE851C-29F1-40D4-86BD-13597F9A1EE8"
+systemos_image_sha256 = "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b"
+
 [[source]]
 name = "libpthread"
 kind = "refer"

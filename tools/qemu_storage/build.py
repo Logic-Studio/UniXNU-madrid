@@ -100,13 +100,16 @@ def build(tree):
     local = out / source.name
     local.write_text(text.replace(REGISTRATION, LATE_BASE), encoding="utf8")
 
-    def compile_cpp(path):
+    verified = os.environ.get("MADRID_QEMU_ROOT")
+
+    def compile_cpp(path, *flags):
         dest = out / (path.stem + ".o")
-        subprocess.run(reference_command(record, tree, path, dest), cwd=record["directory"], check=True)
+        subprocess.run(reference_command(record, tree, path, dest) + list(flags), cwd=record["directory"], check=True)
         return dest
 
     base = compile_cpp(local)
-    bridge = compile_cpp(HERE / "MadridQemuStorage.cpp")
+    flags = ["-DMADRID_VERIFIED_ROOT=1"] if verified else []
+    bridge = compile_cpp(HERE / "MadridQemuStorage.cpp", *flags)
     original, attrs, _ = object_info(base.read_bytes(), BASE)
     concrete, actual, imports = object_info(driver.read_bytes(), DRIVER)
     changes = compare(original, concrete, demangle)
@@ -121,8 +124,14 @@ def build(tree):
     inventory = evidence["storage_import_check"]
     require(hashlib.sha256(json.dumps(imports).encode()).hexdigest() == inventory["imports_sha256"],
             "driver imports changed since the D93AP comparison")
+    extra = []
+    if verified:
+        from qemu_root.archive import compile_verified
+        driver, extra, media = compile_verified(Path(verified).resolve(), tree, record, driver, out)
+        _, _, imports = object_info(driver.read_bytes(), DRIVER)
     from software_aes import archive_objects
     objects = [defer(base, BASE), defer(driver, DRIVER), bridge, compile_cpp(HERE / "MadridQemuAes.cpp")]
+    objects.extend(extra)
     objects.extend(archive_objects(tree, record, out, defer))
     definitions = subprocess.check_output(["llvm-nm", "--defined-only", "--extern-only", objects[0]], text=True)
     exported = {line.split()[-1] for line in definitions.splitlines() if line.strip()}
@@ -133,6 +142,8 @@ def build(tree):
     info = dict(inputs={o.name: sha(o) for o in objects}, archive=sha(archive), method_count=len(original),
                 overrides=changes, driver_imports=imports, page=page, runtime_verified=False,
                 attributes_sha256=expected["attributes_sha256"], compile_record=sha(obj / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json"))
+    if verified:
+        info["verified_root"] = media
     (out / "archive.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf8")
     print(f"QEMU source storage archive: {page} byte pages, {len(original)} methods, {len(changes)} overrides", flush=True)
 
@@ -147,6 +158,13 @@ def check(work):
     image = Image(path.read_bytes())
     labels = {n: pc for pc, names in image.symbols().items() for n in names}
     require(image.fixups(), "missing chained fixups")
+    if "verified_root" in manifest:
+        from qemu_root.archive import validate
+        require(validate(Path(os.environ["MADRID_QEMU_ROOT"])) == manifest["verified_root"]
+                and {"_native_source_root_policies_load", "_verified_root_policy_count", "_vr_open",
+                     "_verified_root_key", "_native_virtio_verified_devices", "_native_virtio_integrity_failures",
+                     "_native_verified_block_root_authorized", "_native_verified_block_manifest_sha384"} <= labels.keys(),
+                "verified root archive or native symbols missing")
     for name in ("_madrid_qemu_storage_phase", "_madrid_qemu_storage_error",
                  "_madrid_qemu_aes_phase", "_madrid_qemu_aes_error", "_native_aes_registered",
                  "_native_aes_kat_status", "__ZTV9NativeAES",

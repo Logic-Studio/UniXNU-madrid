@@ -4,7 +4,7 @@ on:
     branches-ignore: [main]
     paths:
       - '.github/workflows/qemu-root.yml'
-      - 'tools/qemu_root/media.py'
+      - 'tools/qemu_root/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,3 +54,8 @@ jobs:
             policy/media.json
             policy/kernel.macho.vroot
             policy/RootAnchor.o
+  kernel:
+    needs: policies
+    uses: ./.github/workflows/qemu-storage.yml
+    with:
+      verified: true

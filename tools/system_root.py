@@ -140,6 +140,8 @@ def boot_state(log, report, uuid, stop, handler):
     mounted = bool(root and f" {root} vol-uuid: {uuid} " in log and
                    f" {root} mount-complete volume Rave24A446.D93OS," in log)
     panic = report.get("argument_memory", {}).get("x0", "") if stop == "panic" else ""
+    magazine_panic = panic.startswith('"Image4: unable to initialize magazine: %u"')
+    magazine_status = re.findall(r"\bImage4: magazine status: (\d+)\b", log)
     missing = re.findall(rf" {root} failed to find named root snapshot: [^\n]*?\((\d+)\)", log) if root else []
     boot_xid = re.findall(rf" {root} Release kext, booting xid: (\d+)", log) if root else []
     return dict(bsd_root=root, os_mounted=mounted,
@@ -150,6 +152,8 @@ def boot_state(log, report, uuid, stop, handler):
                 boot_xid=int(boot_xid[0]) if len(boot_xid) == 1 else None,
                 snapshot_name_missing="failed to get root-snapshot-name from DT" in log,
                 root_auth_panic=panic.startswith("rootvp not authenticated after mounting"),
+                image4_magazine_panic=magazine_panic,
+                image4_magazine_status=int(magazine_status[0]) if magazine_panic and len(magazine_status) == 1 else None,
                 ignition_handler_entered=report.get("finished_function_entry") == hex(handler))
 
 
@@ -158,7 +162,8 @@ def observe(args):
     upstream, out = args.upstream.resolve(), args.out.resolve()
     source = json.loads(args.kernel.with_suffix(".json").read_bytes())
     image, targets, _, names, digest = collection(args.diagnostic, record, source)
-    points = image4_service.check_collection(image, names, json.loads(args.diagnostic.with_suffix(".json").read_bytes()))
+    diagnostic = json.loads(args.diagnostic.with_suffix(".json").read_bytes())
+    points = image4_service.check_collection(image, names, diagnostic)
     policy = validate(args.policy)
     anchor = image.read(names["_verified_root_key"], 395)
     require(policy["upstream"] == record["upstream"] == revision(upstream) and
@@ -194,13 +199,19 @@ def observe(args):
     (out / "console.log").write_text(log, encoding="utf8")
     pid1 = "[1(launchd)] check_np(" in log
     state = boot_state(log, report, policy["windows"]["OS"]["uuid"], stop, points["handler"])
+    # The upstream audit counter starts at -1. No return has been observed yet.
+    autherr = counts.get("_native_owner_root_apple_autherr", -1)
     data = dict(upstream=policy["upstream"], page=record["page"], esp=expected, windows=policy["windows"],
                 apfs=volumes, system_volume_inputs=components, forwarded_system_volume=root_hash is not None,
+                image4_v2_match_sha256=diagnostic.get("image4_v2"), apple_root_errno=autherr if autherr >= 0 else None,
                 observer=sha(observer), report=sha(path), uart=sha(uart), counters=counts, stop=stop,
                 pid1_shared_region_query=pid1, ignition_blob_errno=errno, boot=state)
     (out / "system.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf8")
     print(stop, "ignition_blob errno", errno, counts)
     require(printed_args(log, command), "wrong XNU arguments")
+    if state["image4_magazine_panic"]:
+        status = state["image4_magazine_status"]
+        raise SystemExit(f"Image4 magazine initialization panic (status {status}). See system.json and console.log")
     image4_service.driver_state(report, names)
     require(counts["_verified_root_policy_count"] == counts["_native_virtio_verified_devices"] == 2
             and counts["_madrid_qemu_storage_phase"] == 6 and counts["_native_virtio_ready"] == 1
@@ -209,9 +220,11 @@ def observe(args):
                     "_native_virtio_read_failures", "_native_virtio_integrity_failures")),
             "dual-disk verification incomplete")
     if state["root_auth_panic"]:
-        code = counts.get("_native_owner_root_apple_autherr")
+        code = data["apple_root_errno"]
         raise SystemExit(f"XNU rejected the mounted root (Apple errno {code}). See system.json and console.log")
-    require(counts.get("_native_owner_root_apple_autherr") == 0, "no successful Apple root authentication")
+    if stop != "returned":
+        raise SystemExit(f"QEMU stopped at {stop} without an ignition return. See system.json and console.log")
+    require(data["apple_root_errno"] == 0, "no successful Apple root authentication")
     require(state["os_mounted"] and state["ignition_handler_entered"] and stop == "returned"
             and errno == 0 and pid1, "no successful ignition observation on the OS root")
 

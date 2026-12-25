@@ -4,7 +4,7 @@
 
 **[v0.5.8](kernel-runtime.md) 正在验证 iPhone17,1 的内核运行状态。** 默认 16 KiB 与 4 KiB 诊断集合均从只读 ESP 经菜单和 DarwinBoot 启动。两种配置均已观察到完整内核参数、五处地址转换和两段双核调度。严格重放仍缺四项 Image4 服务。[通用 QEMU 测试](qemu.md)和[旧 23F77 直接装载实验](ios26.md)单独保留。旧实验的 EL0、Image4 和 IOAESAccelerator 等待不计入 24A446 启动进度。真机仍限原厂 Android 只读观察。
 
-**Stage 6 仍在验证。** [16 KiB 双卷对照](../evidence/system-volume.json)已确认 OS UUID 匹配、原厂 SystemVolume 交接和只读挂载。恢复包中的 OS 卷没有根快照，根认证仍返回 EAUTH 80。下一步需要同版本已安装的签名系统卷和配套引导交接，再验证 SystemOS 挂载与来自根卷的 launchd。
+**Stage 6 仍在验证。** [16 KiB 双卷对照](../evidence/system-volume.json)已确认 OS UUID 匹配、原厂 SystemVolume 交接和只读挂载。Apple 根认证返回 EAUTH 80，XNU 停止。分别记录 Apple 认证、UniXNU 卷策略审核、实际根卷接纳、SystemOS 挂载和来自根卷的 launchd。已安装的签名系统卷只用于后续 Apple 原生认证对照。独立核实 [Image4 初始化与 ignition_blob 返回](kernel-runtime.md#双-image4-服务对照)，不能从桌面记录反推处理函数成功。
 
 ## 按官方八步推进
 

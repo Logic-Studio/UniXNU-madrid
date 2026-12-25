@@ -196,15 +196,16 @@ FAMILY = "com.apple.iokit.IOStorageFamily"
 EFFACEABLE = "com.apple.driver.AppleEffaceableStorage"
 
 
-def image4_match(rows):
+def image4_match(rows, *, v2=False):
     from image4_registration import LEGACY
-    entries = [r for r in rows if r["CFBundleIdentifier"] == LEGACY]
-    require(len(entries) == 1, "missing or duplicate AppleImage4 registration")
+    owner, driver = (IMAGE4, "Image4") if v2 else (LEGACY, "AppleImage4")
+    entries = [r for r in rows if r["CFBundleIdentifier"] == owner]
+    require(len(entries) == 1, "missing or duplicate " + driver + " registration")
     personalities = entries[0].get("IOKitPersonalities", {})
-    expected = dict(CFBundleIdentifier=LEGACY, IOClass="AppleImage4", IOMatchCategory="AppleImage4",
-                    IONameMatch="defaults", IOPersonalityPublisher=LEGACY,
-                    IOProviderClass="IOPlatformDevice", IOUserClientClass="AppleImage4UserClient")
-    require(personalities == {"AppleImage4": expected}, "wrong AppleImage4 matching rule")
+    expected = dict(CFBundleIdentifier=owner, IOClass=driver, IOMatchCategory=driver,
+                    IONameMatch="defaults", IOPersonalityPublisher=owner,
+                    IOProviderClass="IOPlatformDevice", IOUserClientClass=driver + "UserClient")
+    require(personalities == {driver: expected}, "wrong " + driver + " matching rule")
     return hashlib.sha256(plistlib.dumps(personalities, fmt=plistlib.FMT_BINARY, sort_keys=True)).hexdigest()
 
 
@@ -281,6 +282,8 @@ def audit(args, kit):
         from image4_registration import LEGACY
         from qemu_storage.software_aes import verify_family
         roots.append(LEGACY)
+        if args.image4_v2:
+            roots.append(IMAGE4)
 
     def replay(mapping):
         with extended_layout(PlatformLayout):
@@ -318,9 +321,13 @@ def audit(args, kit):
     sites = verify_sites(image, phone, targets)
     if args.image4:
         verify_family(image)
-        rule = image4_match(prelink_info(phone)[1]["_PrelinkInfoDictionary"])
-        require(rule == image4_match(prelink_info(image)[1]["_PrelinkInfoDictionary"]),
-                "strict AppleImage4 personality changed")
+        rules = {}
+        original_rows = prelink_info(phone)[1]["_PrelinkInfoDictionary"]
+        strict_rows = prelink_info(image)[1]["_PrelinkInfoDictionary"]
+        for key in (["apple_image4", "image4_v2"] if args.image4_v2 else ["apple_image4"]):
+            rules[key] = image4_match(original_rows, v2=key == "image4_v2")
+            require(rules[key] == image4_match(strict_rows, v2=key == "image4_v2"),
+                    "strict matching rule changed for " + key)
     if args.restore_diagnostic:
         with extended_layout(PlatformLayout):
             payload, diag = emit_images(phone.data, native.data, changed, roots, stub_symbol=TRAP,
@@ -337,9 +344,11 @@ def audit(args, kit):
         diag["restore_probe"] = {"source": meta["candidate_sha256"], "strict_missing": after["missing"]}
         if args.image4:
             verify_family(final)
-            require(rule == image4_match(prelink_info(final)[1]["_PrelinkInfoDictionary"]),
-                    "diagnostic AppleImage4 personality changed")
-            diag["apple_image4"] = rule
+            final_rows = prelink_info(final)[1]["_PrelinkInfoDictionary"]
+            for key, rule in rules.items():
+                require(rule == image4_match(final_rows, v2=key == "image4_v2"),
+                        "diagnostic matching rule changed for " + key)
+            diag.update(rules)
         args.restore_diagnostic.mkdir(parents=True)
         write_candidate(payload, diag, args.restore_diagnostic / "kernel.macho", args.restore_diagnostic / "kernel.json")
     return dict(upstream=revision(args.upstream), kernel=meta["candidate_sha256"], page=meta["page_size"],
@@ -358,7 +367,10 @@ if __name__ == "__main__":
                         help="Also emit the APFS + zlib QEMU probe. Strict audit still exits 1 for missing imports.")
     parser.add_argument("--image4", action="store_true",
                         help="Retain the original AppleImage4 defaults personality in a restore probe")
+    parser.add_argument("--image4-v2", action="store_true",
+                        help="QEMU comparison only. Also retain the original Image4 defaults personality.")
     args = parser.parse_args()
+    require(not args.image4_v2 or args.image4, "--image4-v2 requires --image4")
     require(not args.image4 or args.restore_diagnostic, "--image4 requires --restore-diagnostic")
     require(not args.out.exists() and (not args.restore_diagnostic or
             (not args.restore_diagnostic.exists() and args.out.resolve() != args.restore_diagnostic.resolve())),

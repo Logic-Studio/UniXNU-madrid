@@ -722,6 +722,22 @@ int main() {
         self.assertTrue(state["root_hash_import_attempted"] and state["root_hash_extract_error"])
         self.assertIsNone(boot_state(errors, report, "ABC", "panic", 0x70)["snapshot_lookup_errno"])
 
+    def test_image4_magazine_stop_is_not_a_root_rejection(self):
+        from system_root import boot_state
+        log = "AppleImage4: magazine[zine]: magazine write failed; may be expected: 30\n"
+        status = "Image4: magazine status: 7\n"
+        report = {"argument_memory": {"x0": '"Image4: unable to initialize magazine: %u" @%s:%d'}}
+        state = boot_state(log + status, report, "ABC", "panic", 0x70)
+        self.assertTrue(state["image4_magazine_panic"])
+        self.assertEqual(state["image4_magazine_status"], 7)
+        self.assertFalse(state["root_auth_panic"] or state["os_mounted"] or state["ignition_handler_entered"])
+        for lines in (log, status + status):
+            self.assertIsNone(boot_state(lines, report, "ABC", "panic", 0x70)["image4_magazine_status"])
+        for stop, capture in (("timeout", report), ("panic", {})):
+            other = boot_state(log + status, capture, "ABC", stop, 0x70)
+            self.assertFalse(other["image4_magazine_panic"])
+            self.assertIsNone(other["image4_magazine_status"])
+
     def test_distinguish_ignition_return(self):
         from system_root import classify, TRAP
         names, points = {TRAP: 1, "_panic": 2}, dict(oid=3, handler=4)
@@ -762,6 +778,24 @@ int main() {
 
 
 class Image4ServiceTests(unittest.TestCase):
+    def test_image4_v2_identity(self):
+        from image4_registration import V2
+        from storage_prelink import image4_match
+        rule = dict(CFBundleIdentifier=V2, IOClass="Image4", IOMatchCategory="Image4",
+                    IONameMatch="defaults", IOPersonalityPublisher=V2,
+                    IOProviderClass="IOPlatformDevice", IOUserClientClass="Image4UserClient")
+        row = dict(CFBundleIdentifier=V2, IOKitPersonalities={"Image4": rule})
+        self.assertEqual(image4_match([row], v2=True),
+                         "f8189fc0878bfd12faf85eb4d72b7f1407a91fed14712434b9de490f414322a3")
+        with self.assertRaises(ValueError):
+            image4_match([row])
+        for rows in ([], [row, row], [dict(CFBundleIdentifier=V2)]):
+            with self.assertRaises(ValueError):
+                image4_match(rows, v2=True)
+        rule["IOClass"] = "AppleImage4"
+        with self.assertRaises(ValueError):
+            image4_match([row], v2=True)
+
     def test_original_personality(self):
         from image4_registration import LEGACY
         from storage_prelink import image4_match

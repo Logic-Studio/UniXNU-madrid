@@ -79,9 +79,12 @@ def sites(image, names):
 def check_collection(image, names, meta):
     from fileset_emit import prelink_info
     verify_family(image)
-    require(image4_match(prelink_info(image)[1]["_PrelinkInfoDictionary"]) == meta["apple_image4"]
+    rows = prelink_info(image)[1]["_PrelinkInfoDictionary"]
+    require(image4_match(rows) == meta["apple_image4"]
             and set(FIELDS) <= names.keys() and len({names[k] for k in FIELDS}) == len(FIELDS),
             "missing AppleImage4 or QEMU driver")
+    if "image4_v2" in meta:
+        require(image4_match(rows, v2=True) == meta["image4_v2"], "different Image4 V2 matching rule")
     return sites(image, names)
 
 

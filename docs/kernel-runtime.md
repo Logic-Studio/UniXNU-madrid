@@ -48,6 +48,24 @@ python3 tools/system_root.py --upstream ../UniXNU --runtime ../runtime-16 \
 
 两组均在 `rootvp not authenticated after mounting` 停止并退出 1。卷策略审核返回 1，仍未通过 [Apple 签名系统卷认证](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)。原始 OS 没有可供选择的根快照。继续核对同构建安装完成后的签名系统卷和配套引导交接。SystemOS 挂载、PID 1、`ignition_blob` 返回仍待验证。严格预链接仍报告四项 Image4 未绑定。
 
+### 上游和已启动设备的验收范围
+
+[上游卷布局](https://unixnu.com/concepts/userdata)保留原厂 IPSW 的 OS 和 Cryptex1,SystemOS 原始内容。[VerifiedRoot](https://unixnu.com/drivers/verified-root)验证所有者签名的卷策略。上游 [根卷检查记录](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/scripts/check-owner-root-checkpoints.py#L69)与[启动集合检查](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/scripts/check-owner-boot-manifest-checkpoints.py#L34)明确区分 Apple errno 80 和接受所有者签名根卷。这些是上游特定实验的断言，不是 D93AP 运行结果。Madrid 的审核计数为 1 后仍 panic，不能记为接受根卷。
+
+| 对照 | 可复核证据 | 适用范围 |
+| --- | --- | --- |
+| [官方 sheng](https://unixnu.com/devices/sheng) | [24A446 配置](https://github.com/UniXNU/UniXNU-sheng/blob/5f4c6cc02a9e8c7616d0d56ffba5e57ffb1ca1ae/board.toml)与真机应用、输入实测 | iPadOS，未据此推断 D93AP 认证结果 |
+| [xVanTuring QEMU](https://unixnu.com/devices/qemu) | [原厂双卷输入](https://github.com/xVanTuring/UniXNU-qemu/blob/97b75b1f63c6b7e895cd7646029db741d5fe5488/scripts/build-os-root.py#L7)、所有者签名根卷、launchd 和桌面 | iPadOS 17.7.11，非 24A446 |
+| [小米平板 7 uke](https://github.com/NSR-XINE/UniXNU-uke/blob/84197ad85a0c9a952d012ae9fafd451cd2c437e1/porting.toml#L315) | iPadOS 27 双卷、签名策略与真机 UI 记录 | [另一份 uke 记录](https://github.com/IMPOSTERiSSUS13/UniXNU-uke/blob/a50510e08689f47d3d7c7a7760044029abf0c670/docs/PROGRESS.md#L1492-L1510)分别记录了等待和第二个服务初始化失败，[后续记录](https://github.com/IMPOSTERiSSUS13/UniXNU-uke/blob/a50510e08689f47d3d7c7a7760044029abf0c670/docs/PROGRESS.md#L1621)观察到 SpringBoard，未提供同次调用成功返回的证据 |
+| [小米 13 fuxi](https://github.com/Mrioosts/UniXNU-fuxi/blob/506cc1a5be385d5f488192c348b52b0f74a71736/README.md#L5-L12) | 作者报告 iOS 27.0.1 双卷和桌面 | V57AP，[存储记录](https://github.com/Mrioosts/UniXNU-fuxi/blob/506cc1a5be385d5f488192c348b52b0f74a71736/porting.toml#L66-L77)未附独立认证日志 |
+| [同机型 shennong](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/README.md#L3-L13) | D93AP 24A446 严格预链接仍有缺项 | 旧版实验不能作为此版本成功样本 |
+
+### 双 Image4 服务对照
+
+使用上述双卷实验的同一组输入，在 `storage_prelink.py` 的 `--restore-diagnostic` 和 `--image4` 参数之外增加 `--image4-v2`，使用独立输出目录。仅在 QEMU 对照中保留两组原始匹配规则，随后照常执行带 `--ipsw` 的 `system_root.py`。预链接仍报告四项缺失并退出 1。两个诊断集合使用相同的原生内核、RELEASE、扩展集合和原始安全组件。逐项比对扩展匹配规则，仅 `com.apple.security.Image4` 不同。两份 ADT 仅随机种子不同。
+
+[本机对照](../evidence/image4-comparison.json)中，默认组完成只读 OS 挂载后返回 80。双服务组在选定 BSD 根卷前发生 Image4 magazine 初始化 panic，日志状态为 7。此时根认证审核计数器保持初值 -1，报告中的 `apple_root_errno` 为空。未捕获两组的 `ignition_blob` 入口或返回。两次都退出 1。保留默认配置，未改认证判定或伪造服务返回。
+
 ## AppleImage4 与 IOAESAccelerator
 
 保留 D93AP 原厂 `com.apple.security.AppleImage4` 的 `IOKitPersonalities`。它按 `IOPlatformDevice` 上的 `defaults` 匹配。只看到内核接口注册时，还不能确认这个匹配过程发生。未加载 SoftwareAES 的对照中，4 和 16 KiB 都在原模块内发出 `IOAESAccelerator` 请求。调用 `waitForMatchingService` 时第二个参数是 `UINT64_MAX`。40 秒观测结束前没看到对应返回。另一次启动中，PID 1 的 `ignition_blob` 处理函数在 32 秒内也没有返回。两个时限仅约束主机观察器。

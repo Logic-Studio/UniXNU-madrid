@@ -1,0 +1,37 @@
+{
+  "run": 51720148169,
+  "job": 159884598167,
+  "sha": "df442407a04ea0e524b80e41dac2d9ac566cbc38",
+  "artifact": 17823885469,
+  "archive_sha256": "9447cc76d10c67b00056361a48a1712c6874e7ce74200e8df65873fe758bb49d",
+  "inputs": {
+    "tools/qemu_root/media.py": "1552275d00391535a206de15065260998544dff1",
+    "os-profiles/ios-27.0.1-24A446/profile.toml": "79a11aed24f3a33229f4552a4c7a0e3ec4424dc6"
+  },
+  "policy": {
+    "ipsw": "9db5b0f66889580d20cb650dd729a48a665ec2d0985eb8b753a70618627f832a",
+    "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+    "windows": {
+      "OS": {
+        "component": "OS",
+        "member": "043-70165-666.dmg.aea",
+        "size": 10236198912,
+        "sha256": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+        "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+        "blocks": 2499072
+      },
+      "SystemOS": {
+        "component": "Cryptex1,SystemOS",
+        "member": "043-69419-713.dmg.aea",
+        "size": 6023020544,
+        "sha256": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b",
+        "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+        "blocks": 1470464
+      }
+    },
+    "bundle": "2421f44f9314e5c2e501dc24a1d3b309b14ed581895f3b3133dfc70e35829451",
+    "anchor_object": "72360d9b5c8f24cb6b3003895df498ed8db0f07d520bca85a6eeedc95db0b43e",
+    "anchor": "bca2925c9a039a6620789e2136f26ee84faf522ea41417190c3f77cb5e46e8d9",
+    "qemu_booted": false
+  }
+}

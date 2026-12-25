@@ -5,12 +5,14 @@ on:
     paths:
       - '.github/workflows/qemu-root.yml'
       - 'tools/qemu_root/**'
+      - 'evidence/qemu-root.json'
       - 'tools/qemu_storage/**'
       - '.github/workflows/qemu-storage.yml'
       - 'os-profiles/ios-27.0.1-24A446/profile.toml'
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   policies:
     # Prefer the same host as the kernel. Use Apple silicon on a retry.
@@ -35,7 +37,14 @@ jobs:
       - name: Record the upstream revision for both jobs
         id: revision
         run: echo "sha=$(git -C upstream rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Reuse the last reviewed pair on identical inputs
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 madrid/tools/qemu_root/replay.py upstream policy >> "$GITHUB_OUTPUT"
       - name: Prepare the upstream macOS policy tools
+        if: steps.reuse.outputs.restored != 'true'
         run: |
           git -C upstream log -1 --format="UniXNU %H"
           git -C upstream submodule update --init --depth 1 -- kits/VerifiedRoot
@@ -49,9 +58,10 @@ jobs:
           echo "$PWD/host" >> "$GITHUB_PATH"
           df -h .
       - name: Prepare D93AP media and verify the signed tables
+        if: steps.reuse.outputs.restored != 'true'
         run: |
           url=$(python3 -c 'import tomllib; print(tomllib.load(open("madrid/os-profiles/ios-27.0.1-24A446/profile.toml","rb"))["ipsw"]["url"])')
-          curl --fail --silent --show-error --location --retry 3 --proto '=https' -o stock.ipsw "$url"
+          curl --fail --silent --show-error --location --retry 3 --speed-time 90 --speed-limit 65536 --max-time 1200 --proto '=https' -o stock.ipsw "$url"
           python3 -u madrid/tools/qemu_root/media.py --upstream upstream --ipsw stock.ipsw --out policy
           cat policy/media.json
       - uses: actions/upload-artifact@v4

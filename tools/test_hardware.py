@@ -522,6 +522,46 @@ class TimerTimelineTests(unittest.TestCase):
 
 
 class QemuRootMediaTests(unittest.TestCase):
+    def test_qemu_virtio_memory_protection(self):
+        compiler = os.environ.get("CXX") or shutil.which("c++")
+        if not compiler:
+            self.skipTest("Set CXX to a C++ compiler or Zig to test the VM adapter")
+        command = [compiler]
+        if Path(compiler).stem == "zig":
+            command.extend(["c++", "-nostdlib++", "-fno-rtti", "-fno-exceptions"])
+        header = ROOT / "tools/qemu_root/VirtioVm.h"
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in ("IOKit/IOService.h", "IOKit/IOLib.h", "vm/vm_kern.h", "vm/vm_map.h",
+                         "vm/vm_kern_xnu.h", "mach/mach_vm.h"):
+                file = Path(tmp) / path
+                file.parent.mkdir(exist_ok=True)
+                file.touch()
+            source = Path(tmp) / "vm.cpp"
+            source.write_text("""
+using kern_return_t = int;
+using vm_map_t = void *;
+using vm_offset_t = unsigned long long;
+using vm_prot_t = int;
+using boolean_t = int;
+constexpr int KERN_INVALID_ARGUMENT = 4, VM_PROT_READ = 1;
+static int calls;
+static int mach_vm_protect(void *map, vm_offset_t start, vm_offset_t length, int maximum, int prot) {
+    ++calls;
+    return map == &calls && start == 0x100004000ull && length == 0x28000 && maximum == 1 && prot == 1 ? 17 : 18;
+}
+#include "VirtioVm.h"
+int main() {
+    if (vm_map_protect(&calls, 0x100004000ull, 0x10002c000ull, 1, 1) != 17) return 1;
+    if (vm_map_protect(&calls, 1, 1, 1, 1) != 4 || vm_map_protect(&calls, 2, 1, 1, 1) != 4) return 2;
+    if (vm_map_protect(&calls, 1, 2, 3, 1) != 4 || vm_map_protect(&calls, 1, 2, 1, 0) != 4) return 3;
+    return calls != 1;
+}
+""")
+            exe = Path(tmp) / ("vm.exe" if os.name == "nt" else "vm")
+            subprocess.run([*command, "-std=c++17", "-I", tmp, "-I", str(header.parent),
+                            str(source), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_real_root_selection(self):
         from system_root import menu
         raw = b'[[entry]]\nargs = "-v"\n'

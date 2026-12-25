@@ -24,7 +24,7 @@ kind = "host"
 reference = ".github/workflows/qemu-root.yml"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "macOS 作业 51717558482 记录 OS 和 SystemOS 的 UUID 及原始卷摘要。QEMU 内核使用同一次工作流的验证锚和策略，存储驱动与手机 profile 变更触发双卷构建。策略作业把实际 UniXNU SHA 传给内核作业，不归档私钥或固件。"
+result = "macOS 作业 51717558482 记录 OS 和 SystemOS 的 UUID 及原始卷摘要。QEMU 内核使用同一次工作流的验证锚和策略，存储驱动与手机 profile 变更触发双卷构建。两个作业固定同一 UniXNU SHA。上游、设备配置和脚本相同才复用受审作业 51720148169 的固定摘要产物，失效或手动触发时重新生成。"
 
 [[area.evidence]]
 kind = "host"
@@ -224,7 +224,7 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**", "tools/qemu_root/**", "tools/system_root.py"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**", "tools/qemu_root/**", "tools/system_root.py", "evidence/qemu-root.json"]
 inputs = ["UFS 与应用 SMMU"]
 configuration = ["只记录 std、mcq、ice", "单独的 QEMU arm64e 构建选择 VirtioMmioBlock，默认 16 KiB，可手动选择 4 KiB，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
@@ -271,7 +271,7 @@ kind = "host"
 reference = "tools/system_root.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "按 24A446 两份卷摘要匹配原始磁盘与 VROOTB01。正式 ESP 副本按 OS UUID 选根，传入两份原厂信任缓存，不携带 RestoreRamDisk。"
+result = "记录作业 51720148169 的归档摘要及输入，按 24A446 两份卷摘要匹配原始磁盘与 VROOTB01。正式 ESP 副本按 OS UUID 选根，传入两份原厂信任缓存，不携带 RestoreRamDisk。"
 
 [[area.evidence]]
 kind = "host"
@@ -520,7 +520,7 @@ kind = "host"
 reference = "tools/platform_init.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "双卷 QEMU 设备树生成 17664 字节，62.5 MHz。核对 32 个 VirtIO 节点、OS UUID 与 RootPolicies 占位。测试区分 ignition_blob 返回、错误、异常和等待。"
+result = "双卷 QEMU 设备树生成 17664 字节，62.5 MHz。核对 32 个 VirtIO 节点、OS UUID 与 RootPolicies 占位。测试区分 ignition_blob 返回、错误、异常和等待。C++ 主机测试核对 64 位范围换算、错误传递与非只读请求拒绝。"
 
 [[area.evidence]]
 kind = "host"

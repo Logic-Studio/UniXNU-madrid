@@ -521,6 +521,31 @@ class TimerTimelineTests(unittest.TestCase):
         self.assertEqual(runs[1]["assignment"]["reordered"], 1)
 
 
+class QemuRootMediaTests(unittest.TestCase):
+    def test_volume_selection(self):
+        from qemu_root.media import volume_uuid
+        expected = "2E08283A-3723-42E3-A3D3-68C54EFBC1BA"
+        volume = dict(APFSVolumeUUID=expected, Roles=["System"])
+        root = dict(PhysicalStores=[dict(DeviceIdentifier="disk7s1")], Volumes=[volume, dict(Roles=["Preboot"])])
+        other = dict(PhysicalStores=[dict(DeviceIdentifier="disk0")], Volumes=[volume])
+        self.assertEqual(volume_uuid({"disk7s1"}, [root, other]), expected)
+        for items in ([other], [root, root], [root | {"Volumes": []}]):
+            with self.assertRaises(ValueError):
+                volume_uuid({"disk7s1"}, items)
+
+    def test_full_policy_offsets(self):
+        from qemu_root.media import pack
+        import struct
+        a, b = b"VROOT01\0" + bytes(568), b"VROOT01\0" + bytes(600)
+        data = pack([a, b])
+        self.assertEqual(struct.unpack_from("<8s7Q", data), (b"VROOTB01", 1, 2, len(data), 64, len(a),
+                                                            64 + len(a), len(b)))
+        self.assertEqual(data[64:], a + b)
+        for bad in ([a], [a, b[:544]], [a, bytes(576)]):
+            with self.assertRaises(ValueError):
+                pack(bad)
+
+
 class Image4ServiceTests(unittest.TestCase):
     def test_original_personality(self):
         from image4_registration import LEGACY

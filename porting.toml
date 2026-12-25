@@ -21,6 +21,13 @@ next_action = ["复核两种页大小下四个未绑定的 Image4 入口及其�
 
 [[area.evidence]]
 kind = "host"
+reference = ".github/workflows/qemu-root.yml"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py QemuRootMediaTests"
+result = "macOS 独立作业按手机 profile 固定整包，交给上游 IPSW 和 VerifiedRoot。仅归档策略、编译后的验证锚和摘要，不提供固件、私钥或真机包。"
+
+[[area.evidence]]
+kind = "host"
 reference = ".github/workflows/qemu-storage.yml"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py -k qemu_aes_dispatch"
@@ -217,7 +224,7 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**", "tools/qemu_root/**"]
 inputs = ["UFS 与应用 SMMU"]
 configuration = ["只记录 std、mcq、ice", "单独的 QEMU arm64e 构建选择 VirtioMmioBlock，默认 16 KiB，可手动选择 4 KiB，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
@@ -258,6 +265,13 @@ reference = "tools/storage_prelink.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820AP --native NATIVE --reference RELEASE --kernel KERNEL --out STRICT.json --restore-diagnostic DIAG --image4"
 result = "4 和 16 KiB 在严格集合与恢复诊断集合中核对原厂 AppleImage4 defaults 匹配规则及 IOCryptoAcceleratorFamily 的 181 个方法槽。两份无驱动对照均与原始实验逐字节相同。严格检查仍报告四项 Image4 V2 缺失并退出 1。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/qemu_root/media.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py QemuRootMediaTests"
+result = "24A446 的 OS 与 Cryptex1,SystemOS 均存在。主机测试核对只读附加的 APFS 卷选择和两个完整策略的 DarwinBoot 布局。尚未证明挂载。"
 
 [[area.evidence]]
 kind = "host"
@@ -521,6 +535,13 @@ reference = "tools/test_hardware.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py -k qemu_aes_dispatch"
 result = "IOAESAccelerator 接口负例覆盖 180、181 和 182 项，包含槽数正确但元数据错误的输入。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_hardware.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py QemuRootMediaTests"
+result = "APFS 只选择当前卷对应的物理存储。拒绝其他设备、重复系统卷、单卷策略及只有头部的表。"
 
 [[area.evidence]]
 kind = "host"

@@ -1,0 +1,56 @@
+name: Madrid QEMU VerifiedRoot
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - '.github/workflows/qemu-root.yml'
+      - 'tools/qemu_root/media.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policies:
+    runs-on: macos-26
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: madrid
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: main
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Prepare the upstream macOS policy tools
+        run: |
+          git -C upstream log -1 --format="UniXNU %H"
+          git -C upstream submodule update --init --depth 1 -- kits/VerifiedRoot
+          git -C upstream/kits/VerifiedRoot rev-parse HEAD
+          test -f "$(brew --prefix openssl@3)/include/openssl/evp.h" || brew install openssl@3
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          mkdir host
+          curl --fail --location --retry 3 -o ipsw.tar.gz https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_universal.tar.gz
+          echo "05c1a3b889484c766e67cdc7c22cdc5ee24b2000b5c1706ed58b334109adbe8f  ipsw.tar.gz" | shasum -a 256 -c -
+          tar -xzf ipsw.tar.gz -C host ipsw
+          echo "$PWD/host" >> "$GITHUB_PATH"
+          df -h .
+      - name: Prepare D93AP media and verify the signed tables
+        run: |
+          url=$(python3 -c 'import tomllib; print(tomllib.load(open("madrid/os-profiles/ios-27.0.1-24A446/profile.toml","rb"))["ipsw"]["url"])')
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' -o stock.ipsw "$url"
+          python3 -u madrid/tools/qemu_root/media.py --upstream upstream --ipsw stock.ipsw --out policy
+          cat policy/media.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qemu-verified-root
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            policy/media.json
+            policy/kernel.macho.vroot
+            policy/RootAnchor.o

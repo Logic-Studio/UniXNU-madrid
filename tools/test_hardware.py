@@ -557,7 +557,7 @@ int main() {
     return calls != 1;
 }
 """)
-            exe = Path(tmp) / ("vm.exe" if os.name == "nt" else "vm")
+            exe = Path(tmp) / ("vm-test.exe" if os.name == "nt" else "vm-test")
             subprocess.run([*command, "-std=c++17", "-I", tmp, "-I", str(header.parent),
                             str(source), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)

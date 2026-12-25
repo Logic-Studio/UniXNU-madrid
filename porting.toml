@@ -520,7 +520,7 @@ kind = "host"
 reference = "tools/platform_init.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "双卷 QEMU 设备树生成 17664 字节，62.5 MHz。核对 32 个 VirtIO 节点、OS UUID 与 RootPolicies 占位。测试区分 ignition_blob 返回、错误、异常和等待。C++ 主机测试核对 64 位范围换算、错误传递与非只读请求拒绝。"
+result = "双卷 QEMU 设备树生成 17664 字节，62.5 MHz。核对 32 个 VirtIO 节点、OS UUID 与 RootPolicies 占位。测试区分 ignition_blob 返回、错误、异常和等待。C++ 主机测试核对 64 位范围换算、错误传递与非只读请求拒绝，Linux 可执行文件名与 vm 头文件目录分开。"
 
 [[area.evidence]]
 kind = "host"

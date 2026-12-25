@@ -57,9 +57,15 @@ jobs:
                 break
               fi
             done
-            brew install cmake ninja bison dtc llvm lld pkgconf zstd
+            # This job builds XNU with Xcode. CLANGPDB is only used on Linux.
+            for tool in cmake ninja; do
+              if ! command -v "$tool"; then python3 -m pip install --only-binary=:all: "$tool"; fi
+            done
             if ! command -v unifdef; then brew install unifdef; fi
+            if [[ ! -x "$(brew --prefix bison)/bin/bison" ]]; then brew install bison; fi
             echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+            cmake --version
+            ninja --version
           else
             sudo apt-get update -qq
             sudo apt-get install --no-install-recommends -y clang-18 lld-18 llvm-18 uuid-dev nasm acpica-tools device-tree-compiler

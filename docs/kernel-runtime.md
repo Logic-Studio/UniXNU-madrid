@@ -2,6 +2,29 @@
 
 本轮沿用 iPhone17,1（D93AP）iOS 27.0.1 24A446，XNU 12377.121.6，XnuPrelink 0ac4483。UniXNU 对照组使用 3f02e34，首组 4 KiB 候选使用 [5bb9d48](https://github.com/UniXNU/UniXNU/commit/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66)，两者仅有 macOS 音乐桥接测试差异。设备型号写入模拟 ADT 的 model。compatible 仍为 linux,dummy-virt，CPU、GICv3 和内存均来自 QEMU virt。实验没有使用 Madrid 手机或写入任何设备分区。
 
+## D93AP 恢复卷与首个用户进程
+
+[官方移植指南](https://unixnu.com/porting/bring-up)将系统卷识别、挂载和用户态启动分开验证。下文只覆盖 QEMU 的恢复卷。原有无盘、空 GPT 和分区类型对照保持不变。原生 XNU 与配套 RELEASE 沿用上游 `d87c345` 的构建，本次重放和观测工具使用 [4a9aab7](https://github.com/UniXNU/UniXNU/tree/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a)。
+
+对照小米 17 Pro Max（popsicle）的 [ios-hyper 启动记录](https://github.com/melvincarroz/ios-hyper/blob/5de16900acfbc9d8f9741a11ef50bf2f901c6cf5/Documentation/darwin26-boot.md)和 [IOKit 变更](https://github.com/melvincarroz/ios-hyper/blob/5de16900acfbc9d8f9741a11ef50bf2f901c6cf5/kernel/patches/0003-iokit.patch)，可复用 XNU 支持的单个 `RAMDisk` 和 `rd=md0`。没有移入第二个内存盘、缩短匹配超时、修改启动参数可见性或写入设备分区的代码。保留 iPhone17,1、D93AP、24A446。依照 [UniXNU 同构建的预链接配置](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/profiles/os/ipados-27.0.1-24A446/profile.toml)加入 APFS 与 AppleFSCompressionTypeZlib。
+
+| 诊断集合 | 16 KiB 与 4 KiB 的观测 |
+|---|---|
+| 原集合，仅添加恢复盘和根参数 | 注册并打开 md0，第一次挂载返回 19，约 5 秒后重试 |
+| 加入 APFS 及依赖 | md0s1 完成挂载。读取 /sbin/launchd 时压缩类型 4 未注册，返回 45 |
+| 同时加入 zlib | 两次独立启动分别确认首个用户入口连续执行四条 EL0 指令和 PID 1 的共享区域查询返回 |
+
+用前文的原生内核、配套 RELEASE、原厂集合及通过平台验证的原 ESP 目录。每种页大小单独运行。恢复输入为本地 24A446 IPSW 中 D93AP Erase 身份的 RestoreRamDisk 成员 `043-69915-784.dmg`，保留 IM4P 外层。脚本校验清单 SHA-384、原始载荷 SHA-256 和 APFS 容量。不要把恢复盘、内核或原始内存记录提交到仓库。
+
+```sh
+python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820AP --native NATIVE --reference RELEASE --kernel KERNEL --out STRICT.json --restore-diagnostic DIAG
+python3 tools/restore_root.py --upstream UPSTREAM --runtime RESULT --kernel KERNEL --diagnostic DIAG/kernel.macho --ramdisk 043-69915-784.dmg --out RUN
+```
+
+第一条命令仍执行严格审核并返回 1。核对 STRICT.json 仅剩相同四个 Image4 缺项。仅显式指定新目录 DIAG 时另行生成带四个既有报错入口的诊断集合。九处存储导入、RPC、早期注册和存储匹配规则均复核。若有其他错误，诊断结果无效。第二条命令复制 ESP，保留原菜单的所有参数，包括 4 KiB 配置的 `use_contiguous_hint=0`，只追加恢复盘和根设备选择。用 UniXNU 菜单与 DarwinBoot 在只读 ESP 上启动，不挂接额外磁盘。核对 XNU 消息、实际内存盘地址、首尾各 4 KiB、访问调用顺序、卷标识和挂载完成记录。
+
+[验收摘要](../evidence/restore-root.json)对应两种页大小各两次冷启动。首个入口由 `_thread_setentrypoint` 的实际参数确定，包含动态加载器启动阶段。另一轮 `_shared_region_check_np` 在 PID 1（launchd）上下文返回 `0xc`。补充跟踪中其后还有 `_mach_vm_map` 调用，不能据此单独判定内存耗尽。两次 55 秒的延长观测均未命中候选主入口。不据此判定 launchd 已完成初始化。完整 OS 与 SystemOS、正式根卷 UUID、图形界面、Madrid 硬件和长期稳定性仍待验证。
+
 ## 核对范围
 
 [Stage 5](https://unixnu.com/porting/bring-up) 逐项核对内核打印、映射内核窗口的启动页表、Platform Expert 与 ADT 的匹配，以及 CPU、总线、默认值、选项和 NVRAM 代理。沿用[正式 ESP](official-boot.md) 与[平台初始化](platform-init.md)的校验。保留早期与晚期两次 PE 返回、页表寄存器、交接窗口、平台计数和中断处理函数的返回地址检查。

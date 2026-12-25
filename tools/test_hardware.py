@@ -514,6 +514,60 @@ class TimerTimelineTests(unittest.TestCase):
         self.assertEqual(runs[1]["assignment"]["reordered"], 1)
 
 
+class RestoreRootTests(unittest.TestCase):
+    def test_restore_menu_preserves_both_variants(self):
+        from official_boot import CONFIG
+        from restore_root import INITRD, menu
+        for suffix in ("", " use_contiguous_hint=0"):
+            command = "serial=3 madrid-log-args=1" + suffix
+            data = CONFIG
+            original = tomllib.loads(data)["entry"][0]["args"]
+            data = data.replace(original, command)
+            entry, = tomllib.loads(menu(data.encode(), command).decode())["entry"]
+            self.assertEqual((entry["args"], entry["initrd"]), (command + " rd=md0", INITRD))
+            for extra in (" rd=disk0", " rootdev=md1", " boot-uuid=other"):
+                with self.assertRaises(ValueError):
+                    menu(data.replace(command, command + extra).encode(), command + extra)
+            with self.assertRaises(ValueError):
+                menu(menu(data.encode(), command), command + " rd=md0")
+
+    def test_restore_bounds_and_wrong_payload(self):
+        from restore_root import layout, unpack
+        image = Mock(base=0x4000, segments=[{"va": 0x4000, "size": 0x4001}])
+        self.assertEqual(layout(image, 11032), (0xc000, 0x14000))
+        with self.assertRaises(ValueError):
+            layout(image, 1 << 30)
+        with self.assertRaises(ValueError):
+            unpack(Path(__file__))
+
+    def test_restore_requires_mounted_container(self):
+        from restore_root import mounted
+        log = ("Added memory device md0/rmd0 (03000000/11000000) at FFFFFFF00C964000 for 000000000E800000\n"
+               "BSD root: md0, major 3, minor 0\nmd0 device_handle block size 512 block count 475136 features 0\n"
+               "md0s1 mounting volume ramdisk, requested by: kernel_task\n"
+               "md0s1 vol-uuid: A21BAD53-1478-4E76-8EB4-19970D00EE06 block size: 4096 block count: 59392 (unencrypted)\n"
+               "md0s1 mount-complete volume ramdisk, requested by: kernel_task")
+        mounted(log, 0xfffffff00c964000, 3 << 24)
+        for field in ("03000000", "C964000", "E800000", "major 3", "475136", "A21BAD53", "59392", "mount-complete"):
+            with self.assertRaises(ValueError):
+                mounted(log.replace(field, "other"), 0xfffffff00c964000, 3 << 24)
+        with self.assertRaises(ValueError):
+            mounted("cannot mount root\n" + log, 0xfffffff00c964000, 3 << 24)
+
+    def test_restore_requires_four_user_steps(self):
+        from restore_root import ENTRY, user_entry
+        steps = [dict(pc=hex(0x10000 + 4 * i), pstate="0x1000", bytes=bytes(range(4*i, 4*i+16)).hex())
+                 for i in range(5)]
+        entry = dict(observed=True, argument=1, kernel_entry="0x1234", user_entry=steps[0]["pc"],
+                     entry_bytes=steps[0]["bytes"], pstate="0x1000", steps=steps[1:])
+        report = dict(followed_user_entry=entry, pc=steps[-1]["pc"])
+        self.assertEqual(user_entry(report, {ENTRY: 0x1234})["steps"], 4)
+        for change in (dict(pstate="0x1005"), dict(pc="0x10008"), dict(bytes="00"*16)):
+            invalid = entry | {"steps": [steps[1] | change, *steps[2:]]}
+            with self.assertRaises(ValueError):
+                user_entry(report | {"followed_user_entry": invalid}, {ENTRY: 0x1234})
+
+
 class RootStopTests(unittest.TestCase):
     def test_no_disk_contract(self):
         from root_stop import TRACE, calls, media_check

@@ -248,6 +248,13 @@ result = "用实际构建目录名与 XNU 页模式文件核对 16 KiB 和 4 KiB
 [[area.evidence]]
 kind = "host"
 reference = "tools/storage_prelink.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820AP --native NATIVE --reference RELEASE --kernel KERNEL --out STRICT.json --restore-diagnostic DIAG"
+result = "双配置加入 APFS 和 AppleFSCompressionTypeZlib 后九处存储引用全部复核。严格审核仍缺四处 Image4，退出 1。独立 QEMU 集合仅包含已有四处诊断报错入口。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/storage_prelink.py"
 revision = "d87c345bbbb7e47f686d7463ad8489bd9a0138e0"
 command = "python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820AP --native NATIVE --reference RELEASE --kernel KERNEL --out STORAGE_REPORT.json"
 result = "4 KiB 严格重放加入 APFS 后新增九处存储引用。默认 16 KiB 已通过配套 RELEASE 解析 _cluster_max_io_size，新增八处。经独立重配和重定位复核后，两种页模式下九处全部绑定。四个 Image4 服务仍缺失，命令退出 1。未输出带 APFS 的集合。"
@@ -457,7 +464,7 @@ result = "boot 内核体相同，vendor_boot DTB 偏移有差异"
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/storage_contract.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/timer_timeline.py","tools/root_stop.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
+paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/storage_contract.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/timer_timeline.py","tools/restore_root.py","evidence/restore-root.json","tools/root_stop.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
@@ -486,6 +493,13 @@ reference = "tools/timer_timeline.py"
 revision = "05f072f7f908975a5ac302588f08e2759a978f8c"
 command = "python3 tools/test_hardware.py TimerTimelineTests"
 result = "两次独立 TCG 观测均在根挂载失败时停止。16 KiB 第二窗 CPU 1 有 207 次分派和 207 次定时器设定请求，206 对同窗相邻请求均早于前次期限，没有时钟中断入口，保留原分窗不合格结论。4 KiB 两个窗口均有双核时钟中断。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/restore_root.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py RestoreRootTests"
+result = "4 和 16 KiB 各两次 QEMU 冷启动。md0s1 恢复卷挂载后跟踪四条 EL0 指令，另一轮记录 PID 1 共享区域查询返回 0xc。未确认主程序入口或完整系统卷。"
 
 [[area.evidence]]
 kind = "host"

@@ -1,4 +1,4 @@
-"""Replay D93AP APFS imports with XnuPrelink. Only save the strict audit report."""
+"""Replay D93AP APFS imports with XnuPrelink. Optionally stage a separate QEMU restore diagnostic."""
 import argparse
 from collections import Counter
 import hashlib
@@ -12,12 +12,13 @@ import tempfile
 import tomllib
 
 from kernel_inputs import imports
-from kernel_platform import diagnostic_policy, linked_rpc
+from kernel_platform import TRAP, diagnostic_policy, linked_rpc
 from kernel_providers import APFS, WATCHDOG, compare
-from kernel_registration import AMFI
+from kernel_registration import AMFI, verify
 from official_boot import DEVICE, PROFILE, require, revision, sha
 from platform_init import TRAPS
 
+ZLIB = "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib"
 IMAGE4 = "com.apple.security.Image4"
 SMR = "_apfs_smr"
 HOOK = "_PE_arm_debug_panic_hook"
@@ -243,7 +244,7 @@ def storage_matches(original, emitted):
 
 
 def audit(args, kit):
-    from fileset_emit import Image, emit_images, prelink_info
+    from fileset_emit import Image, emit_images, prelink_info, write_candidate
     from fileset_match import match_images
     from kernel_layout import PlatformLayout, extended_layout
     spec = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))["kernel"]["prelink"]
@@ -262,6 +263,8 @@ def audit(args, kit):
     init = {key: int(value, 16) for key, value in meta["early_security_init"].items()}
     require(set(init) == {AMFI}, "unexpected early registrations")
     roots = [*spec["roots"], AMFI, APFS]
+    if args.restore_diagnostic:
+        roots.append(ZLIB)
 
     def replay(mapping):
         with extended_layout(PlatformLayout):
@@ -277,6 +280,8 @@ def audit(args, kit):
     require(before["reference_sha256"] == meta["reference_sha256"]
             and before["matcher_signature"] == meta["matcher_signature"], "mismatched source pairing")
     extra = {APFS, WATCHDOG, EFFACEABLE}
+    if args.restore_diagnostic:
+        extra.add(ZLIB)
     require(set(before["closure"]) == set(meta["closure"]) | extra and set(meta["closure"]).isdisjoint(extra),
             "unexpected storage dependency change")
     # The temporary fixture participates in the upstream matcher signature.
@@ -295,6 +300,22 @@ def audit(args, kit):
     matches = storage_matches(*(prelink_info(i)[1]["_PrelinkInfoDictionary"] for i in (phone, image)))
     linked_rpc(native, image)
     sites = verify_sites(image, phone, targets)
+    if args.restore_diagnostic:
+        with extended_layout(PlatformLayout):
+            payload, diag = emit_images(phone.data, native.data, changed, roots, stub_symbol=TRAP,
+                                        early_security_init=init, page_size=meta["page_size"])
+        diagnostic_policy(diag, {IMAGE4: TRAPS[IMAGE4]})
+        require(diag["stubbed"] == after["missing"] and diag["closure"] == after["closure"], "trap mismatch")
+        final = Image(payload)
+        verify(final, init, int(diag["collection_slide"], 16))
+        require(linked_rpc(native, final) == int(meta["platform_probe"]["rpc"], 16), "rpc mismatch")
+        require(verify_sites(final, phone, targets) == sites and
+                storage_matches(*(prelink_info(i)[1]["_PrelinkInfoDictionary"] for i in (phone, final))) == matches,
+                "diagnostic storage bindings changed")
+        diag["platform_probe"] = meta["platform_probe"]
+        diag["restore_probe"] = {"source": meta["candidate_sha256"], "strict_missing": after["missing"]}
+        args.restore_diagnostic.mkdir(parents=True)
+        write_candidate(payload, diag, args.restore_diagnostic / "kernel.macho", args.restore_diagnostic / "kernel.json")
     return dict(upstream=revision(args.upstream), kernel=meta["candidate_sha256"], page=meta["page_size"],
                 native=meta["inputs"]["native_sha256"], release=meta["reference_sha256"],
                 added=sorted(extra), sites=sites, matches=matches, before={k: sum(v.values()) for k, v in expected.items()},
@@ -307,7 +328,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("upstream", "native", "reference", "phone", "tablet", "kernel", "out"):
         parser.add_argument("--" + option, type=Path, required=True)
+    parser.add_argument("--restore-diagnostic", type=Path, metavar="NEW_DIR",
+                        help="Also emit the APFS + zlib QEMU probe. Strict audit still exits 1 for missing imports.")
     args = parser.parse_args()
+    require(not args.out.exists() and (not args.restore_diagnostic or
+            (not args.restore_diagnostic.exists() and args.out.resolve() != args.restore_diagnostic.resolve())),
+            "use a new report and a separate new diagnostic directory")
     with tempfile.TemporaryDirectory(dir=args.out.resolve().parent) as work:
         kit = Path(work) / "XnuPrelink"
         shutil.copytree(args.upstream / "kits/XnuPrelink", kit, ignore=shutil.ignore_patterns(".git", "__pycache__"))

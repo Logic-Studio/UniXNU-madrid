@@ -1,0 +1,67 @@
+{
+  "scope": "iPhone17,1 D93AP 24A446 RestoreRamDisk only, QEMU TCG",
+  "native_build_upstream": "d87c345bbbb7e47f686d7463ad8489bd9a0138e0",
+  "strict_prelink": false,
+  "unresolved_image4": 4,
+  "launchd_main_verified": false,
+  "system_volume_verified": false,
+  "device_verified": false,
+  "boots": [
+    {
+      "source": "f46d617f60190a9769cf2665099675a1effe8cdd92dec68e77198353c5b798a2",
+      "native": "e32b843ba31d52c72310806d8f71a3d58ddc16aa632b0489441d7f7cc43bb46e",
+      "release": "88f8f8909187067233334c2e535efc4fd44c25983203d66583716e157de0692a",
+      "matcher": "da0b1f67fd1173db4970386883fda8db7d773d9dc832b15da412697ba66062a8",
+      "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+      "page": 16384,
+      "kernel": "6fa27431999472b5039aacb22205e2326fb35d29ddf7c7bd5a7fcdb49b8b91cf",
+      "ramdisk": "b696840732446c8f95a118f6ac229c61cd4aebe633b08b6978d14c48b8a0af72",
+      "adt": "030e4f461e5f7f97cc430feb8ed5d2ac1ce5d5b7f7035e8a7097fe4e101aae7f",
+      "menu": "d470ad30aad461b06143eca72950d4c3771a7e64e6e016db54ff196124229dc2",
+      "observer": "30f99434c8128ec8609803f767a8aac3ff6aef5b09cba92b1cf966add278952e",
+      "disk_va": "0xfffffff00c964000",
+      "entry": {
+        "report": "67292cecbe6afe0f66a4c1963e1fd97c5a1f6b505d40575f4ed861ca28dc174a",
+        "uart": "e6c5750579cc7b20f2b2b93d9ba05298edf531ba687f025472967dffdd0a2cf9",
+        "physical_entry": "0x4cd71490",
+        "user_pc": "0x104385a90",
+        "steps": 4,
+        "entry_sha256": "b6909d699f1bbdbe07c918a6d20397404cc985bb65e2898a12b6836f8740eb90"
+      },
+      "query": {
+        "report": "a7d00bbd89b565e97ada2e53f6d1fc25b6cf9adcba655894248155d3ed15350d",
+        "uart": "e6c5750579cc7b20f2b2b93d9ba05298edf531ba687f025472967dffdd0a2cf9",
+        "physical_entry": "0x4cd71490",
+        "return_code": "0xc"
+      }
+    },
+    {
+      "source": "3c6ace4213e0fe66b860eac14e8c94ad5a6fdfce2e30a2414c1d1becd4ee7354",
+      "native": "fe3d9368a3c7b7e1213febe3b94d7ce42c45284c544062688bad24b853f2340b",
+      "release": "941d59d00145f8390654ca6040734711811d383fe2ddf29338ccb1d4eba6d8d0",
+      "matcher": "f4173c1d0437711aabcd2537900fc370d174310db3abdb0a0634d484f04c861d",
+      "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+      "page": 4096,
+      "kernel": "d3ddba454fefb4db81afdab9a4d0f47f9c15daa9028ff6484bbc06164824f5db",
+      "ramdisk": "b696840732446c8f95a118f6ac229c61cd4aebe633b08b6978d14c48b8a0af72",
+      "adt": "8273c3b1a7b22d14be350ad32544a6d9656c4b3ae13b8a7ed898b40ab6278885",
+      "menu": "9e492aa0114249b5cbbaa9d8e19c8959a57907edabd8fd24baa997c2d4131861",
+      "observer": "30f99434c8128ec8609803f767a8aac3ff6aef5b09cba92b1cf966add278952e",
+      "disk_va": "0xfffffff00c968000",
+      "entry": {
+        "report": "d9db4295a36bb2d867d776f0f72a41ad467891010c6e8d50dd54a42c466e08e8",
+        "uart": "a969beef0a1fefee51e4b2d23693ea6d4c0faa49828d86d55c1a946e9f7b38e6",
+        "physical_entry": "0x4cd82490",
+        "user_pc": "0x100c1aa90",
+        "steps": 4,
+        "entry_sha256": "b6909d699f1bbdbe07c918a6d20397404cc985bb65e2898a12b6836f8740eb90"
+      },
+      "query": {
+        "report": "3a9da039be69b14575f01f1077f90a4c3355f5cc715f12b68bc5fa77b8dec696",
+        "uart": "a969beef0a1fefee51e4b2d23693ea6d4c0faa49828d86d55c1a946e9f7b38e6",
+        "physical_entry": "0x4cd82490",
+        "return_code": "0xc"
+      }
+    }
+  ]
+}

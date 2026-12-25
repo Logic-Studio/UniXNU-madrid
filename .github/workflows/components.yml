@@ -1,6 +1,12 @@
 name: Madrid boot components
 on:
   workflow_dispatch:
+    inputs:
+      kernel_host:
+        description: Apple build host
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-15
   push:
     paths:
       - .github/workflows/components.yml
@@ -19,7 +25,7 @@ jobs:
       matrix:
         include:
           - target: kernel
-            runner: macos-26
+            runner: ${{ inputs.kernel_host || 'macos-15' }}
           - target: package
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
@@ -45,9 +51,12 @@ jobs:
       - name: Install host tools
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
-            if [[ -d /Applications/Xcode_26.6.app ]]; then
-              echo DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer >> "$GITHUB_ENV"
-            fi
+            for version in 26.6 26.3; do
+              if [[ -d /Applications/Xcode_${version}.app ]]; then
+                echo "DEVELOPER_DIR=/Applications/Xcode_${version}.app/Contents/Developer" >> "$GITHUB_ENV"
+                break
+              fi
+            done
             brew install cmake ninja bison dtc llvm lld pkgconf zstd
             if ! command -v unifdef; then brew install unifdef; fi
             echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
@@ -75,6 +84,7 @@ jobs:
         run: |
           unset CLANG_BIN
           xcodebuild -version
+          xcrun clang --version
           xcrun --sdk iphoneos --show-sdk-version
           ./unixnu build kernel --skip-prelink -j "$(sysctl -n hw.ncpu)"
           xcrun otool -hv "$WORK/kernel/kernel.macho"
@@ -117,10 +127,16 @@ jobs:
         run: |
           unset CLANG_BIN
           python3 scripts/build-fileset-release-reference.py --lto --tree "$WORK/tree"
+          mkdir ../reference
+          cp "$WORK/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf" ../reference/
+          cp ../results/{device.txt,upstream.txt,modules.txt} ../reference/
+          cd ../reference
+          shasum -a 256 * > ../reference.sha256
+          mv ../reference.sha256 SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'kernel'
         with:
           name: madrid-reference
-          path: upstream/out/madrid/ios-27.0.1-24A446/madrid/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf
+          path: reference/
           if-no-files-found: error
           retention-days: 7

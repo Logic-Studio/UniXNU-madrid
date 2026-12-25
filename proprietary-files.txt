@@ -1,0 +1,13 @@
+# Local offline inventory only. No firmware is redistributed.
+# Relative path | source | SHA-256 | consumer
+android_esp.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | 908303c3fb2a56a3529d800a52e937e876b27d6e734395d52754fa6ff054d979 | tools/trees.py
+boot.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | 27bc1a256102e3f1b7eb6300b9bbf117a61e77ee41682d60ed05797d96534c5b | tools/trees.py
+cpucp_dtb.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | 1a68151202cebe54450ba6e587a29989137b5a131d68b0acbb03361db8c6e3a7 | tools/trees.py
+dtbo.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | b4218016b99a1f453b51f4761f19864f9a6fa5d5a75815cd71ea69441b666a1b | tools/trees.py
+init_boot.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | 79571d7e8cbaeb1d598c02e4d3e440988aa8c8e60ec62fafe216c90312cd7877 | tools/trees.py
+uefi.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | be1cfd6127779da2c29f0bcb330f28b12600c3609202137b62499d876034d049 | tools/trees.py
+uefi_dtb.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | 584e9c64797e81fd095043a28e1037b47d4c86f412cf3982ec927f6f0bab41d9 | tools/trees.py
+vendor_boot.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | 0b0f33b27896679cd4bb08a0af6ecfb632ac310360f2a85fe7e0e959f7a36963 | tools/trees.py
+vendor_dlkm.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | f4167050f8e3fe21ff47093072d0cc20deddf8c3898b3e70f0686f3ed7eca762 | tools/trees.py
+xbl.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | b8f67c049c8d961053134247dd1fdee4fb89a863b67467a44eaeae27e564fbe4 | tools/trees.py
+xbl_config.img | Madrid OS4.0.36.0.XEOCNXM payload.bin | 57f405c5a16092f5c8a33ea1bb05040695c7a95dcc296277ec23204d2895af05 | tools/trees.py

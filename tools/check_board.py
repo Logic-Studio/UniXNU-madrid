@@ -1,6 +1,5 @@
 """Offline UniXNU Format 2 and ADT checks for the Madrid phone target."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,7 +15,7 @@ from inventory import cells, memory, nodes, strings
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = "ios-27.0.1-24A446"
-CONFIG = "madrid_ios27_defconfig"
+CONFIG = "madrid_defconfig"
 
 
 def run(*args):
@@ -52,12 +51,12 @@ def resolve(tmp, upstream, soc):
     with zipfile.ZipFile(archive) as files:
         files.extractall(stage)
     profile = ROOT / "os-profiles" / PROFILE
-    for config, page in [(CONFIG, 16384), ("madrid_ios27_4k_defconfig", 4096)]:
-        check_config(tmp, stage, soc, config, page, revision)
+    for config, page in [(CONFIG, 16384), ("madrid_4k_defconfig", 4096)]:
+        check_config(tmp, stage, soc, config, page)
     return stage, profile
 
 
-def check_config(tmp, stage, soc, config_name, page, revision):
+def check_config(tmp, stage, soc, config_name, page):
     args = ["-D", ROOT, "--out", tmp / config_name, "--local-module", f"soc:sm8975={soc}"]
     cli = [sys.executable, stage / "unixnu"]
     run(*cli, "defconfig", config_name, *args)
@@ -100,18 +99,12 @@ print(active_page_size(SimpleNamespace(config_path=sys.argv[2], board=json.loads
         chunks = range(cpu_offset, cpu_offset + active, gpu_page)
         check(len(chunks) == page // 4096 and chunks[-1] + gpu_page == cpu_offset + page,
               "incomplete SMMU granule coverage")
-    manifest = evidence("patches-v2")
-    paths = [Path(p) for p in state["patch_order"]]
+    paths = [Path(p).resolve() for p in state["patch_order"]]
+    check(all(p.is_relative_to(stage.resolve()) for p in paths), "unexpected external patch")
     check(board["os"]["xnu_version"] == "12377.121.6" and board["os"]["ios_version"] == "27.0", "iOS 27 source ABI")
-    expected = manifest["ordered_sha256_lf"]
-    actual = [(p.name, hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest())
-              for p in paths]
     check("darwin26-syscalls.patch" in {p.name for p in paths}, "missing Darwin 26 system calls")
-    if revision == manifest["upstream"]:
-        check(actual == list(expected.items()), "baseline patch order or digest changed")
-    elif actual != list(expected.items()):
-        print("Upstream patch set differs from baseline:", manifest["upstream"])
-        print("Current patch order and SHA-256:", json.dumps(actual))
+    check(ipsw["sha256"] == read(f"os-profiles/{PROFILE}/profile.toml")["ipsw"]["sha256"],
+          "IPSW pins lost in profile resolution")
     print(PROFILE, config_name, active, "byte pages,", len(paths), "patches resolved")
 
 

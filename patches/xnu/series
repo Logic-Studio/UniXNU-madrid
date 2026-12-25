@@ -1,2 +1,1 @@
-madrid-armcpu.patch
-madrid-md64.patch
+# No Madrid kernel patches in the host baseline.

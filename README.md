@@ -1,37 +1,33 @@
-# UniXNU-madrid
+# Madrid · UniXNU 设备仓库
 
-Xiaomi 18 Pro Max（`madrid`，SM8975 Art v2）社区移植。目标为 [iOS 27.0.1（24A446）与 XNU 12377.121.6](docs/official-boot.md)，使用设备库维护的 iPhone17,1 / D93AP profile。CPU 默认使用 16 KiB 页，另有 4 KiB 对照配置。当前按[官方八步与七个启动检查点](docs/roadmap.md)推进。
+目标为 Xiaomi 18 Pro Max（madrid，SM8975）与 iOS 27.0.1（24A446）。**当前只验收主机输入和板级配置。** 新启动链尚未在 QEMU 或真机启动，仓库不提供可刷写镜像。
 
-- [v0.5.7 平台初始化](docs/platform-init.md)沿用 [v0.5.6 正式启动链](docs/official-boot.md)。QEMU 两组均验证平台初始化返回、内核控制台、GICv3 定时器和中断返回。[断点与寄存器](evidence/platform-init.json)记录了受控的诊断启动。仍有 5 个未绑定函数使用上游报告入口，完整系统卷及持续双核调度待验。
-- [通用 QEMU 环境](docs/qemu.md)使用独立 AArch64 UEFI、只读 ESP 和上游测试包。记录原版测试结果与兼容复核。
-- [旧恢复盘实验](docs/ios26.md)直接装载内核，曾观察到 EL0 调用与服务等待。尚未通过官方链路启动 23F77 或确认 launchd、桌面。
-- [真机证据](docs/runtime.md)限于原厂 Android。已核对内存段、initrd 与双屏合成参数。尚缺动态区基址、固件交接与扫描缓冲。没有可交付的真机启动镜像。
+## 从这里开始
 
-对国行 OS4.0.31.0 和 OS4.0.36.0 的每版 11 个分区做了离线校验。每版各有一个 Madrid DTBO，可与四份 Art / ArtP 基础树合并。八份结果中的 41 个节点所选字段、六组面板时序和内存保留表一致。无法由 OTA 确定实际使用的基础树、可分配 RAM 或临时启动能力。
+- [硬件调查](docs/hardware.md) 与 [Android 只读采集](docs/runtime.md) 记录原机数据。[引导条件](docs/bring-up.md) 列出缺失的固件和内存交接证据。
+- [重建路线与两轮实验记录](docs/roadmap.md) 说明小米 17 Pro Max 和 sheng 的参考范围。[移植记录](porting.toml) 分项跟踪状态。
+- [板级配置](board.toml) 使用 [SM8975 公共树](https://github.com/Logic-Studio/UniXNU-sm8975-common/tree/5176230be635d8ea5c54af475d7ab642c3f2717e) 和 [D93AP 配置](os-profiles/ios-27.0.1-24A446/profile.toml)。[原厂输入清单](proprietary-files.txt) 仅存文件名、来源和摘要。[硬件复核步骤](docs/reproduce.md) 包括两版 OTA 的历史采集方法。
 
-| 资料 | 内容 |
-| --- | --- |
-| [iOS 27 适配路线图](docs/roadmap.md) | 移植顺序、启动检查点、历史证据与真机限制 |
-| [真机运行时核对](docs/runtime.md) | 实测内存、动态保留区推算、双屏行距与适用边界 |
-| [v0.5.0 内核构建](docs/kernel.md) | 24A446 源码基线、双页大小构建、交接结构与产物验证 |
-| [v0.4.0 板级配置](docs/ios27.md) | 固定依赖、五组 DTB、iOS 27 目标及验证范围 |
-| [硬件报告](docs/hardware.md) | 版本差异、CPU、内存、双屏、触控及其他外设 |
-| [移植条件](docs/bring-up.md) | SM8850 差异、UEFI 可行性、尚缺的运行时证据 |
-| [离线复现](docs/reproduce.md) | 两版输入、校验范围、工具用法及测试 |
-| [参考版本](docs/sources.md) | 上游提交和资料来源 |
-| [移植记录](porting.toml) | 13 个领域的依据、限制与验收条件 |
+## 主机复核
 
-机器可读结果包括 [固件与 DT 哈希](evidence/firmware.json)、[硬件接线](evidence/hardware.json) 和 [保留内存](evidence/memory-map.json)。原厂文件、完整 DTS 和设备标识不入库。
-
-## 快速验证
-
-在仓库根目录使用 Python 3.12 即可运行第一组无固件回归测试。
+使用 Python 3.12、Git 和 dtc。在本仓库根目录执行。相邻目录放置可信的 UniXNU main 和 feeds.toml 指定版本的 SM8975 公共仓库。移植记录的基准为本次变更前的远端主分支。
 
 ```sh
 python3 tools/test_hardware.py -v
-python3 -B tools/runtime.py
-# 下列检查另需 dtc 和文档列出的上游仓库与固定的 SoC 仓库
-python3 tools/check_board.py --soc ../UniXNU-sm8975-common --upstream ../unixnu-upstream
+python3 tools/check_board.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common
+python3 ../UniXNU/scripts/porting-record.py check --device . --base origin/main
 ```
 
-上游 [移植步骤](https://unixnu.com/porting/steps) 和 [设备仓库规范](https://unixnu.com/porting/device-repository) 对后续阶段有完整要求。设备端候选为 ArmCpu、ArmDTPlatform 和 DarwinBoot，尚未验证 iOS 27 驱动 ABI 或手机固件交接。禁止将这里的地址表用作固件加载配置。
+板级检查直接调用上游 defconfig、status 和 make-adt。默认 `madrid_defconfig` 使用 16 KiB 页，`madrid_4k_defconfig` 用作对照。未确认 DRAM 时必须拒绝生成真实 ADT。测试另用隔离的合成内存检查序列化，不能把地址带入固件。
+
+## 原厂 IPSW 核对
+
+在本地提供完整的、未修改的归档。CI 不下载固件。
+
+```sh
+python3 tools/check_inputs.py --upstream ../UniXNU --ipsw ../iPhone17,1_27.0.1_24A446_Restore.ipsw
+```
+
+工具先核对整包 SHA-256，再调用上游 Ipsw 读取清单并选取 D93AP 的 Customer Erase Install 身份。它只读取文件，不执行恢复或擦除。检查 OS 与 SystemOS 对应的缓存名称，在空临时目录提取四个成员，逐项核对 SHA-256 和清单 SHA-384。脚本不解包、挂载或认证系统卷。
+
+请勿提交 IPSW、原始转储、设备标识、密钥、厂商固件或构建产物。真机要求见 [AGENTS.md](AGENTS.md)。

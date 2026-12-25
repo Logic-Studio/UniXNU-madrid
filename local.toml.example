@@ -1,0 +1,4 @@
+# Optional local module roots. Copy to local.toml and set only paths that exist.
+[local]
+# drivers = "~/Code/dev/drivers"
+# kits = "~/Code/dev/kits"

@@ -1,4 +1,0 @@
-# No physical storage, GPU, or board-dependent runtime drivers.
-# CONFIG_XNU_NATIVE_UFS is not set
-# CONFIG_XNU_NATIVE_ADRENO is not set
-CONFIG_XNU_ARM64_16K_PAGES=n

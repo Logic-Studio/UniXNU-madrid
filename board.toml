@@ -15,9 +15,10 @@ page_size = 16384
 include = ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"]
 
 [kernel]
-defconfig = "madrid_ios27_defconfig"
+defconfig = "madrid_defconfig"
 config_fragments = ["arch:configs/common.config", "soc:configs/sm8975.config", "os:configs/ios.config"]
-patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+# Resolve the upstream 24A446 compatibility series in place. No iPad IPSW or board overrides.
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "arch:../../os/ipados-27.0.1-24A446/patches/xnu/series", "device:patches/xnu/series"]
 archives = [
   "build-corecrypto-14.py",
   "build-corecrypto-14.py --namespace",
@@ -30,12 +31,8 @@ archives = [
 source = "device:dts/madrid.dts"
 include_dirs = ["soc:dts"]
 
-[os_overrides."ios-26.5-23F77".kernel]
-defconfig = "madrid_ios26_defconfig"
-
 [package.defconfig]
-"ios-27.0.1-24A446" = "madrid_ios27_defconfig"
-"ios-26.5-23F77" = "madrid_ios26_defconfig"
+"ios-27.0.1-24A446" = "madrid_defconfig"
 
 [bootimg.image]
 header_version = 4

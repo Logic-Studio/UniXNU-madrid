@@ -26,8 +26,16 @@ build = "24A446"
 device_class = "d93ap"
 chip_id = 33088
 board_id = 12
-sha256 = "9db5b0f66889580d20cb650dd729a48a665ec2d0985eb8b753a70618627f832a"
-fetch = ["KernelCache", "DeviceTree", "StaticTrustCache"]
+# Whole archive checked locally before UniXNU opens the ZIP.
+archive_sha256 = "9db5b0f66889580d20cb650dd729a48a665ec2d0985eb8b753a70618627f832a"
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+
+# UniXNU Ipsw.extract looks up ZIP member basenames, before unpacking IM4P.
+[ipsw.sha256]
+"kernelcache.release.iphone17" = "b0a7f12c8e859c9706617b4cf84bbbd1b3dd66199b74eba5690ecf614dd8e6cb"
+"DeviceTree.d93ap.im4p" = "042e179b2ae99dd0a762ee7acd7d1b23d06d7fb1af7f9376e2478a263323b376"
+"043-70165-666.dmg.aea.trustcache" = "80b0364868ad73891fa1b1478617aed59d781425e8397c7dd969914afc0536e4"
+"043-69419-713.dmg.aea.trustcache" = "51519177c5288f5e71c9473f8a0e49f739b947acf1da30abb2993fb629f13b77"
 
 [adt.root.string]
 model = "iPhone17,1"

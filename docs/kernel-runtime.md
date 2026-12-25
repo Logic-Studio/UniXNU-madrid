@@ -2,6 +2,20 @@
 
 本轮沿用 iPhone17,1（D93AP）iOS 27.0.1 24A446，XNU 12377.121.6，XnuPrelink 0ac4483。UniXNU 对照组使用 3f02e34，首组 4 KiB 候选使用 [5bb9d48](https://github.com/UniXNU/UniXNU/commit/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66)，两者仅有 macOS 音乐桥接测试差异。设备型号写入模拟 ADT 的 model。compatible 仍为 linux,dummy-virt，CPU、GICv3 和内存均来自 QEMU virt。实验没有使用 Madrid 手机或写入任何设备分区。
 
+## AppleImage4 与 IOAESAccelerator
+
+保留 D93AP 原厂 `com.apple.security.AppleImage4` 的 `IOKitPersonalities`。它按 `IOPlatformDevice` 上的 `defaults` 匹配。只看到内核接口注册时，还不能确认这个匹配过程发生。未加载 SoftwareAES 的对照中，4 和 16 KiB 都在原模块内发出 `IOAESAccelerator` 请求。调用 `waitForMatchingService` 时第二个参数是 `UINT64_MAX`。40 秒观测结束前没看到对应返回。另一次启动中，PID 1 的 `ignition_blob` 处理函数在 32 秒内也没有返回。两个时限仅约束主机观察器。
+
+按[官方软件 AES 指南](https://unixnu.com/drivers/software-aes)使用 [UniXNU/SoftwareAES f0a7489](https://github.com/UniXNU/SoftwareAES/tree/f0a748968973a1eb865d431e358cf1be902dbb11)。审阅了小米 13 适配中的[注册次序](https://github.com/Mrioosts/UniXNU-fuxi/blob/506cc1a5be385d5f488192c348b52b0f74a71736/package/SoftwareAesProbe.cpp)和[构建脚本](https://github.com/Mrioosts/UniXNU-fuxi/blob/506cc1a5be385d5f488192c348b52b0f74a71736/scripts/build-fuxi-legacy-display-27.py)。沿用先加载原厂 IOCryptoAcceleratorFamily、再注册子类的次序。原厂方法表和元类地址来自本地 D93AP 24A446 集合。主机核对编译产物、严格集合和诊断集合的 181 个方法槽属性，并复核继承方法的目标。没有引入其他板型的设备身份或硬件密钥实现。
+
+在下节的两个命令末尾都加 `--image4`，使用 [QEMU 内核构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51709878476)的原生内核及配套 RELEASE。第一条命令保留原始匹配规则，严格检查缺失导入时仍退出 1。第二条在独立的恢复 ESP 中加入 `madrid-qemu-aes=1`。驱动只在 QEMU virt 上按该参数启动。观察器通过原模块的字符串、导入桩和调用点识别请求，在相同调用栈核实返回，单独核对 sysctl 的 OID 和返回码。服务发布、请求返回与完整系统启动分开记录。
+
+在 16 KiB 的[实测记录](../evidence/image4-service.json)中，两份 ESP 仅有 AES 开关不同。关闭时 48 秒内原调用未返回，驱动状态全零。启用后，原始请求点 `0xfffffff008fe2d6c` 的等待返回到 `0xfffffff008fe2d78`，交回非空对象。自检、接口及发布状态均为 1，未使用本地硬件密钥。独立冷启动从 IOService 方法表的第 86 槽定位 AppleImage4 启动函数，核对前 89 槽的属性和对 AES 请求函数的调用。该方法在原栈返回到 `IOService::startCandidate`，返回值为 1。工具分别保存 `aes/result.json` 和 `client/result.json`。
+
+PID 1 的 `ignition_blob` 仍在等待。90 秒观测未捕获返回。另一次冷启动核实对应 OID 已经过同步门，调用 `IOSleep(1)` 后返回到原处理函数。脚本保存 `pending/result.json` 并报错退出，不能据此认定收到数据。单独用上游 `--osenvironment ramdisk` 复测也未观察到应答。
+
+另一个本地对照在原有根集合上再加入 `com.apple.security.Image4` 的原厂匹配规则，日志报告 `unable to update boot manifest hash: 7`，随后在 `unable to initialize magazine` 处 panic。此对照未纳入启动配置。尚未证明只补一个属性就能解决该问题。[上游所有者清单发布流程](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/patches/xnu-12377/offline-owner-boot-manifest.patch)需要已验证的 OS 与 SystemOS 两份清单。单一 RestoreRamDisk 不满足这项条件。保留原始安全检查，未写入占位摘要或改变认证结果。
+
 ## D93AP 恢复卷与首个用户进程
 
 [官方移植指南](https://unixnu.com/porting/bring-up)将系统卷识别、挂载和用户态启动分开验证。下文只覆盖 QEMU 的恢复卷。原有无盘、空 GPT 和分区类型对照保持不变。原生 XNU 与配套 RELEASE 沿用上游 `d87c345` 的构建，本次重放和观测工具使用 [4a9aab7](https://github.com/UniXNU/UniXNU/tree/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a)。

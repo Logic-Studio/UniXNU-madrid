@@ -196,6 +196,18 @@ FAMILY = "com.apple.iokit.IOStorageFamily"
 EFFACEABLE = "com.apple.driver.AppleEffaceableStorage"
 
 
+def image4_match(rows):
+    from image4_registration import LEGACY
+    entries = [r for r in rows if r["CFBundleIdentifier"] == LEGACY]
+    require(len(entries) == 1, "missing or duplicate AppleImage4 registration")
+    personalities = entries[0].get("IOKitPersonalities", {})
+    expected = dict(CFBundleIdentifier=LEGACY, IOClass="AppleImage4", IOMatchCategory="AppleImage4",
+                    IONameMatch="defaults", IOPersonalityPublisher=LEGACY,
+                    IOProviderClass="IOPlatformDevice", IOUserClientClass="AppleImage4UserClient")
+    require(personalities == {"AppleImage4": expected}, "wrong AppleImage4 matching rule")
+    return hashlib.sha256(plistlib.dumps(personalities, fmt=plistlib.FMT_BINARY, sort_keys=True)).hexdigest()
+
+
 def storage_matches(original, emitted):
     """Check actual metadata, including individually filtered personalities."""
     from storage_partition import APFS_TYPE
@@ -265,6 +277,10 @@ def audit(args, kit):
     roots = [*spec["roots"], AMFI, APFS]
     if args.restore_diagnostic:
         roots.append(ZLIB)
+    if args.image4:
+        from image4_registration import LEGACY
+        from qemu_storage.software_aes import verify_family
+        roots.append(LEGACY)
 
     def replay(mapping):
         with extended_layout(PlatformLayout):
@@ -300,6 +316,11 @@ def audit(args, kit):
     matches = storage_matches(*(prelink_info(i)[1]["_PrelinkInfoDictionary"] for i in (phone, image)))
     linked_rpc(native, image)
     sites = verify_sites(image, phone, targets)
+    if args.image4:
+        verify_family(image)
+        rule = image4_match(prelink_info(phone)[1]["_PrelinkInfoDictionary"])
+        require(rule == image4_match(prelink_info(image)[1]["_PrelinkInfoDictionary"]),
+                "strict AppleImage4 personality changed")
     if args.restore_diagnostic:
         with extended_layout(PlatformLayout):
             payload, diag = emit_images(phone.data, native.data, changed, roots, stub_symbol=TRAP,
@@ -314,6 +335,11 @@ def audit(args, kit):
                 "diagnostic storage bindings changed")
         diag["platform_probe"] = meta["platform_probe"]
         diag["restore_probe"] = {"source": meta["candidate_sha256"], "strict_missing": after["missing"]}
+        if args.image4:
+            verify_family(final)
+            require(rule == image4_match(prelink_info(final)[1]["_PrelinkInfoDictionary"]),
+                    "diagnostic AppleImage4 personality changed")
+            diag["apple_image4"] = rule
         args.restore_diagnostic.mkdir(parents=True)
         write_candidate(payload, diag, args.restore_diagnostic / "kernel.macho", args.restore_diagnostic / "kernel.json")
     return dict(upstream=revision(args.upstream), kernel=meta["candidate_sha256"], page=meta["page_size"],
@@ -330,7 +356,10 @@ if __name__ == "__main__":
         parser.add_argument("--" + option, type=Path, required=True)
     parser.add_argument("--restore-diagnostic", type=Path, metavar="NEW_DIR",
                         help="Also emit the APFS + zlib QEMU probe. Strict audit still exits 1 for missing imports.")
+    parser.add_argument("--image4", action="store_true",
+                        help="Retain the original AppleImage4 defaults personality in a restore probe")
     args = parser.parse_args()
+    require(not args.image4 or args.restore_diagnostic, "--image4 requires --restore-diagnostic")
     require(not args.out.exists() and (not args.restore_diagnostic or
             (not args.restore_diagnostic.exists() and args.out.resolve() != args.restore_diagnostic.resolve())),
             "use a new report and a separate new diagnostic directory")

@@ -521,6 +521,91 @@ class TimerTimelineTests(unittest.TestCase):
         self.assertEqual(runs[1]["assignment"]["reordered"], 1)
 
 
+class Image4ServiceTests(unittest.TestCase):
+    def test_original_personality(self):
+        from image4_registration import LEGACY
+        from storage_prelink import image4_match
+        rule = dict(CFBundleIdentifier=LEGACY, IOClass="AppleImage4", IOMatchCategory="AppleImage4",
+                    IONameMatch="defaults", IOPersonalityPublisher=LEGACY,
+                    IOProviderClass="IOPlatformDevice", IOUserClientClass="AppleImage4UserClient")
+        row = dict(CFBundleIdentifier=LEGACY, IOKitPersonalities={"AppleImage4": rule})
+        self.assertEqual(image4_match([row]), "6bb29543c926eec9671205b51cc40daa9ec6827babdadbb895d50214991eb354")
+        for rows in ([], [row, row], [dict(CFBundleIdentifier=LEGACY)]):
+            with self.assertRaises(ValueError):
+                image4_match(rows)
+        rule["IOProviderClass"] = "IOResources"
+        with self.assertRaises(ValueError):
+            image4_match([row])
+
+    def test_software_provider(self):
+        from image4_service import FIELDS, driver_state
+        names = {n: 0x1000 + 4*i for i, n in enumerate(FIELDS)}
+        state = (6, 0, 1, 1, 1, 0)
+        memory = {f"{names[n]:x}:4": v.to_bytes(4, "little").hex() for n, v in zip(FIELDS, state)}
+        self.assertEqual(list(driver_state({"memory": memory}, names).values()), list(state))
+        for key in memory:
+            with self.assertRaises(ValueError):
+                driver_state({"memory": memory | {key: "02000000"}}, names)
+
+    def test_service_return(self):
+        from image4_service import MATCH, WAIT, returned
+        names = {MATCH: 0x100, WAIT: 0x200}
+        points = dict(pairs={0x404: 0x410, 0x604: 0x610}, service=0x300, oid=0x700, handler=0x800)
+        event = dict(value="IOAESAccelerator", handler="0x100", caller="0x404", argument="0x300")
+        report = dict(cstring_events=[event], primary_start_event=dict(pc="0x404"),
+                      cstring_log_exhausted=False, bounded_timeout_interrupted=False,
+                      function_entry_arguments=["0xfffffff000010000", "0xffffffffffffffff"],
+                      finished_function_entry="0x200", function_return_stack_matched=True,
+                      pc="0x410", function_return_target="0x410", sp="0x20", function_entry_stack="0x20",
+                      x0="0xfffffff001000000")
+        self.assertTrue(returned(report, names, points, False)["returned_service"])
+        for change in (dict(x0="0x0"), dict(sp="0x28"), dict(cstring_events=[]),
+                       dict(bounded_timeout_interrupted=True), dict(cstring_log_exhausted=True),
+                       dict(function_entry_arguments=["0x1", "0x0"]), dict(x0="0xffffffffffffffff"),
+                       dict(cstring_events=[event | {"caller": "0x604"}]),
+                       dict(primary_start_event=dict(pc="0x604")), dict(function_return_stack_matched=False)):
+            with self.assertRaises(ValueError):
+                returned(report | change, names, points, False)
+        query = report | dict(finished_function_entry="0x800", function_entry_arguments=["0x700"], x0="0x2")
+        self.assertEqual(returned(query, names, points, True), {"errno": 2})
+        with self.assertRaises(ValueError):
+            returned(query | dict(function_entry_arguments=["0x708"]), names, points, True)
+
+    def test_original_image4_start_must_return_true_to_iokit(self):
+        from image4_service import client_return
+        points = dict(clients={0x404: 0x900}, candidate=range(0x500, 0x700))
+        report = dict(bounded_timeout_interrupted=False, finished_function_entry="0x900",
+                      function_entry_arguments=["0x1000", "0x2000"], function_return_stack_matched=True,
+                      pc="0x600", function_return_target="0x600", sp="0x20", function_entry_stack="0x20", x0="0x1")
+        self.assertTrue(client_return(report, points, 0x404)["started"])
+        for change in (dict(x0="0x0"), dict(x0="0x2"), dict(sp="0x28"),
+                       dict(finished_function_entry="0x904"), dict(bounded_timeout_interrupted=True),
+                       dict(pc="0x700", function_return_target="0x700"),
+                       dict(function_entry_arguments=["0x2000", "0x2000"])):
+            with self.assertRaises(ValueError):
+                client_return(report | change, points, 0x404)
+
+    def test_ignition_sleep_is_not_a_response(self):
+        from image4_service import sleep_return
+        points = dict(handler=0x400, sleep=0x500, oid=0x300)
+        events = [dict(pc="0x400", x0="0x300"), dict(pc="0x500", x0="0x1")]
+        report = dict(pc="0x504", trace_events=events, bounded_timeout_interrupted=False)
+        self.assertEqual(sleep_return(report, points), dict(handler="0x400", sleep_ms=1))
+        for change in (dict(bounded_timeout_interrupted=True), dict(pc="0x500"),
+                       dict(trace_events=events[::-1]), dict(trace_events=events[:1]),
+                       dict(trace_events=[events[0] | {"x0": "0x308"}, events[1]]),
+                       dict(trace_events=[events[0], events[1] | {"x0": "0"}])):
+            with self.assertRaises(ValueError):
+                sleep_return(report | change, points)
+
+    def test_restore_option(self):
+        from restore_root import arguments
+        self.assertEqual(arguments("-v", False), "-v rd=md0")
+        self.assertEqual(arguments("-v", True), "-v rd=md0 madrid-qemu-aes=1")
+        with self.assertRaises(ValueError):
+            arguments("-v madrid-qemu-aes=0", True)
+
+
 class RestoreRootTests(unittest.TestCase):
     def test_restore_menu_preserves_both_variants(self):
         from official_boot import CONFIG

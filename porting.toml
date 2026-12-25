@@ -254,6 +254,13 @@ result = "用实际构建目录名与 XNU 页模式文件核对 16 KiB 和 4 KiB
 
 [[area.evidence]]
 kind = "host"
+reference = "tools/storage_prelink.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820AP --native NATIVE --reference RELEASE --kernel KERNEL --out STRICT.json --restore-diagnostic DIAG --image4"
+result = "4 和 16 KiB 在严格集合与恢复诊断集合中核对原厂 AppleImage4 defaults 匹配规则及 IOCryptoAcceleratorFamily 的 181 个方法槽。两份无驱动对照均与原始实验逐字节相同。严格检查仍报告四项 Image4 V2 缺失并退出 1。"
+
+[[area.evidence]]
+kind = "host"
 reference = "tools/qemu_storage/software_aes.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py -k qemu_aes_dispatch"
@@ -478,7 +485,7 @@ result = "boot 内核体相同，vendor_boot DTB 偏移有差异"
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/storage_contract.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/timer_timeline.py","tools/restore_root.py","evidence/restore-root.json","tools/root_stop.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
+paths = ["tools/image4_registration.py","tools/storage_metadata.py","tools/storage_contract.py","tools/block_activity.py","tools/storage_catalogue.py","tools/platform_init.py","tools/binding_audit.py","tools/scheduler_trace.py","tools/timer_timeline.py","tools/restore_root.py","tools/image4_service.py","evidence/image4-service.json","evidence/restore-root.json","tools/root_stop.py","tools/test_platform_rpc.cpp","evidence/kernel-runtime.json","evidence/platform-init.json","evidence/official-boot.json","tools/official_boot.py","tools/reference-qemu.sh","tools/qemu-fixture.patch","tools/inventory.py","tools/qemu_entry.py","tools/qemu_mount.py","tools/qemu_disk.py","tools/qemu_disk.c","tools/qemu_ignition.py","tools/qemu_dependencies.py","tools/test_hardware.py","tools/check_board.py","tools/runtime.py"]
 inputs = ["Python 3.12 与 JSON 摘要"]
 configuration = ["默认离线回归，显式启用真机只读采集"]
 procedure = ["python3 tools/test_hardware.py -v"]
@@ -514,6 +521,20 @@ reference = "tools/test_hardware.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py -k qemu_aes_dispatch"
 result = "IOAESAccelerator 接口负例覆盖 180、181 和 182 项，包含槽数正确但元数据错误的输入。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/image4_service.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py Image4ServiceTests"
+result = "核对 AppleImage4 匹配、参数、SoftwareAES 自检、服务对象、IOKit 启动返回和 sysctl 等待点。拒绝错误调用者、超时中断、错误返回值和不同 OID。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/image4-service.json"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/restore_root.py --upstream UPSTREAM --runtime RESULT --kernel KERNEL --diagnostic DIAG/kernel.macho --ramdisk 043-69915-784.dmg --out RUN --image4"
+result = "16 KiB QEMU 同一内核开启软件 AES 后，原始 IOAESAccelerator 调用获得对象，AppleImage4::start 向 IOService::startCandidate 返回 1。PID 1 的 ignition_blob 未在 90 秒内返回。独立启动定位到 IOSleep(1)，脚本退出 1。Image4 V2 和真机未通过验收。"
 
 [[area.evidence]]
 kind = "host"

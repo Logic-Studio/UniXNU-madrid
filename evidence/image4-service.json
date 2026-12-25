@@ -1,0 +1,123 @@
+{
+  "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+  "profile": "D93AP 24A446 iPhone17,1",
+  "controls": [
+    {
+      "page": 16384,
+      "kernel": "965dff6db3a7e212ab145cdc5c505a23ae405dc4f3309f32308c356884f8a004",
+      "personality": "6bb29543c926eec9671205b51cc40daa9ec6827babdadbb895d50214991eb354",
+      "service": "IOAESAccelerator",
+      "caller": "0xfffffff008fe2d6c",
+      "wait_entry": "0xfffffff00b2b2310",
+      "wait_arg": "0xffffffffffffffff",
+      "service_return_observed": false,
+      "service_report": "7bd0078324e6f086807dc1c2adb08718968e8e800b13929f35f03ea18ccd1307",
+      "ignition_handler": "0xfffffff008fdf00c",
+      "ignition_return_observed": false,
+      "ignition_report": "4113a6e7d0f19291da02948dbb16eb543aa1e25d0a24e8a68bb3721ac44ff388",
+      "bounded_observer_interrupted": true
+    },
+    {
+      "page": 4096,
+      "kernel": "5aefa79ca5021e716874b8abe5ecd9eb885c071d1047ac6c58e7bd96edbe0730",
+      "personality": "6bb29543c926eec9671205b51cc40daa9ec6827babdadbb895d50214991eb354",
+      "service": "IOAESAccelerator",
+      "caller": "0xfffffff008fe2d6c",
+      "wait_entry": "0xfffffff00b2c9904",
+      "wait_arg": "0xffffffffffffffff",
+      "service_return_observed": false,
+      "service_report": "811bfe923927a50d8189e8321f99fdb6bdfac216a129900d5964afb92bb1aeb4",
+      "ignition_handler": "0xfffffff008fdf00c",
+      "ignition_return_observed": false,
+      "ignition_report": "c105f5eb4f1bcacf85a76d8679e62147e2e10c4de248bfc4a1625a98f1940b6f",
+      "bounded_observer_interrupted": true
+    }
+  ],
+  "xnu_prelink": "0ac4483f0ae82dda136c6fb831e43ddeb7924c30",
+  "qemu_build": "580de3ac2f30e32f5c88f2134492d8d32ee04884",
+  "workflow": 51709878476,
+  "software_aes": "f0a748968973a1eb865d431e358cf1be902dbb11",
+  "native": "3565728574e95320cbb8de6c0913ece380c50a8ef1aa99153e6f722b02a7edb4",
+  "release": "3f40dbceac0920376e8759b9a8597d8dee5a1a1a41641ba8cf0ade75865eae7b",
+  "strict_report": "9f9f1b190500ab0b95a98d90575f31994e8d4f5f77c928545ed43582bf55e322",
+  "missing": {
+    "com.apple.security.Image4": {
+      "0xfffffff00b11beac": 1,
+      "0xfffffff00b11bf24": 1,
+      "0xfffffff00b11bf90": 1,
+      "0xfffffff00b11bfb0": 1
+    }
+  },
+  "platform": "86891a61288e8a8101e8dab7795ea71d4637a6d4525874e459bd2be8e19641fa",
+  "ramdisk": "b696840732446c8f95a118f6ac229c61cd4aebe633b08b6978d14c48b8a0af72",
+  "kernel": "f5fb2b21e2dacfde5022d20cf6c5a8df7d389758b945457c84e1d2cf677835d4",
+  "personality": "6bb29543c926eec9671205b51cc40daa9ec6827babdadbb895d50214991eb354",
+  "page": 16384,
+  "menu": "11cafa988ae803c3f0ce3934c6d2114c66a52efb4b7d44e23d1bc2bc89cb52dd",
+  "adt": "efa14b1a6ce408542e499b5fc959b53fae7aa0f3abc741a03f10a172e7b229e4",
+  "same_kernel_control": {
+    "disabled_menu": "d470ad30aad461b06143eca72950d4c3771a7e64e6e016db54ff196124229dc2",
+    "enabled_menu": "11cafa988ae803c3f0ce3934c6d2114c66a52efb4b7d44e23d1bc2bc89cb52dd",
+    "adt": "52fba514523df0fd7b566b307cbcecb73a13cc11bab9b17d6a40667552d94a15",
+    "report": "b02e4acb2daaca176ba260c9e0eacfd0afd4e2f83c993defbc32f19be79b6d82",
+    "caller": "0xfffffff008fe2d6c",
+    "wait_return_observed": false,
+    "bounded_observer_interrupted": true,
+    "driver_state_all_zero": true
+  },
+  "aes": {
+    "report": "a26cd0a135435045e98045b30beef595be059d9895cdd4f137f8caf8bb6b22f8",
+    "uart": "1b3fcc484decd24384841a0e970c93de81e78370e429be085746ece116fe07c4",
+    "driver": {
+      "_madrid_qemu_aes_phase": 6,
+      "_madrid_qemu_aes_error": 0,
+      "_native_aes_kat_status": 1,
+      "_native_aes_interface_status": 1,
+      "_native_aes_registered": 1,
+      "_native_aes_local_hw_key_uses": 0
+    },
+    "caller": "0xfffffff008fe2d6c",
+    "returned_service": true
+  },
+  "client": {
+    "report": "b9f1f89f47370f4b28830ea8f076a4018af35423d75699e550446d18de4b94e5",
+    "uart": "1b3fcc484decd24384841a0e970c93de81e78370e429be085746ece116fe07c4",
+    "driver": {
+      "_madrid_qemu_aes_phase": 6,
+      "_madrid_qemu_aes_error": 0,
+      "_native_aes_kat_status": 1,
+      "_native_aes_interface_status": 1,
+      "_native_aes_registered": 1,
+      "_native_aes_local_hw_key_uses": 0
+    },
+    "method": "0xfffffff008fd61ac",
+    "start_candidate_return": "0xfffffff00b2ac5bc",
+    "started": true
+  },
+  "pending": {
+    "report": "3519fd195b452e0e4dfd8b06c0381792c3a534db2b89127209550074739900f7",
+    "uart": "1b3fcc484decd24384841a0e970c93de81e78370e429be085746ece116fe07c4",
+    "driver": {
+      "_madrid_qemu_aes_phase": 6,
+      "_madrid_qemu_aes_error": 0,
+      "_native_aes_kat_status": 1,
+      "_native_aes_interface_status": 1,
+      "_native_aes_registered": 1,
+      "_native_aes_local_hw_key_uses": 0
+    },
+    "handler": "0xfffffff008fdf00c",
+    "sleep_ms": 1,
+    "interrupted_report": "082b8b6b6b27a715ab0902b59d6a3e1af3aed28c55341a8e5d89026bf1407286",
+    "response_observed": false
+  },
+  "query": "5055bfcdf3b1ffd678315b34c87199cf6773cdbc4c76e0a275360cc046a4368f",
+  "el0": "c1bbd40a921f50cd1b158e6c5b288d3c59a3e783f9e94a969755a17084c0eea9",
+  "diagnostic_only": true,
+  "image4_v2_ready": false,
+  "hardware_tested": false,
+  "separate_v2_control": {
+    "kernel": "7ec336da0251b7444251ab0349b26799ff6f7661d4174b02ee8bee5d9a7d4ae9",
+    "report": "3432e13c3ade0c30ba2ca0d1094ac91e8b41bfe0b2415841a29e8fa8981290db",
+    "panic": "Image4: unable to initialize magazine"
+  }
+}

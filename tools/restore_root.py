@@ -38,16 +38,22 @@ def unpack(path):
     return raw
 
 
-def menu(data, command):
+def arguments(command, image4):
+    from image4_service import ARG
+    require(not any(s.startswith("madrid-qemu-aes=") for s in command.split()), "duplicate AES option")
+    return command + " rd=md0" + (" " + ARG if image4 else "")
+
+
+def menu(data, command, *, image4=False):
     entry, = tomllib.loads(data.decode())["entry"]
     key = f'args = "{command}"'.encode()
     require(entry["args"] == command and "initrd" not in entry and data.count(key) == 1
             and not any(s.startswith(("rd=", "rootdev=", "boot-uuid=")) for s in command.split()),
             "unexpected root selection")
-    return data.replace(key, f'initrd = "{INITRD}"\nargs = "{command} rd=md0"'.encode())
+    return data.replace(key, f'initrd = "{INITRD}"\nargs = "{arguments(command, image4)}"'.encode())
 
 
-def stage(upstream, original, out, record, source):
+def stage(upstream, original, out, record, source, *, image4=False):
     adt = out / "restore.adt"
     raw = unpack(source)
     run(upstream / "scripts/qemu-entry/make-dt.py", "--armvirt", "--armcpu", "--smp", 2,
@@ -61,7 +67,7 @@ def stage(upstream, original, out, record, source):
     esp = out / "esp"
     shutil.copytree(original, esp)
     shutil.copyfile(adt, esp / ADT)
-    (esp / CONFIG).write_bytes(menu((original / CONFIG).read_bytes(), record["boot_args"]))
+    (esp / CONFIG).write_bytes(menu((original / CONFIG).read_bytes(), record["boot_args"], image4=image4))
     with (esp / MEDIA).open("xb") as f:
         f.write(raw)
     return esp
@@ -100,7 +106,7 @@ def collection(path, record, source):
     return image, targets, kernel, names, meta["candidate_sha256"]
 
 
-def capture(observer, directory, esp, names, address, target):
+def capture(observer, directory, esp, names, address, target, *, image4=False):
     directory.mkdir()
     msg = names["_msgbuf"]
     opts = ["--read-memory", f"{msg:x}:18", "--read-indirect", f"{names['_BootArgs']:x}:6c:100"]
@@ -112,6 +118,9 @@ def capture(observer, directory, esp, names, address, target):
         opts.extend(["--trace-address", hex(names[name])])
     if target == ENTRY:
         opts.extend(["--follow-entrypoint-arg", 1, "--step-followed-entry", 4])
+        if image4:
+            from qemu_ignition import MATCH
+            opts.extend(["--cstring-log-address", hex(names[MATCH])])
     else:
         opts.append("--finish-function")
     run(observer, hex(names[target]), "--also-stop", hex(names[TRAP]), "--also-stop", hex(names["_panic"]),
@@ -161,19 +170,23 @@ def observe(args):
     points = [names[n] for n in (*TRACE, ENTRY, QUERY, TRAP, "_panic")]
     require(len(set(points)) == len(points) and set(points) <= set(kernel.function_starts()), "invalid trace points")
     out.mkdir(parents=True)
-    esp = stage(upstream, baseline, out, record, args.ramdisk)
+    if args.image4:
+        import image4_service
+        meta = json.loads(args.diagnostic.with_suffix(".json").read_bytes())
+        service = image4_service.check_collection(image, names, meta)
+    esp = stage(upstream, baseline, out, record, args.ramdisk, image4=args.image4)
     shutil.copyfile(args.diagnostic, esp / KERNEL)
     expected = record["sha256"] | {KERNEL: digest, CONFIG: sha(esp / CONFIG),
                                     MEDIA: RAW, ADT: sha(out / "restore.adt")}
     va, address = layout(image, (esp / ADT).stat().st_size)
     observer = upstream / "scripts/qemu-entry/gdb-stop.py"
-    command = record["boot_args"] + " rd=md0"
+    command = arguments(record["boot_args"], args.image4)
     result = dict(upstream=revision(upstream), page=record["page"], kernel=expected[KERNEL], ramdisk=RAW,
                   adt=expected[ADT], menu=expected[CONFIG], observer=sha(observer), disk_va=hex(address))
     require(hashes(esp) == expected, "unexpected restore ESP")
     for target, name in ((ENTRY, "entry"), (QUERY, "query")):
         directory = out / name
-        capture(observer, directory, esp, names, address, target)
+        capture(observer, directory, esp, names, address, target, image4=args.image4)
         path, uart = directory / "gdb-stop.json", directory / "gdb-uart.log"
         report = json.loads(path.read_bytes())
         require(hashes(esp) == expected and hashes(baseline) == record["sha256"]
@@ -206,12 +219,18 @@ def observe(args):
         mounted(log, address, device)
         if target == ENTRY:
             details = user_entry(report, names)
+            if args.image4:
+                caller = image4_service.request_site(report, names, service)
         else:
             check_return(report, names[QUERY])
             require("[1(launchd)] check_np(" in log and report["system_registers"]["ESR_EL1"] == "0x56000080",
                     "missing PID 1 syscall")
             details = dict(return_code=report["x0"])
         result[name] = dict(report=sha(path), uart=sha(uart), physical_entry=hex(pc), **details)
+    if args.image4:
+        result["image4"] = image4_service.observe(observer, out, esp, expected, record, image, targets,
+                                                   names, service, caller, command)
+        require(hashes(baseline) == record["sha256"], "source ESP changed")
     with args.ramdisk.open("rb") as source_file:
         require(hashlib.file_digest(source_file, "sha384").hexdigest() == DIGEST, "restore input changed")
     return result
@@ -221,6 +240,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("upstream", "runtime", "kernel", "diagnostic", "ramdisk", "out"):
         parser.add_argument("--" + option, type=Path, required=True)
+    parser.add_argument("--image4", action="store_true", help="Enable and verify the QEMU SoftwareAES service")
     args = parser.parse_args()
     args.esp = None
     sys.path[:0] = [str(args.upstream.resolve() / p) for p in ("scripts", "kits/XnuPrelink")]
@@ -229,3 +249,8 @@ if __name__ == "__main__":
         json.dump(report, stream, indent=2)
         stream.write("\n")
     print(report["page"], report["entry"], report["query"])
+    if args.image4:
+        code = report["image4"]["ignition"]["errno"]
+        print("IOAESAccelerator returned, ignition_blob errno", code)
+        if code:
+            raise SystemExit("Image4 request returned an error")

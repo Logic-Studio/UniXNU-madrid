@@ -1,0 +1,195 @@
+"""Run the two verified D93AP volumes through the Madrid QEMU ESP and observe Image4."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import plistlib
+import shutil
+import struct
+import sys
+import tomllib
+
+from check_board import unpack_adt
+import image4_service
+from kernel_platform import TRAP
+from official_boot import handoff, require, revision, run, sha, verify_mmu
+from platform_init import check_frequency, console, printed_args, qemu_dt
+from qemu_root.archive import validate
+from restore_root import collection
+from root_stop import ADT, CONFIG, KERNEL, hashes, inputs
+from storage_metadata import check_control_tree
+from storage_read import ARGUMENT
+
+# The 121 MiB policy bundle lives in the handoff, the loader's protected
+# copy and two drivers' snapshots. Leave room for XNU and the APFS caches.
+WINDOW = 1024 << 20
+RAM_MIB = 2048
+VROOT = KERNEL + ".vroot"
+CACHE = KERNEL + ".trustcache"
+# Generated with scripts/bundle-ipsw-trust.py from the original OS and
+# Cryptex1,SystemOS static modules of the D93AP 24A446 identity, in that order.
+TRUST = "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c"
+FIELDS = dict.fromkeys((*image4_service.FIELDS, "_madrid_qemu_storage_phase", "_madrid_qemu_storage_error",
+                        "_native_virtio_verified_devices", "_native_virtio_integrity_failures",
+                        "_native_virtio_ambiguous_policies", "_native_virtio_read_requests",
+                        "_native_virtio_read_failures", "_native_virtio_ready",
+                        "_native_verified_block_root_uuid_match"), 4)
+FIELDS.update(_native_virtio_verified_blocks=8, _verified_root_policy_count=8)
+AUDIT = ("_native_owner_root_apple_autherr", "_native_owner_root_decision", "_native_owner_root_readonly",
+         "_native_owner_root_trust_enabled")
+
+
+def menu(raw, command):
+    entry, = tomllib.loads(raw.decode())["entry"]
+    key = f'args = "{command}"'.encode()
+    forbidden = ("rd=", "rootdev=", "boot-uuid=", ARGUMENT + "=", "madrid-qemu-aes=")
+    require(entry["args"] == command and "initrd" not in entry and raw.count(key) == 1
+            and not any(s.startswith(forbidden) for s in command.split()), "unexpected root or service argument")
+    updated = f"{command} {ARGUMENT}=1 {image4_service.ARG}"
+    return raw.replace(key, f'args = "{updated}"'.encode()), updated
+
+
+def check_tree(original, adt, uuid):
+    tree = unpack_adt(adt.read_bytes())
+    chosen = tree["/device-tree/chosen"]
+    rule = chosen.pop("root-matching")
+    require(rule.endswith(b"\0") and plistlib.loads(b'<?xml version="1.0"?>' + rule[:-1]) ==
+            {"IOProviderClass": "IOMedia", "IOPropertyMatch": {"UUID": uuid}}
+            and chosen.pop("osenvironment") == b"main\0"
+            and tree["/device-tree/chosen/memory-map"].pop("RootPolicies") == bytes(16),
+            "wrong root selector or handoff")
+    expected = unpack_adt(original.read_bytes())
+    expected["/device-tree/chosen"].update({"darwinboot-memory-size": struct.pack("<Q", WINDOW),
+                                            "dram-size": struct.pack("<Q", RAM_MIB << 20)})
+    check_control_tree(expected, tree)
+
+
+def stage(args, baseline, record, policy, digest):
+    out, upstream = args.out.resolve(), args.upstream.resolve()
+    adt = out / "system.adt"
+    uuid = policy["windows"]["OS"]["uuid"]
+    run(upstream / "scripts/qemu-entry/make-dt.py", "--armvirt", "--armcpu", "--smp", 2,
+        "--owned-memory-size", hex(WINDOW), "--dram-size", hex(RAM_MIB << 20), "--trust-cache",
+        "--nvram-proxy", "--qemu-vmm-present", "--crypto-hash-method", "sha2-384",
+        "--amfi-platform-only", "--virtio-mmio-fdt", args.fdt, "--root-match-volume-uuid", uuid,
+        "--osenvironment", "main", "--output", adt)
+    check_frequency(qemu_dt(adt, runtime=True, root_policies=True), 62500000)
+    check_tree(baseline / ADT, adt, uuid)
+    esp = out / "esp"
+    shutil.copytree(baseline, esp)
+    data, command = menu((baseline / CONFIG).read_bytes(), record["boot_args"])
+    (esp / CONFIG).write_bytes(data)
+    for src, dst in ((adt, ADT), (args.diagnostic, KERNEL), (args.policy / "kernel.macho.vroot", VROOT),
+                     (args.trust, CACHE)):
+        shutil.copyfile(src, esp / dst)
+    expected = record["sha256"] | {KERNEL: digest, CONFIG: hashlib.sha256(data).hexdigest(),
+                                    VROOT: policy["bundle"], CACHE: TRUST, ADT: sha(adt)}
+    require(hashes(esp) == expected, "wrong ESP payloads")
+    return esp, expected, command
+
+
+def media(disks, policy):
+    results = {}
+    for key, disk, name in zip(("virtio_block_input", "virtio_extra_block_input"), disks, ("OS", "SystemOS"),
+                               strict=True):
+        window = policy["windows"][name]
+        require(disk.is_file() and disk.stat().st_size == window["size"] and sha(disk) == window["sha256"],
+                "wrong raw disk for " + name)
+        with disk.open("rb") as source:
+            first = hashlib.sha256(source.read(512)).hexdigest()
+        results[key] = dict(name=disk.name, bytes=window["size"], read_only=True, format="raw",
+                            device_attached=True, first_sector_sha256=first)
+    return results
+
+
+def capture(observer, folder, esp, names, handler, disks, fields):
+    folder.mkdir()
+    msg = names["_msgbuf"]
+    opts = ["--read-memory", f"{msg:x}:18"]
+    for offset in range(0, 32768, 4096):
+        opts.extend(["--read-indirect", f"{msg+16:x}:{offset:x}:1000"])
+    for name, size in fields.items():
+        opts.extend(["--read-memory", f"{names[name]:x}:{size:x}"])
+    run(observer, hex(handler), "--finish-function", "--also-stop", hex(names[TRAP]),
+        "--also-stop", hex(names["_panic"]), "--fixture", folder, "--esp", esp,
+        "--kernel", esp / KERNEL, "--system-registers", "--timeout", 120, "--qemu-accel", "tcg",
+        "--smp", 2, "--gic-version", 3, "--qemu-ramfb", "--qemu-memory-mib", RAM_MIB,
+        "--virtio-block-image", disks[0], "--virtio-extra-block-image", disks[1])
+
+
+def classify(report, names, points):
+    pc = int(report["pc"], 16)
+    if report["bounded_timeout_interrupted"]:
+        return "timeout", None
+    require(report["stop"].startswith("T05"), "unexpected stop")
+    if pc == names[TRAP]:
+        return "unbound", None
+    if pc == names["_panic"]:
+        return "panic", None
+    result = image4_service.returned(report, names, points, True)
+    return "returned", result["errno"]
+
+
+def observe(args):
+    baseline, _, record, _, _, _, _, _ = inputs(args)
+    upstream, out = args.upstream.resolve(), args.out.resolve()
+    source = json.loads(args.kernel.with_suffix(".json").read_bytes())
+    image, targets, _, names, digest = collection(args.diagnostic, record, source)
+    points = image4_service.check_collection(image, names, json.loads(args.diagnostic.with_suffix(".json").read_bytes()))
+    policy = validate(args.policy)
+    anchor = image.read(names["_verified_root_key"], 395)
+    require(policy["upstream"] == record["upstream"] == revision(upstream) and
+            hashlib.sha256(anchor).hexdigest() == policy["anchor"] and sha(args.trust) == TRUST,
+            "different upstream, compiled anchor or original trust modules")
+    fields = FIELDS | {n: 4 for n in AUDIT if n in names}
+    require(set(fields) <= names.keys(), "missing VerifiedRoot or storage counters")
+    disks = args.os, args.systemos
+    expected_media = media(disks, policy)
+    out.mkdir(parents=True)
+    esp, expected, command = stage(args, baseline, record, policy, digest)
+    observer, folder = upstream / "scripts/qemu-entry/gdb-stop.py", out / "capture"
+    capture(observer, folder, esp, names, points["handler"], disks, fields)
+    path, uart = folder / "gdb-stop.json", folder / "gdb-uart.log"
+    report = json.loads(path.read_bytes())
+    transcript = uart.read_text("utf8", errors="replace")
+    handoff(transcript, image.base, targets["entry"], window=WINDOW)
+    require(hashes(esp) == expected and hashes(baseline) == record["sha256"] and
+            report["kernel_sha256"] == expected[KERNEL] and "DARWINBOOT: command line: " + command in transcript
+            and report["boot_path"] == "uefi-unixnu-darwinboot" and report["qemu_accelerator"] == "tcg"
+            and report["qemu_memory_mib"] == RAM_MIB and report["qemu_cpu_model"] == "cortex-a710"
+            and report["skipped_target_hits"] == 0 and all(report[k] == v for k, v in expected_media.items()),
+            "unexpected QEMU boot inputs")
+    verify_mmu(report, record["page"])
+    stop, errno = classify(report, names, points)
+    counts = {}
+    for name, size in fields.items():
+        raw = bytes.fromhex(report["memory"][f"{names[name]:x}:{size:x}"])
+        require(len(raw) == size, "short storage counter")
+        counts[name] = int.from_bytes(raw, "little", signed=name in AUDIT)
+    log = console(report, names["_msgbuf"])
+    (out / "console.log").write_text(log, encoding="utf8")
+    pid1 = "[1(launchd)] check_np(" in log
+    data = dict(upstream=policy["upstream"], page=record["page"], esp=expected, windows=policy["windows"],
+                observer=sha(observer), report=sha(path), uart=sha(uart), counters=counts, stop=stop,
+                pid1_shared_region_query=pid1, ignition_blob_errno=errno)
+    (out / "system.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf8")
+    print(stop, "ignition_blob errno", errno, counts)
+    require(printed_args(log, command), "wrong XNU arguments")
+    image4_service.driver_state(report, names)
+    require(counts["_verified_root_policy_count"] == counts["_native_virtio_verified_devices"] == 2
+            and counts["_madrid_qemu_storage_phase"] == 6 and counts["_native_virtio_ready"] == 1
+            and counts["_native_virtio_verified_blocks"] > 0 and counts["_native_virtio_read_requests"] > 0
+            and all(counts[key] == 0 for key in ("_madrid_qemu_storage_error", "_native_virtio_ambiguous_policies",
+                    "_native_virtio_read_failures", "_native_virtio_integrity_failures")),
+            "dual-disk verification incomplete")
+    require(stop == "returned" and errno == 0 and pid1, "no successful PID 1 ignition observation")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("upstream", "runtime", "kernel", "diagnostic", "policy", "trust", "os", "systemos", "fdt", "out"):
+        parser.add_argument("--" + option, type=Path, required=True)
+    args = parser.parse_args()
+    args.esp = None
+    sys.path[:0] = [str(args.upstream.resolve() / p) for p in ("scripts", "kits/XnuPrelink")]
+    observe(args)

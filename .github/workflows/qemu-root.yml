@@ -5,12 +5,16 @@ on:
     paths:
       - '.github/workflows/qemu-root.yml'
       - 'tools/qemu_root/**'
+      - 'tools/qemu_storage/**'
+      - '.github/workflows/qemu-storage.yml'
+      - 'os-profiles/ios-27.0.1-24A446/profile.toml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   policies:
-    runs-on: macos-26
+    # Prefer the same host as the kernel. Use Apple silicon on a retry.
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4

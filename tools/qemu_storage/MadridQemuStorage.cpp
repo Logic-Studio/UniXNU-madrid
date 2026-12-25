@@ -54,8 +54,15 @@ static bool isVirt()
     return match;
 }
 
+#ifdef MADRID_VERIFIED_ROOT
 static bool publishTransport(uint64_t offset)
 {
+#else
+// Retain the parameterless entry used by the original single-device observer.
+static bool publishTransport()
+{
+    constexpr uint64_t offset = 0x02003e00;
+#endif
     // Last two virtio-mmio slots in the observed two-vCPU virt FDT.
     const uint64_t range[] = {offset, 0x200};
     const char compatible[] = "virtio,mmio";
@@ -114,7 +121,8 @@ extern "C" void madrid_qemu_storage_start(void)
     // checkpoint, device registers and backend counters to assess I/O.
 #ifdef MADRID_VERIFIED_ROOT
     if (!native_source_root_policies_load() || verified_root_policy_count != 2) return;
-    if (!publishTransport(0x02003c00)) return;
+    if (publishTransport(0x02003c00) && publishTransport(0x02003e00)) madrid_qemu_storage_phase = 6;
+#else
+    if (publishTransport()) madrid_qemu_storage_phase = 6;
 #endif
-    if (publishTransport(0x02003e00)) madrid_qemu_storage_phase = 6;
 }

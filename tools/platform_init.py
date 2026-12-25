@@ -28,7 +28,7 @@ COUNTERS = {"_armcpu_timer_interrupts": 8, "_armcpu_irq_id": 4, "_armcpu_irq_pha
             "_armcpu_irq_drain_most": 4, "_armcpu_gic_ready": 4, "_armcpu_registered": 4}
 
 
-def qemu_dt(path, *, runtime=False):
+def qemu_dt(path, *, runtime=False, root_policies=False):
     """Describe the QEMU CPU without Apple CTRR in the generated chosen node."""
     from unixnu.devicetree import node
 
@@ -54,6 +54,10 @@ def qemu_dt(path, *, runtime=False):
         if key == "/device-tree" and runtime:
             require(props["compatible"] == b"linux,dummy-virt\0", "expected QEMU virt")
             props["model"] = b"iPhone17,1\0"
+        if root_policies and key == "/device-tree/chosen/memory-map":
+            require(runtime and "RAMDisk" not in props and "RootPolicies" not in props,
+                    "unexpected QEMU root sidecar")
+            props["RootPolicies"] = bytes(16)
         if parent == "/device-tree/cpus":
             counters[name], = struct.unpack("<I", props["timebase-frequency"])
         if key == "/device-tree/chosen":

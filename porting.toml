@@ -24,7 +24,7 @@ kind = "host"
 reference = ".github/workflows/qemu-root.yml"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/test_hardware.py QemuRootMediaTests"
-result = "macOS 作业 51717558482 按手机 profile 固定整包，记录 OS 和 SystemOS 的 UUID 及原始卷摘要。QEMU 内核使用同一次作业的验证锚和策略，不归档私钥或固件。"
+result = "macOS 作业 51717558482 记录 OS 和 SystemOS 的 UUID 及原始卷摘要。QEMU 内核使用同一次工作流的验证锚和策略，存储驱动与手机 profile 的变更一并触发构建，不归档私钥或固件。"
 
 [[area.evidence]]
 kind = "host"
@@ -224,7 +224,7 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**", "tools/qemu_root/**"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**", "tools/qemu_root/**", "tools/system_root.py"]
 inputs = ["UFS 与应用 SMMU"]
 configuration = ["只记录 std、mcq、ice", "单独的 QEMU arm64e 构建选择 VirtioMmioBlock，默认 16 KiB，可手动选择 4 KiB，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
@@ -265,6 +265,13 @@ reference = "tools/storage_prelink.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/storage_prelink.py --upstream UPSTREAM --phone D93AP --tablet J820AP --native NATIVE --reference RELEASE --kernel KERNEL --out STRICT.json --restore-diagnostic DIAG --image4"
 result = "4 和 16 KiB 在严格集合与恢复诊断集合中核对原厂 AppleImage4 defaults 匹配规则及 IOCryptoAcceleratorFamily 的 181 个方法槽。两份无驱动对照均与原始实验逐字节相同。严格检查仍报告四项 Image4 V2 缺失并退出 1。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/system_root.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py QemuRootMediaTests"
+result = "按 24A446 两份卷摘要匹配原始磁盘与 VROOTB01。正式 ESP 副本按 OS UUID 选根，传入两份原厂信任缓存，不携带 RestoreRamDisk。"
 
 [[area.evidence]]
 kind = "host"
@@ -507,6 +514,13 @@ findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异�
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。已核对两种页大小的 GPT 分区与媒体发布，继续排查定时器在两核上的分布和根卷依赖。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/platform_init.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py QemuRootMediaTests"
+result = "双卷 QEMU 设备树生成 17664 字节，62.5 MHz。核对 32 个 VirtIO 节点、OS UUID 与 RootPolicies 占位。测试区分 ignition_blob 返回、错误、异常和等待。"
 
 [[area.evidence]]
 kind = "host"

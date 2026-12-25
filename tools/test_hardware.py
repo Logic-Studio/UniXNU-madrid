@@ -522,6 +522,53 @@ class TimerTimelineTests(unittest.TestCase):
 
 
 class QemuRootMediaTests(unittest.TestCase):
+    def test_real_root_selection(self):
+        from system_root import menu
+        raw = b'[[entry]]\nargs = "-v"\n'
+        data, command = menu(raw, "-v")
+        self.assertEqual(command, "-v madrid-qemu-block=1 madrid-qemu-aes=1")
+        self.assertEqual(tomllib.loads(data.decode()), {"entry": [dict(args=command)]})
+        for opt in ("rd=md0", "rootdev=foo", "boot-uuid=test", "madrid-qemu-block=0", "madrid-qemu-aes=1"):
+            args = "-v " + opt
+            with self.assertRaises(ValueError):
+                menu(raw.replace(b"-v", args.encode()), args)
+        with self.assertRaises(ValueError):
+            menu(raw + b'initrd = "restore.raw"\n', "-v")
+
+    def test_profile_binds_both_volumes(self):
+        from qemu_root.media import check_profile, PROFILE
+        board = tomllib.loads(PROFILE.read_text("utf8"))
+        record = dict(ipsw=board["ipsw"]["sha256"], windows={})
+        for item, count in zip(board["userdata"]["windows"], (2499072, 1470464), strict=True):
+            name = item["name"]
+            record["windows"][name] = dict(component=item["component"], size=4096 * count, blocks=count,
+                                           sha256=board["root"][name.lower() + "_image_sha256"],
+                                           uuid=board["root"][name.lower() + "_volume_uuid"])
+        check_profile(record)
+        windows = record["windows"]
+        for key in ("uuid", "sha256", "component", "size", "blocks"):
+            wrong = windows["SystemOS"] | {key: windows["OS"][key]}
+            with self.assertRaises(ValueError):
+                check_profile(record | {"windows": windows | {"SystemOS": wrong}})
+        for wrong in ({"OS": windows["OS"]}, dict(reversed(windows.items()))):
+            with self.assertRaises(ValueError):
+                check_profile(record | {"windows": wrong})
+
+    def test_distinguish_ignition_return(self):
+        from system_root import classify, TRAP
+        names, points = {TRAP: 1, "_panic": 2}, dict(oid=3, handler=4)
+        report = dict(bounded_timeout_interrupted=False, stop="T05", pc="0x5", x0="0x0",
+                      finished_function_entry="0x4", function_return_stack_matched=True, function_return_target="0x5",
+                      sp="0x6", function_entry_stack="0x6", function_entry_arguments=["0x3"])
+        self.assertEqual(classify(report, names, points), ("returned", 0))
+        self.assertEqual(classify(report | {"x0": "0x50"}, names, points), ("returned", 80))
+        self.assertEqual(classify(report | {"bounded_timeout_interrupted": True}, names, points), ("timeout", None))
+        for pc, label in (("0x1", "unbound"), ("0x2", "panic")):
+            self.assertEqual(classify(report | {"pc": pc}, names, points), (label, None))
+        for change in ({"function_entry_arguments": ["0x8"]}, {"sp": "0x9"}, {"function_return_stack_matched": False}):
+            with self.assertRaises(ValueError):
+                classify(report | change, names, points)
+
     def test_volume_selection(self):
         from qemu_root.media import volume_uuid
         expected = "2E08283A-3723-42E3-A3D3-68C54EFBC1BA"

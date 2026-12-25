@@ -2,6 +2,28 @@
 
 本轮沿用 iPhone17,1（D93AP）iOS 27.0.1 24A446，XNU 12377.121.6，XnuPrelink 0ac4483。UniXNU 对照组使用 3f02e34，首组 4 KiB 候选使用 [5bb9d48](https://github.com/UniXNU/UniXNU/commit/5bb9d48032176c21a7c6e6d5defbe60c5dec9b66)，两者仅有 macOS 音乐桥接测试差异。设备型号写入模拟 ADT 的 model。compatible 仍为 linux,dummy-virt，CPU、GICv3 和内存均来自 QEMU virt。实验没有使用 Madrid 手机或写入任何设备分区。
 
+## 24A446 双系统卷启动
+
+当前路径按[上游 VerifiedRoot](https://unixnu.com/drivers/verified-root)准备 OS 和 Cryptex1,SystemOS。[macOS 作业 51717558482](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51717558482)从整包摘要固定的 iPhone17,1 固件取得两个卷。只读附加后只选择本次设备对应的 APFS 卷，沿用上游 `disk_blocks`、`make-root-policies.py` 和 VerifiedRoot。原始卷的 SHA-256 与 UUID 写入手机 profile，未指定 Madrid 实机分区。两份策略共用本次构建的验证锚。
+
+| 24A446 原始卷 | APFS UUID | 已验证的 4096 字节块 |
+| --- | --- | ---: |
+| OS | C3A4D926-411E-4365-9855-1B66A5CE0263 | 2499072 |
+| SystemOS | ECFE851C-29F1-40D4-86BD-13597F9A1EE8 | 1470464 |
+
+从同一次 `Madrid QEMU VerifiedRoot` 作业下载策略、16 KiB 原生内核和 RELEASE 参考文件。私钥、IPSW、卷和信任缓存不随产物发布。按下文的 `kernel_platform.py`、`platform_init.py --runtime` 准备基线，再按恢复卷一节的 `storage_prelink.py` 命令加 `--image4` 生成带原厂 APFS 和 AppleImage4 的诊断集合。只在严格检查报告四个已知未绑定入口时使用该诊断集合。双卷实验直接从基线 ESP 复制，不运行恢复卷脚本。
+
+```sh
+python3 ../UniXNU/scripts/bundle-ipsw-trust.py ../root.trustcache \
+  ../inputs/043-70165-666.dmg.aea.trustcache ../inputs/043-69419-713.dmg.aea.trustcache
+python3 tools/system_root.py --upstream ../UniXNU --runtime ../runtime-16 \
+  --kernel ../runtime-kc-16/kernel.macho --diagnostic ../apfs-16/kernel.macho \
+  --policy ../qemu-verified-root --trust ../root.trustcache --fdt ../virt.dtb \
+  --os ../inputs/OS.raw --systemos ../inputs/SystemOS.raw --out ../system-16
+```
+
+两块原始磁盘以只读方式交给上游 QEMU 观察器。设备树从 QEMU virt 的实际 FDT 取得 MMIO 窗口，按 OS UUID 匹配根卷，使用 `osenvironment=main`。DarwinBoot 将 `kernel.macho.vroot` 交给[上游 sheng 加载器](https://github.com/UniXNU/UniXNU-sheng/blob/5f4c6cc02a9e8c7616d0d56ffba5e57ffb1ca1ae/package/SourceRootPolicies.cpp)。独立双盘实例配置 2 GiB RAM 和 1 GiB DarwinBoot 窗口，为原始策略、加载器副本和驱动快照保留空间。保留原始根认证结果。观察器分开报告设备计数、认证状态、PID 1 共享区域查询和原始处理函数返回值。只有匹配处理函数、OID 和返回栈后才记录 errno。超时、panic 和未绑定调用都以失败退出。
+
 ## AppleImage4 与 IOAESAccelerator
 
 保留 D93AP 原厂 `com.apple.security.AppleImage4` 的 `IOKitPersonalities`。它按 `IOPlatformDevice` 上的 `defaults` 匹配。只看到内核接口注册时，还不能确认这个匹配过程发生。未加载 SoftwareAES 的对照中，4 和 16 KiB 都在原模块内发出 `IOAESAccelerator` 请求。调用 `waitForMatchingService` 时第二个参数是 `UINT64_MAX`。40 秒观测结束前没看到对应返回。另一次启动中，PID 1 的 `ignition_blob` 处理函数在 32 秒内也没有返回。两个时限仅约束主机观察器。
@@ -12,7 +34,7 @@
 
 在 16 KiB 的[实测记录](../evidence/image4-service.json)中，两份 ESP 仅有 AES 开关不同。关闭时 48 秒内原调用未返回，驱动状态全零。启用后，原始请求点 `0xfffffff008fe2d6c` 的等待返回到 `0xfffffff008fe2d78`，交回非空对象。自检、接口及发布状态均为 1，未使用本地硬件密钥。独立冷启动从 IOService 方法表的第 86 槽定位 AppleImage4 启动函数，核对前 89 槽的属性和对 AES 请求函数的调用。该方法在原栈返回到 `IOService::startCandidate`，返回值为 1。工具分别保存 `aes/result.json` 和 `client/result.json`。
 
-PID 1 的 `ignition_blob` 仍在等待。90 秒观测未捕获返回。另一次冷启动核实对应 OID 已经过同步门，调用 `IOSleep(1)` 后返回到原处理函数。脚本保存 `pending/result.json` 并报错退出，不能据此认定收到数据。单独用上游 `--osenvironment ramdisk` 复测也未观察到应答。
+在旧恢复卷实验中，PID 1 的 `ignition_blob` 仍在等待。90 秒观测未捕获返回。另一次冷启动核实对应 OID 已经过同步门，调用 `IOSleep(1)` 后返回到原处理函数。脚本保存 `pending/result.json` 并报错退出，不能据此认定收到数据。单独用上游 `--osenvironment ramdisk` 复测也未观察到应答。
 
 另一个本地对照在原有根集合上再加入 `com.apple.security.Image4` 的原厂匹配规则，日志报告 `unable to update boot manifest hash: 7`，随后在 `unable to initialize magazine` 处 panic。此对照未纳入启动配置。尚未证明只补一个属性就能解决该问题。[上游所有者清单发布流程](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/patches/xnu-12377/offline-owner-boot-manifest.patch)需要已验证的 OS 与 SystemOS 两份清单。单一 RestoreRamDisk 不满足这项条件。保留原始安全检查，未写入占位摘要或改变认证结果。
 

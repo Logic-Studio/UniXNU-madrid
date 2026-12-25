@@ -87,7 +87,7 @@ def inspect_kernel(kernel, page, *, expected_traps=None, native_entry_only=False
     return image, targets
 
 
-def handoff(log, base, pc):
+def handoff(log, base, pc, *, window=WINDOW):
     markers = ["UNIXNU: config: loaded", "DARWINBOOT: loader v2 installed EL1",
                "UNIXNU: menu: shown", f"UNIXNU: boot: entry '{ENTRY}'",
                "UNIXNU: xnu: handing off", "DARWINBOOT: ARM64 va=",
@@ -99,7 +99,7 @@ def handoff(log, base, pc):
             "invalid or synthetic handoff")
     (fields,) = re.findall(r"DARWINBOOT: ARM64 va=(0x\w+) pa=(0x\w+) args=(0x\w+) entry=(0x\w+) owned=(0x\w+)", log)
     va, pa, args, entry, size = map(lambda s: int(s, 16), fields)
-    require(va == base and size == WINDOW and entry == pa + pc - va
+    require(va == base and size == window and entry == pa + pc - va
             and pa <= entry < pa + size and pa <= args < pa + size, "inconsistent DarwinBoot relocation")
     return pa, args, entry
 

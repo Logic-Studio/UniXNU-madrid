@@ -3,3 +3,5 @@
 arch:../../../patches/xnu/sheng-platform-power.patch
 # Board definitions for the seven optional ArmCpu imports on a static XNU link.
 virt-armcpu-optional.patch
+# Development-only, explicit opt-in logging on the QEMU ESP.
+madrid-qemu-log.patch

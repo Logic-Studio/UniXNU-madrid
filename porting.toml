@@ -224,7 +224,7 @@ revision = "6181540eca6c462b00406f0cec5f4288514527e0"
 id = "storage"
 status = "planned"
 components = []
-paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**", "tools/qemu_root/**", "tools/system_root.py", "tools/system_volume.py", "evidence/qemu-root.json", "evidence/system-root.json", "evidence/system-volume.json", "evidence/image4-comparison.json"]
+paths = ["evidence/hardware.json", "tools/storage_abi.py", "tools/storage_link.py", "tools/storage_read.py", "tools/storage_partition.py", "tools/storage_prelink.py", ".github/workflows/storage-abi.yml", ".github/workflows/qemu-storage.yml", "tools/qemu_storage/**", "tools/qemu_root/**", "tools/system_root.py", "tools/system_volume.py", "evidence/qemu-root.json", "evidence/system-root.json", "evidence/system-volume.json", "evidence/image4-comparison.json", "tools/system_services.py", "evidence/system-services.json", "docs/sheng.md"]
 inputs = ["UFS 与应用 SMMU"]
 configuration = ["只记录 std、mcq、ice", "单独的 QEMU arm64e 构建选择 VirtioMmioBlock，默认 16 KiB，可手动选择 4 KiB，不修改实机组件列表"]
 procedure = ["解析 iommus 引用", "python3 tools/test_hardware.py StorageAbiTests"]
@@ -232,6 +232,19 @@ findings = ["apps SMMU 在 0x2e00000，SID 为 0x60", "上游 archive_plan 将 V
 completion = ["RAM 根卷隔离与无持久化写入经核实"]
 limits = ["常规设备配置未启用块传输驱动", "4 KiB 和 16 KiB 均在 QEMU 验证只读空盘首读及单分区 GPT 发布。16 KiB QEMU 已挂载只读 OS，根认证返回 EAUTH。SystemOS 挂载与真机 UFS 均未证实"]
 next_action = ["核对 UFS 中断格式和 RAM 根卷容量条件", "分别核实 Apple 认证结果、UniXNU 卷策略审核和内核实际接纳根卷的证据，再验证 SystemOS 挂载及来自根卷的 launchd"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/system-services.json"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/system_root.py --upstream UPSTREAM --runtime BASE --kernel KC --diagnostic DIAG --policy POLICY --trust TRUST --fdt FDT --os OS --systemos SYSTEMOS --ipsw IPSW --trace-services --out OUT"
+result = "两组各三次独立 QEMU 冷启动。AppleImage4 返回的服务与同轮 NativeAES 对象相同，另轮确认客户端启动返回真。默认组在 bsd_init.c 第 1107 行停止，根认证返回 80。双匹配组在 IOKit.cpp 第 45 行停止，栈和日志状态均为 7。两组未进入 ignition_blob。"
+
+[[area.evidence]]
+kind = "source"
+reference = "docs/sheng.md"
+revision = "5f4c6cc02a9e8c7616d0d56ffba5e57ffb1ca1ae"
+result = "对照 sheng 固件、板级配置、系统卷、Data、显示和外设演进。J820AP 24A446 板端记录可验证桌面里程碑，不能代替 D93AP 根认证或服务返回。"
 
 [[area.evidence]]
 kind = "host"
@@ -535,6 +548,13 @@ findings = ["24A446 正式 ESP 提供原生预链接集合，第一次同步异�
 completion = ["回归测试稳定通过且不需要原厂数据"]
 limits = ["没有跨重启或自定义固件启动验证"]
 next_action = ["核对 24A446 的四个 Image4 监控服务契约与后端，跟踪长时间运行时的根设备等待。已核对两种页大小的 GPT 分区与媒体发布，继续排查定时器在两核上的分布和根卷依赖。"]
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/system_services.py"
+revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+command = "python3 tools/test_hardware.py SystemServiceTests"
+result = "拒绝不匹配的 panic 格式、栈和源码指针、冲突状态、乱序或重复的调用点及不同 AES 实例。跟踪与函数返回分开观察。"
 
 [[area.evidence]]
 kind = "host"

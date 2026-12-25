@@ -12,6 +12,7 @@ import tomllib
 
 from check_board import unpack_adt
 import image4_service
+from image4_registration import STATE
 from kernel_platform import TRAP
 from official_boot import handoff, require, revision, run, sha, verify_mmu
 from platform_init import check_frequency, console, printed_args, qemu_dt
@@ -20,6 +21,7 @@ from restore_root import collection
 from root_stop import ADT, CONFIG, KERNEL, hashes, inputs
 from storage_metadata import check_control_tree
 from storage_read import ARGUMENT
+from system_services import panic_site, service_trace, trace_sites
 from system_volume import inspect_apfs, restore_inputs
 
 # The 121 MiB policy bundle lives in the handoff, the loader's protected
@@ -106,7 +108,7 @@ def media(disks, policy):
     return results, volumes
 
 
-def capture(observer, folder, esp, names, handler, disks, fields):
+def capture(observer, folder, esp, names, handler, disks, fields, *, probes=None):
     folder.mkdir()
     msg = names["_msgbuf"]
     opts = ["--read-memory", f"{msg:x}:18"]
@@ -114,7 +116,15 @@ def capture(observer, folder, esp, names, handler, disks, fields):
         opts.extend(["--read-indirect", f"{msg+16:x}:{offset:x}:1000"])
     for name, size in fields.items():
         opts.extend(["--read-memory", f"{names[name]:x}:{size:x}"])
-    run(observer, hex(handler), "--finish-function", "--also-stop", hex(names[TRAP]),
+    if probes is None:
+        opts.append("--finish-function")
+    else:
+        # A tracepoint can interrupt --finish-function. Stop at the entry
+        # in this separate run and never interpret it as a return.
+        for pc in probes.values():
+            opts.extend(["--trace-address", hex(pc)])
+        opts.extend(["--read-memory", f"{names[STATE]:x}:8"])
+    run(observer, hex(handler), "--also-stop", hex(names[TRAP]),
         "--also-stop", hex(names["_panic"]), "--fixture", folder, "--esp", esp,
         "--kernel", esp / KERNEL, "--system-registers", "--timeout", 120, "--qemu-accel", "tcg",
         "--smp", 2, "--gic-version", 3, "--qemu-ramfb", "--qemu-memory-mib", RAM_MIB,
@@ -161,7 +171,7 @@ def observe(args):
     baseline, _, record, _, _, _, _, _ = inputs(args)
     upstream, out = args.upstream.resolve(), args.out.resolve()
     source = json.loads(args.kernel.with_suffix(".json").read_bytes())
-    image, targets, _, names, digest = collection(args.diagnostic, record, source)
+    image, targets, kernel, names, digest = collection(args.diagnostic, record, source)
     diagnostic = json.loads(args.diagnostic.with_suffix(".json").read_bytes())
     points = image4_service.check_collection(image, names, diagnostic)
     policy = validate(args.policy)
@@ -176,19 +186,25 @@ def observe(args):
     expected_media, volumes = media(disks, policy)
     out.mkdir(parents=True)
     esp, expected, command = stage(args, baseline, record, policy, digest, root_hash)
-    observer, folder = upstream / "scripts/qemu-entry/gdb-stop.py", out / "capture"
-    capture(observer, folder, esp, names, points["handler"], disks, fields)
-    path, uart = folder / "gdb-stop.json", folder / "gdb-uart.log"
-    report = json.loads(path.read_bytes())
-    transcript = uart.read_text("utf8", errors="replace")
-    handoff(transcript, image.base, targets["entry"], window=WINDOW)
-    require(hashes(esp) == expected and hashes(baseline) == record["sha256"] and
-            report["kernel_sha256"] == expected[KERNEL] and "DARWINBOOT: command line: " + command in transcript
-            and report["boot_path"] == "uefi-unixnu-darwinboot" and report["qemu_accelerator"] == "tcg"
-            and report["qemu_memory_mib"] == RAM_MIB and report["qemu_cpu_model"] == "cortex-a710"
-            and report["skipped_target_hits"] == 0 and all(report[k] == v for k, v in expected_media.items()),
-            "unexpected QEMU boot inputs")
-    verify_mmu(report, record["page"])
+    observer = upstream / "scripts/qemu-entry/gdb-stop.py"
+
+    def sample(label, target, probes=None):
+        folder = out / label
+        capture(observer, folder, esp, names, target, disks, fields, probes=probes)
+        path, uart = folder / "gdb-stop.json", folder / "gdb-uart.log"
+        report = json.loads(path.read_bytes())
+        transcript = uart.read_text("utf8", errors="replace")
+        handoff(transcript, image.base, targets["entry"], window=WINDOW)
+        require(hashes(esp) == expected and hashes(baseline) == record["sha256"] and
+                report["kernel_sha256"] == expected[KERNEL] and "DARWINBOOT: command line: " + command in transcript
+                and report["boot_path"] == "uefi-unixnu-darwinboot" and report["qemu_accelerator"] == "tcg"
+                and report["qemu_memory_mib"] == RAM_MIB and report["qemu_cpu_model"] == "cortex-a710"
+                and report["skipped_target_hits"] == 0 and all(report[k] == v for k, v in expected_media.items()),
+                "unexpected QEMU boot inputs")
+        verify_mmu(report, record["page"])
+        return report, dict(report=sha(path), uart=sha(uart))
+
+    report, receipt = sample("capture", points["handler"])
     stop, errno = classify(report, names, points)
     counts = {}
     for name, size in fields.items():
@@ -204,11 +220,30 @@ def observe(args):
     data = dict(upstream=policy["upstream"], page=record["page"], esp=expected, windows=policy["windows"],
                 apfs=volumes, system_volume_inputs=components, forwarded_system_volume=root_hash is not None,
                 image4_v2_match_sha256=diagnostic.get("image4_v2"), apple_root_errno=autherr if autherr >= 0 else None,
-                observer=sha(observer), report=sha(path), uart=sha(uart), counters=counts, stop=stop,
+                observer=sha(observer), **receipt, counters=counts, stop=stop,
                 pid1_shared_region_query=pid1, ignition_blob_errno=errno, boot=state)
     (out / "system.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf8")
     print(stop, "ignition_blob errno", errno, counts)
     require(printed_args(log, command), "wrong XNU arguments")
+    if args.trace_services and (state["root_auth_panic"] or state["image4_magazine_panic"]):
+        probes = trace_sites(kernel, names, points)
+        traced, trace_receipt = sample("services", points["handler"], probes)
+        require(not traced["bounded_timeout_interrupted"] and traced["stop"].startswith("T05")
+                and traced["pc"] == report["pc"] == hex(names["_panic"]) and stop == "panic",
+                "service comparison needs two matching panic stops")
+        trace_log = console(traced, names["_msgbuf"])
+        (out / "services/console.log").write_text(trace_log, encoding="utf8")
+        observed = boot_state(trace_log, traced, policy["windows"]["OS"]["uuid"], "panic", points["handler"])
+        site = panic_site(report, image, state["image4_magazine_status"])
+        require(site and panic_site(traced, image, observed["image4_magazine_status"]) == site
+                and printed_args(trace_log, command), "service trace changed the panic site or arguments")
+        hits = service_trace(traced, probes, image, names, points)
+        client, client_receipt = sample("client", probes["client_start"])
+        require(client["stop"].startswith("T05"), "unexpected AppleImage4 client stop")
+        started = image4_service.client_return(client, points, probes["dictionary"])
+        image4_service.driver_state(client, names)
+        comparison = dict(baseline=receipt, panic=site, trace=trace_receipt | hits, client=client_receipt | started)
+        (out / "services.json").write_text(json.dumps(comparison, indent=2) + "\n", encoding="utf8")
     if state["image4_magazine_panic"]:
         status = state["image4_magazine_status"]
         raise SystemExit(f"Image4 magazine initialization panic (status {status}). See system.json and console.log")
@@ -231,6 +266,8 @@ def observe(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--trace-services", action="store_true",
+                        help="compare a known panic with separate first-hit and AppleImage4 start-return boots")
     parser.add_argument("--ipsw", type=Path, help="forward stock SystemVolume from the pinned D93AP IPSW; "
                         "omit only to reproduce the no-blob control")
     for option in ("upstream", "runtime", "kernel", "diagnostic", "policy", "trust", "os", "systemos", "fdt", "out"):

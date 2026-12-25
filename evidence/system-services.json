@@ -1,0 +1,135 @@
+{
+  "scope": "QEMU virt iPhone17,1 D93AP 24A446. Three separate cold boots per case. No phone.",
+  "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+  "observer": "30f99434c8128ec8609803f767a8aac3ff6aef5b09cba92b1cf966add278952e",
+  "page": 16384,
+  "shared_esp": {
+    "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+    "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+    "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+    "EFI/UniXNU/unixnu.toml": "9877080a58bed6fa9c98c1f15f0b23eb953816e105f6f513d15f878c0ed41f2f",
+    "EFI/UniXNU/Payloads/kernel.macho.vroot": "2421f44f9314e5c2e501dc24a1d3b309b14ed581895f3b3133dfc70e35829451"
+  },
+  "disks": {
+    "OS": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+    "SystemOS": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b"
+  },
+  "adt_differences": [
+    "/chosen/random-seed"
+  ],
+  "cases": {
+    "apple_image4": {
+      "baseline": {
+        "report": "973c66d172b4254caeb9cf8cfc7150949dda8dafe68de3ce0981eddca509cb04",
+        "uart": "5be218c3302397ebe320a8949f1608bb199e152f21506d7159660da3b6c74865",
+        "console_sha256": "1249d1b3677f1b11a2a2c8db8f0f60fb20d1cce9109e284abdd58dde6de01518",
+        "bsd_root": "disk3s1",
+        "os_mounted": true,
+        "apple_root_errno": 80,
+        "ignition_handler_entered": false,
+        "ignition_blob_errno": null,
+        "verified_devices": 2,
+        "verified_blocks": 281,
+        "read_failures": 0,
+        "integrity_failures": 0
+      },
+      "panic": {
+        "file": "bsd_init.c",
+        "line": 1107
+      },
+      "trace": {
+        "report": "b6c70c4846f4e03c62dc5777d30b645102b3f8e6207685f25bcdbefaa761c5b3",
+        "uart": "5be218c3302397ebe320a8949f1608bb199e152f21506d7159660da3b6c74865",
+        "first_hits": [
+          "legacy_register",
+          "v2_register",
+          "native_start",
+          "client_start",
+          "dictionary",
+          "wait",
+          "root_lookup",
+          "service",
+          "mountroot"
+        ],
+        "same_dictionary": true,
+        "returned_native_aes": true,
+        "console_sha256": "4596fd562084cb1edde4ff1858fe42bdce83443bed89b54d3d66466871afd63d",
+        "bsd_root": "disk2s1",
+        "os_mounted": true,
+        "apple_root_errno": 80,
+        "ignition_handler_entered": false,
+        "ignition_blob_errno": null,
+        "verified_devices": 2,
+        "verified_blocks": 281,
+        "read_failures": 0,
+        "integrity_failures": 0
+      },
+      "client": {
+        "report": "37a7da0c836fd31295de54015f3a2e770bfaac900ff53e32381ed5d00923b455",
+        "uart": "5be218c3302397ebe320a8949f1608bb199e152f21506d7159660da3b6c74865",
+        "method": "0xfffffff008fd61ac",
+        "start_candidate_return": "0xfffffff00b2ac67c",
+        "started": true
+      },
+      "kernel": "45830a6909a0df291a3d5432ffbc76d9960aa7e84fae98201725a76608000af8",
+      "adt": "b009fbeb8e8bbe814690629aa8ad705d74ed1a15f5e32155eb5e923aef322294"
+    },
+    "both_personalities": {
+      "baseline": {
+        "report": "9f32639d380a64934fa2f3abd364f7a023bffffe6e1ec0121bf8b045bf2741a9",
+        "uart": "5be218c3302397ebe320a8949f1608bb199e152f21506d7159660da3b6c74865",
+        "console_sha256": "bda8b33386fb3deb8078ed68c4fe0d030bd9cf84a8788cf4f45f812035e7afd0",
+        "bsd_root": null,
+        "os_mounted": false,
+        "apple_root_errno": null,
+        "ignition_handler_entered": false,
+        "ignition_blob_errno": null,
+        "verified_devices": 1,
+        "verified_blocks": 1,
+        "read_failures": 0,
+        "integrity_failures": 0
+      },
+      "panic": {
+        "file": "IOKit.cpp",
+        "line": 45,
+        "status": 7,
+        "console_agrees": true
+      },
+      "trace": {
+        "report": "450f0cadeebae035e995950267fe73028b3cc50340e7d56bf9298ea1406f0186",
+        "uart": "5be218c3302397ebe320a8949f1608bb199e152f21506d7159660da3b6c74865",
+        "first_hits": [
+          "legacy_register",
+          "v2_register",
+          "native_start",
+          "client_start",
+          "dictionary",
+          "wait",
+          "root_lookup",
+          "service"
+        ],
+        "same_dictionary": true,
+        "returned_native_aes": true,
+        "console_sha256": "949407a9ed11679fbc9cbed3ccd5891b5eda24231b6190e478c1d92b9d2237a3",
+        "bsd_root": null,
+        "os_mounted": false,
+        "apple_root_errno": null,
+        "ignition_handler_entered": false,
+        "ignition_blob_errno": null,
+        "verified_devices": 2,
+        "verified_blocks": 2,
+        "read_failures": 0,
+        "integrity_failures": 0
+      },
+      "client": {
+        "report": "49e30ca9f1caffe5ad44753bd84378cb70dbe0ace382059cbe39f69ea2d8a4ea",
+        "uart": "5be218c3302397ebe320a8949f1608bb199e152f21506d7159660da3b6c74865",
+        "method": "0xfffffff008fd61ac",
+        "start_candidate_return": "0xfffffff00b2ac67c",
+        "started": true
+      },
+      "kernel": "77618c26a0d31c5e2fc89145270083170ad12455ef9e64b05d9a86b76355154e",
+      "adt": "2d7d831f4d62e0a27a9011f5288c2c12294045e20033c604eb61f05566b6e552"
+    }
+  }
+}

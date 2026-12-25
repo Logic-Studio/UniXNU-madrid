@@ -521,6 +521,102 @@ class TimerTimelineTests(unittest.TestCase):
         self.assertEqual(runs[1]["assignment"]["reordered"], 1)
 
 
+class SystemServiceTests(unittest.TestCase):
+    def test_dual_volume_service_record(self):
+        data, previous = evidence("system-services"), evidence("image4-comparison")
+        self.assertEqual((data["upstream"], data["page"]), (previous["upstream"], 16384))
+        self.assertEqual(data["adt_differences"], ["/chosen/random-seed"])
+        self.assertEqual(set(data["disks"]), {"OS", "SystemOS"})
+        self.assertEqual(data["cases"].keys(), previous["cases"].keys())
+        reports = set()
+        for label, case in data["cases"].items():
+            root = label == "apple_image4"
+            self.assertEqual(case["kernel"], previous["cases"][label]["kernel"])
+            self.assertTrue(case["client"]["started"])
+            trace = case["trace"]
+            self.assertTrue(trace["same_dictionary"] and trace["returned_native_aes"])
+            self.assertTrue({"legacy_register", "v2_register", "native_start", "client_start", "dictionary",
+                             "wait", "service", "root_lookup"} <= set(trace["first_hits"]))
+            self.assertEqual("mountroot" in trace["first_hits"], root)
+            self.assertNotIn("load_init", trace["first_hits"])
+            self.assertEqual(case["panic"], dict(file="bsd_init.c", line=1107) if root else
+                             dict(file="IOKit.cpp", line=45, status=7, console_agrees=True))
+            for name in ("baseline", "trace", "client"):
+                report = case[name]["report"]
+                self.assertRegex(report, r"^[0-9a-f]{64}$")
+                reports.add(report)
+                if name == "client":
+                    continue
+                hit = case[name]
+                self.assertEqual(hit["os_mounted"], root)
+                self.assertEqual(hit["apple_root_errno"], 80 if root else None)
+                self.assertFalse(hit["ignition_handler_entered"])
+                self.assertIsNone(hit["ignition_blob_errno"])
+                self.assertEqual((hit["read_failures"], hit["integrity_failures"]), (0, 0))
+        self.assertEqual(len(reports), 6)
+
+    def test_panic_stack_and_console(self):
+        from system_services import MAGAZINE, ROOT as ROOT_PANIC, panic_site
+        for fmt, source, line, index in [(MAGAZINE, b"IOKit.cpp\0", 45, 1),
+                                         (ROOT_PANIC, b"bsd_init.c\0", 1107, 0)]:
+            image = Mock()
+            image.read.side_effect = lambda va, n: {0x100: fmt.encode() + b"\0", 0x200: source}[va][:n]
+            stack = (struct.pack("<Q", 7) if index else b"") + struct.pack("<QQ", 0x200, line)
+            pointer = dict(address="0x200", bytes=source.hex())
+            report = dict(argument_memory={"x0": fmt}, stack_bytes=stack.hex(), sp="0x80", x0="0x100",
+                          stack_pointer_memory={str(index): pointer})
+            site = panic_site(report, image, None)
+            self.assertEqual((site["file"], site["line"]), (source[:-1].decode(), line))
+            if index:
+                self.assertIsNone(site["console_agrees"])
+                self.assertEqual(site["status"], 7)
+                self.assertTrue(panic_site(report, image, 7)["console_agrees"])
+                with self.assertRaisesRegex(ValueError, "conflicting"):
+                    panic_site(report, image, 6)
+            else:
+                self.assertNotIn("status", site)
+            for change in [dict(stack_bytes=stack[:-1].hex()), dict(sp="0x88"), dict(x0="0x200"),
+                           dict(stack_pointer_memory={str(index): pointer | {"address": "0x201"}}),
+                           dict(stack_pointer_memory={str(index): pointer | {"bytes": source[:-1].hex()}})]:
+                with self.assertRaises(ValueError):
+                    panic_site(report | change, image, None)
+            self.assertIsNone(panic_site(report | {"argument_memory": {"x0": fmt + "?"}}, image, None))
+
+    def test_first_hits_require_the_same_native_aes_object(self):
+        from system_services import first_hits
+        keys = ["client_start", "dictionary", "wait", "native_start", "root_lookup", "service"]
+        probes = dict(zip(keys, range(1, 7)))
+        obj, dictionary = "0xfffffff000001000", "0xfffffff000004000"
+        events = [dict(pc=hex(i), x0=v, x1="0xffffffffffffffff", lr="0x80")
+                  for i, v in enumerate(["0x30", dictionary, dictionary, obj, "0x0", obj], 1)]
+        candidate = range(0x70, 0x90)
+        self.assertEqual(first_hits(events, probes, candidate),
+                         dict(first_hits=keys, same_dictionary=True, returned_native_aes=True))
+        for changed in [events[:-1], events + events[:1], events + [{"pc": "0x70"}],
+                        events[:1] + events[2:3] + events[1:2] + events[3:],
+                        events[:3] + events[4:] + events[3:4]]:
+            with self.assertRaises(ValueError):
+                first_hits(changed, probes, candidate)
+        for index, change in [(0, dict(lr="0x90")), (1, dict(x0=obj)), (2, dict(x1="0x1")),
+                              (3, dict(x0="0xfffffff000001008")), (5, dict(x0="0x0"))]:
+            wrong = events.copy()
+            wrong[index] = wrong[index] | change
+            with self.assertRaises(ValueError):
+                first_hits(wrong, probes, candidate)
+
+    def test_service_trace_does_not_finish_an_unrelated_function(self):
+        from image4_registration import STATE
+        from system_root import capture, TRAP
+        names = {"_msgbuf": 0x40, TRAP: 0x50, "_panic": 0x60, STATE: 0x88}
+        with tempfile.TemporaryDirectory() as tmp, patch("system_root.run") as run:
+            for mode, probes in (("capture", None), ("services", {"site": 0x100})):
+                capture("observer", Path(tmp) / mode, Path(tmp), names, 0x70, ("os", "system"), {}, probes=probes)
+                args = run.call_args.args
+                self.assertEqual("--finish-function" in args, probes is None)
+                self.assertEqual("--trace-address" in args, probes is not None)
+                self.assertEqual("88:8" in args, probes is not None)
+
+
 class QemuRootMediaTests(unittest.TestCase):
     def test_system_volume_identity(self):
         from hashlib import sha384

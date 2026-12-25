@@ -66,6 +66,26 @@ python3 tools/system_root.py --upstream ../UniXNU --runtime ../runtime-16 \
 
 [本机对照](../evidence/image4-comparison.json)中，默认组完成只读 OS 挂载后返回 80。双服务组在选定 BSD 根卷前发生 Image4 magazine 初始化 panic，日志状态为 7。此时根认证审核计数器保持初值 -1，报告中的 `apple_root_errno` 为空。未捕获两组的 `ignition_blob` 入口或返回。两次都退出 1。保留默认配置，未改认证判定或伪造服务返回。
 
+### 双卷环境下的服务返回与停止位置
+
+在上面的两组 `system_root.py` 命令中保留 `--ipsw`，增加 `--trace-services`，各用一个新输出目录。[六次冷启动的摘要](../evidence/system-services.json)对应两个 16 KiB 诊断集合。每组重复使用同一只读 ESP 和两份原始磁盘。组间 ESP 仅内核集合和 ADT 的随机种子变化。命令仍以失败退出，保留原始 panic。
+
+1. `capture` 观察原始 `ignition_blob` 入口和返回，或更早发生的停止。读取根认证计数器和控制台。
+2. `services` 使用[上游观察器](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/scripts/qemu-entry/gdb-stop.py#L792-L822)记录每个地址首次命中。只观察 AppleImage4 客户自身的查找与等待调用点。核对两次注册的模块来源、已保存的 V2 指针、同一匹配字典和返回对象。另核对两次停止的格式串、栈参数、源码名与内核集合。跟踪没有线程号，不能用两核的命中次序推断完整调用次数或因果关系。
+3. `client` 独立观察原厂 AppleImage4 的 `start` 返回。核对调用者属于 IOKit 的 `startCandidate`，入口和返回栈一致，返回值为 1。此轮随即结束，不计入根认证样本。
+
+| 观察 | 默认匹配 | 同时保留 V2 匹配 |
+| --- | --- | --- |
+| AppleImage4 等待返回对象 | 与同轮 NativeAES 启动对象一致 | 同左 |
+| 独立启动返回检查 | 通过 | 通过 |
+| 根卷阶段 | 已进入 vfs_mountroot，按 UUID 挂载 OS | 已进入 IOFindBSDRoot，未见 BSD root 或 vfs_mountroot |
+| 两轮停止位置 | bsd_init.c 第 1107 行，Apple 根认证 80 | IOKit.cpp 第 45 行，magazine 状态 7 与栈实参一致 |
+| 主样本与跟踪样本已验证块数 | 281 / 281 | 1 / 2 |
+
+默认组两轮的 BSD 磁盘序号不同，按 UUID 辨认 OS。双匹配组停止时实际完成验证的设备分别为 1 和 2，两份磁盘都已接入，不能从早期停止时的计数推断固定缺盘。两组均未见 `load_init_program` 和 `ignition_blob` 入口。7 保留为 Image4 报告的状态，缺少将它解释成特定 errno 或某个缺失属性的依据。
+
+本轮排除了这两次跟踪中 AppleImage4 一直等待 AES 提供者的解释。没有证据表明四项严格预链接缺口已经解决。与 [sheng 的 24A446 适配历史](sheng.md)对照，保留卷挂载、认证、用户态和可见桌面的独立验收。
+
 ## AppleImage4 与 IOAESAccelerator
 
 保留 D93AP 原厂 `com.apple.security.AppleImage4` 的 `IOKitPersonalities`。它按 `IOPlatformDevice` 上的 `defaults` 匹配。只看到内核接口注册时，还不能确认这个匹配过程发生。未加载 SoftwareAES 的对照中，4 和 16 KiB 都在原模块内发出 `IOAESAccelerator` 请求。调用 `waitForMatchingService` 时第二个参数是 `UINT64_MAX`。40 秒观测结束前没看到对应返回。另一次启动中，PID 1 的 `ignition_blob` 处理函数在 32 秒内也没有返回。两个时限仅约束主机观察器。

@@ -20,8 +20,13 @@ def registration(report, symbols, modules):
     require(report["boot_path"] == "uefi-unixnu-darwinboot" and report["qemu_accelerator"] == "tcg"
             and not report["bounded_timeout_interrupted"] and int(report["pc"], 16) == symbols["_IOFindBSDRoot"],
             "did not reach root lookup on the runtime ESP")
+    require(len(report["trace_events"]) == 2, "expected both registration observations")
+    return dict(**interfaces(report, symbols, modules), root_lookup=report["pc"])
+
+
+def interfaces(report, symbols, modules):
+    """Validate the original callers and the saved V2 pointer, independent of the stop site."""
     events = report["trace_events"]
-    require(len(events) == 2, "expected both registration observations")
     result = {}
     for owner, name in ((LEGACY, "_img4_interface_register"), (V2, REGISTER)):
         matches = [event for event in events if int(event["pc"], 16) == symbols[name]]
@@ -37,7 +42,7 @@ def registration(report, symbols, modules):
         result[owner] = dict(entry=hex(symbols[name]), caller=hex(caller), argument=hex(argument))
     pointer, = struct.unpack("<Q", bytes.fromhex(report["memory"][f"{symbols[STATE]:x}:8"]))
     require(pointer != 0 and hex(pointer) == result[V2]["argument"], "unexpected stored V2 interface pointer")
-    return dict(registrations=result, stored_v2=hex(pointer), root_lookup=report["pc"])
+    return dict(registrations=result, stored_v2=hex(pointer))
 
 
 def main():

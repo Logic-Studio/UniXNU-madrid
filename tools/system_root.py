@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import struct
 import sys
@@ -114,7 +115,7 @@ def capture(observer, folder, esp, names, handler, disks, fields):
         "--also-stop", hex(names["_panic"]), "--fixture", folder, "--esp", esp,
         "--kernel", esp / KERNEL, "--system-registers", "--timeout", 120, "--qemu-accel", "tcg",
         "--smp", 2, "--gic-version", 3, "--qemu-ramfb", "--qemu-memory-mib", RAM_MIB,
-        "--virtio-block-image", disks[0], "--virtio-extra-block-image", disks[1])
+        "--virtio-block-image", disks[0], "--virtio-extra-block-image", disks[1], *opts)
 
 
 def classify(report, names, points):
@@ -128,6 +129,19 @@ def classify(report, names, points):
         return "panic", None
     result = image4_service.returned(report, names, points, True)
     return "returned", result["errno"]
+
+
+def boot_state(log, report, uuid, stop, handler):
+    roots = re.findall(r"BSD root: (disk[0-9]+s[0-9]+),", log)
+    root = roots[0] if len(roots) == 1 else None
+    mounted = bool(root and f" {root} vol-uuid: {uuid} " in log and
+                   f" {root} mount-complete volume Rave24A446.D93OS," in log)
+    panic = report.get("argument_memory", {}).get("x0", "") if stop == "panic" else ""
+    return dict(bsd_root=root, os_mounted=mounted,
+                auth_blob_missing="could not retrieve system-volume-auth-blob from device tree" in log,
+                snapshot_name_missing="failed to get root-snapshot-name from DT" in log,
+                root_auth_panic=panic.startswith("rootvp not authenticated after mounting"),
+                ignition_handler_entered=report.get("finished_function_entry") == hex(handler))
 
 
 def observe(args):
@@ -169,9 +183,10 @@ def observe(args):
     log = console(report, names["_msgbuf"])
     (out / "console.log").write_text(log, encoding="utf8")
     pid1 = "[1(launchd)] check_np(" in log
+    state = boot_state(log, report, policy["windows"]["OS"]["uuid"], stop, points["handler"])
     data = dict(upstream=policy["upstream"], page=record["page"], esp=expected, windows=policy["windows"],
                 observer=sha(observer), report=sha(path), uart=sha(uart), counters=counts, stop=stop,
-                pid1_shared_region_query=pid1, ignition_blob_errno=errno)
+                pid1_shared_region_query=pid1, ignition_blob_errno=errno, boot=state)
     (out / "system.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf8")
     print(stop, "ignition_blob errno", errno, counts)
     require(printed_args(log, command), "wrong XNU arguments")
@@ -182,7 +197,11 @@ def observe(args):
             and all(counts[key] == 0 for key in ("_madrid_qemu_storage_error", "_native_virtio_ambiguous_policies",
                     "_native_virtio_read_failures", "_native_virtio_integrity_failures")),
             "dual-disk verification incomplete")
-    require(stop == "returned" and errno == 0 and pid1, "no successful PID 1 ignition observation")
+    if state["root_auth_panic"]:
+        code = counts.get("_native_owner_root_apple_autherr")
+        raise SystemExit(f"XNU rejected the mounted root (Apple errno {code}). See system.json and console.log")
+    require(state["os_mounted"] and state["ignition_handler_entered"] and stop == "returned"
+            and errno == 0 and pid1, "no successful ignition observation on the OS root")
 
 
 if __name__ == "__main__":

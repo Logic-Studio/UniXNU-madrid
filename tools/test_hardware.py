@@ -594,6 +594,27 @@ int main() {
             with self.assertRaises(ValueError):
                 check_profile(record | {"windows": wrong})
 
+    def test_root_observed_before_image4(self):
+        from system_root import boot_state, capture, TRAP
+        names = {"_msgbuf": 0x40, TRAP: 0x50, "_panic": 0x60, "_verified_root_policy_count": 0x80}
+        with tempfile.TemporaryDirectory() as tmp, patch("system_root.run") as run:
+            capture("observer", Path(tmp) / "capture", Path(tmp), names, 0x70, ("os", "system"),
+                    {"_verified_root_policy_count": 8})
+        options = run.call_args.args
+        self.assertIn("80:8", options)
+        self.assertEqual(options.count("--read-indirect"), 8)
+        self.assertEqual(options.count("--read-memory"), 2)
+        log = ("BSD root: disk3s1, major 1\n disk3s1 vol-uuid: ABC block size: 4096\n"
+               " disk3s1 mount-complete volume Rave24A446.D93OS, requested by: kernel_task\n"
+               "could not retrieve system-volume-auth-blob from device tree")
+        report = {"argument_memory": {"x0": "rootvp not authenticated after mounting @%s:%d"}}
+        state = boot_state(log, report, "ABC", "panic", 0x70)
+        self.assertTrue(state["os_mounted"] and state["auth_blob_missing"] and state["root_auth_panic"])
+        self.assertFalse(state["ignition_handler_entered"])
+        self.assertFalse(boot_state(log, report, "XYZ", "panic", 0x70)["os_mounted"])
+        self.assertFalse(boot_state(log.replace("disk3s1 mount-", "disk2s1 mount-"),
+                                    report, "ABC", "panic", 0x70)["os_mounted"])
+
     def test_distinguish_ignition_return(self):
         from system_root import classify, TRAP
         names, points = {TRAP: 1, "_panic": 2}, dict(oid=3, handler=4)

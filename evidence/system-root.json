@@ -1,0 +1,113 @@
+{
+  "scope": "QEMU virt, iPhone17,1 D93AP 24A446, 16 KiB diagnostic only",
+  "build": {
+    "run": 51726783606,
+    "job": 159906439919,
+    "commit": "cc4891251fdde312c9d96dbc09f141d3c412bd7b",
+    "artifacts": {
+      "qemu-storage-reference16": "sha256:6c8bc937529f5d7cab183a98e16c4a448017b56fb460912f744c3824f55c6bfc",
+      "qemu-storage-native16": "sha256:4bbbab489f27a6a6bc56121840531f626a47b91c272a4133bcb70f29feb29f63",
+      "qemu-verified-root": "sha256:eb8bad8bf0e12353e1fb479d33d115bb93fcaca5a3f819a69998d0316581951c"
+    },
+    "native": "3a12614a97093283cdd30f40e2122e51e8783f960e36a6b49257c67a8dc46110",
+    "release": "260d9d453ae2dc656e40bf13097346fe528112251f9d90959bf16a408c2a7fbe"
+  },
+  "strict": {
+    "mapping_complete": false,
+    "remaining": {
+      "com.apple.security.Image4": {
+        "0xfffffff00b11beac": 1,
+        "0xfffffff00b11bf24": 1,
+        "0xfffffff00b11bf90": 1,
+        "0xfffffff00b11bfb0": 1
+      }
+    }
+  },
+  "system_volume_inputs": {
+    "SystemVolume": {
+      "path": "Firmware/043-70165-666.dmg.aea.root_hash",
+      "form": "IM4P",
+      "type": "isys",
+      "bytes": 229,
+      "manifest_sha384": "3ccb4bcbc7da49cd85f2fc8f58a0490cd4f335bc3b486e8a5db3508dd552f27432a5e6c94ee90672d59f7e7c43778bdf",
+      "personalize": true
+    },
+    "Cryptex1,SystemVolume": {
+      "path": "Firmware/043-69419-713.dmg.aea.root_hash",
+      "form": "IM4P",
+      "type": "cssy",
+      "bytes": 229,
+      "manifest_sha384": "516027792b7a2d36b09181c546eeae1c4da73a07f75cd955d444ea815cb842de51d37692967fe50601058a68c93f2ba9",
+      "personalize": true
+    }
+  },
+  "console_sha256": "e9ba0d874750f9445daa4568564006422a33bd8de6459a11375242553a2e02f4",
+  "result": {
+    "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+    "page": 16384,
+    "esp": {
+      "EFI/BOOT/BOOTAA64.EFI": "7c929041e24c15c4ca8328a32ff4e14993218809a053e258e84b150ae144f5b8",
+      "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+      "EFI/UniXNU/Payloads/kernel.macho": "45830a6909a0df291a3d5432ffbc76d9960aa7e84fae98201725a76608000af8",
+      "EFI/UniXNU/Payloads/kernel.macho.adt": "8b7f943e8c5d08bba7765ee65f9cd35de0b67fb367420941665d8f4583a46897",
+      "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+      "EFI/UniXNU/unixnu.toml": "9877080a58bed6fa9c98c1f15f0b23eb953816e105f6f513d15f878c0ed41f2f",
+      "EFI/UniXNU/Payloads/kernel.macho.vroot": "2421f44f9314e5c2e501dc24a1d3b309b14ed581895f3b3133dfc70e35829451"
+    },
+    "windows": {
+      "OS": {
+        "component": "OS",
+        "member": "043-70165-666.dmg.aea",
+        "size": 10236198912,
+        "sha256": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+        "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+        "blocks": 2499072
+      },
+      "SystemOS": {
+        "component": "Cryptex1,SystemOS",
+        "member": "043-69419-713.dmg.aea",
+        "size": 6023020544,
+        "sha256": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b",
+        "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+        "blocks": 1470464
+      }
+    },
+    "observer": "30f99434c8128ec8609803f767a8aac3ff6aef5b09cba92b1cf966add278952e",
+    "report": "8df7c0816cee7734d4c57e68c38ed1f82e97d548e2b37c1a8a8bef9b8cb449f3",
+    "uart": "5be218c3302397ebe320a8949f1608bb199e152f21506d7159660da3b6c74865",
+    "counters": {
+      "_madrid_qemu_aes_phase": 6,
+      "_madrid_qemu_aes_error": 0,
+      "_native_aes_kat_status": 1,
+      "_native_aes_interface_status": 1,
+      "_native_aes_registered": 1,
+      "_native_aes_local_hw_key_uses": 0,
+      "_madrid_qemu_storage_phase": 6,
+      "_madrid_qemu_storage_error": 0,
+      "_native_virtio_verified_devices": 2,
+      "_native_virtio_integrity_failures": 0,
+      "_native_virtio_ambiguous_policies": 0,
+      "_native_virtio_read_requests": 281,
+      "_native_virtio_read_failures": 0,
+      "_native_virtio_ready": 1,
+      "_native_verified_block_root_uuid_match": 1,
+      "_native_virtio_verified_blocks": 281,
+      "_verified_root_policy_count": 2,
+      "_native_owner_root_apple_autherr": 80,
+      "_native_owner_root_decision": 1,
+      "_native_owner_root_readonly": 1,
+      "_native_owner_root_trust_enabled": 0
+    },
+    "stop": "panic",
+    "pid1_shared_region_query": false,
+    "ignition_blob_errno": null,
+    "boot": {
+      "bsd_root": "disk2s1",
+      "os_mounted": true,
+      "auth_blob_missing": true,
+      "snapshot_name_missing": true,
+      "root_auth_panic": true,
+      "ignition_handler_entered": false
+    }
+  }
+}

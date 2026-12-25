@@ -24,6 +24,14 @@ python3 tools/system_root.py --upstream ../UniXNU --runtime ../runtime-16 \
 
 两块原始磁盘以只读方式交给上游 QEMU 观察器。设备树从 QEMU virt 的实际 FDT 取得 MMIO 窗口，按 OS UUID 匹配根卷，使用 `osenvironment=main`。DarwinBoot 将 `kernel.macho.vroot` 交给[上游 sheng 加载器](https://github.com/UniXNU/UniXNU-sheng/blob/5f4c6cc02a9e8c7616d0d56ffba5e57ffb1ca1ae/package/SourceRootPolicies.cpp)。独立双盘实例配置 2 GiB RAM 和 1 GiB DarwinBoot 窗口，为原始策略、加载器副本和驱动快照保留空间。保留原始根认证结果。观察器分开报告设备计数、认证状态、PID 1 共享区域查询和原始处理函数返回值。只有匹配处理函数、OID 和返回栈后才记录 errno。超时、panic 和未绑定调用都以失败退出。
 
+### 双盘 QEMU 结果
+
+[构建 51726783606](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51726783606)使用 UniXNU `4a9aab7`，复用[固定输入与策略](../evidence/qemu-root.json)。仅当原始归档摘要、上游提交、profile、生成脚本及内容都匹配时复用。手动触发或产物过期时重新生成。来自不同策略作业的内核和侧载文件不可混用。
+
+[16 KiB 实测记录](../evidence/system-root.json)使用同次构建的 DEVELOPMENT 和 RELEASE。DarwinBoot 报告 `owned=0x40000000`。两份策略和两个只读设备已就绪，281 次读取、281 个已验证块，无读取或完整性错误。OS 通过 UUID 匹配，APFS 在 `disk2s1` 完成 `Rave24A446.D93OS` 只读挂载。设备编号随枚举顺序变化。SystemOS 仅确认设备接入，未确认文件系统挂载。
+
+随后 XNU 因 `rootvp not authenticated after mounting` 停止。上游卷策略审核返回 1，Apple 根认证返回 `EAUTH`（80）。APFS 报告无法从设备树获取 `system-volume-auth-blob` 和 `root-snapshot-name`。D93AP 的 SystemVolume 和 Cryptex1,SystemVolume 两份 `.root_hash` 均匹配 BuildManifest 摘要，格式为需个性化的 IM4P。当前没有可用的原厂认证交接数据。保留[签名系统卷认证](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)。本次未进入 `ignition_blob`，其 errno 为空。严格预链接仍报告四项 Image4 未绑定。
+
 ## AppleImage4 与 IOAESAccelerator
 
 保留 D93AP 原厂 `com.apple.security.AppleImage4` 的 `IOKitPersonalities`。它按 `IOPlatformDevice` 上的 `defaults` 匹配。只看到内核接口注册时，还不能确认这个匹配过程发生。未加载 SoftwareAES 的对照中，4 和 16 KiB 都在原模块内发出 `IOAESAccelerator` 请求。调用 `waitForMatchingService` 时第二个参数是 `UINT64_MAX`。40 秒观测结束前没看到对应返回。另一次启动中，PID 1 的 `ignition_blob` 处理函数在 32 秒内也没有返回。两个时限仅约束主机观察器。

@@ -1,0 +1,291 @@
+{
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+  "cpus": 8,
+  "edk2": "67b319d14dc0d20333950b22df5732c8f1a5d39de22208783341be2f9052d3c0",
+  "build": "3f070a94aae62e228eb11efdd8e2e02e70f46057",
+  "prelink": {
+    "inputs": {
+      "kernelcache_sha256": "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+      "native_sha256": "eed0b0554af46b799b66f2e74b11cd10189d0ab8cb8a3bbb95bb8f479241fa51",
+      "entry": "com.apple.kernel"
+    },
+    "closure": [
+      "com.apple.driver.AppleARMPlatform",
+      "com.apple.driver.AppleMobileFileIntegrity",
+      "com.apple.driver.ApplePMGR",
+      "com.apple.iokit.CoreAnalyticsFamily",
+      "com.apple.iokit.IOCryptoAcceleratorFamily",
+      "com.apple.iokit.IOReportFamily",
+      "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+      "com.apple.iokit.IOStorageFamily",
+      "com.apple.kec.Libm",
+      "com.apple.kec.corecrypto",
+      "com.apple.kext.CoreTrust",
+      "com.apple.kpi.bsd",
+      "com.apple.kpi.dsep",
+      "com.apple.kpi.iokit",
+      "com.apple.kpi.libkern",
+      "com.apple.kpi.mach",
+      "com.apple.kpi.private",
+      "com.apple.kpi.unsupported",
+      "com.apple.security.AppleImage4",
+      "com.apple.security.Image4"
+    ],
+    "reference_sha256": "17e62603ded2572a8e84278f8ca5f5d3fbe55fd1d13963aa72324eab7ead6b60",
+    "early_security_init": {
+      "com.apple.driver.AppleMobileFileIntegrity": "0xfffffff00921000c"
+    },
+    "page_size": 16384,
+    "stubbed": {
+      "com.apple.driver.AppleARMPlatform": {
+        "0xfffffff00b2ab224": 1
+      },
+      "com.apple.security.Image4": {
+        "0xfffffff00b11beac": 1,
+        "0xfffffff00b11bf24": 1,
+        "0xfffffff00b11bf90": 1,
+        "0xfffffff00b11bfb0": 1
+      }
+    },
+    "missing": {},
+    "tablet_sha256": "38e6d9fa5f789b8228f4617ef4c6d2a3fd8ab564abdc9b62920f1db53fc1780a"
+  },
+  "esp": {
+    "EFI/BOOT/BOOTAA64.EFI": "bf0c1ecc5a3fcfe860e662645943a08a1acc3386da9f95622dc25a9ac5e77829",
+    "EFI/UniXNU/unixnu.toml": "72c72376897c6b47a53b4402ba078fd1bf1ab27ee52fd2b7d6f8ea1fb0196bb2",
+    "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+    "EFI/UniXNU/Payloads/kernel.macho": "209113961ae11f3693c00b816082e4d1c2c64359bc0618afdef1fa83c7c39c35",
+    "EFI/UniXNU/Payloads/kernel.macho.adt": "e25dcf79a3afae6fd5a5b9d2fe1b7679d37cbc12c34feef4db92cc9ad1158a89",
+    "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c"
+  },
+  "handoff": {
+    "ramfb": "DARWINBOOT: video base=0x46220000 display=1 row=3200 width=800 height=600 depth=32",
+    "arm_init_pc": "0xfffffff00b430468",
+    "el": 1,
+    "page_bytes": 16384,
+    "adt_bytes": 12632,
+    "owned_bytes": 536870912,
+    "tcr_el1": "0x800226519a511",
+    "entry_pa": "0x4cd71490",
+    "boot_args": "0x4e958000",
+    "virtual_base": "0xfffffff007004000",
+    "ttbr0": "0x49338000",
+    "ttbr1": "0x4933c000",
+    "physical_base": "0x49004000",
+    "clock_hz": 62500000,
+    "command": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 armcpu-self-ipi=1"
+  },
+  "platform": {
+    "armdt_platform_configured": 1,
+    "armdt_platform_cpu_count": 8,
+    "armdt_platform_bus_count": 1,
+    "armdt_platform_device_count": 3,
+    "armdt_platform_defaults_count": 1,
+    "armdt_platform_nvram_proxy": 1
+  },
+  "root_lookup_pc": "0xfffffff00b35be30",
+  "providers": [
+    "img4_interface_register",
+    "image4_v2_interface_register",
+    "amfi_interface_register",
+    "trust_cache_runtime_init"
+  ],
+  "console": {
+    "version": "Darwin Kernel Version 25.5.0: Fri Dec 25 09:36:50 UTC 2026; runner:ios-obj/DEVELOPMENT_ARM64_BCM2837",
+    "boot_args": "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 armcpu-self-ipi=1"
+  },
+  "timer": {
+    "armdt_platform_configured": 1,
+    "armdt_platform_cpu_count": 8,
+    "armdt_platform_bus_count": 1,
+    "armdt_platform_device_count": 3,
+    "armdt_platform_defaults_count": 1,
+    "armdt_platform_nvram_proxy": 1,
+    "_ZL15gCoreOnlineMask": 255,
+    "armcpu_ipi_sent": 33,
+    "processor_avail_count": 8,
+    "sched_tick": 7,
+    "armcpu_registered": 1,
+    "armcpu_gic_ready": 1,
+    "armcpu_timer_interrupts": 9,
+    "armcpu_irq_phase": 2,
+    "armcpu_irq_id": 27,
+    "armcpu_ipi_interrupts": 33,
+    "armcpu_smp_running": 7,
+    "armcpu_core_sgi": [
+      9,
+      4,
+      9,
+      4,
+      4,
+      1,
+      1,
+      1
+    ],
+    "armcpu_smp_requested": 1,
+    "armcpu_smp_conduit": 2,
+    "armcpu_smp_step": [
+      0,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "armcpu_smp_fail": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "armcpu_smp_seen_mpidr": [
+      0,
+      2147483649,
+      2147483650,
+      2147483651,
+      2147483652,
+      2147483653,
+      2147483654,
+      2147483655
+    ],
+    "armcpu_smp_psci_rc": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "armcpu_core_timer": [
+      6,
+      2,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "timer_pc": "0xfffffff00ad7dc9c",
+  "observed": [
+    "thread_invoke",
+    "thread_dispatch",
+    "sched_timeshare_maintenance_continue",
+    "IOFindBSDRoot"
+  ],
+  "timer_hits": 9,
+  "scheduler": {
+    "armdt_platform_configured": 1,
+    "armdt_platform_cpu_count": 8,
+    "armdt_platform_bus_count": 1,
+    "armdt_platform_device_count": 3,
+    "armdt_platform_defaults_count": 1,
+    "armdt_platform_nvram_proxy": 1,
+    "_ZL15gCoreOnlineMask": 1,
+    "armcpu_ipi_sent": 1,
+    "processor_avail_count": 1,
+    "sched_tick": 3,
+    "armcpu_registered": 1,
+    "armcpu_gic_ready": 1,
+    "armcpu_timer_interrupts": 2,
+    "armcpu_irq_phase": 0,
+    "armcpu_irq_id": 1023,
+    "armcpu_ipi_interrupts": 1,
+    "armcpu_smp_running": 0,
+    "armcpu_core_sgi": [
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "armcpu_smp_requested": 1,
+    "armcpu_smp_conduit": 2,
+    "armcpu_smp_step": [
+      0,
+      2,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "armcpu_smp_fail": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "armcpu_smp_seen_mpidr": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "armcpu_smp_psci_rc": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "armcpu_core_timer": [
+      2,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "distinct_threads": true,
+  "dispatch_pc": "0xfffffff00aba5b40",
+  "dispatch_hits_after_timer": 3,
+  "traces": {
+    "arm_init-0": {
+      "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+      "gdb-stop.json": "65c794e16d0aec17274a8f56d7a42b5b85e6b9d15d311e6b7f126d31e522d395"
+    },
+    "IOFindBSDRoot-0": {
+      "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+      "gdb-stop.json": "4a3e6256ef5f10efcd4b0debc8f0ea6a2af1963d032cabc3101c0296e43a09c4"
+    },
+    "rtclock_intr-8": {
+      "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+      "gdb-stop.json": "ab9ba332df28a077328097f90764b4115afefbbbc1dbaab32dbef4eb38598456"
+    },
+    "thread_dispatch-2": {
+      "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+      "gdb-stop.json": "09949e2d1d4aed961d11e715a1be7d94b4578e5e24388fdcbc14e719825edfa0"
+    }
+  },
+  "qemu_stage5": true,
+  "timer_17": false
+}

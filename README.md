@@ -1,6 +1,6 @@
 # Madrid · UniXNU 设备仓库
 
-目标为 Xiaomi 18 Pro Max（madrid，SM8975）与 iOS 27.0.1（24A446）。**当前只验收主机输入和板级配置。** 新启动链尚未在 QEMU 或真机启动，仓库不提供可刷写镜像。
+目标为 Xiaomi 18 Pro Max（madrid，SM8975）与 iOS 27.0.1（24A446）。**QEMU 已验证到 Stage 5。** [两条模拟路径](docs/stage5.md)分别验证 Mu 虚拟固件与双屏菜单、标准 EDK II 只读 ESP 与八核 XNU。诊断集合仍有 5 处未绑定接口，执行到这些位置会触发 panic。延长测试出现 AMFI 缺少 PMGR 的 panic，尚未验证根卷、用户态或真机，不提供可刷写镜像。
 
 ## 从这里开始
 
@@ -14,11 +14,12 @@
 
 ```sh
 python3 tools/test_hardware.py -v
+python3 tools/test_stage5.py -v
 python3 tools/check_board.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common
 python3 ../UniXNU/scripts/porting-record.py check --device . --base origin/main
 ```
 
-板级检查直接调用上游 defconfig、status 和 make-adt。默认 `madrid_defconfig` 使用 16 KiB 页，`madrid_4k_defconfig` 用作对照。未确认 DRAM 时必须拒绝生成真实 ADT。测试另用隔离的合成内存检查序列化，不能把地址带入固件。
+板级检查直接调用上游 defconfig、status 和 make-adt。默认 `madrid_defconfig` 使用 16 KiB 页，`madrid_4k_defconfig` 用作对照，`madrid_virt_defconfig` 用于独立内核诊断。未确认 DRAM 时必须拒绝生成真实 ADT。测试另用隔离的合成内存检查序列化，不能把地址带入固件。
 
 ## 原厂 IPSW 核对
 

@@ -121,7 +121,7 @@ next_action = ["核对带名称的动态保留区基址和固件占用"]
 id = "storage"
 status = "host-verified"
 components = []
-paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json"]
+paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json", "evidence/pre-root.json"]
 inputs = ["D93AP 24A446 原厂 IPSW、正常 Erase 和 Upgrade 身份、OS 与 SystemOS 原始只读卷，策略归档 17823885469，Madrid 31 与 36 的 DTBO 和八份基础树"]
 configuration = ["按上游成员名绑定 KernelCache、DeviceTree 和两份信任缓存。仅在独立 QEMU 配置接入只读 VirtioMmioBlock、VerifiedRoot 和 SoftwareAES，不启用 UFS 或 owner 根信任"]
 procedure = ["核对归档、卷名配对、每项 SHA-256 与清单 SHA-384。按对象映射读取卷头，解出 isys 原始载荷，重跑 5 次标准 ESP 和一次 Mu 同链双盘。比对审计参数与全局变量。另做 SystemOS 优先发布对照，按卷 UUID 及其 VirtIO 祖先核对窗口，再发布 OS。校验本地 DTB 摘要并重放两组覆盖层，按提供方而非 phandle 数值核对 UFS"]
@@ -129,6 +129,13 @@ findings = ["旧分支默认组在挂载后报 EAUTH 80，双匹配组在选根�
 completion = ["严格预链接无未绑定接口，根卷认证、ignition_blob 返回与 launchd 启动分别有证据"]
 limits = ["只验证主机模拟的只读传输和挂载，未启用 UFS。AppleARMPlatform 已绑定。严格检查仍有四处 Image4 缺项。原生认证拒绝，ignition_blob 与 launchd 未到达"]
 next_action = ["核对正式 Image4 V2 服务和已授权安装卷交接材料，补齐严格链接后复验根认证与用户态"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/pre-root.json"
+revision = "d9f7ffb8d8fe058e8863fc702baaecffa4a9933a"
+command = "python3 tools/test_stage6.py -v"
+result = "四次 Mu 引导均从存储驱动入口观测到唯一一次 IOFindBSDRoot 和两个卷的首次读取。接盘顺序各两次，范围与 281 个块的单盘对照一致。原始认证错误均为 80，未观察到 PID 1 或 launchd。"
 
 [[area.evidence]]
 kind = "host"
@@ -294,6 +301,11 @@ result = "主机实测整包及四成员均匹配 D93AP 24A446。工具未启动
 kind = "source"
 reference = "https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/gdb-stop.py#L842-L872"
 result = "从 dyld 栈取得主映像头，检查 EL0 首条指令完成与原始文件内容。D93AP 原厂 launchd 的 LC_MAIN 偏移是 0x18458，十项直接依赖均有 SystemOS 缓存映射。当前只有离线文件和未到达用户态的 QEMU 证据。"
+
+[[area.evidence]]
+kind = "source"
+reference = "https://github.com/Logic-Studio/uefi-madrid/blob/91cdbc4053a96deaffdf0095c614d9ca30df38b1/tools/xnu_chain.py#L130-L195"
+result = "主机在提供方登记后交出观测控制，复用真实根查找停点。进程采样和驱动观测在同一次冷启动中完成。"
 
 [[area.evidence]]
 kind = "source"

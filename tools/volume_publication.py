@@ -114,15 +114,15 @@ class Sequence:
         if reason == READY and error:
             self.events.append(dict(event="refused", slot=slot, error=error, devices=devices, reads=reads))
             raise ValueError(f"SystemOS was not ready on slot {slot}, error {error}")
-        # bsd_init schedules the first driver before IOFindBSDRoot. Its
-        # entry can precede this observation interval. The initial read is
-        # mandatory, and the OS driver's later entry must always be seen.
+        # Watch both driver entries from the beginning of the transport.
+        # IOFindBSDRoot may occur on either side of the initial read.
         if position == 0 and reason == START:
             check(self.initial is None and not devices and not reads and obj >= root_handoff.MIN_VA,
                   "repeated or late first driver")
             self.initial = obj
             return
-        check(position < len(self.sequence) and reason == self.sequence[position], "wrong driver order")
+        check(position < len(self.sequence) and reason == self.sequence[position],
+              f"unexpected {reason} at event {position}, devices {devices}, blocks {reads}")
         system = position < 2
         role = "SystemOS" if system else "OS"
         expected = self.slot if system or self.single else 61 - self.slot
@@ -139,7 +139,7 @@ class Sequence:
             check(devices == (1 if system else 2) and sectors * 512 == WINDOWS[role]["size"]
                   and mmio == 0xa000000 + 512 * expected, "wrong device count, capacity or MMIO slot")
             if system:
-                check(reads == 1 and self.initial in (None, obj), "wrong initial block instance")
+                check(reads == 1 and self.initial == obj, "wrong initial block instance")
                 self.blocks.append(obj)
             else:
                 check(obj == self.blocks[-1], "wrong OS block instance")
@@ -170,7 +170,39 @@ def check_sectors(serial, media):
           "driver first sectors do not match the raw inputs")
 
 
-def trace(request, read, image, names, order, reserved, ioctl, serial=None):
+class EarlyTrace:
+    """One stream of real IOKit events, split at the firmware observer's root lookup stop."""
+
+    def __init__(self):
+        self.stream = None
+
+    def begin(self, request, info, image, stage5):
+        from xnu_chain import memory_reader
+        check(self.stream is None, "repeated publication observer")
+        names = stage5.symbols(image)
+        self.ioctl = root_handoff.callsite(image, names)
+        reserved = {names[key] for key in ("IOFindBSDRoot", "panic", "unixnu_fileset_unmapped")}
+        self.stream = _walk(request, memory_reader(request), image, names, info["order"], reserved,
+                            self.ioctl, info["serial"])
+        status = next(self.stream)
+        check(isinstance(status, str) and status.startswith("T05"), "missing pre-root stop")
+        return status
+
+    def finish(self, reserved, ioctl):
+        check(self.stream is not None and self.ioctl == ioctl, "different root observer")
+        result = self.stream.send(set(reserved))
+        self.stream.close()
+        check(isinstance(result, dict), "missing volume publication")
+        return result
+
+
+def trace(request, read, image, names, order, reserved, ioctl):
+    """Unordered volumes retain the existing IOFindBSDRoot observation interval."""
+    result, = _walk(request, read, image, names, order, reserved, ioctl, None)
+    return result
+
+
+def _walk(request, read, image, names, order, reserved, ioctl, serial):
     """Leave the VM stopped at bsd_init's root ioctl for the existing audit."""
     def state(obj):
         return u32(obj + 72)
@@ -191,8 +223,23 @@ def trace(request, read, image, names, order, reserved, ioctl, serial=None):
         return data.split(b"\0", 1)[0].decode("ascii", "replace") if b"\0" in data else ""
 
     check("s" in request("vCont?").split(";")[1:], "QEMU per-CPU stepping required")
-    start = registers()
-    check(start[32] == names["IOFindBSDRoot"] and start[1] == 32, "unexpected BSD root arguments")
+    lookup = names["IOFindBSDRoot"]
+    fatal = {names[k] for k in ("panic", "unixnu_fileset_unmapped")}
+    if serial is not None:
+        entry = names["madrid_qemu_storage_start"]
+        point(entry, "Z")
+        status = request("c")
+        thread(status)
+        pc = registers()[32]
+        point(entry, "z")
+        if pc in fatal:
+            yield status
+            return
+        check(pc == entry, "expected storage start before root lookup")
+        start = None
+    else:
+        start = registers()
+        check(start[32] == lookup and start[1] == 32, "unexpected BSD root arguments")
     prop, register = names[PROPERTY], names[REGISTER]
     select = root_handoff.direct_call(image, names, "IOFindBSDRoot", ROOT)
     check(read(names[STATE], len(GET_STATE)) == GET_STATE, "unexpected IOService::getState")
@@ -223,11 +270,26 @@ def trace(request, read, image, names, order, reserved, ioctl, serial=None):
 
     properties, pending, registered = {}, {}, set()
     selection = None
-    for _ in range(1024):
-        cpu = thread(request("c"))
+    for _ in range(4096 if serial is not None else 1024):
+        status = request("c")
+        cpu = thread(status)
         regs = registers()
         obj, lr, sp, pc = regs[0], regs[30], regs[31], regs[32]
+        if start is None and pc in fatal:
+            yield status
+            return
+        if start is None and pc == lookup:
+            check(regs[1] == 32, "unexpected BSD root arguments")
+            start = regs
+            serial["at_lookup"] = dict(events=len(sequence.events), start_seen=sequence.initial is not None,
+                                       devices=counter("verified_devices", 4), reads=counter("verified_blocks", 8))
+            # Return without resuming. Mu's observer reads the real lookup
+            # registers, console and platform counters, then removes its stop.
+            reserved = yield status
+            check(not stops.intersection(reserved) and registers() == start, "root handoff changed the stop")
+            continue
         if pc == select:
+            check(start is not None, "early media selection")
             selection = (obj, string(start[0], start[1]), u32(start[2]), u32(start[3]))
             initial = snapshot(properties, registered, state, order, *selection[:2])
             point(select, "z")
@@ -241,7 +303,8 @@ def trace(request, read, image, names, order, reserved, ioctl, serial=None):
             result["at_selection"] = initial
             if extra:
                 sequence.finish(registered)
-            return result
+            yield result
+            return
         check(pc in stops, "unplanned stop during volume publication")
         if pc in extra:
             if extra[pc] == FIRST:

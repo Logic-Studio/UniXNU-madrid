@@ -120,10 +120,11 @@ def container_record(read, names):
                               bytes=number("bytes", i)) for i, role in enumerate(("OS", "SystemOS"))])
 
 
-def inspect_root(out, observe_publication=False):
+def inspect_root(out, observe_publication=False, early=None):
     from xnu_chain import memory_reader
 
     def probe(request, info, image, s):
+        import volume_publication
         names = s.symbols(image)
         read = memory_reader(request)
         info["live_inputs"] = root_handoff.installed(read, names, info["handoff"], image)
@@ -149,10 +150,11 @@ def inspect_root(out, observe_publication=False):
                 breaks[addr] = marker
         # Two ioctl stops, root audit, bootstrap, PID lookups, ignition, five init stops and panic.
         for index in range(14 + len(process_trace.LOOKUPS)):
-            if index == 0 and observe_publication:
-                import volume_publication
+            if index == 0 and early is not None:
+                info["publication"] = early.finish(breaks, call)
+            elif index == 0 and observe_publication:
                 info["publication"] = volume_publication.trace(request, read, image, names, info["order"],
-                                                               breaks, call, info.get("serial"))
+                                                               breaks, call)
             else:
                 status = request("c")
                 check(status.startswith("T05"), "unplanned stop " + status[:20])

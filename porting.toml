@@ -128,7 +128,7 @@ next_action = ["核对带名称的动态保留区基址和固件占用"]
 id = "storage"
 status = "host-verified"
 components = []
-paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json", "evidence/pre-root.json", "evidence/userdata-cache.json"]
+paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json", "evidence/pre-root.json", "evidence/userdata-cache.json", "tools/apfs_checkpoint.py", "evidence/active-checkpoints.json"]
 inputs = ["D93AP 24A446 原厂 IPSW、正常 Erase 和 Upgrade 身份、OS 与 SystemOS 原始只读卷，策略归档 17823885469，Madrid 31 与 36 的 DTBO 和八份基础树"]
 configuration = ["按上游成员名绑定 KernelCache、DeviceTree 和两份信任缓存。仅在独立 QEMU 配置接入只读 VirtioMmioBlock、VerifiedRoot 和 SoftwareAES，不启用 UFS 或 owner 根信任"]
 procedure = ["核对归档、卷名配对、每项 SHA-256 与清单 SHA-384。按对象映射读取卷头，解出 isys 原始载荷，重跑 5 次标准 ESP 和一次 Mu 同链双盘。比对审计参数与全局变量。另做 SystemOS 优先发布对照，按卷 UUID 及其 VirtIO 祖先核对窗口，再发布 OS。校验本地 DTB 摘要并重放两组覆盖层，按提供方而非 phandle 数值核对 UFS"]
@@ -143,6 +143,13 @@ reference = "evidence/launchd-exec.json"
 revision = "a1cb18ad29a32a8b33fa802b11e1e1831f99ae40"
 command = "python3 tools/test_userland.py -v"
 result = "主分支 51977619912 重建后复验五次 ESP 和两次 Mu。单盘与双盘均校验相同的 281 个卷数据块，单盘另读一次容器头。认证均返回 80。缺卷对照在数据块读取前返回 2，未执行根认证。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/active-checkpoints.json"
+revision = "b59129ec2a72403bae31a28cbc4f46e2df9996d7"
+command = "python3 tools/test_stage6.py -v"
+result = "在 ef97191 固件上用构建 51977619912 的内核复验 24A446。QEMU 两种接盘顺序及单盘双窗口均覆盖两卷各 11 个 APFS 关键块，活动事务号、稳定索引与原盘一致。原厂认证仍为 80，未见 PID 1。23F77 只做两卷主机核对。"
 
 [[area.evidence]]
 kind = "host"

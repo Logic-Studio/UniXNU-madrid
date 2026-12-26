@@ -1,0 +1,164 @@
+"""Read-only stops for the storage experiment, separate from root acceptance."""
+import re
+import struct
+
+from extract import check
+from root_media import WINDOWS
+
+FIELDS = dict.fromkeys(("madrid_qemu_aes_phase", "madrid_qemu_aes_error", "native_aes_registered",
+                        "native_aes_kat_status", "native_aes_interface_status", "native_aes_local_hw_key_uses",
+                        "madrid_qemu_storage_phase", "madrid_qemu_storage_error",
+                        "native_virtio_verified_devices", "native_virtio_integrity_failures",
+                        "native_virtio_ambiguous_policies", "native_virtio_read_requests",
+                        "native_virtio_read_failures", "native_virtio_ready",
+                        "native_verified_block_root_uuid_match", "native_owner_root_apple_autherr",
+                        "native_owner_root_decision", "native_owner_root_readonly",
+                        "native_owner_root_mount_device", "native_owner_root_selected_device",
+                        "native_owner_root_trust_enabled"), 4)
+FIELDS.update(native_virtio_verified_blocks=8, verified_root_policy_count=8)
+
+
+def ignition(kernel):
+    """Find the named sysctl through its registered oid, with no fixed code address."""
+    from kc_image import Image
+    image = Image(kernel.read_bytes())
+    module = Image(image.data, image.entries["com.apple.security.AppleImage4"][1])
+    strings, = [sec for sec in module.sections if sec["name"] == "__cstring"]
+    buf = b"\0" + image.read(strings["va"], strings["size"])
+    target = b"\0ignition_blob\0"
+    check(buf.count(target) == 1, "ambiguous sysctl")
+    name = strings["va"] + buf.index(target)
+    segments = {sec["name"]: range(sec["va"], sec["va"] + sec["filesize"]) for sec in module.segments}
+    pointers = image.fixups()
+    field, = [a for a, f in pointers.items() if f[0] == name and a in segments["__DATA"]]
+    handler = pointers[field + 8][0]
+    check(field - 40 in segments["__DATA"] and field + 15 in segments["__DATA"] and
+          handler in segments["__TEXT_EXEC"] and handler % 4 == 0, "Image4 sysctl layout")
+    return handler
+
+
+def console(read, names):
+    magic, size, pos, _, buffer = struct.unpack("<IIIIQ", read(names["msgbuf"], 24))
+    check(magic == 0x63061 and 0 < size <= 1 << 20 and pos < size, "msgbuf")
+    raw = b"".join(read(buffer + i, min(2048, size - i)) for i in range(0, size, 2048))
+    return raw[pos:].strip(b"\0") + raw[:pos]
+
+
+def audit(counts, args):
+    """Reconcile x0-x2 at the official checkpoint with the globals written by bsd_init."""
+    check(counts["native_owner_root_trust_enabled"] == 0, "unexpected root trust override")
+    check(args == [counts["native_owner_root_apple_autherr"], counts["native_owner_root_decision"],
+                   counts["native_owner_root_mount_device"]], "root audit arguments disagree")
+    check(0 <= args[0] < 256 and args[2] != 0xffffffff and
+          args[2] == counts["native_owner_root_selected_device"], "wrong root device")
+    return args[0]
+
+
+def assess(info):
+    """Only validate the observations. A recorded EAUTH is a boot failure."""
+    expected = {"native_aes_registered": 1, "madrid_qemu_aes_phase": 6, "madrid_qemu_aes_error": 0,
+                "native_aes_kat_status": 1, "native_aes_interface_status": 1, "native_aes_local_hw_key_uses": 0,
+                "madrid_qemu_storage_phase": 6, "madrid_qemu_storage_error": 0, "native_virtio_ready": 1,
+                "native_virtio_verified_devices": len(info["order"]), "verified_root_policy_count": 2,
+                "native_virtio_integrity_failures": 0, "native_virtio_ambiguous_policies": 0,
+                "native_virtio_read_failures": 0, "native_verified_block_root_uuid_match": 1,
+                "native_owner_root_readonly": 1, "native_owner_root_decision": 1}
+    counts = info["counts"]
+    for key, value in expected.items():
+        check(counts[key] == value, "storage checkpoint failed: " + key)
+    check(counts["native_virtio_read_requests"] > 0 and counts["native_virtio_verified_blocks"] > 0,
+          "no authenticated reads")
+    check(info["root_lookup_verified"] and info["os_mounted"] and info["root_hash_import_seen"]
+          and info["root_auth_requested"], "incomplete original APFS mount or boot chain")
+    events = [row["event"] for row in info["storage_events"]]
+    check(events[0] == "root_audit" and info["apple_root_errno"] == audit(counts, info["audit"]),
+          "missing original root result")
+    if info["apple_root_errno"]:
+        check(events == ["root_audit", "panic"] and
+              info["panic_format"].startswith("rootvp not authenticated after mounting")
+              and info["ignition_errno"] is None and info["launchd_observed"] is False, "inconsistent refusal")
+    else:
+        check("panic" not in events and events[-2:] == ["ignition_blob", "ignition_return"]
+              and info["ignition_errno"] is not None, "missing Image4 return")
+    return {"read_only_transport": True, "apple_root_authenticated": info["apple_root_errno"] == 0,
+            "ignition_success": info["ignition_errno"] == 0,
+            "load_init_program_observed": "load_init_program" in events}
+
+
+def security_log(log):
+    """Only classify records that XNU actually printed on this boot."""
+    return {
+        "model": "AMFI: queried model name from device tree: iPhone17,1" in log,
+        "vm": "AMFI: Booted in a VM" in log,
+        "pmgr_panic": "AMFI: No PMGR?" in log,
+        "trust_cache_modules": re.findall(r"loaded external trust cache module: (\d+)", log),
+        "nonce_slot_read_enoent": log.count("failed to read nonce slot data: 2"),
+        "magazine_write_erofs": log.count("magazine data cannot be written: 30"),
+        "asmb_setup_error": "Image4: unable to setup /chosen/asmb node" in log,
+    }
+
+
+def inspect_root(out):
+    from xnu_chain import memory_reader
+
+    def probe(request, info, image, s):
+        names = s.symbols(image)
+        read = memory_reader(request)
+        breaks = {names[key]: key for key in ("panic", "unixnu_fileset_unmapped")}
+        for address, marker in ((names["native_owner_root_checkpoint"], "root_audit"),
+                                (names["load_init_program"], "load_init_program"),
+                                (ignition(image), "ignition_blob")):
+            check(request(f"Z1,{address:x},4") == "OK", "watch " + marker)
+            breaks[address] = marker
+        info["storage_events"] = []
+        info.update(apple_root_errno=None, ignition_errno=None, launchd_observed=None)
+        for _ in range(6):
+            status = request("c")
+            check(status.startswith("T05"), "unplanned stop " + status[:20])
+            regs = struct.unpack_from("<33Q", bytes.fromhex(request("g")))
+            pc = regs[32]
+            check(pc in breaks, "stop outside the expected trace")
+            reason = breaks.pop(pc)
+            info["storage_events"].append(dict(pc=hex(pc), event=reason))
+            info["counts"] = {k: int.from_bytes(read(names[k], n), "little") for k, n in FIELDS.items()}
+            data = console(read, names)
+            (out / "storage.log").write_bytes(data)
+            log = data.decode("utf8", "replace")
+            info["security_log"] = security_log(log)
+            roots = re.findall(r"BSD root: (disk[0-9]+s[0-9]+),", log)
+            root = roots[0] if len(roots) == 1 else None
+            info["bsd_volume"] = root
+            info["os_mounted"] = bool(root and f" {root} vol-uuid: {WINDOWS['OS']['uuid']} " in log
+                                      and f" {root} mount-complete volume Rave24A446.D93OS," in log)
+            info["root_hash_import_seen"] = "import_iboot_forwarded_roothash:" in log
+            info["snapshot_lookup_enoent"] = bool(root and
+                f" {root} failed to find named root snapshot: No such file or directory (2)" in log)
+            info["root_auth_requested"] = bool(root and
+                f" {root} Root Volume, root hash authentication is required" in log)
+            if reason == "panic":
+                if [e["event"] for e in info["storage_events"]] == ["root_audit", "panic"]:
+                    info["launchd_observed"] = False
+                if 0xfffffff000000000 <= regs[0] < 2**64 - 128:
+                    msg = read(regs[0], 128).split(b"\0", 1)[0].decode("ascii", "replace")
+                    info["panic_format"] = msg
+                print(reason, info.get("panic_format"), info["counts"], flush=True)
+                return
+            check(reason != "unixnu_fileset_unmapped", "unbound import invoked")
+            check(request(f"z1,{pc:x},4") == "OK", "remove " + reason)
+            if reason == "root_audit":
+                info["audit"] = [v & 0xffffffff for v in regs[:3]]
+                info["apple_root_errno"] = audit(info["counts"], info["audit"])
+            if reason == "ignition_blob":
+                ret = regs[30]
+                stack = regs[31]
+                check(0xfffffff000000000 <= ret < 2**64 - 4 and ret % 4 == 0 and ret not in breaks,
+                      "invalid return address")
+                check(request(f"Z1,{ret:x},4") == "OK", "watch sysctl return")
+                breaks[ret] = "ignition_return"
+            if reason == "ignition_return":
+                check(regs[31] == stack, "unrelated sysctl return")
+                info["ignition_errno"] = regs[0] & 0xffffffff
+                return
+        raise ValueError("storage stop limit")
+
+    return probe

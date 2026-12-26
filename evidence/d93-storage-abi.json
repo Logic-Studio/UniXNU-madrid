@@ -1,0 +1,160 @@
+{
+  "provenance": "c147e8f8b5031389a9007b0c94ff4bea0eebd970",
+  "storage_contract": {
+    "stock": "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+    "text_sha256": "d4e7ff65bd05d57e3dd1faca6f7efe0b978888be93f676d4ec5cd1e4f1cfda65",
+    "text_bytes": 116868,
+    "block_table": "0xfffffff008314d88",
+    "child_table": "0xfffffff008314058",
+    "child_meta": "0xfffffff00b978b60",
+    "child_ctor": "0xfffffff00a308834",
+    "child_complete": "0xfffffff00a308874",
+    "child_deleting": "0xfffffff00a30887c",
+    "base_ctor": "0xfffffff00a30bc68",
+    "base_dtor": "0xfffffff00a30bca0",
+    "inherited": 162,
+    "overrides": [
+      0,
+      1,
+      7,
+      21,
+      33,
+      44
+    ],
+    "local_slots": [
+      0,
+      1,
+      7,
+      21,
+      33,
+      44,
+      171,
+      182,
+      183,
+      185,
+      186,
+      187,
+      188,
+      189
+    ],
+    "pure_slots": [
+      168,
+      169,
+      170,
+      172,
+      173,
+      174,
+      175,
+      176,
+      177,
+      178,
+      179,
+      180,
+      181,
+      184
+    ],
+    "methods_sha256": "7836a5e766c1d0c4d1a9cfe7850c453938acd20e59a68525006a5ae6db27db66",
+    "attributes_sha256": "49d7e79976742a883a7c1561c252ff01f86371c63b43a70daebab9524fffd497"
+  },
+  "storage_objects": {
+    "base_source": "91391448f3abced8238f71cce6b9f1062bd22e43994243e25c86df3e73ffd848",
+    "driver_source": "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5",
+    "source": "e45fbe30a7879e0b16e26dddb78538f1b00e0bff",
+    "overrides": [
+      0,
+      1,
+      7,
+      14,
+      85,
+      86,
+      87,
+      168,
+      169,
+      170,
+      171,
+      172,
+      173,
+      174,
+      175,
+      176,
+      177,
+      178,
+      179,
+      180,
+      181,
+      182,
+      183,
+      184,
+      188
+    ],
+    "local_declarations": [
+      "__ZN20IOBlockStorageDeviceD1Ev",
+      "__ZN20IOBlockStorageDeviceD0Ev",
+      "__ZNK20IOBlockStorageDevice12getMetaClassEv",
+      "__ZN20IOBlockStorageDevice4initEP12OSDictionary",
+      "__ZNK20IOBlockStorageDevice11getPropertyEPK8OSSymbol",
+      "__ZN20IOBlockStorageDevice13setPropertiesEP8OSObject",
+      "__ZN20IOBlockStorageDevice18doSynchronizeCacheEv",
+      "__ZN20IOBlockStorageDevice18getWriteCacheStateEPb",
+      "__ZN20IOBlockStorageDevice18setWriteCacheStateEb",
+      "__ZN20IOBlockStorageDevice11requestIdleEv",
+      "__ZN20IOBlockStorageDevice7doUnmapEP26IOBlockStorageDeviceExtentjj",
+      "__ZN20IOBlockStorageDevice13doSetPriorityEP26IOBlockStorageDeviceExtentjh",
+      "__ZN20IOBlockStorageDevice13doSynchronizeEyyj",
+      "__ZN20IOBlockStorageDevice20doGetProvisionStatusEyyPjP35IOBlockStorageProvisionDeviceExtenty"
+    ]
+  },
+  "storage_import_check": {
+    "imports_sha256": "6a1c09366278593d242a6399d48f86fd9c025de1afc71b0d8048ab78e6166b91",
+    "storage_imports": [
+      "__ZN20IOBlockStorageDevice10gMetaClassE",
+      "__ZN20IOBlockStorageDevice11requestIdleEv",
+      "__ZN20IOBlockStorageDevice13doSetPriorityEP26IOBlockStorageDeviceExtentjh",
+      "__ZN20IOBlockStorageDevice13setPropertiesEP8OSObject",
+      "__ZN20IOBlockStorageDevice20doGetProvisionStatusEyyPjP35IOBlockStorageProvisionDeviceExtenty",
+      "__ZN20IOBlockStorageDevice4initEP12OSDictionary",
+      "__ZN20IOBlockStorageDevice7doUnmapEP26IOBlockStorageDeviceExtentjj",
+      "__ZN20IOBlockStorageDeviceC2EPK11OSMetaClass",
+      "__ZN20IOBlockStorageDeviceD2Ev",
+      "__ZNK20IOBlockStorageDevice11getPropertyEPK8OSSymbol",
+      "__ZTV20IOBlockStorageDevice"
+    ]
+  },
+  "signed_transport": {
+    "run": 51720148169,
+    "job": 159884598167,
+    "sha": "df442407a04ea0e524b80e41dac2d9ac566cbc38",
+    "artifact": 17823885469,
+    "archive_sha256": "9447cc76d10c67b00056361a48a1712c6874e7ce74200e8df65873fe758bb49d",
+    "inputs": {
+      "tools/qemu_root/media.py": "1552275d00391535a206de15065260998544dff1",
+      "os-profiles/ios-27.0.1-24A446/profile.toml": "79a11aed24f3a33229f4552a4c7a0e3ec4424dc6"
+    },
+    "policy": {
+      "ipsw": "9db5b0f66889580d20cb650dd729a48a665ec2d0985eb8b753a70618627f832a",
+      "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+      "windows": {
+        "OS": {
+          "component": "OS",
+          "member": "043-70165-666.dmg.aea",
+          "size": 10236198912,
+          "sha256": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+          "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+          "blocks": 2499072
+        },
+        "SystemOS": {
+          "component": "Cryptex1,SystemOS",
+          "member": "043-69419-713.dmg.aea",
+          "size": 6023020544,
+          "sha256": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b",
+          "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+          "blocks": 1470464
+        }
+      },
+      "bundle": "2421f44f9314e5c2e501dc24a1d3b309b14ed581895f3b3133dfc70e35829451",
+      "anchor_object": "72360d9b5c8f24cb6b3003895df498ed8db0f07d520bca85a6eeedc95db0b43e",
+      "anchor": "bca2925c9a039a6620789e2136f26ee84faf522ea41417190c3f77cb5e46e8d9",
+      "qemu_booted": false
+    }
+  }
+}

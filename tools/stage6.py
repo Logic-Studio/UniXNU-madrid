@@ -1,0 +1,129 @@
+"""Observe a read-only Madrid QEMU mount through Mu, UniXNU, DarwinBoot and native XNU."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+from types import SimpleNamespace
+
+from collection import IMAGE4_IMPORTS, check_storage, storage_build
+from extract import check
+from qemu_storage import policy
+import root_media
+import root_trace
+import stage5
+from stage5 import sha
+import transport
+
+BOOT_ARGS = stage5.BOOT_ARGS + " madrid-qemu-block=1 madrid-qemu-aes=1"
+ORDERS = {"both": ("OS", "SystemOS"), "reverse": ("SystemOS", "OS"), "os": ("OS",)}
+
+
+def menu(path):
+    """Restrict the firmware-volume menu to one existing entry and the two driver flags."""
+    data = path.read_text("ascii")
+    cfg = tomllib.loads(data)
+    check("driver" not in cfg and len(cfg["entry"]) == 1 and cfg["boot"]["default"] == "madrid"
+          and cfg["entry"][0]["id"] == "madrid" and cfg["entry"][0]["path"] == "Payloads/kernel.macho"
+          and cfg["entry"][0]["args"] == stage5.BOOT_ARGS and data.count(stage5.BOOT_ARGS) == 1,
+          "unexpected firmware menu")
+    cfg["entry"][0]["args"] = BOOT_ARGS
+    data = data.replace(stage5.BOOT_ARGS, BOOT_ARGS)
+    check(tomllib.loads(data) == cfg, "menu changed beyond the transport arguments")
+    path.write_text(data, encoding="ascii", newline="\n")
+
+
+def validate(a):
+    """Tie the native kernel, strict report, linked device build and prior ESP to one KC."""
+    from kc_image import Image
+    rev = stage5.inputs(a)
+    meta = stage5.collection_metadata(a, rev)
+    source = json.loads((a.run / "report.json").read_bytes())
+    check(meta["qemu_storage"] == storage_build(a, rev)
+          and meta["stubbed"] in ({}, IMAGE4_IMPORTS)
+          and meta["device"] == source["build"] and source["upstream"] == rev
+          and all(meta[k] == v for k, v in source["prelink"].items()), "different storage build")
+    check_storage(Image((a.collection / "kernel.macho").read_bytes()), meta, meta["stubbed"])
+    check(policy.validate(a.policy)["bundle"] == meta["qemu_storage"]["policy_sha256"],
+          "policy and linked anchor do not match")
+    return meta
+
+
+def prepare(a):
+    import xnu_chain
+    import xnu_volume
+    meta = validate(a)
+    disks = {"OS": a.os, "SystemOS": a.systemos}
+    root, media = root_media.originals(a.ipsw, disks, a.out)
+    (a.out / "inputs.json").write_text(json.dumps(media, indent=2) + "\n")
+    order = ORDERS[a.order]
+    drives = transport.blockdev(disks, order)
+    # Reuse the firmware project's Stage 5 replay checks and machine. The
+    # intermediate ESP never boots. Only the read-only final payload is run.
+    with tempfile.TemporaryDirectory(dir=a.out) as tmp:
+        pre = SimpleNamespace(**vars(a))
+        pre.out = Path(tmp)
+        info, command, kernel = xnu_chain.stage(pre, stage5)
+        check(sha(kernel) == meta["candidate_sha256"], "different Stage 5 kernel")
+        machine = command[:command.index("-device")]
+        dest = a.out / "stage"
+        shutil.copytree(pre.out / "stage", dest)
+    menu(dest / "EFI/UniXNU/unixnu.toml")
+    payloads = dest / "EFI/UniXNU/Payloads"
+    policy_file = payloads / "kernel.macho.vroot"
+    shutil.copyfile(a.policy / policy_file.name, policy_file)
+    check(sha(policy_file) == meta["qemu_storage"]["policy_sha256"], "policy changed in transit")
+    tree = transport.describe(machine, drives, a.upstream, a.out, payloads / "kernel.macho.adt", root)
+    volume, record = xnu_volume.prepare(a.upstream, dest, a.out)
+    cmd = xnu_volume.command(a.bundle, volume, record, a.out) + drives
+    check(cmd[:len(machine)] == machine, "FDT is for a different machine")
+    stage = {p.relative_to(dest).as_posix(): sha(p) for p in dest.rglob("*") if p.is_file()}
+    for suffix in ("kernel.macho", "kernel.macho.trustcache"):
+        name = "EFI/UniXNU/Payloads/" + suffix
+        check(stage[name] == info["stage"][name], "kernel or trust cache changed since Stage 5")
+    info.update(volume=sha(volume), stage=stage, order=order, tree=tree, storage=meta["qemu_storage"],
+                inputs=sha(a.out / "inputs.json"), strict=sha(a.collection / "strict.json"))
+    return info, cmd, payloads / "kernel.macho"
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    for key in ("uefi", "bundle", "upstream", "run", "collection", "kernel", "package", "ipsw",
+                "os", "systemos", "policy", "out"):
+        cli.add_argument("--" + key, type=Path, required=True)
+    cli.add_argument("--order", choices=ORDERS, default="both")
+    a = cli.parse_args()
+    a.out.mkdir(parents=True, exist_ok=False)
+    check(not subprocess.check_output(["git", "-C", a.uefi, "status", "--porcelain", "--", "tools"]),
+          "uncommitted firmware tools")
+    sys.path.extend(str(p.resolve()) for p in (a.uefi / "tools", a.upstream / "scripts",
+                    a.upstream / "scripts/qemu-entry", a.upstream / "kits/XnuPrelink"))
+    import xnu_chain
+    info, cmd, kernel = prepare(a)
+    adapter = SimpleNamespace(**vars(stage5))
+    adapter.BOOT_ARGS = BOOT_ARGS
+    adapter.kernel_log = lambda text: stage5.kernel_log(text, BOOT_ARGS)
+    xnu_chain.run(a, adapter, info, cmd, kernel, root_trace.inspect_root(a.out))
+    check(all(sha(a.out / "stage" / key) == val for key, val in info["stage"].items()),
+          "payload changed during boot")
+    result = root_trace.assess(info)
+    status = info["security_log"]
+    check(status["model"] and status["vm"] and not status["pmgr_panic"]
+          and status["trust_cache_modules"] == ["0", "1"], "incomplete platform security log")
+    result.update(chain=sha(a.out / "chain.json"), console=sha(a.out / "storage.log"),
+                  apple_root_errno=info["apple_root_errno"], ignition_errno=info["ignition_errno"],
+                  launchd_observed=info["launchd_observed"])
+    (a.out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps(result, indent=2))
+    if not result["apple_root_authenticated"]:
+        sys.exit("Root authentication failed. Stage 6 has not passed.")
+    if not result["ignition_success"]:
+        sys.exit("Image4 has not returned success.")
+    print("Root and sysctl observed. Verify launchd user entry separately.")
+
+
+if __name__ == "__main__":
+    main()

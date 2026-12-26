@@ -1,0 +1,296 @@
+"""Host-only regression tests. No device, network, QEMU or firmware needed."""
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import struct
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import uuid
+from zipfile import ZipFile
+
+import apfs_imports
+from collection import IMAGE4_IMPORTS, validate_report
+from qemu_storage import policy
+import root_media as media
+import root_trace as trace
+import stage5
+import stage6
+import transport
+
+
+class Manifest(unittest.TestCase):
+    def setUp(self):
+        self.member = media.WINDOWS["OS"]["member"]
+        self.path = "Firmware/" + self.member + ".root_hash"
+        self.data = (b"\x30\x81\xe2\x16\x04IM4P\x16\x04isys").ljust(229, b"\0")
+        self.identity = {
+            "Info": {"Variant": "Customer Erase Install (IPSW)", "RestoreBehavior": "Erase",
+                     "DeviceClass": "d93ap"}, "ApBoardID": "0xc", "ApChipID": "0x8140",
+            "Manifest": {
+                "OS": {"Info": {"Path": self.member}},
+                "SystemVolume": {"Digest": hashlib.sha384(self.data).digest(),
+                                 "Info": {"Path": self.path, "Personalize": True,
+                                          "IsLoadedByiBoot": False, "IsLoadedByiBootStage1": False}}}}
+        self.update = copy.deepcopy(self.identity)
+        self.update["Info"].update(Variant="Customer Upgrade Install (IPSW)", RestoreBehavior="Update")
+
+    def read(self):
+        with ZipFile(io.BytesIO(), "w") as archive:
+            archive.writestr(self.path, self.data)
+            return media.component(SimpleNamespace(zip=archive, identity=self.identity,
+                manifest={"BuildIdentities": [self.identity, self.update]}), "SystemVolume")
+
+    def test_forwarded_isys(self):
+        payload = struct.pack("<4I", 2, 0, 1, 32).ljust(208, b"\0")
+        header = self.data[:15] + b"\x16\x010\x04\x81\xd0"
+        archive = header + payload
+        self.assertEqual(media.forwarded(archive, lambda row: row[21:]), payload)
+        for wrapper in (archive.replace(b"isys", b"cssy"), archive[:-1], header + bytes(208)):
+            with self.assertRaises(ValueError):
+                media.forwarded(wrapper, lambda row: row[21:])
+        with self.assertRaises(ValueError):
+            media.forwarded(archive, lambda row: row)
+
+    def test_restore_component(self):
+        data, info = self.read()
+        self.assertEqual(data, self.data)
+        self.assertEqual(info["form"], "IM4P")
+        self.assertTrue(info["personalize"])
+        self.assertFalse(info["loaded_by_iboot"])
+
+    def test_upgrade_disagrees(self):
+        self.update["Manifest"]["SystemVolume"]["Digest"] = bytes(48)
+        with self.assertRaises(ValueError):
+            self.read()
+
+    def test_swapped_type_even_when_digests_agree(self):
+        self.data = self.data.replace(b"isys", b"cssy")
+        for row in (self.identity, self.update):
+            row["Manifest"]["SystemVolume"]["Digest"] = hashlib.sha384(self.data).digest()
+        with self.assertRaises(ValueError):
+            self.read()
+
+    def test_same_wrong_board_in_both_identities(self):
+        for row in (self.identity, self.update):
+            row["ApBoardID"] = "0x0d"
+        with self.assertRaises(ValueError):
+            self.read()
+
+    def test_recovery_not_accepted(self):
+        self.update["Info"]["Variant"] = "Customer Recovery"
+        with self.assertRaises(ValueError):
+            self.read()
+
+
+class Container(unittest.TestCase):
+    def setUp(self):
+        self.data = bytearray(4096 * 5)
+        self.profile = dict(blocks=5, uuid=media.WINDOWS["OS"]["uuid"])
+        for index, oid in [(0, 1), (1, 1), (2, 2), (3, 7), (4, 7)]:
+            self.write(index, 8, "QQ", oid, 42)
+        self.write(0, 32, "4sIQ", b"NXSB", 4096, 5)
+        self.write(0, 160, "Q", 1)
+        self.write(0, 184, "Q", 7)
+        self.write(1, 24, "Q", 0x4000000b)
+        self.write(1, 48, "Q", 2)
+        self.write(2, 24, "IIHHIHH", 0x40000002, 11, 7, 0, 1, 0, 8)
+        self.write(2, 56, "HH", 0, 16)
+        self.write(2, 64, "QQ", 7, 42)
+        self.write(2, 4096 - 56, "IIQ", 0, 4096, 4)
+        for i in (3, 4):
+            self.write(i, 32, "4s", b"APSB")
+            self.write(i, 240, "16s", uuid.UUID(self.profile["uuid"]).bytes)
+        self.write(3, 216, "Q", 99)
+
+    def write(self, block, offset, fmt, *values):
+        struct.pack_into("<" + fmt, self.data, block * 4096 + offset, *values)
+
+    def inspect(self):
+        return media.inspect_apfs(io.BytesIO(self.data), self.profile)
+
+    def test_use_object_map_instead_of_first_apsb(self):
+        state = self.inspect()
+        self.assertEqual(state["snapshots"], 0)
+        self.assertFalse(state["sealed_flag"])
+
+    def test_reject_wrong_uuid(self):
+        self.write(4, 240, "16s", bytes(16))
+        with self.assertRaises(ValueError):
+            self.inspect()
+
+    def test_reject_mixed_xid(self):
+        self.write(2, 72, "Q", 41)
+        with self.assertRaises(ValueError):
+            self.inspect()
+
+    def test_reject_outside_disk(self):
+        self.write(2, 4096 - 48, "Q", 5)
+        with self.assertRaises(ValueError):
+            self.inspect()
+
+    def test_reject_bad_omap_offsets(self):
+        self.write(2, 56, "HH", 0xff80, 16)
+        with self.assertRaises(ValueError):
+            self.inspect()
+
+
+class Transport(unittest.TestCase):
+    def test_readonly_at_both_layers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            disk = Path(tmp) / "os,read-only=off"
+            disk.write_bytes(b"x")
+            with patch.dict(media.WINDOWS["OS"], size=1):
+                options = transport.blockdev({"OS": disk}, ("OS",))
+            block = json.loads(options[options.index("-blockdev") + 1])
+            self.assertEqual(block["driver"], "raw")
+            self.assertEqual(block["file"]["driver"], "file")
+            self.assertEqual(block["file"]["filename"], str(disk.resolve()))
+            self.assertTrue(block["read-only"] and block["file"]["read-only"])
+            self.assertNotIn("-drive", options)
+            with self.assertRaises(ValueError):
+                transport.blockdev({"OS": disk}, ("OS",))
+
+    def test_wrong_disk_combinations(self):
+        for order in ((), ("OS", "OS"), ("SystemOS",), ("other",)):
+            with self.assertRaises(ValueError):
+                transport.blockdev({}, order)
+
+    def test_bad_policy_archive_rejected_before_extraction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wrong.zip"
+            path.write_bytes(b"wrong")
+            with self.assertRaises(ValueError):
+                policy.unpack(path, path.parent / "copy")
+            self.assertFalse((path.parent / "copy").exists())
+
+    def test_menu_no_second_darwinboot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "unixnu.toml"
+            config = ('[boot]\ndefault="madrid"\n[[entry]]\nid="madrid"\n'
+                      'path="Payloads/kernel.macho"\nargs="' + stage5.BOOT_ARGS + '"\n')
+            path.write_text(config)
+            stage6.menu(path)
+            self.assertEqual(path.read_text(), config.replace(stage5.BOOT_ARGS, stage6.BOOT_ARGS))
+            path.write_text(config + '[[driver]]\npath="DarwinBoot.efi"\n')
+            with self.assertRaises(ValueError):
+                stage6.menu(path)
+
+    def test_exact_command(self):
+        log = f"[ 0.1]: Darwin Kernel Version 25.5.0: test\n[ 1.0]: XNU boot arguments: {stage6.BOOT_ARGS}\n"
+        self.assertEqual(stage5.kernel_log(log, stage6.BOOT_ARGS)["boot_args"], stage6.BOOT_ARGS)
+        with self.assertRaises(ValueError):
+            stage5.kernel_log(log)
+        with self.assertRaises(ValueError):
+            stage5.kernel_log(log.rstrip() + " other=1\n", stage6.BOOT_ARGS)
+
+    def test_unreviewed_trap(self):
+        report = dict(mapping_complete=True, missing={}, page_size=16384, collection_slide="0x0",
+                      closure=["com.apple.security.AppleImage4", "com.apple.security.Image4",
+                               "com.apple.driver.AppleMobileFileIntegrity"], runtime_qualified=False,
+                      loadable=False, stub_symbol="_unixnu_fileset_unmapped", stubbed=copy.deepcopy(IMAGE4_IMPORTS))
+        validate_report(report, IMAGE4_IMPORTS)
+        report["stubbed"]["com.apple.driver.AppleARMPlatform"] = {"0x1234": 1}
+        with self.assertRaises(ValueError):
+            validate_report(report, IMAGE4_IMPORTS)
+
+
+class StorageImports(unittest.TestCase):
+    def test_smr_requires_direct_object(self):
+        image = SimpleNamespace(read=lambda address, size: struct.pack("<QQ", 2, 2))
+        labels = {"_apfs_smr": 88, "__vfs_smr": 88, "_vfs_smr": 72}
+        apfs_imports.verify_clock(image, labels, {72: (88,)})
+        with self.assertRaises(ValueError):
+            apfs_imports.verify_clock(image, {**labels, "_apfs_smr": 72}, {72: (88,)})
+        with self.assertRaises(ValueError):
+            apfs_imports.verify_clock(image, labels, {72: (80,)})
+
+    def test_only_matching_existing_cluster_binding_may_be_reused(self):
+        name = "_cluster_max_io_size"
+        row = dict(name=name, how="reference-order", native="0x200", addend=0)
+        mapping = {"functions": {"0x100": row}, "data": {}}
+        self.assertTrue(apfs_imports.reference_binding(mapping, 256, name, 512))
+        self.assertFalse(apfs_imports.reference_binding(mapping, 264, "_thread_tid", 512))
+        for changes in (dict(native="0x208"), dict(addend=4), dict(name="_other")):
+            different = {"functions": {"0x100": {**row, **changes}}, "data": {}}
+            with self.assertRaises(ValueError):
+                apfs_imports.reference_binding(different, 256, name, 512)
+
+
+class Authentication(unittest.TestCase):
+    def setUp(self):
+        counts = dict.fromkeys(trace.FIELDS, 0)
+        counts.update(madrid_qemu_aes_phase=6, native_aes_registered=1, native_aes_kat_status=1,
+                      native_aes_interface_status=1, madrid_qemu_storage_phase=6, native_virtio_ready=1,
+                      native_virtio_verified_devices=2, verified_root_policy_count=2,
+                      native_virtio_read_requests=70, native_virtio_verified_blocks=71,
+                      native_verified_block_root_uuid_match=1, native_owner_root_readonly=1,
+                      native_owner_root_apple_autherr=80, native_owner_root_decision=1,
+                      native_owner_root_mount_device=27, native_owner_root_selected_device=27)
+        self.info = dict(counts=counts, audit=[80, 1, 27], os_mounted=True, root_hash_import_seen=True,
+                         root_auth_requested=True, root_lookup_verified=True, order=["OS", "SystemOS"],
+                         storage_events=[dict(event="root_audit"), dict(event="panic")],
+                         panic_format="rootvp not authenticated after mounting @%s:%d",
+                         apple_root_errno=80, ignition_errno=None, launchd_observed=False)
+
+    def test_authenticated_reads_are_not_root_acceptance(self):
+        state = trace.assess(self.info)
+        self.assertTrue(state["read_only_transport"])
+        self.assertFalse(state["apple_root_authenticated"])
+        self.assertFalse(state["ignition_success"])
+        self.assertFalse(state["load_init_program_observed"])
+
+    def test_bad_counters(self):
+        for key in ("native_owner_root_trust_enabled", "native_owner_root_mount_device",
+                    "native_owner_root_selected_device", "native_virtio_read_failures",
+                    "native_virtio_integrity_failures", "native_virtio_ambiguous_policies",
+                    "native_owner_root_readonly", "native_aes_local_hw_key_uses",
+                    "native_verified_block_root_uuid_match", "native_virtio_verified_devices"):
+            info = copy.deepcopy(self.info)
+            info["counts"][key] ^= 1
+            with self.subTest(counter=key), self.assertRaises(ValueError):
+                trace.assess(info)
+
+    def test_raw_errno_and_return_must_agree(self):
+        self.info["audit"][0] = 0
+        with self.assertRaises(ValueError):
+            trace.assess(self.info)
+
+    def test_unrelated_panic_or_fictitious_ignition(self):
+        for fields in (dict(panic_format="IO error"), dict(ignition_errno=0),
+                       dict(launchd_observed=True), dict(apple_root_errno=0),
+                       dict(root_lookup_verified=False), dict(os_mounted=False)):
+            with self.assertRaises(ValueError):
+                trace.assess({**self.info, **fields})
+
+
+class PublishedTrace(unittest.TestCase):
+    def test_evidence_is_consistent_with_a_refused_boot(self):
+        # Check only the consistency of the checked-in record. Reproducing it
+        # requires the real IPSW, both raw volumes and the QEMU run.
+        proof = json.loads((media.ROOT / "evidence/qemu-storage.json").read_bytes())
+        run, result = proof["mu"], proof["result"]
+        self.assertFalse(proof["prelink"]["strict_complete"])
+        self.assertFalse(proof["prelink"]["runtime_qualified"])
+        self.assertEqual(proof["prelink"]["strict_missing"], IMAGE4_IMPORTS)
+        self.assertEqual(run["stage"]["EFI/UniXNU/Payloads/kernel.macho"], proof["prelink"]["candidate"])
+        self.assertEqual(run["stage"]["EFI/UniXNU/Payloads/kernel.macho.vroot"], policy.PIN["policy"]["bundle"])
+        self.assertEqual(run["tree"]["root_input_size"], proof["media"]["forwarded"]["size"])
+        self.assertEqual(run["tree"]["root_uuid"], media.WINDOWS["OS"]["uuid"])
+        self.assertEqual([e["name"] for e in run["events"]], ["arm_init", *stage5.PROVIDERS,
+                                                               "trust_cache_runtime_init", "IOFindBSDRoot"])
+        self.assertEqual(run["firmware"]["unixnu"], proof["upstream"])
+        self.assertTrue(proof["esp"]["qemu_stage5"] and proof["esp"]["timer_17"])
+        self.assertEqual(proof["esp"]["cold_boots"], 5)
+        self.assertEqual(result["apple_root_errno"], 80)
+        self.assertIsNone(result["ignition_errno"])
+        self.assertIs(result["launchd_observed"], False)
+        for key, value in trace.assess({**run, **result}).items():
+            self.assertIs(result[key], value)
+
+
+if __name__ == "__main__":
+    unittest.main()

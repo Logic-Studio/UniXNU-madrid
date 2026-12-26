@@ -4,17 +4,17 @@ schema_version = 1
 name = "madrid"
 soc = "SM8975"
 os_profile = "ios-27.0.1-24A446"
-summary = "主机与 QEMU 已到 Stage 5。Mu 虚拟平台通过双屏菜单和最小交接，独立 EDK II 通过正式 ESP 启动原生 XNU 诊断集合。真机与根卷待验。"
+summary = "QEMU 通过 Stage 5。Stage 6 的 Mu 双屏菜单、DarwinBoot 和原生 XNU 诊断集合在同一次开机中挂载 D93OS，Apple 根认证返回 EAUTH 80。真机待验。"
 
 [[area]]
 id = "configuration"
 status = "host-verified"
 components = ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"]
 paths = ["board.toml", ".gitignore", ".gitattributes", ".github/**", "configs/**", "feeds.toml", "unixnu.lock", "os-profiles/**", "patches/**", "dts/madrid.dts", "local.toml.example", "tools/check_board.py"]
-inputs = ["UniXNU main ccd2dc1，SM8975 公共树 5176230，iPhone17,1 24A446"]
+inputs = ["UniXNU main ef97191，SM8975 公共树 5176230，iPhone17,1 24A446"]
 configuration = ["Format 2，madrid_defconfig 为 16 KiB，madrid_4k_defconfig 为对照。madrid_virt_defconfig 单独使用上游 16 KiB 独立 arm64e 链接方式"]
 procedure = ["在临时导出的上游提交中解析三份配置，编译 DTB 并检查 ADT"]
-findings = ["原生静态链接报告七个 ArmCpu 可选导入缺少提供方。设备级补丁为当前无硬件后端的配置提供六个弱变量与一个本地 GPU 活跃查询。弱函数残留一个 chained import，XnuPrelink 拒绝，故为无 GPU 的构建提供本地函数。独立 QEMU 对照内核使用 16 KiB 和 __thread_starts，默认配置保留集合链接。D93AP 的 AppleARMPlatform 需要带字典参数的 DriverKit CallPlatformFunction。设备系列增加对应的 IORPC 客户端。硬件检查工作流用 C++17 编译实际补丁，覆盖直接分发、Invoke、错误传播、对象释放和畸形回复。两种页大小都先引入 boot-progress 依赖的条件块，保持 sheng PMGR 关闭。独立内核的 msgbuf 只见版本，随后报缺失 Image4 接口。增加仅由 QEMU 开启的开发版启动参数输出，并使用带原厂提供方的预链接路径。macos-26 排队期间增加 macos-15 执行器选项，Xcode 26.3 的 Clang 17 不识别上游驱动的 -Wno-unnecessary-virtual-specifier，先实测，不支持才移除这一项并保持 -Werror。虚拟设备运行另存日志与板级计数。为 Intel 主机增加 arm64e 编译探针与产物 CPU 子类型检查。macOS 内核仅安装上游所需的 Xcode 辅助工具，LLVM 与 LLD 由 Linux 菜单任务提供"]
+findings = ["原生静态链接报告七个 ArmCpu 可选导入缺少提供方。设备级补丁为当前无硬件后端的配置提供六个弱变量与一个本地 GPU 活跃查询。弱函数残留一个 chained import，XnuPrelink 拒绝，故为无 GPU 的构建提供本地函数。独立 QEMU 对照内核使用 16 KiB 和 __thread_starts，默认配置保留集合链接。D93AP 的 AppleARMPlatform 需要带字典参数的 DriverKit CallPlatformFunction。设备系列增加对应的 IORPC 客户端。硬件检查工作流用 C++17 编译实际补丁，覆盖直接分发、Invoke、错误传播、对象释放和畸形回复。两种页大小都先引入 boot-progress 依赖的条件块，保持 sheng PMGR 关闭。独立内核的 msgbuf 只见版本，随后报缺失 Image4 接口。增加仅由 QEMU 开启的开发版启动参数输出，并使用带原厂提供方的预链接路径。macos-26 排队期间增加 macos-15 执行器选项，Xcode 26.3 的 Clang 17 不识别上游驱动的 -Wno-unnecessary-virtual-specifier，先实测，不支持才移除这一项并保持 -Werror。虚拟设备运行另存日志与板级计数。存储工作流另用 16 KiB 模拟配置副本生成同版菜单、内核和 RELEASE 参考，独立检查签名块读取策略、硬件接口与源类的 ABI，原始认证审计保持开启。硬件工作流增加 Stage 6 恢复身份、介质、封装和拒绝路径检查。为 Intel 主机增加 arm64e 编译探针与产物 CPU 子类型检查。macOS 内核仅安装上游所需的 Xcode 辅助工具，LLVM 与 LLD 由 Linux 菜单任务提供"]
 completion = ["配置、板型、内存负例和 IORPC 客户端主机测试均通过"]
 limits = ["可选符号只承担静态链接，不提供真机待机、面板或 GPU 功能"]
 next_action = ["真实后端接入前复核七个可选符号的提供者"]
@@ -102,16 +102,23 @@ next_action = ["核对带名称的动态保留区基址和固件占用"]
 
 [[area]]
 id = "storage"
-status = "planned"
+status = "host-verified"
 components = []
-paths = ["evidence/hardware.json", "tools/check_inputs.py"]
-inputs = ["D93AP 24A446 的原厂 IPSW 与 Customer Erase Install 身份"]
-configuration = ["按上游成员名绑定 KernelCache、DeviceTree 和两份信任缓存"]
-procedure = ["核对归档、卷名配对、每项 SHA-256 与清单 SHA-384"]
-findings = ["旧分支默认组在挂载后报 EAUTH 80，双匹配组在选根前报 magazine 7。新分支只验收到平台与调度，未附加系统卷"]
+paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md"]
+inputs = ["D93AP 24A446 原厂 IPSW、正常 Erase 和 Upgrade 身份、OS 与 SystemOS 原始只读卷，策略归档 17823885469"]
+configuration = ["按上游成员名绑定 KernelCache、DeviceTree 和两份信任缓存。仅在独立 QEMU 配置接入只读 VirtioMmioBlock、VerifiedRoot 和 SoftwareAES，不启用 UFS 或 owner 根信任"]
+procedure = ["核对归档、卷名配对、每项 SHA-256 与清单 SHA-384。按对象映射读取卷头，解出 isys 原始载荷，重跑 5 次标准 ESP 和一次 Mu 同链双盘。比对审计参数与全局变量"]
+findings = ["旧分支默认组在挂载后报 EAUTH 80，双匹配组在选根前报 magazine 7。重核 ef97191 的三个组件，源码提交与归档策略对应版本一致。复核原始 D93AP 加速器族接口和块设备签名。构建 51938040297 的 16 KiB 内核、菜单与 RELEASE-LTO 符号均通过。标准 ESP 5 次冷启动通过。Mu 同次开机校验 2 个设备和 281 个块，确认 D93OS 挂载。审计全局变量和现场 x0 均为 80，实际挂载及选根设备相同，未触发未绑定调用"]
 completion = ["严格预链接无未绑定接口，根卷认证、ignition_blob 返回与 launchd 启动分别有证据"]
-limits = ["本轮未挂载系统卷或启用 UFS，AppleARMPlatform 已绑定，剩余四处 Image4 报告点"]
-next_action = ["查证 Image4 服务提供者，并分别核对双卷身份、原生认证和用户态"]
+limits = ["只验证主机模拟的只读传输和挂载，未启用 UFS。AppleARMPlatform 已绑定。严格检查仍有四处 Image4 缺项。原生认证拒绝，ignition_blob 与 launchd 未到达"]
+next_action = ["核对正式 Image4 V2 服务和已授权安装卷交接材料，补齐严格链接后复验根认证与用户态"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-storage.json"
+revision = "1b669e37e6efb211789040cc522622346fb2c84c"
+command = "python3 tools/stage6.py --uefi ../uefi-madrid --bundle ../bundle --upstream ../UniXNU --kernel ../kernel --package ../package --collection ../collection --run ../esp-run --ipsw ../stock.ipsw --os ../OS.dmg --systemos ../SystemOS.dmg --policy ../policy --out ../mu-run"
+result = "revision 为 Actions 内核与菜单的源码。用本分支的仿真工具观察 Mu 至 XNU 同次开机，OS 匹配且挂载成功，原生根认证 EAUTH 80 后停机。Stage 6 命令退出 1。未做真机测试。"
 
 [[area]]
 id = "display"
@@ -195,11 +202,11 @@ next_action = ["整理温度监控和被动保护要求"]
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json"]
+paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/apfs_imports.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json"]
 inputs = ["两份固定 OTA 前缀，madrid_defconfig 和同一提交的内核、符号参考及 EFI 组件"]
 configuration = ["OTA 仅离线还原 11 个分区。QEMU ESP 独立组装原厂 D93AP 依赖与本地 16 KiB 内核"]
 procedure = ["校验操作及最终分区摘要并解码镜像头。核对独立的设备、主框架、组件提交和三个归档，严格模式报告与 QEMU 诊断逐项对照"]
-findings = ["boot 内核体相同，vendor_boot DTB 偏移有差异。上游 stage-esp.py 将 ADT、缓存与内核同目录放置。对照 D93AP 与 J820AP 两版的调用结构、消息编号和缓冲区长度，要求输出集合的 AppleARMPlatform 导入指向 Madrid IORPC 客户端且保留指针属性"]
+findings = ["boot 内核体相同，vendor_boot DTB 偏移有差异。上游 stage-esp.py 将 ADT、缓存与内核同目录放置。对照 D93AP 与 J820AP 两版的调用结构、消息编号和缓冲区长度，要求输出集合的 AppleARMPlatform 导入指向 Madrid IORPC 客户端且保留指针属性。存储配置单独复核 APFS、看门狗的 9 个指针槽和读写锁入口。扩展 fixture 后完整重算，确认 IOStorageFamily、APFS、AppleImage4 匹配规则不变。"]
 completion = ["两版 OTA 输入可重复核验。KPI 缺口和报告点相符，未执行任何未实现调用"]
 limits = ["诊断集合含不可返回的报告点，不能用作系统发布或手机启动包"]
 next_action = ["真机打包需独立评估入口与内存边界"]
@@ -226,10 +233,10 @@ paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "to
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属"]
-findings = ["旧整包摘要字段与上游按文件名查表的接口不兼容。已拆分归档摘要与四项成员摘要。ESP 重新提取两份缓存，核对所有文件摘要，按独立冷启动记录入口、中断和调度。第 8 次调度亦可能处在处理器首次激活。改在首次时钟后的首次 machine_switch_context 校验 x0 与 x2 的互异性和可读性，另查分派轨迹和第 17 次时钟后的 ESP"]
+findings = ["旧整包摘要字段与上游按文件名查表的接口不兼容。已拆分归档摘要与四项成员摘要。ESP 重新提取两份缓存，核对所有文件摘要，按独立冷启动记录入口、中断和调度。第 8 次调度亦可能处在处理器首次激活。改在首次时钟后的首次 machine_switch_context 校验 x0 与 x2 的互异性和可读性，另查分派轨迹和第 17 次时钟后的 ESP。存储诊断复用同一组构建摘要和严格报告验证，并对带两个必要驱动参数的命令行单独比对。"]
 completion = ["原厂输入通过，摘要错误、解包身份错误及缓存配对错误在主机检查被拒绝"]
 limits = ["只能说明文件和元数据相符，不能证明 Image4 或根卷认证"]
-next_action = ["保留各次独立运行的控制台和调试器记录，存储验证另开阶段"]
+next_action = ["启动下一阶段前复核原生认证、Image4 返回与首个用户态入口"]
 
 [[area.evidence]]
 kind = "host"

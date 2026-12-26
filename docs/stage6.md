@@ -1,0 +1,72 @@
+# Stage 6 · 只读存储与根认证
+
+[UniXNU 的阶段验收](https://unixnu.com/porting/bring-up#stage-6-storage-and-root)要求内核能从系统卷启动 launchd。本页把存储链、原厂根认证、Image4 的 `ignition_blob` 返回和用户态入口分别记录。所有运行均在主机 QEMU 内，禁止将本页的内存窗口、VirtIO 地址或载荷用于手机。
+
+## 2026-12-26 运行结果
+
+**当前止于 EAUTH 80。** [本次采样](../evidence/qemu-storage.json)关联[固件](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51935112311)和[存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51938040297)。两端使用 UniXNU ef97191，内核为 XNU 12377.121.6，16 KiB，执行原厂 D93AP 组件。严格预链接仍缺四处 Image4 服务。本次只运行诊断集合，未命中未绑定报告点。
+
+| 观测 | 结果 |
+| --- | --- |
+| 标准 ESP | 5 次独立冷启动通过。第 17 次时钟入口采样时 8 核可用，PPI 27，调度 tick 56。另一次启动观察到线程切换 |
+| Mu 冷启动 | 同一运行内从 SEC、DXE、菜单和 DarwinBoot 到 EL1、Image4、AMFI、两份信任缓存和 IOFindBSDRoot。帧缓冲 1208 × 2624，每行 4864 字节 |
+| 存储 | 两个已校验设备。281 个读取请求，281 个块通过验证，读取与完整性错误均为 0。软件 AES 自测和接口检查通过，硬件密钥使用计数为 0 |
+| 选根与挂载 | 观察到导入根哈希和默认快照查找错误 2。按 OS UUID 选中 disk2s1，D93OS 只读挂载完成。挂载设备号与选根设备号均为 16777220。SystemOS 已接入，未证明后续挂载 |
+| 根认证 | 审计参数为 80、1、16777220。第一项是 Apple 认证错误，第二项对应只读块策略判断，第三项为挂载设备。信任替代关闭，随即命中 rootvp 未通过认证的 panic |
+| 后续 | 未命中 ignition_blob 入口或返回，未命中 load_init_program。无 launchd 或桌面证据 |
+
+系统日志另见 /chosen/asmb 初始化失败、12 项 nonce 槽读取错误 2，以及只读介质上的 magazine 写入错误 30。本次没有重现旧双匹配实验的初始化错误 7。这些现象与缺少默认快照均不能单独证明 EAUTH 的原因。后续需要适用的真实 Image4 V2 服务及具备官方安装交接依据的启动卷，分别复验严格绑定与原生认证。
+
+### 历史集合对照
+
+单独使用 4a9aab7 时期的存储内核验证传输行为。相同的 FAT32 载荷分别连接双盘、逆序双盘、仅 OS，均在挂载后返回 80。另保留相同内核和随机种子，仅将 chosen 下的 229 字节恢复封装改为 208 字节原始载荷，两次均验证 281 个块并返回 80。以上排除了仅靠盘序、盘数或封装变化解决该故障的假设。当前主结果始终来自新构建及 208 字节载荷。
+
+## 依据与范围
+
+1. 先按[小米 17 Pro Max 的取证顺序](roadmap.md#参考顺序)核对板型与固件。popsicle 的[构建输入](https://github.com/melvincarroz/ios-hyper/blob/30dead26c8b277d6cc65e01b749cef6d58bd6b08/ios-hyper-build.sh#L94-L96)是 iPhone12,1 的 24A437。Madrid 继续使用 iPhone17,1 的 D93AP 24A446。静态 D93AP 树提供 `iPhone17,1` 和 `D93`，其 chosen 下的板号为零占位。启动树的板号 12 取自两个正常安装身份的 ApBoardID。虚拟机兼容串、GIC、时钟、中断、内存和 MMIO 由 [QEMU virt](https://unixnu.com/reference/qemu) 提供。
+2. 再对照 [sheng 历史启动记录](https://github.com/UniXNU/UniXNU-sheng/blob/5f4c6cc02a9e8c7616d0d56ffba5e57ffb1ca1ae/reports/ipados27-startup-repair-2026-11-02.md#L7-L35)和[只读策略装载器](https://github.com/UniXNU/UniXNU-sheng/blob/5f4c6cc02a9e8c7616d0d56ffba5e57ffb1ca1ae/package/SourceRootPolicies.cpp)。仅使用已核对内容摘要的装载器。该板[正式配置](https://github.com/UniXNU/UniXNU-sheng/blob/v1.0.0/configs/sheng_ipados27_defconfig#L14-L15)采用自己的信任规则。Madrid 的根认证结论只取 Apple 原始返回值。保持 `XNU_OWNER_ROOT_AUDIT=1` 和 `XNU_OWNER_ROOT_TRUST=0`。
+3. [本板运行配置](../tools/qemu_storage/build.py)在仓库外复制一份 madrid_defconfig，按[上游 arm64e 源码存储方案](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/build-sheng-source-storage.py)推迟类注册。上游 [VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block) 与 SoftwareAES 复用内核实际编译参数。核对 190 个方法槽、25 个重写方法、原版 IOCryptoAcceleratorFamily 和 IOStorageFamily 的类布局。只对 QEMU virt、DEVELOPMENT 或 DEBUG 内核、显式开启的两项参数启动驱动。UFS 没有接入。仅读取两份签名策略声明的窗口，驱动启动、已验证设备数、读取、错误和算法自测分别取证。
+4. [Mu 的同次开机验证](https://github.com/Logic-Studio/uefi-madrid/blob/caa5b8769e6a4463c8ccd80f672d825676923289/tools/xnu_chain.py)检查 SEC、DXE、两路 GOP、菜单、DarwinBoot、EL1、内核控制台、三个接口注册和信任缓存初始化，抵达 IOFindBSDRoot 后由[存储探针](../tools/root_trace.py)接续。启动菜单与 DarwinBoot 已在固件卷中，FAT32 不重复加载 EFI 驱动。两个 raw 后端和底层文件都设为只读。启动树从同一台 virt 的 FDT 生成，OS 通过 IOMedia UUID 选根。
+
+## 原厂输入与验收条件
+
+[介质检查](../tools/root_media.py)从本地整包重新核对 SHA-256、D93AP 的正常抹除和升级清单、组件名、IM4P 类型与 SHA-384。SPTM 和 TXM 只查元数据及摘要，不执行。OS 的 isys 与 SystemOS 的 cssy 是不同文件，msys 是单独的规范元数据。依据 [elden 的交接记录](https://github.com/TAY0123/UNIXNU_elden/blob/fdd0265b75040bbf764b839bc96e90431b6a5b0b/docs/ROOT-MOUNT-AUTHBLOB-20261107.md#L8-L17)，使用[上游解包函数](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/unixnu/ipsw.py#L373-L385)从已核验的 229 字节 isys 中取出原始 208 字节作为 `/chosen/system-volume-auth-blob`。没有把恢复组件当作已安装系统的授权清单。
+
+按 [Apple APFS 规范](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf)从 NXSB 经容器对象映射读取活动卷超级块。解析器限定于这两份摘要、单卷和单条叶记录，拒绝不匹配的 UUID、事务、长度和块号。
+
+| 卷 | 原始字节数 | 事务 | 角色 | 封印标志 | 快照数 | 完整性对象 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| OS | 10236198912 | 497 | 0x1 | 无 | 0 | 0 |
+| SystemOS | 6023020544 | 15 | 0x0 | 有 | 0 | 1293 |
+
+[Apple 的签名系统卷说明](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)区分安装时的卷准备和启动时的封印验证。以上只描述恢复镜像。磁盘数据校验、APFS 挂载和 XNU 根认证分别判定。核对[原生 FSIOC_KERNEL_ROOTAUTH](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L947-L951)之后[上游审计检查点](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/patches/xnu-12377/offline-owner-root-binding-audit.patch#L12-L33)的 x0、x1、x2、原始错误码、只读状态和实际设备号。只有原始错误码为零才记录 Apple 根认证通过。遇到认证失败，工具保留记录并非零退出。
+
+`ignition_blob` 必须观察到 AppleImage4 中具名 sysctl 的入口与对应返回地址，且返回值为零。只看到 `load_init_program` 不足以证明 launchd 进入用户态。后者需要独立的 PID 1、可执行文件和 EL0 入口证据。
+
+## 存储链接的复核
+
+1. 用独立 XnuPrelink 副本生成第一份映射及 before-storage.json。保留当前上游已经识别的目标。安装时仅复制到仓库外，不修改上游工作树。
+2. [存储导入检查](../tools/apfs_imports.py)复核 Madrid 归档 c147e8f 的存储识别方法。对照同版本手机和平板原厂指针槽、邻居、函数边界、被调函数、原生导出与 RELEASE 参考。APFS 同步时钟的两处引用需要直接指向对象。看门狗需要回调指针的地址。拒绝多一级间接访问以及不兼容的锁辅助函数。
+3. 重新计算全部映射并比较保留扩展中的指针。对九个位置逐项确认属性和新目标，同时核对两个读写锁入口，拒绝更改其他已保留的导入。比对原厂 IOStorageFamily 的五条、APFS 的七条及 AppleImage4 的一条匹配规则。[上游 24A446 profile](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/profiles/os/ipados-27.0.1-24A446/profile.toml)显式指定 AppleImage4。Image4 保留为依赖，V2 接口仍须实际注册。
+4. D93AP 和 J820AP 的四个 Image4 指针均位于 __DATA_CONST 的偏移 0x3140 至 0x3158。上游 [xuanyuan 的审计](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/docs/devices/xuanyuan.md#L371-L376)指出同版本的四个 J820AP 入口需要 TXM。[主线 KPI](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/patches/xnu-12377/darwin26-kpi.patch#L438-L458)可登记 V2 接口。当前 BCM2837 构建未提供兼容监控服务。即使一次运行未调用报告点，严格预链接仍然失败。
+
+## 复验
+
+使用 [Stage 5](stage5.md) 所述主机工具，加上 mtools 和相邻的 uefi-madrid。所有输出路径都必须是新目录。禁止提供块设备。准备同次 [16 KiB 存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51938040297)的 madrid-storage-kernel、madrid-storage-package、madrid-storage-reference 三个归档，分别解至工作区外层的 kernel、package、reference。Mu FD 和 madrid-xnu.dtb 及其 versions.json 放在 bundle。对照 GitHub 的归档摘要，检出完全相同的上游及 XnuPrelink。所有原厂文件和生成物均留在本地。
+
+[只读策略归档](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51720148169)编号 17823885469，GitHub 报告于 2027-01-01 04:01:20 UTC 到期。工作流需要该归档。离线复验可使用已保存的原始 ZIP。下列命令从设备仓库运行，`$WORK`、`$UP`、`$MU` 为绝对目录。前两份原厂集合分别用于链接和比对。OS 与 SystemOS 使用已合法取得的对应只读原始镜像，参数不得互换。
+
+```sh
+python3 tools/qemu_storage/policy.py "$WORK/17823885469.zip" "$WORK/policy"
+python3 tools/collection.py --storage --report-unmapped --upstream "$UP" \
+  --kernel "$WORK/kernel" --package "$WORK/package" --phone "$D93AP" --tablet "$J820AP" \
+  --reference "$WORK/reference/mach.release.bcm2837.unstripped.noctf" --out "$WORK/collection"
+python3 tools/stage5.py --extended --upstream "$UP" --firmware "$EDK2" --ipsw "$IPSW" \
+  --kernel "$WORK/kernel" --package "$WORK/package" --collection "$WORK/collection" --out "$WORK/esp-run"
+python3 tools/stage6.py --uefi "$MU" --bundle "$WORK/bundle" --upstream "$UP" \
+  --kernel "$WORK/kernel" --package "$WORK/package" --collection "$WORK/collection" \
+  --run "$WORK/esp-run" --ipsw "$IPSW" --os "$OS_RAW" --systemos "$SYSTEMOS_RAW" \
+  --policy "$WORK/policy" --out "$WORK/mu-run"
+```
+
+补齐可核对的存储导入后，严格预链接记录 strict.json。去掉 `--report-unmapped` 可单独执行严格检查。诊断模式只允许四个已审查的原厂 Image4 位置，发生调用即停机。工具分别核对 D93AP 和 J820AP 中的八个指针、输出集合的四个目标及其指针属性。新增任何缺项都停止组装。检查 inputs.json、chain.json、result.json 和 storage.log。不要将包含原始载荷、地址布局和运行时数据的工作目录提交到仓库。

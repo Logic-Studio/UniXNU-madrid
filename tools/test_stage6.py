@@ -556,6 +556,106 @@ class VirtioQueues(unittest.TestCase):
             queues.session(conn, io.BytesIO(b" " * (1 << 20)), info)
 
 
+class SystemOSFirst(unittest.TestCase):
+    def setUp(self):
+        self.system, self.media, self.os = [live.MIN_VA + offset for offset in (512, 1024, 1536)]
+        self.registered = {self.system, self.media, self.os}
+        self.fields = {self.media: {"UUID": media.WINDOWS["SystemOS"]["uuid"]}}
+        self.status = 0x1e
+
+    def start(self, order=("OS", "SystemOS")):
+        self.slot = publication.systemos_slot(order)
+        self.record = dict(slot=self.slot, events=[])
+        self.seq = publication.Sequence(order, self.record)
+        self.hit(publication.START, self.system, 0, 0)
+
+    def hit(self, event, obj, devices, reads, slot=None, error=0, wrong_sector=False):
+        if slot is None:
+            slot = self.slot
+        role = "SystemOS" if obj == self.system else "OS"
+        values = dict(verified_devices=devices, verified_blocks=reads,
+                      first_sector_sha256=1 if role == "SystemOS" else 2,
+                      mmio_physical=0xa000000 + slot * 512,
+                      sectors=media.WINDOWS[role]["size"] // 512 + int(wrong_sector))
+        self.seq.hit(event, (obj, slot, error), self.fields, self.registered, lambda obj: self.status,
+                     lambda name, width: values[name])
+
+    def test_both_slots_and_exact_menu(self):
+        for key, slot in (("both", 30), ("reverse", 31)):
+            order = stage6.ORDERS[key]
+            self.start(order)
+            self.assertEqual(self.slot, slot)
+            self.assertEqual(stage6.boot_args(order, True), stage6.BOOT_ARGS + f" madrid-qemu-sys={slot}")
+            self.assertEqual(stage6.boot_args(order, False), stage6.BOOT_ARGS)
+            self.hit(publication.FIRST, self.system, 1, 1)
+            self.hit(publication.READY, self.media, 1, 82)
+            self.hit(publication.START, self.os, 1, 82)
+            self.hit(publication.FIRST, self.os, 2, 83, 61 - slot)
+            self.seq.finish(self.registered)
+            volumes = {role: dict(first_sector=index.to_bytes(32, "little").hex())
+                       for index, role in enumerate(("SystemOS", "OS"), 1)}
+            publication.check_sectors(self.record, dict(volumes=volumes))
+            with self.assertRaises(ValueError):
+                publication.check_sectors(self.record, dict(volumes={"OS": volumes["SystemOS"],
+                                                                      "SystemOS": volumes["OS"]}))
+            self.assertEqual([e["role"] for e in self.record["events"]],
+                             ["SystemOS"] * 2 + ["OS"] * 2)
+        with self.assertRaises(ValueError):
+            publication.systemos_slot(("SystemOS",))
+
+    def test_systemos_entry_may_precede_root_lookup(self):
+        self.slot = 30
+        self.record = dict(slot=30, events=[])
+        self.seq = publication.Sequence(stage6.ORDERS["both"], self.record)
+        with self.assertRaises(ValueError):
+            self.hit(publication.FIRST, self.system, 1, 2)
+        self.hit(publication.FIRST, self.system, 1, 1)
+        self.assertFalse(self.record["events"][0]["entry_observed"])
+        self.hit(publication.READY, self.media, 1, 82)
+        with self.assertRaises(ValueError):
+            self.hit(publication.FIRST, self.os, 2, 83, 31)
+        self.hit(publication.START, self.os, 1, 82)
+        self.hit(publication.FIRST, self.os, 2, 83, 31)
+        self.assertTrue(self.record["events"][-1]["entry_observed"])
+        self.seq.finish(self.registered)
+
+    def test_first_read_belongs_to_expected_device(self):
+        self.start()
+        for obj, slot, wrong in ((self.system, 31, False), (self.os, 30, False), (self.system, 30, True)):
+            with self.assertRaises(ValueError):
+                self.hit(publication.FIRST, obj, 1, 1, slot, wrong_sector=wrong)
+        with self.assertRaises(ValueError):
+            self.seq.finish(self.registered)
+
+    def test_no_early_or_duplicate_os(self):
+        self.start()
+        self.hit(publication.FIRST, self.system, 1, 1)
+        with self.assertRaises(ValueError):
+            self.hit(publication.START, self.os, 1, 1)
+        for status in (0x0a, 0x1f):
+            self.status = status
+            with self.assertRaises(ValueError):
+                self.hit(publication.READY, self.media, 1, 82)
+        self.status = 0x1e
+        for role in ("SystemOS", "OS"):
+            self.fields[self.os] = {"UUID": media.WINDOWS[role]["uuid"]}
+            with self.assertRaises(ValueError):
+                self.hit(publication.READY, self.media, 1, 82)
+        del self.fields[self.os]
+        self.registered.remove(self.system)
+        with self.assertRaises(ValueError):
+            self.hit(publication.READY, self.media, 1, 82)
+
+    def test_timeout_records_no_unauthorized_second_start(self):
+        record = dict(slot=30, events=[])
+        seq = publication.Sequence(("OS",), record)
+        with self.assertRaisesRegex(ValueError, "error 2"):
+            seq.hit(publication.READY, (0, 30, 2), {}, set(), None, lambda key, size: 0)
+        self.assertEqual(record["events"], [dict(event="refused", slot=30, error=2, devices=0, reads=0)])
+        with self.assertRaises(ValueError):
+            seq.finish(set())
+
+
 class VolumePublication(unittest.TestCase):
     def setUp(self):
         self.fields = {i: {"UUID": media.WINDOWS[role]["uuid"], "BSD Name": f"disk{i}s1"}
@@ -642,6 +742,50 @@ class VolumePublication(unittest.TestCase):
 
 
 class PublishedTrace(unittest.TestCase):
+    def test_systemos_precedes_root_driver(self):
+        folder = media.ROOT / "evidence"
+        proof = json.loads((folder / "systemos-first.json").read_bytes())
+        prior = json.loads((folder / "virtio-queues.json").read_bytes())
+        self.assertEqual(proof["unbound"], IMAGE4_IMPORTS)
+        self.assertEqual(proof["esp"]["boots"], 5)
+        self.assertEqual(proof["upstream"], prior["upstream"])
+        self.assertEqual(proof["objects"]["changed"], ["MadridQemuStorage.o"])
+        self.assertEqual(proof["baseline"]["kernel"], prior["kernel"])
+        for row in proof["baseline"]["runs"]:
+            self.assertLess(row["register"][-1]["reads"], row["first_uuid"][0]["reads"])
+            self.assertEqual(row["errno"], 80)
+        self.assertEqual([tuple(r["order"]) for r in proof["runs"]],
+                         [stage6.ORDERS[key] for key in ("both", "both", "reverse")])
+        data = [proof["baseline"]["control"], *proof["runs"]]
+        self.assertEqual(len({r["chain"] for r in data}), 4)
+        for i, run in enumerate(data):
+            self.assertEqual(run["verified"], sum(run["reads"].values()))
+            self.assertEqual(set(run["volumes"]), {"OS", "SystemOS"})
+            for key, row in run["volumes"].items():
+                self.assertEqual(row["uuid"], media.WINDOWS[key]["uuid"])
+                self.assertEqual(row["selected"], key == "OS")
+            self.assertEqual((run["owner_trust"], run["ioctl"]["errno"]), (0, 80))
+            self.assertIsNone(run["ignition_errno"])
+            self.assertIs(run["launchd_observed"], False)
+            if i < 2:
+                self.assertIsNone(run["serial"])
+                continue
+            serial = run["serial"]
+            self.assertEqual(serial["slot"], publication.systemos_slot(run["order"]))
+            rows = serial["events"]
+            self.assertEqual([e["event"] for e in rows], ["first_read", "ready", "start", "first_read"])
+            self.assertEqual([e["devices"] for e in rows], [1, 1, 1, 2])
+            self.assertEqual([e["role"] for e in rows], ["SystemOS"] * 2 + ["OS"] * 2)
+            self.assertEqual((rows[1]["uuid"], rows[1]["state"]), (media.WINDOWS["SystemOS"]["uuid"], 30))
+            self.assertLessEqual(rows[1]["reads"], rows[2]["reads"])
+            self.assertTrue(rows[3]["entry_observed"])
+            self.assertNotEqual(rows[0]["mmio"], rows[3]["mmio"])
+        absent = proof["absent"]
+        self.assertEqual(absent["order"], ["OS"])
+        self.assertEqual(absent["serial"]["events"], [dict(event="refused", error=2, slot=30, devices=0, reads=0)])
+        self.assertIsNone(absent["root_ioctl"])
+        self.assertEqual(absent["exit"], 1)
+
     def test_official_packed_windows_against_loose_control(self):
         folder = media.ROOT / "evidence"
         proof = json.loads((folder / "packed-userdata.json").read_bytes())

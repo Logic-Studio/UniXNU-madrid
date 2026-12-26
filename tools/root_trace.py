@@ -121,7 +121,7 @@ def inspect_root(out, observe_publication=False):
             if index == 0 and observe_publication:
                 import volume_publication
                 info["publication"] = volume_publication.trace(request, read, image, names, info["order"],
-                                                               breaks, call)
+                                                               breaks, call, info.get("serial"))
             else:
                 status = request("c")
                 check(status.startswith("T05"), "unplanned stop " + status[:20])

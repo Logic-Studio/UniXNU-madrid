@@ -85,6 +85,30 @@
 
 窗口由主机映射，来宾仍通过两个 VirtIO MMIO 端点读取。此对照验证封装与窗口内容，未验证来宾解析 SHNGROOT、手机 UFS 或安装授权。三次命令均退出 1。原厂认证继续生效，未到达 ignition_blob 和 launchd。
 
+### SystemOS 优先发布
+
+换盘序无法保证卷的发布顺序。使用 a79ed3b 构建，在 IOFindBSDRoot 至根认证的区间内跟踪两个块设备的首读、registerService 入口及两次 UUID 属性写入入口。两种接盘顺序下第 2 次读取时均已调用两个块设备的注册函数，第一次写 UUID 时已读取 177 或 178 次。
+
+小米 17 Pro Max 的 [popsicle 组件分工](https://github.com/melvincarroz/ios-hyper/blob/56d2293cc3137c549457c3d5816d9dd6e5d043b4/darwin/tools/unpack.sh#L4-L6)对应不同的系统版本和机型。此次取用 sheng 的[发布顺序](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/RootPublication.h#L9-L71)与[线程分工](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/NativeUfs.cpp#L3277-L3305)，在 Madrid 的 QEMU 专用存储组件实现。两份原始读策略和原厂根认证保持不变。
+
+使用[同一次构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51950780811)的开发内核、菜单与 RELEASE-LTO 参考，按下方复验步骤生成集合和 ESP。默认保留两块盘各自匹配的方式。另运行 `stage6.py` 增加 `--systemos-first`，再分别追加 `--order reverse` 和 `--order os`，每次使用新输出目录。顺序实验自动启用发布跟踪和 QMP 观察。
+
+启动线程继续加载 APFS，另一个线程最多等待 30 秒。它按 SystemOS UUID 查找唯一的 IOMedia，检查活跃和已匹配状态，沿 IOService 父链核对 NativeVirtioBlock、平台设备的 reg 和 compatible，再允许 OS 驱动启动。观察端另查服务实例、注册、首读摘要、容量和 MMIO 地址。仅有 OS 的缺盘对照将 SystemOS 指向未接盘的槽位。
+
+[观测记录](../evidence/systemos-first.json)关联开发内核提交 `9661f07`、上游版本、归档及每次启动的日志摘要。与原 a79ed3b 构建对照，存储归档中 11 个目标文件仅 MadridQemuStorage.o 发生变化。5 次 ESP 冷启动通过。两次顺序实验从同一 Mu 固件启动，盘序相反。
+
+| 事件 | OS 在槽 31 | OS 在槽 30 |
+| --- | --- | --- |
+| SystemOS 首读 | 槽 30，第 1 块 | 槽 31，第 1 块 |
+| SystemOS 匹配成功 | 状态 0x1e，82 块 | 状态 0x1e，82 块 |
+| OS 驱动进入 start | 累计 82 块 | 累计 82 块 |
+| OS 首读 | 第 83 块 | 第 83 块 |
+| OS 挂载后原厂认证 | 80 | 80 |
+
+观测从 IOFindBSDRoot 开始。两次均未捕获 SystemOS 驱动的入口。对每次启动中两个卷的首读分别核对 `NativeVirtioBlock::start` 中唯一的直接调用与现场返回地址，记录实际块设备。OS 的驱动入口必须在 SystemOS 匹配成功之后命中。两次按 UUID 分别确认 SystemOS 为 disk1s1，OS 为 disk3s1，仅确认 OS 的文件系统挂载。
+
+并发对照的 SystemOS 为 disk2s1。三组均读取 OS 199 次和 SystemOS 82 次，281 块全部验证通过，QMP 无写入和丢弃。三组实际根卷 ioctl 均返回 80，未到达 ignition_blob 或 launchd。调整发布次序未能改变恢复卷的原厂认证结果。仅接 OS 的对照在 SystemOS 等待超时后返回发布错误 2，未观察到 OS 驱动入口、已验证块或根认证调用。四次命令都退出 1。
+
 ### 历史集合对照
 
 单独使用 4a9aab7 时期的存储内核验证传输行为。相同的 FAT32 载荷分别连接双盘、逆序双盘、仅 OS，均在挂载后返回 80。另保留相同内核和随机种子，仅将 chosen 下的 229 字节恢复封装改为 208 字节原始载荷，两次均验证 281 个块并返回 80。以上排除了仅靠盘序、盘数或封装变化解决该故障的假设。当前主结果始终来自新构建及 208 字节载荷。

@@ -1,0 +1,372 @@
+{
+  "source": "9661f07eb2d857bc9ffb60c76eca3e404476faab",
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3",
+  "build": 51950780811,
+  "fw": {
+    "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+    "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+  },
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "artifacts": {
+    "kernel": {
+      "id": 17913971038,
+      "sha256": "2348075c177cf22e7aed73028d5b9bef74b1577a830975a1a2705076d0bf4d5d"
+    },
+    "package": {
+      "id": 17913625266,
+      "sha256": "851547cc0f98be6b97332b2e184fcd7ef83c857651a95d5e77984b19678b8f4c"
+    },
+    "reference": {
+      "id": 17914289922,
+      "sha256": "1b3f55e622f5124fe7c5bfc784c9f898f006f2e4e5eb7718a9a20feae941c62a"
+    }
+  },
+  "kernel": "19f534c02bb914bca2c8feb525fbf99687e217e9af944a1bdcc4c10e382e5a63",
+  "strict": "bb1121b75b85e908abcf6e0654bc8d4482b17d7c2f1815b96ad1ad8e26c2bbe1",
+  "unbound": {
+    "com.apple.security.Image4": {
+      "0xfffffff00b11beac": 1,
+      "0xfffffff00b11bf24": 1,
+      "0xfffffff00b11bf90": 1,
+      "0xfffffff00b11bfb0": 1
+    }
+  },
+  "esp": {
+    "report": "c3ab98bbf6ddc7c6ddb26fbe2e4783f0dffeef425f6147c9d655b77b5d149e3a",
+    "boots": 5,
+    "timer_17": true,
+    "cpus": 8,
+    "sched_tick": 58,
+    "timer_irq": 27,
+    "timer_interrupts": 17,
+    "distinct_threads": true
+  },
+  "objects": {
+    "previous": "01ff64267cb80740f3068ce1b6159762c7e49114230e2d4de9c590c1ab62d206",
+    "current": "d466a038095bf5cb19f232545d8c0bae6278a22ff32c630255fa051c30369421",
+    "objects": 11,
+    "changed": [
+      "MadridQemuStorage.o"
+    ],
+    "board_sha256": "ae7f0e80b9ecf8e922a267c2cf42a42036537710fd26a43117db321817f3fafa",
+    "virtio_sha256": "c92a0d361a3209bbd0a505b8c5ff83cd0b65af0be9e6afddfee8d4d2bdc3dcf4"
+  },
+  "baseline": {
+    "source": "a79ed3b24915dd052f8e84bdd376398d23d821f9",
+    "kernel": "690da2725485983cde6fc5e7ecb15196adc8e9126e049db227910f67daf23af8",
+    "runs": [
+      {
+        "order": [
+          "OS",
+          "SystemOS"
+        ],
+        "chain": "5a06c6b18feb0cd5978503e674aef00e74b5fd78f9592db31123770d0ace1d0e",
+        "register": [
+          {
+            "service": "SystemOS block",
+            "reads": 1
+          },
+          {
+            "service": "OS block",
+            "reads": 2
+          }
+        ],
+        "first_uuid": [
+          {
+            "service": "SystemOS IOMedia",
+            "reads": 177
+          },
+          {
+            "service": "OS IOMedia",
+            "reads": 179
+          }
+        ],
+        "errno": 80
+      },
+      {
+        "order": [
+          "SystemOS",
+          "OS"
+        ],
+        "chain": "01902b16991d0ab3383b8987ac89632e49a41735bacc6e7cc68a485345007556",
+        "register": [
+          {
+            "service": "OS block",
+            "reads": 2
+          },
+          {
+            "service": "SystemOS block",
+            "reads": 2
+          }
+        ],
+        "first_uuid": [
+          {
+            "service": "SystemOS IOMedia",
+            "reads": 178
+          },
+          {
+            "service": "OS IOMedia",
+            "reads": 178
+          }
+        ],
+        "errno": 80
+      }
+    ],
+    "control": {
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "serial": null,
+      "volumes": {
+        "OS": {
+          "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+          "bsd": "disk2s1",
+          "state": 30,
+          "selected": true
+        },
+        "SystemOS": {
+          "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+          "bsd": "disk3s1",
+          "state": 30,
+          "selected": false
+        }
+      },
+      "verified": 281,
+      "reads": {
+        "OS": 199,
+        "SystemOS": 82
+      },
+      "owner_trust": 0,
+      "ioctl": {
+        "command": "0x80046833",
+        "call": "0xfffffff00b06e0d4",
+        "continuation": "0xfffffff00b06e0d8",
+        "errno": 80
+      },
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "7921d51b7cd2d8fe55099f602d40f71492a67d966cafa39f11b53bb0a4eca089",
+      "console": "73c8f332fac1047a4aaf1486652e8377133f215c421f3058ea0eb07c70776510",
+      "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41"
+    }
+  },
+  "runs": [
+    {
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "serial": null,
+      "volumes": {
+        "OS": {
+          "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+          "bsd": "disk3s1",
+          "state": 30,
+          "selected": true
+        },
+        "SystemOS": {
+          "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+          "bsd": "disk2s1",
+          "state": 30,
+          "selected": false
+        }
+      },
+      "verified": 281,
+      "reads": {
+        "OS": 199,
+        "SystemOS": 82
+      },
+      "owner_trust": 0,
+      "ioctl": {
+        "command": "0x80046833",
+        "call": "0xfffffff00b06e0d4",
+        "continuation": "0xfffffff00b06e0d8",
+        "errno": 80
+      },
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "d2b7b1995d4d5e630ee4e2c5efa81b288b955d88822ca2f26ae34d02dc373840",
+      "console": "9903e4725a9a189b100621629be4a9827e42e1ab263499652d0f3f9ce8e326e1",
+      "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41"
+    },
+    {
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "serial": {
+        "slot": 30,
+        "events": [
+          {
+            "event": "first_read",
+            "sectors": 11763712,
+            "mmio": "0xa003c00",
+            "first_sector": "541804858b8e29fad1ba19ae2f83b76665cde2ea81e90a27a5025235e9ebae8b",
+            "entry_observed": false,
+            "role": "SystemOS",
+            "devices": 1,
+            "reads": 1
+          },
+          {
+            "event": "ready",
+            "state": 30,
+            "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+            "slot": 30,
+            "role": "SystemOS",
+            "devices": 1,
+            "reads": 82
+          },
+          {
+            "event": "start",
+            "role": "OS",
+            "devices": 1,
+            "reads": 82
+          },
+          {
+            "event": "first_read",
+            "sectors": 19992576,
+            "mmio": "0xa003e00",
+            "first_sector": "5aa4f52f753ad2ac14108d8c4a14756c34c72545b8c9bddd390e34692467dd1d",
+            "entry_observed": true,
+            "role": "OS",
+            "devices": 2,
+            "reads": 83
+          }
+        ],
+        "first_read_return": "0xfffffff00b3f0c40"
+      },
+      "volumes": {
+        "OS": {
+          "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+          "bsd": "disk3s1",
+          "state": 30,
+          "selected": true
+        },
+        "SystemOS": {
+          "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+          "bsd": "disk1s1",
+          "state": 30,
+          "selected": false
+        }
+      },
+      "verified": 281,
+      "reads": {
+        "OS": 199,
+        "SystemOS": 82
+      },
+      "owner_trust": 0,
+      "ioctl": {
+        "command": "0x80046833",
+        "call": "0xfffffff00b06e0d4",
+        "continuation": "0xfffffff00b06e0d8",
+        "errno": 80
+      },
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "980dd20a0ce7f5a816613e21e44b433ca29b3082a03f8b035b67673f560bc03d",
+      "console": "67984a90ebf91076a33c88c858124185428de01820d9312d4b55c7d788d9044f",
+      "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41"
+    },
+    {
+      "order": [
+        "SystemOS",
+        "OS"
+      ],
+      "serial": {
+        "slot": 31,
+        "events": [
+          {
+            "event": "first_read",
+            "sectors": 11763712,
+            "mmio": "0xa003e00",
+            "first_sector": "541804858b8e29fad1ba19ae2f83b76665cde2ea81e90a27a5025235e9ebae8b",
+            "entry_observed": false,
+            "role": "SystemOS",
+            "devices": 1,
+            "reads": 1
+          },
+          {
+            "event": "ready",
+            "state": 30,
+            "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+            "slot": 31,
+            "role": "SystemOS",
+            "devices": 1,
+            "reads": 82
+          },
+          {
+            "event": "start",
+            "role": "OS",
+            "devices": 1,
+            "reads": 82
+          },
+          {
+            "event": "first_read",
+            "sectors": 19992576,
+            "mmio": "0xa003c00",
+            "first_sector": "5aa4f52f753ad2ac14108d8c4a14756c34c72545b8c9bddd390e34692467dd1d",
+            "entry_observed": true,
+            "role": "OS",
+            "devices": 2,
+            "reads": 83
+          }
+        ],
+        "first_read_return": "0xfffffff00b3f0c40"
+      },
+      "volumes": {
+        "OS": {
+          "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+          "bsd": "disk3s1",
+          "state": 30,
+          "selected": true
+        },
+        "SystemOS": {
+          "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+          "bsd": "disk1s1",
+          "state": 30,
+          "selected": false
+        }
+      },
+      "verified": 281,
+      "reads": {
+        "SystemOS": 82,
+        "OS": 199
+      },
+      "owner_trust": 0,
+      "ioctl": {
+        "command": "0x80046833",
+        "call": "0xfffffff00b06e0d4",
+        "continuation": "0xfffffff00b06e0d8",
+        "errno": 80
+      },
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "5d6731ff5408a3897522594c7456f92a87bbb23c1c52add26339cd1ce5619bc4",
+      "console": "a5e85c049db2888da9fba8cd544a6e41f5ee6e4a54b684a12a5ad3eb3c44b2cb",
+      "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41"
+    }
+  ],
+  "absent": {
+    "chain": "31fb30b919d453959f02e9e9a392544333af9299f4fc815aff84016f3f36582b",
+    "order": [
+      "OS"
+    ],
+    "serial": {
+      "slot": 30,
+      "events": [
+        {
+          "event": "refused",
+          "slot": 30,
+          "error": 2,
+          "devices": 0,
+          "reads": 0
+        }
+      ],
+      "first_read_return": "0xfffffff00b3f0c40"
+    },
+    "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41",
+    "root_ioctl": null,
+    "exit": 1
+  }
+}

@@ -166,7 +166,8 @@ def main():
         sys.exit("Root authentication failed. Stage 6 has not passed.")
     if not result["ignition_success"]:
         sys.exit("Image4 has not returned success.")
-    print("Root and sysctl observed. Verify launchd user entry separately.")
+    check(info["launchd_observed"] is True, "missing launchd EL0 proof")
+    print("Observed root authentication, ignition return and launchd at EL0.")
 
 
 if __name__ == "__main__":

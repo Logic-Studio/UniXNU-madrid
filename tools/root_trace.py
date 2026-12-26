@@ -4,6 +4,7 @@ import struct
 
 from extract import check
 import root_handoff
+import launchd_trace
 from root_media import WINDOWS
 
 FIELDS = dict.fromkeys(("madrid_qemu_aes_phase", "madrid_qemu_aes_error", "native_aes_registered",
@@ -79,8 +80,13 @@ def assess(info):
               info["panic_format"].startswith("rootvp not authenticated after mounting")
               and info["ignition_errno"] is None and info["launchd_observed"] is False, "inconsistent refusal")
     else:
-        check("panic" not in events and events[-2:] == ["ignition_blob", "ignition_return"]
+        check("panic" not in events and
+              [e for e in events if e.startswith("ignition_")] == ["ignition_blob", "ignition_return"]
               and info["ignition_errno"] is not None, "missing Image4 return")
+        check(info["launchd_observed"] is True and
+              [e for e in events if e in launchd_trace.STOPS] == list(launchd_trace.STOPS),
+              "missing first launchd instruction")
+        launchd_trace.confirm(info["init_trace"], launchd_trace.identity())
     return {"read_only_transport": True, "apple_root_authenticated": info["apple_root_errno"] == 0,
             "ignition_success": info["ignition_errno"] == 0,
             "load_init_program_observed": "load_init_program" in events}
@@ -117,7 +123,8 @@ def inspect_root(out, observe_publication=False):
             breaks[address] = marker
         info["storage_events"] = []
         info.update(apple_root_errno=None, ignition_errno=None, launchd_observed=None)
-        for index in range(8):
+        init = launchd_trace.Observer(info, request, names, breaks)
+        for index in range(12):
             if index == 0 and observe_publication:
                 import volume_publication
                 info["publication"] = volume_publication.trace(request, read, image, names, info["order"],
@@ -125,7 +132,8 @@ def inspect_root(out, observe_publication=False):
             else:
                 status = request("c")
                 check(status.startswith("T05"), "unplanned stop " + status[:20])
-            regs = struct.unpack_from("<33Q", bytes.fromhex(request("g")))
+            packet = bytes.fromhex(request("g"))
+            regs = struct.unpack_from("<33Q", packet)
             pc = regs[32]
             check(pc in breaks, "stop outside the expected trace")
             reason = breaks.pop(pc)
@@ -139,6 +147,30 @@ def inspect_root(out, observe_publication=False):
                 check(request(f"z1,{pc:x},4") == "OK", "remove " + reason)
                 continue
             info["storage_events"].append(dict(pc=hex(pc), event=reason))
+            if reason in launchd_trace.STOPS:
+                check(request(f"z1,{pc:x},4") == "OK", "retire " + reason)
+                proc = int.from_bytes(read(names["initproc"], 8), "little") if reason == "load_init_program" else None
+                init.observe(reason, packet, proc)
+                if info["launchd_observed"] and info["ignition_errno"] is not None:
+                    return
+                continue
+            if reason == "root_audit":
+                info["init_trace"]["initproc_present_at_root_audit"] = any(read(names["initproc"], 8))
+            if reason in ("ignition_blob", "ignition_return"):
+                check(info["apple_root_errno"] == 0, "ignition before successful root audit")
+                check(request(f"z1,{pc:x},4") == "OK", "retire " + reason)
+                if reason == "ignition_blob":
+                    ret, stack = regs[30:32]
+                    check(0xfffffff000000000 <= ret < 2**64 - 4 and ret % 4 == 0 and ret not in breaks,
+                          "invalid return address")
+                    check(request(f"Z1,{ret:x},4") == "OK", "watch sysctl return")
+                    breaks[ret] = "ignition_return"
+                else:
+                    check(regs[31] == stack, "unrelated sysctl return")
+                    info["ignition_errno"] = regs[0] & 0xffffffff
+                    if info["launchd_observed"]:
+                        return
+                continue
             info["counts"] = {k: int.from_bytes(read(names[k], n), "little") for k, n in FIELDS.items()}
             data = console(read, names)
             (out / "storage.log").write_bytes(data)
@@ -171,17 +203,6 @@ def inspect_root(out, observe_publication=False):
                 info["apple_root_errno"] = audit(info["counts"], info["audit"])
                 check("root_ioctl" in info and pending is None and
                       info["root_ioctl"]["errno"] == info["apple_root_errno"], "missing or inconsistent return")
-            if reason == "ignition_blob":
-                ret = regs[30]
-                stack = regs[31]
-                check(0xfffffff000000000 <= ret < 2**64 - 4 and ret % 4 == 0 and ret not in breaks,
-                      "invalid return address")
-                check(request(f"Z1,{ret:x},4") == "OK", "watch sysctl return")
-                breaks[ret] = "ignition_return"
-            if reason == "ignition_return":
-                check(regs[31] == stack, "unrelated sysctl return")
-                info["ignition_errno"] = regs[0] & 0xffffffff
-                return
         raise ValueError("storage stop limit")
 
     return probe

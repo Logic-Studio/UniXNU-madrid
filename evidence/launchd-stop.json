@@ -1,0 +1,44 @@
+{
+  "build": 51950780811,
+  "events": [
+    "root_audit",
+    "panic"
+  ],
+  "exit_status": 1,
+  "init_trace": {
+    "events": [],
+    "initproc_present_at_root_audit": false,
+    "levels": []
+  },
+  "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41",
+  "ioctl": {
+    "call": "0xfffffff00b06e0d4",
+    "command": "0x80046833",
+    "continuation": "0xfffffff00b06e0d8",
+    "errno": 80
+  },
+  "kernel": "19f534c02bb914bca2c8feb525fbf99687e217e9af944a1bdcc4c10e382e5a63",
+  "launchd_media": "58160b37d99a62c3982ad24648f865d2117058b081248cc38ca54bcf44b37966",
+  "os_mounted": true,
+  "owner_trust": 0,
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "reads": {
+    "OS": 199,
+    "SystemOS": 82
+  },
+  "result": {
+    "apple_root_authenticated": false,
+    "apple_root_errno": 80,
+    "chain": "e6f232cd51c30081bc95e8e676076f5b0ab8b5f089027d35cc8da7eff70f806f",
+    "console": "ca112b7993b31fc11d720dccd232c140544656f953e8ec5dba81f6dd57cb7e23",
+    "ignition_errno": null,
+    "ignition_success": false,
+    "launchd_observed": false,
+    "load_init_program_observed": false,
+    "read_only_transport": true
+  },
+  "source": "9661f07eb2d857bc9ffb60c76eca3e404476faab",
+  "strict": "bb1121b75b85e908abcf6e0654bc8d4482b17d7c2f1815b96ad1ad8e26c2bbe1",
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3",
+  "verified": 281
+}

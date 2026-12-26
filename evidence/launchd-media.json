@@ -1,0 +1,57 @@
+{
+  "build": "24A446",
+  "cache": {
+    "dependency_files": {
+      "/usr/lib/libSystem.B.dylib": ".73",
+      "/usr/lib/libc++.1.dylib": ".05",
+      "/usr/lib/libobjc.A.dylib": ".01",
+      "/usr/lib/libsandbox.1.dylib": ".73",
+      "/usr/lib/swift/libswiftCore.dylib": ".01",
+      "/usr/lib/swift/libswiftDarwin.dylib": ".73",
+      "/usr/lib/swift/libswiftDispatch.dylib": ".03",
+      "/usr/lib/swift/libswiftObjectiveC.dylib": ".32",
+      "/usr/lib/swift/libswift_Builtin_float.dylib": ".73",
+      "/usr/lib/swift/libswift_DarwinFoundation1.dylib": ".73"
+    },
+    "images": 4697,
+    "index_sha256": "3e1b0aeb1e9cdafdaeb20f704d3f00238ffdfcec50495ec9fec127dce2234d1e",
+    "subcache_bytes": 5954256896,
+    "subcaches": 77,
+    "suffix_uuid_size_sha256": "bd54e1362f52c1d4961bbbe1f66ab3c18acf671598faa9606581eedec30d9599",
+    "uuid": "d199bc05-7e67-35f8-a8a5-75d1a71b2480"
+  },
+  "dyld": {
+    "bytes": 1447088,
+    "dependencies": {},
+    "entry_offset": 23184,
+    "entry_sha256": "b6909d699f1bbdbe07c918a6d20397404cc985bb65e2898a12b6836f8740eb90",
+    "header_sha256": "14dcb5c043a41389daf86ef0f561431786da5f2a69c3519c15b3a1a0f5b6881d",
+    "sha256": "ab9887ed96c9c08ad68d4c6a5c27e8289fb0c9e55ec3e134547292a1ec579608"
+  },
+  "inspection": "offline",
+  "launchd": {
+    "bytes": 639376,
+    "dependencies": {
+      "/usr/lib/libSystem.B.dylib": "required",
+      "/usr/lib/libc++.1.dylib": "required",
+      "/usr/lib/libobjc.A.dylib": "required",
+      "/usr/lib/libsandbox.1.dylib": "weak",
+      "/usr/lib/swift/libswiftCore.dylib": "required",
+      "/usr/lib/swift/libswiftDarwin.dylib": "required",
+      "/usr/lib/swift/libswiftDispatch.dylib": "required",
+      "/usr/lib/swift/libswiftObjectiveC.dylib": "weak",
+      "/usr/lib/swift/libswift_Builtin_float.dylib": "weak",
+      "/usr/lib/swift/libswift_DarwinFoundation1.dylib": "required"
+    },
+    "entry_offset": 99416,
+    "entry_sha256": "5c2f4353aebe25caacdecd996d1155c48bebeabd1a2a1058a28953b480a5e0e3",
+    "header_sha256": "1a940db98c293824223b1fa93eff54bd60c3ddc919b8779f019166002fb0bf22",
+    "sha256": "c640246d38aaeb2d2372aff1e5aa0de59dec267f53c0dfc155f7837e717af68b"
+  },
+  "system_version_sha256": "8531042d294e6068c9ffc595a180878ea37a49dc133e8f56f54caab91eac6318",
+  "version": "27.0.1",
+  "volumes": {
+    "OS": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+    "SystemOS": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b"
+  }
+}

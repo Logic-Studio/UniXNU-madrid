@@ -14,6 +14,8 @@ import uuid
 from zipfile import ZipFile
 
 import apfs_imports
+import launchd_media as files
+import launchd_trace as init
 import packed_userdata as packed
 from check_inputs import volume_pins
 from collection import IMAGE4_IMPORTS, validate_report
@@ -325,6 +327,131 @@ class Authentication(unittest.TestCase):
                        dict(root_lookup_verified=False), dict(os_mounted=False)):
             with self.assertRaises(ValueError):
                 trace.assess({**self.info, **fields})
+
+
+class InitObserver(unittest.TestCase):
+    """Host protocol fixtures only. No boot success is inferred from these packets."""
+    def setUp(self):
+        self.base = 0x100000000
+        self.sp = 0x160000000
+        self.proc = live.MIN_VA + 0x400
+        self.addrs = [live.MIN_VA + 16, live.MIN_VA + 32, 0x200000000,
+                      self.base + 64, self.base + 68]
+        self.names = dict(zip(init.STOPS[:2], self.addrs[:2]))
+        self.memory = {self.sp: struct.pack("<QQ", self.base, 1),
+                       self.base: bytes(range(32)), self.base + 64: bytes(range(16))}
+        self.target = dict(entry_offset=64, header_sha256=files.digest(self.memory[self.base]),
+                           entry_sha256=files.digest(self.memory[self.base + 64]))
+        self.info = dict(apple_root_errno=0, launchd_observed=None)
+        self.pending = {}
+        with patch.object(init, "identity", return_value=self.target):
+            self.observer = init.Observer(self.info, self.request, self.names, self.pending)
+
+    def request(self, command):
+        if command.startswith("Z1,"):
+            return "OK"
+        self.assertTrue(command.startswith("m"))
+        address, length = [int(i, 16) for i in command[1:].split(",")]
+        data = self.memory[address]
+        self.assertEqual(len(data), length)
+        return data.hex()
+
+    def stop(self, index, *, mode=None):
+        pc = self.addrs[index]
+        if index:
+            self.assertEqual(self.pending.pop(pc), init.STOPS[index])
+        status = (5 if index < 2 else 0) if mode is None else mode
+        packet = struct.pack("<33QI", self.proc, self.addrs[2], *([0] * 29), self.sp, pc, status)
+        self.observer.observe(init.STOPS[index], packet, self.proc)
+
+    def test_entry_is_not_completion(self):
+        for i in range(4):
+            self.stop(i)
+            self.assertIsNone(self.info["launchd_observed"])
+        self.stop(4)
+        self.assertIs(self.info["launchd_observed"], True)
+        self.assertFalse(self.pending)
+        for key, bad in (("levels", [0, 0, 5]), ("next_pc", self.addrs[3]),
+                         ("entry_sha256", "0" * 64), ("initproc_matched", False)):
+            with self.assertRaises(ValueError):
+                init.confirm({**self.info["init_trace"], key: bad}, self.target)
+
+    def test_refusal_cannot_start_observation(self):
+        self.info["apple_root_errno"] = 80
+        with self.assertRaisesRegex(ValueError, "authenticated initproc"):
+            self.stop(0)
+        self.assertFalse(self.pending)
+
+    def test_enforce_user_mode(self):
+        self.stop(0)
+        self.stop(1)
+        with self.assertRaisesRegex(ValueError, "EL0"):
+            self.stop(2, mode=5)
+
+    def test_reject_unrelated_text(self):
+        self.memory[self.addrs[3]] = bytes(16)
+        for i in range(4):
+            self.stop(i)
+        with self.assertRaisesRegex(ValueError, "differs"):
+            self.stop(4)
+        self.assertIsNone(self.info["launchd_observed"])
+
+    def test_guest_pointers_are_bounded(self):
+        for addr, length in ((0, 16), (live.MIN_VA, 32), (self.base, 64), (init.USER_LIMIT - 8, 16)):
+            with self.assertRaisesRegex(ValueError, "bounds"):
+                init.user_bytes(self.request, addr, length)
+
+
+class LaunchFiles(unittest.TestCase):
+    def test_volume_pair(self):
+        launchd = init.identity()
+        cache = json.loads(init.REFERENCE.read_bytes())["cache"]
+        self.assertEqual(launchd["entry_offset"], 0x18458)
+        self.assertEqual(set(cache["dependency_files"]), set(launchd["dependencies"]))
+        self.assertEqual((cache["images"], cache["subcaches"]), (4697, 77))
+        self.assertEqual(sum(kind == "required" for kind in launchd["dependencies"].values()), 7)
+
+    def test_real_refusal_precedes_init(self):
+        folder = init.REFERENCE.parent
+        stop = json.loads((folder / "launchd-stop.json").read_bytes())
+        original = json.loads((folder / "systemos-first.json").read_bytes())
+        for key in ("build", "source", "upstream", "strict", "kernel", "qemu"):
+            self.assertEqual(stop[key], original[key])
+        self.assertEqual(stop["launchd_media"], files.digest(init.REFERENCE.read_bytes()))
+        self.assertEqual(stop["events"], ["root_audit", "panic"])
+        self.assertEqual(stop["reads"], {"OS": 199, "SystemOS": 82})
+        self.assertEqual(stop["verified"], sum(stop["reads"].values()))
+        self.assertEqual((stop["exit_status"], stop["owner_trust"], stop["ioctl"]["errno"]), (1, 0, 80))
+        self.assertEqual(stop["init_trace"], dict(events=[], levels=[], initproc_present_at_root_audit=False))
+        self.assertEqual(stop["result"]["apple_root_errno"], 80)
+        self.assertIsNone(stop["result"]["ignition_errno"])
+        self.assertIs(stop["result"]["launchd_observed"], False)
+
+    def test_cache_bounds_and_suffixes(self):
+        buf = bytearray(0x500)
+        buf[:16] = files.MAGIC
+        struct.pack_into("<I", buf, 0xd8, 2)
+        struct.pack_into("<Q", buf, 0xe0, 0x180000000)
+        struct.pack_into("<II", buf, 0x188, 0x280, 1)
+        struct.pack_into("<II", buf, 0x1c0, 0x240, 1)
+        struct.pack_into("<3Q2I", buf, 0x240, 0x180004000, 0, 0, 0x300, 0)
+        struct.pack_into("<16sQ32s", buf, 0x280, b"test", 0x4000, b".01")
+        buf[0x300:0x305] = b"/lib\0"
+        paths, parts = files.index_cache(buf)
+        self.assertEqual(paths["/lib"], parts[".01"][1])
+        for offset, data in ((0x1c0, bytes(8)), (0x188, bytes(8)), (0x298, b"../"),
+                             (0x240 + 24, bytes(4)), (0x280, bytes(16))):
+            bad = bytearray(buf)
+            bad[offset:offset + len(data)] = data
+            with self.assertRaises(ValueError):
+                files.index_cache(bad)
+
+    def test_reject_invalid_resource_fork_before_loading_library(self):
+        meta = struct.pack("<4sIQ", b"fpmc", 14, 65536)
+        with self.assertRaisesRegex(ValueError, "table"):
+            files.unpack_linkedit(meta, bytes(10), None)
+        with self.assertRaisesRegex(ValueError, "ZBM"):
+            files.unpack_linkedit(bytes(16), b"", None)
 
 
 class LiveGuest(unittest.TestCase):

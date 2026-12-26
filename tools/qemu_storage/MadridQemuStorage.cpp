@@ -31,6 +31,9 @@ void madrid_qemu_storage_start(void);
 void madrid_qemu_aes_start(void);
 extern volatile uint32_t madrid_qemu_aes_phase;
 bool native_source_root_policies_load(void);
+bool madrid_userdata_begin(IOService *);
+bool madrid_userdata_system(IORegistryEntry *);
+bool madrid_userdata_publish_os(void);
 extern uint64_t verified_root_policy_count;
 // No UFS driver is linked on virt. The optional provider's -1 result means
 // "not a UFS window", so only the verified VirtIO ancestor can authenticate.
@@ -42,6 +45,7 @@ volatile uint32_t madrid_qemu_storage_error = 0;
 }
 
 static const OSMetaClass *originalBase;
+static bool singleContainer;
 
 extern "C" const OSMetaClass *madrid_block_parent(void)
 {
@@ -61,30 +65,49 @@ static bool isVirt()
     return match;
 }
 
-static bool publishTransport(uint64_t offset)
+static OSDictionary *transportMatch(uint64_t offset)
 {
-    // Last two virtio-mmio slots in the validated eight-vCPU virt FDT.
     const uint64_t range[] = {offset, 0x200};
     const char compatible[] = "virtio,mmio";
-    OSArray *drivers = OSArray::withCapacity(1);
-    OSDictionary *personality = IOService::serviceMatching("IOPlatformDevice");
+    OSDictionary *match = IOService::serviceMatching("IOPlatformDevice");
     OSDictionary *properties = OSDictionary::withCapacity(2);
-    const OSSymbol *name = OSSymbol::withCString("NativeVirtioBlock");
-    OSNumber *score = OSNumber::withNumber(1000U, 32);
     OSData *reg = OSData::withBytes(range, sizeof(range));
     OSData *type = OSData::withBytes(compatible, sizeof(compatible));
-    bool ok = drivers && personality && properties && name && score && reg && type &&
-        properties->setObject("reg", reg) && properties->setObject("compatible", type) &&
-        personality->setObject("IOPropertyMatch", properties) &&
-        personality->setObject("IOClass", name) && personality->setObject("IOProbeScore", score) &&
-        drivers->setObject(personality) && gIOCatalogue->addDrivers(drivers, true);
+    bool ok = match && properties && reg && type && properties->setObject("reg", reg) &&
+        properties->setObject("compatible", type) && match->setObject("IOPropertyMatch", properties);
     OSSafeReleaseNULL(type);
     OSSafeReleaseNULL(reg);
+    OSSafeReleaseNULL(properties);
+    if (!ok) OSSafeReleaseNULL(match);
+    return match;
+}
+
+static bool publishTransport(uint64_t offset)
+{
+    OSArray *drivers = OSArray::withCapacity(1);
+    OSDictionary *personality = transportMatch(offset);
+    const OSSymbol *name = OSSymbol::withCString("NativeVirtioBlock");
+    OSNumber *score = OSNumber::withNumber(1000U, 32);
+    bool ok = drivers && personality && name && score &&
+        personality->setObject("IOClass", name) && personality->setObject("IOProbeScore", score) &&
+        drivers->setObject(personality) && gIOCatalogue->addDrivers(drivers, true);
     OSSafeReleaseNULL(score);
     OSSafeReleaseNULL(name);
-    OSSafeReleaseNULL(properties);
     OSSafeReleaseNULL(personality);
     OSSafeReleaseNULL(drivers);
+    return ok;
+}
+
+static bool startContainer(uint64_t offset)
+{
+    OSDictionary *match = transportMatch(offset);
+    IOService *provider = match ? IOService::waitForMatchingService(match, 30000000000ULL) : nullptr;
+    OSIterator *all = provider ? IOService::getMatchingServices(match) : nullptr;
+    bool unique = all && all->getNextObject() == provider && !all->getNextObject() && all->isValid();
+    OSSafeReleaseNULL(all);
+    OSSafeReleaseNULL(match);
+    bool ok = unique && !provider->isInactive() && madrid_userdata_begin(provider);
+    OSSafeReleaseNULL(provider);
     return ok;
 }
 
@@ -119,7 +142,7 @@ static bool isWindow(IOService *media, uint32_t slot)
             break;
         }
         if (!entry->metaCast("NativeVirtioBlock")) continue;
-        if (found) break;
+        if (found || (singleContainer && !madrid_userdata_system(entry))) break;
         IORegistryEntry *provider = entry->copyParentEntry(gIOServicePlane);
         const uint64_t range[] = {slotOffset(slot), 0x200};
         const char type[] = "virtio,mmio";
@@ -142,6 +165,11 @@ madrid_qemu_systemos_checkpoint(IOService *media, uint32_t slot, uint32_t error)
 static void publishAfterSystemOS(void *argument, wait_result_t)
 {
     const uint32_t slot = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(argument));
+    if (singleContainer && !startContainer(slotOffset(slot))) {
+        madrid_qemu_storage_error = 9;
+        madrid_qemu_systemos_checkpoint(nullptr, slot, 9);
+        return;
+    }
     OSDictionary *matching = IOService::serviceMatching("IOMedia");
     OSDictionary *fields = OSDictionary::withCapacity(1);
     OSString *uuid = OSString::withCString(MADRID_SYSTEMOS_UUID);
@@ -162,7 +190,9 @@ static void publishAfterSystemOS(void *argument, wait_result_t)
     OSSafeReleaseNULL(all);
     madrid_qemu_systemos_checkpoint(media, slot, error);
     if (!error) {
-        if (publishTransport(slotOffset(slot == 30 ? 31 : 30))) madrid_qemu_storage_phase = 6;
+        bool published = singleContainer ? madrid_userdata_publish_os() :
+                          publishTransport(slotOffset(slot == 30 ? 31 : 30));
+        if (published) madrid_qemu_storage_phase = 6;
         else error = 6;
     }
     if (error) {
@@ -205,12 +235,20 @@ extern "C" void madrid_qemu_storage_start(void)
     // This is catalogue acceptance only. Use the driver's own first-read
     // checkpoint, device registers and backend counters to assess I/O.
     if (!native_source_root_policies_load() || verified_root_policy_count != 2) return;
-    uint32_t slot = 0;
-    if (!PE_parse_boot_argn("madrid-qemu-sys", &slot, sizeof(slot))) {
+    uint32_t slot = 0, image = 0;
+    bool ordered = PE_parse_boot_argn("madrid-qemu-sys", &slot, sizeof(slot));
+    if (PE_parse_boot_argn("madrid-qemu-img", &image, sizeof(image))) {
+        if (image != 1 || !ordered || slot != 31) {
+            madrid_qemu_storage_error = 10;
+            return;
+        }
+        singleContainer = true;
+    }
+    if (!ordered) {
         if (publishTransport(slotOffset(30)) && publishTransport(slotOffset(31))) madrid_qemu_storage_phase = 6;
         return;
     }
-    if ((slot != 30 && slot != 31) || !publishTransport(slotOffset(slot))) {
+    if ((slot != 30 && slot != 31) || (!singleContainer && !publishTransport(slotOffset(slot)))) {
         madrid_qemu_storage_error = 7;
         return;
     }

@@ -106,6 +106,19 @@ def security_log(log):
     }
 
 
+def container_record(read, names):
+    def field(key, width, index=0):
+        return read(names["madrid_userdata_" + key] + index * width, width)
+
+    def number(key, index=0, width=8):
+        return int.from_bytes(field(key, width, index), "little")
+
+    return dict(header_verified=number("header_verified", width=4),
+                manifest_sha256=field("header_sha256", 32).hex(), capacity=number("capacity"),
+                windows=[dict(name=role, offset=number("offset", i), reads=number("requests", i),
+                              bytes=number("bytes", i)) for i, role in enumerate(("OS", "SystemOS"))])
+
+
 def inspect_root(out, observe_publication=False):
     from xnu_chain import memory_reader
 
@@ -174,6 +187,8 @@ def inspect_root(out, observe_publication=False):
                         return
                 continue
             info["counts"] = {k: int.from_bytes(read(names[k], n), "little") for k, n in FIELDS.items()}
+            if info.get("serial", {}).get("single_device"):
+                info["container"] = container_record(read, names)
             data = console(read, names)
             (out / "storage.log").write_bytes(data)
             log = data.decode("utf8", "replace")

@@ -1,0 +1,92 @@
+--- a/NativeVirtioBlock.cpp
++++ b/NativeVirtioBlock.cpp
+@@ -10,6 +10,8 @@
+
+ #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+ #include "verified_root.h"
++#include "MadridRootLayout.h"
++#include "MadridRootPins.h"
+ #if defined(NATIVE_VERIFIED_BLOCK_MULTI_POLICY) && NATIVE_VERIFIED_BLOCK_MULTI_POLICY
+ #include "VerifiedBlockPolicy.h"
+ #endif
+@@ -73,6 +75,12 @@
+
+ class NativeVirtioBlock : public IOBlockStorageDevice {
+   OSDeclareDefaultStructors(NativeVirtioBlock)
++  friend class MadridVirtioWindows;
++  NativeVirtioBlock *transport = nullptr;
++  MadridLayout::Window window = {};
++  unsigned role = 0;
++  bool openTransport(IOService *provider);
++  IOReturn readWindow(uint64_t, uint32_t);
+   IOMemoryMap *mapping = nullptr;
+   IOBufferMemoryDescriptor *queueMemory = nullptr;
+   IOBufferMemoryDescriptor *transferMemory = nullptr;
+@@ -155,6 +163,13 @@
+
+ bool NativeVirtioBlock::reset()
+ {
++  if (transport) {
++    online = false;
++    IOLockLock(transport->gate);
++    bool stopped = transport->reset();
++    IOLockUnlock(transport->gate);
++    return stopped;
++  }
+   if (!registers || !ownsDevice) return true;
+   online = false;
+   write32(0x70, 0);
+@@ -452,6 +467,7 @@
+ {
+   if (!online || !bytes || bytes > transferSize || (bytes & 511) ||
+       sector >= capacity || bytes / 512 > capacity - sector) return kIOReturnBadArgument;
++  if (transport) return readWindow(sector, bytes);
+   auto *queue = static_cast<unsigned char *>(queueMemory->getBytesNoCopy());
+   auto *descriptors = reinterpret_cast<Descriptor *>(queue);
+   auto *request = reinterpret_cast<Request *>(queue + 512);
+@@ -496,9 +512,9 @@
+   return kIOReturnSuccess;
+ }
+
+-bool NativeVirtioBlock::start(IOService *provider)
+-{
+-  if (!IOBlockStorageDevice::start(provider) || !provider->getProperty("dma-coherent") ||
++bool NativeVirtioBlock::openTransport(IOService *provider)
++{
++  if (!provider->getProperty("dma-coherent") ||
+       provider->getResources() != kIOReturnSuccess) return false;
+   mapping = provider->mapDeviceMemoryWithIndex(0, kIOMapAnywhere | kIOMapInhibitCache);
+   if (!mapping || mapping->getLength() < 0x108) return false;
+@@ -506,9 +522,22 @@
+   if (read32(0x00) != 0x74726976 || read32(0x04) != 2 || read32(0x08) != 2) return false;
+   ownsDevice = true;
+   gate = IOLockAlloc();
+-  if (!gate || !configureQueue()) return false;
++  return gate && configureQueue();
++}
++
++bool NativeVirtioBlock::start(IOService *provider)
++{
++  if (!IOBlockStorageDevice::start(provider)) return false;
++  if (!transport && !openTransport(provider)) return false;
+ #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+   if (!configureVerification()) return false;
++  if (transport) {
++    online = true;
++    if (role >= 2 || !authenticatesVolume(madridProfile.entries[role].uuid)) {
++      online = false;
++      return false;
++    }
++  }
+ #endif
+   if (readSectors(0, 512)) return false;
+   SHA256_CTX hash;
+@@ -572,5 +601,8 @@
+   if (transferMemory) { transferMemory->release(); transferMemory = nullptr; }
+   if (mapping) { mapping->release(); mapping = nullptr; }
+   if (gate) { IOLockFree(gate); gate = nullptr; }
++  OSSafeReleaseNULL(transport);
+   IOBlockStorageDevice::free();
+ }
++
++#include "MadridVirtioWindows.inc"

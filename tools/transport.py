@@ -10,6 +10,17 @@ from root_media import WINDOWS
 import stage5
 
 
+def guest_block(packed):
+    """One unsliced raw node. The guest must discover both windows."""
+    image, report = packed
+    path = image.resolve(strict=True)
+    check(path.is_file() and path.stat().st_size == report["image_bytes"], "wrong userdata image")
+    options = {"driver": "raw", "node-name": "d93-userdata", "read-only": True,
+               "file": {"driver": "file", "filename": str(path), "read-only": True, "locking": "off"}}
+    return ["-global", "virtio-mmio.force-legacy=false", "-blockdev", json.dumps(options),
+            "-device", "virtio-blk-device,drive=d93-userdata"]
+
+
 def blockdev(disks, order, packed=None):
     """No QEMU protocols or device options come from the file name."""
     check(order in [("OS",), ("OS", "SystemOS"), ("SystemOS", "OS")], "invalid disk order")

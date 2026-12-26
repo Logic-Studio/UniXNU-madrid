@@ -25,11 +25,14 @@ BOOT_ARGS = stage5.BOOT_ARGS + " madrid-qemu-block=1 madrid-qemu-aes=1"
 ORDERS = {"both": ("OS", "SystemOS"), "reverse": ("SystemOS", "OS"), "os": ("OS",)}
 
 
-def boot_args(order, systemos_first):
+def boot_args(order, systemos_first, guest=False):
+    if guest:
+        check(tuple(order) == ORDERS["both"] and systemos_first, "one ordered userdata image required")
+        return BOOT_ARGS + " madrid-qemu-sys=31 madrid-qemu-img=1"
     return BOOT_ARGS + (f" madrid-qemu-sys={systemos_slot(order)}" if systemos_first else "")
 
 
-def menu(path, order=None, systemos_first=False):
+def menu(path, order=None, systemos_first=False, guest=False):
     """Restrict the firmware-volume menu to one existing entry and the requested QEMU flags."""
     data = path.read_text("ascii")
     cfg = tomllib.loads(data)
@@ -37,7 +40,7 @@ def menu(path, order=None, systemos_first=False):
           and cfg["entry"][0]["id"] == "madrid" and cfg["entry"][0]["path"] == "Payloads/kernel.macho"
           and cfg["entry"][0]["args"] == stage5.BOOT_ARGS and data.count(stage5.BOOT_ARGS) == 1,
           "unexpected firmware menu")
-    args = boot_args(order, systemos_first)
+    args = boot_args(order, systemos_first, guest)
     cfg["entry"][0]["args"] = args
     data = data.replace(stage5.BOOT_ARGS, args)
     check(tomllib.loads(data) == cfg, "menu changed beyond the transport arguments")
@@ -65,7 +68,10 @@ def prepare(a, resources):
     import xnu_volume
     meta = validate(a)
     if a.systemos_first:
-        check(READY in stage5.symbols(a.collection / "kernel.macho"), "ordered publication kernel required")
+        symbols = stage5.symbols(a.collection / "kernel.macho")
+        check(READY in symbols, "ordered publication kernel required")
+        if a.guest_userdata:
+            check("madrid_userdata_begin" in symbols, "guest userdata kernel required")
     disks = {"OS": a.os, "SystemOS": a.systemos}
     root, media = root_media.originals(a.ipsw, disks, a.out)
     packed = None
@@ -76,7 +82,7 @@ def prepare(a, resources):
         media["packed"] = packed[1]
     (a.out / "inputs.json").write_text(json.dumps(media, indent=2) + "\n")
     order = ORDERS[a.order]
-    drives = transport.blockdev(disks, order, packed)
+    drives = transport.guest_block(packed) if a.guest_userdata else transport.blockdev(disks, order, packed)
     # Reuse the firmware project's Stage 5 replay checks and machine. The
     # intermediate ESP never boots. Only the read-only final payload is run.
     with tempfile.TemporaryDirectory(dir=a.out) as tmp:
@@ -87,9 +93,11 @@ def prepare(a, resources):
         machine = command[:command.index("-device")]
         dest = a.out / "stage"
         shutil.copytree(pre.out / "stage", dest)
-    if a.systemos_first:
+    if a.guest_userdata:
+        info["serial"] = dict(slot=31, events=[], single_device=True)
+    elif a.systemos_first:
         info["serial"] = dict(slot=systemos_slot(order), events=[])
-    menu(dest / "EFI/UniXNU/unixnu.toml", order, a.systemos_first)
+    menu(dest / "EFI/UniXNU/unixnu.toml", order, a.systemos_first, a.guest_userdata)
     payloads = dest / "EFI/UniXNU/Payloads"
     policy_file = payloads / "kernel.macho.vroot"
     shutil.copyfile(a.policy / policy_file.name, policy_file)
@@ -122,7 +130,17 @@ def main():
                      help="build a temporary SHNGROOT image, boot read-only slices and confirm them via QMP")
     cli.add_argument("--systemos-first", action="store_true",
                      help="require SystemOS media matching before starting OS (OS-only tests refusal)")
+    cli.add_argument("--observe-ranges", action="store_true",
+                     help="hash read ranges per volume on a SystemOS-first two-volume boot")
+    cli.add_argument("--guest-userdata", action="store_true",
+                     help="attach one complete SHNGROOT file and require guest window publication")
     a = cli.parse_args()
+    if a.guest_userdata:
+        if a.order != "both" or a.packed_userdata:
+            cli.error("--guest-userdata requires two windows without host slicing or reordering")
+        a.packed_userdata = a.systemos_first = True
+    if a.observe_ranges and (not a.systemos_first or a.order == "os"):
+        cli.error("--observe-ranges requires SystemOS-first publication of both windows")
     a.out.mkdir(parents=True, exist_ok=False)
     check(not subprocess.check_output(["git", "-C", a.uefi, "status", "--porcelain", "--", "tools"]),
           "uncommitted firmware tools")
@@ -132,13 +150,18 @@ def main():
     with ExitStack() as resources:
         info, cmd, kernel, packed = prepare(a, resources)
         adapter = SimpleNamespace(**vars(stage5))
-        adapter.BOOT_ARGS = boot_args(info["order"], a.systemos_first)
+        adapter.BOOT_ARGS = boot_args(info["order"], a.systemos_first, a.guest_userdata)
         adapter.kernel_log = lambda text: stage5.kernel_log(text, adapter.BOOT_ARGS)
         observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication or a.systemos_first)
         if a.observe_queues or packed or a.systemos_first:
             import virtio_queues
+            if a.observe_ranges:
+                trace = Path(resources.enter_context(tempfile.TemporaryDirectory())) / "reads.log"
+                cmd = [*cmd, "-d", "trace:virtio_blk_handle_read", "-D", str(trace)]
             with virtio_queues.observe(cmd, observer, packed) as (command, probe):
                 xnu_chain.run(a, adapter, info, command, kernel, probe)
+            if a.observe_ranges:
+                ranges = virtio_queues.read_ranges(trace, info)
         else:
             xnu_chain.run(a, adapter, info, cmd, kernel, observer)
         if packed:
@@ -151,6 +174,8 @@ def main():
     if a.systemos_first:
         check_sectors(info["serial"], media)
     result = root_trace.assess(info)
+    if a.observe_ranges:
+        result["read_ranges"] = ranges
     if packed:
         result["packed_unchanged"] = True
         result["packed_sha256"] = packed[1]["image_sha256"]

@@ -1,0 +1,171 @@
+{
+  "scope": "QEMU maps raw windows of the UniXNU SHNGROOT image. No guest partition driver or phone result.",
+  "source": "a79ed3b24915dd052f8e84bdd376398d23d821f9",
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3",
+  "build": 51942033399,
+  "kernel": "690da2725485983cde6fc5e7ecb15196adc8e9126e049db227910f67daf23af8",
+  "strict": "54e45814d42bd50d062ec68ee9e9f6190e86b8a43ca17e021f0e34fd18db7414",
+  "fw": {
+    "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+    "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+  },
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "runs": [
+    {
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "queues": {
+        "OS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 199,
+          "completed": 199,
+          "reads": 199,
+          "bytes_read": 815104,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true
+        },
+        "SystemOS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 82,
+          "completed": 82,
+          "reads": 82,
+          "bytes_read": 335872,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true
+        }
+      },
+      "root": "disk3s1",
+      "verified_blocks": 281,
+      "image_after": null,
+      "apple_root_errno": 80,
+      "owner_trust": 0,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "f9cdcfa09c246fb73963f1fc1feb7230776ff60783852f0cb9b08fa2b03c5630",
+      "console": "0a458afbdc19e2e2dff62d219bdd3c3bd28d644c4b6bf6460f83333cc927123a",
+      "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41"
+    },
+    {
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "queues": {
+        "OS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 199,
+          "completed": 199,
+          "reads": 199,
+          "bytes_read": 815104,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true,
+          "offset": 1048576
+        },
+        "SystemOS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 82,
+          "completed": 82,
+          "reads": 82,
+          "bytes_read": 335872,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true,
+          "offset": 10237247488
+        }
+      },
+      "root": "disk3s1",
+      "verified_blocks": 281,
+      "image_after": "2e0c4484c6132f398ba476d5fb562717711b8737b5ad104e41d96d6c4ae4719f",
+      "apple_root_errno": 80,
+      "owner_trust": 0,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "bf0a8a306e7e41c12fab03c362d86cf9061504358dfbcd8b6d1ddf673f618c41",
+      "console": "135847a5c6e5435b83ee5cafba8732bdab8a91e480bf269c9cd05a8687e33ac2",
+      "inputs": "e297d7342d9411f9416718c28f354be0597f6491ebe152045e0f5f61570e50bf"
+    },
+    {
+      "order": [
+        "SystemOS",
+        "OS"
+      ],
+      "queues": {
+        "SystemOS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 82,
+          "completed": 82,
+          "reads": 82,
+          "bytes_read": 335872,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true,
+          "offset": 10237247488
+        },
+        "OS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 199,
+          "completed": 199,
+          "reads": 199,
+          "bytes_read": 815104,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true,
+          "offset": 1048576
+        }
+      },
+      "root": "disk2s1",
+      "verified_blocks": 281,
+      "image_after": "2e0c4484c6132f398ba476d5fb562717711b8737b5ad104e41d96d6c4ae4719f",
+      "apple_root_errno": 80,
+      "owner_trust": 0,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "a49b47b295a769376b4afa42a94adff1ed57913cdf709bb907532253ef92b1b8",
+      "console": "f40cffcceebd0754575e85a508131ea69dc0b258f66c51675296b618d096b8b7",
+      "inputs": "e297d7342d9411f9416718c28f354be0597f6491ebe152045e0f5f61570e50bf"
+    }
+  ],
+  "root_uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+  "container": {
+    "image_bytes": 16260268032,
+    "image_sha256": "2e0c4484c6132f398ba476d5fb562717711b8737b5ad104e41d96d6c4ae4719f",
+    "manifest_sha256": "259b1b8d5a99c9cf4befa8de7aa8f4541fbd2f885c28c723ef8b8965a4c49d81",
+    "windows": [
+      {
+        "name": "OS",
+        "offset": 1048576,
+        "size": 10236198912,
+        "sha256": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095"
+      },
+      {
+        "name": "SystemOS",
+        "offset": 10237247488,
+        "size": 6023020544,
+        "sha256": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b"
+      }
+    ]
+  }
+}

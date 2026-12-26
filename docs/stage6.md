@@ -69,6 +69,22 @@
 
 在这两项 24A446 组件上，BuildManifest 的 SHA-384 对应完整 raw 字节。对 .aea 封装文件计算 SHA-384 得不到同一值。此结论限于这两个成员。卷与清单相符只能证明输入一致性。[Apple 的签名系统卷](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)还要求核验签名密封值。以 a79ed3b 构建的存储集合重新启动，选中 disk3s1，读取计数为 199 和 82。原厂根认证仍返回 80。
 
+### 官方 userdata 封装与 QEMU 窗口对照
+
+在下方 `stage6.py` 命令增加 `--packed-userdata --observe-publication`，另选新目录再加 `--order reverse`。默认路径继续直连两个 raw 文件。启用封装后，[主机工具](../tools/packed_userdata.py)先核对原始卷，再调用 [UniXNU 的 userdata.build](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/unixnu/userdata.py#L95-L186) 进行预检和正式构建。沿用[官方双窗口格式](https://unixnu.com/concepts/userdata)，容量仅在内存中按临时文件长度计算，起点为文件字节 0。未配置手机 GPT。
+
+系统临时目录需要超过 16260268032 字节可用空间。建议将输出目录与两个 raw 文件放在同一文件系统，便于临时缓存使用硬链接。无法创建硬链接时需要额外的副本空间。启动前检查完整 4096 字节头、保留区、对齐填充、两个磁盘窗口及整文件摘要。QEMU 使用 [raw 的 offset 和 size](https://github.com/qemu/qemu/blob/master/qapi/block-core.json#L4563-L4583) 只读映射同一文件，自动启用 QMP 检查活动文件、偏移、长度和读写计数。关机后重新计算整文件摘要，临时容器与缓存随即清理。
+
+[三次冷启动记录](../evidence/packed-userdata.json)使用同一份 a79ed3b 存储内核、Mu 固件与 D93AP 根 UUID。两份独立构建的 SHNGROOT v1 镜像摘要相同，OS 和 SystemOS 分别起于字节 1048576 和 10237247488。
+
+| 接入 | 实际选中 OS | OS / SystemOS 读取 | 已验证块 | 写入与丢弃 | 原厂根认证 |
+| --- | --- | --- | --- | --- | --- |
+| 独立 raw 文件 | disk3s1 | 199 / 82 | 281 | 0 | 80 |
+| 同一容器，OS 在前 | disk3s1 | 199 / 82 | 281 | 0 | 80 |
+| 同一容器，SystemOS 在前 | disk2s1 | 199 / 82 | 281 | 0 | 80 |
+
+窗口由主机映射，来宾仍通过两个 VirtIO MMIO 端点读取。此对照验证封装与窗口内容，未验证来宾解析 SHNGROOT、手机 UFS 或安装授权。三次命令均退出 1。原厂认证继续生效，未到达 ignition_blob 和 launchd。
+
 ### 历史集合对照
 
 单独使用 4a9aab7 时期的存储内核验证传输行为。相同的 FAT32 载荷分别连接双盘、逆序双盘、仅 OS，均在挂载后返回 80。另保留相同内核和随机种子，仅将 chosen 下的 229 字节恢复封装改为 208 字节原始载荷，两次均验证 281 个块并返回 80。以上排除了仅靠盘序、盘数或封装变化解决该故障的假设。当前主结果始终来自新构建及 208 字节载荷。

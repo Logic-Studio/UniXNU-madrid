@@ -10,16 +10,24 @@ from root_media import WINDOWS
 import stage5
 
 
-def blockdev(disks, order):
+def blockdev(disks, order, packed=None):
     """No QEMU protocols or device options come from the file name."""
     check(order in [("OS",), ("OS", "SystemOS"), ("SystemOS", "OS")], "invalid disk order")
     options = ["-global", "virtio-mmio.force-legacy=false"]
     for key in order:
         path = disks[key].resolve(strict=True)
         check(path.is_file() and path.stat().st_size == WINDOWS[key]["size"], "regular raw disk required")
+        if packed:
+            path = packed[0].resolve(strict=True)
+            check(path.is_file() and path.stat().st_size == packed[1]["image_bytes"], "wrong packed disk")
         name = "d93-" + key.lower()
         desc = {"driver": "raw", "node-name": name, "read-only": True,
                 "file": {"driver": "file", "filename": str(path), "read-only": True, "locking": "off"}}
+        if packed:
+            window, = [row for row in packed[1]["windows"] if row["name"] == key]
+            check(window["size"] == WINDOWS[key]["size"] and window["sha256"] == WINDOWS[key]["sha256"],
+                  "wrong packed window")
+            desc.update(offset=window["offset"], size=window["size"])
         options += ["-blockdev", json.dumps(desc), "-device", "virtio-blk-device,drive=" + name]
     return options
 

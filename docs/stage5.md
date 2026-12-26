@@ -86,3 +86,13 @@ QEMU 应按[上游说明](https://unixnu.com/reference/qemu)通过 `--qemu-vmm-p
 上游 `--primary-start-address` 在首次 `rtclock_intr` 后启用 [machine_switch_context(old, continuation, new)](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/arm64/pcb.c#L457-L485) 停点。检查 x0 和 x2 的地址、对齐、互异和各 16 字节可读范围，允许 x1 为空。保留另一轮第 9 次时钟观测中的 `thread_dispatch` 记录。两个停点可以跨核，只能证明时钟入口之后发起了线程切换。
 
 同一失败 ESP、上次 PMGR 对照 ESP 和全新 ESP 均通过首个切换检查，未跳过任何切换。全新一组完成五次独立冷启动，第 17 次时钟停点观察到 8 核在线和 66 个调度 tick。三组只保存摘要，不提交线程内存。
+
+## D93AP 的 DriverKit 客户端
+
+[本轮构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51931528649)使用 UniXNU `ccd2dc1`、XnuPrelink `0ac4483` 和设备代码 `1d3f3b1`，三份配置各解析 110 项补丁，其中三项在设备仓库。所有原厂输入只在本地参与组装。
+
+1. 检查 [24A446 上游诊断清单](https://github.com/UniXNU/UniXNU/blob/ccd2dc1b4e25d518e007812f39ce375164c8cebe/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json)。优先核对的 [popsicle](https://github.com/melvincarroz/ios-hyper/blob/30dead26c8b277d6cc65e01b749cef6d58bd6b08/ios-hyper-build.sh#L94-L96) 使用另一机型与构建号。[sheng](https://github.com/UniXNU/UniXNU-sheng/blob/v1.0.0/board.toml#L265-L268) 的机型也不同。进一步审查同机型 [shennong 的客户端](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/4445f17c7d430432b89f8fd274a2037c80b9579b/profiles/os/ios-27.0.1-24A446-iphone16pro/patches/xnu/shennong-platform-rpc.patch)后，独立核对 D93AP、J820AP 原厂 `AppleARMPlatform` 中 `__DATA_CONST+0x18b18` 的目标。
+2. 两个原厂目标的 480 字节函数去除重定位差异后相同。检查消息编号 `0xbf66f4287c60ef85`、3 个描述符以及 140 字节请求、152 字节接收空间。[设备补丁](../patches/xnu/d93-platform-rpc.patch)实现带字典参数的 IORPC 客户端，调用实际 dispatch 或 Invoke。保持 XNU 的 IOService 虚表和旧版小写接口不变。
+3. 主机直接编译补丁内的代码，检查成功、错误、畸形答复和返回对象所有权。组装器要求最终 chained fixup 指向唯一的原生客户端，保留指针属性。该位置不再允许退回诊断报告点。[预链接与五次冷启动证据](../evidence/d93-platform-rpc.json)中严格报告仍缺 `com.apple.security.Image4` 的四处调用。登记两个 Image4 提供方的指针无法证明 TXM 服务可用，参见[上游 KPI 登记](https://github.com/UniXNU/UniXNU/blob/ccd2dc1b4e25d518e007812f39ce375164c8cebe/patches/xnu-12377/darwin26-kpi.patch#L438-L458)。
+
+`python3 tools/test_platform_rpc.py` 需要 C++17 编译器。五次 QEMU 冷启动沿用上节的 `--extended`，四个报告点均未执行。没有在来宾中主动调用平台设备，未验证实际服务处理或真机供电。

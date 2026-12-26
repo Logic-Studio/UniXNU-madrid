@@ -1,6 +1,7 @@
 """D93AP 24A446 symbol provenance and original module registration checks."""
 import hashlib
 import json
+import struct
 
 from extract import check
 
@@ -103,6 +104,7 @@ IMPORTS = {
         0x9a98: "__ZN21IOInterruptController16getInterruptTypeEP9IOServiceiPi",
         0x9aa8: "__ZN21IOInterruptController16disableInterruptEP9IOServicei",
         0x18ad8: "__ZN9IOService15publishResourceEPK8OSSymbolP8OSObject",
+        0x18b18: "_madrid_platform_rpc",
         0x18bc8: "_cpu_number",
         0x18c10: "_ml_arm_sleep",
         0x18c58: "_ml_get_wake_timebase",
@@ -135,6 +137,24 @@ IMPORTS = {
 TRAP = "_unixnu_fileset_unmapped"
 
 
+def platform_call(kernel, address):
+    """Check the DriverKit method, descriptors and buffer sizes in each stock cache."""
+    from kc_image import scan
+
+    starts = kernel.function_starts()
+    check(starts[starts.index(address) + 1] - address == 480, "unexpected platform client size")
+    _, refs, words = scan(kernel.read(address, 480), address)
+    check(hashlib.sha256(struct.pack("<120I", *words)).hexdigest() ==
+          "6e10469b7fdc62e5652af719f7e5e99567ffce3c54574356b167e2751ce59d80",
+          "unreviewed platform client")
+    loads = {pc - address: dest for pc, dest, kind in refs if kind == "ldst"}
+    check(kernel.read(loads[0x48], 16) == struct.pack("<QQ", 0xbf66f4287c60ef85, 0x100) and
+          kernel.read(loads[0x60], 8) == struct.pack("<II", 0x4da2b68c, 3) and
+          loads[0xb4] == loads[0xdc] and
+          kernel.read(loads[0xdc], 8) == struct.pack("<II", 140, 152),
+          "wrong CallPlatformFunction message")
+
+
 def identities(phone, tablet, kit, upstream, roots):
     from fileset_emit import dependency_closure
 
@@ -143,7 +163,7 @@ def identities(phone, tablet, kit, upstream, roots):
     owners = sorted(dependency_closure(phone, roots) & phone.entries.keys())
     record = derive(phone.data, tablet.data, reviewed, owners)
     kernel, sites = imports(phone.data, owners)
-    _, reference = imports(tablet.data, owners)
+    other, reference = imports(tablet.data, owners)
     starts = sorted(kernel.function_starts())
     length = {a: b - a for a, b in zip(starts, starts[1:])}
     known = {int(row["original"], 16): row["native_symbol"]
@@ -166,6 +186,12 @@ def identities(phone, tablet, kit, upstream, roots):
         found.add((short, offset))
         row = dict(original=hex(target), native_symbol=symbol,
                    evidence=f"Reviewed D93AP/J820AP 24A446 {owner} constant slot {offset:#x}")
+        if symbol == "_madrid_platform_rpc":
+            platform_call(kernel, target)
+            platform_call(other, origin)
+            row["evidence"] += ", DriverKit CallPlatformFunction 0xbf66f4287c60ef85"
+            # Reporting a missing client is no longer an acceptable fallback.
+            allowed.get(owner, {}).pop(hex(target), None)
         if symbol.startswith("_gIO"):
             check(target not in length and known.get(origin) == symbol, "unverified data identity")
             record["data"].append(dict(row, addend=0))
@@ -231,6 +257,7 @@ def matched_initializer(source, ref, address, **shape):
 
 def verify(image, init, slide):
     from fileset_emit import prelink_info
+    from kc_image import Image
 
     _, metadata = prelink_info(image)
     key = "_NativePrelinkEarlySecurityInit"
@@ -238,3 +265,9 @@ def verify(image, init, slide):
              for item in metadata["_PrelinkInfoDictionary"] if key in item]
     if found != [(AMFI, (init[AMFI] + slide) % (1 << 64))]:
         raise ValueError("AMFI initializer metadata mismatch")
+    arm = Image(image.data, image.entries["com.apple.driver.AppleARMPlatform"][1])
+    kernel = Image(image.data, image.entries["com.apple.kernel"][1])
+    clients = [addr for addr, names in kernel.symbols().items() if "_madrid_platform_rpc" in names]
+    base = next(seg["va"] for seg in arm.segments if seg["name"] == "__DATA_CONST")
+    check(len(clients) == 1 and image.fixups().get(base + 0x18b18) == (clients[0], 1, 0, 0, 1),
+          "AppleARMPlatform did not bind the DriverKit client with expected pointer attributes")

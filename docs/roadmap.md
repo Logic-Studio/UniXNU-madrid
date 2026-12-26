@@ -18,7 +18,7 @@
 
 ## 新基线
 
-实测 [UniXNU 4a9aab7](https://github.com/UniXNU/UniXNU/tree/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a)。三份配置各解析 109 项补丁，含上游 107 项和本设备两项。24A446 的 OS 兼容序列直接引用上游路径。板级仅提供 ArmCpu 可选符号及开发版可选参数输出。保留独立链接的诊断结果，使用正式内核集合进行平台测试。详见[构建与两条 QEMU 路径](stage5.md)。
+重建初次实测 [UniXNU 4a9aab7](https://github.com/UniXNU/UniXNU/tree/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a)。三份配置各解析 109 项补丁，含上游 107 项和本设备两项。24A446 的 OS 兼容序列直接引用上游路径。板级仅提供 ArmCpu 可选符号及开发版可选参数输出。保留独立链接的诊断结果，使用正式内核集合进行平台测试。详见[构建与两条 QEMU 路径](stage5.md)。
 
 [上游提取器](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/scripts/unixnu/ipsw.py)用成员文件名查表。旧配置把整包摘要写在该表的位置。重建后将整包值单列，并给内核、设备树、OS 与 SystemOS 两份信任缓存分别固定摘要。原厂整包和四份文件都通过本地检查。旧实验已单独提供两份缓存，不能据此把配置错误认定为根认证失败的原因。
 
@@ -29,10 +29,10 @@
 | 准备 | 三种配置、五份 DTB、缺少 DRAM 的负例、模拟 ADT、四个原厂成员 | 主机通过 |
 | 1 · UEFI | 新建 QEMU 工作目录，记录固件版本、内存图和 UEFI 串口。Madrid 固件另验 | Mu 虚拟 FD、正负例通过，手机待验 |
 | 2 · UniXNU | 双屏菜单交互、配置计数和驱动状态 | QEMU 通过。手机空载与 Advanced Logger 待验 |
-| 3 · 启动载荷 | 独立构建清单、严格链接报告、正式 ESP 上各文件的摘要 | 诊断集合和 ESP 已验证。严格链接仍缺 5 处，禁止按完整系统包验收 |
+| 3 · 启动载荷 | 独立构建清单、严格链接报告、正式 ESP 上各文件的摘要 | 诊断集合和 ESP 已验证。[D93AP 绑定已从缺 5 处减至 4 处](../evidence/d93-platform-rpc.json)，严格检查仍未通过 |
 | 4 · DarwinBoot | 记录内核、树、内存图、启动参数和真实入口 | QEMU 已过 EL1、16 KiB 页表与 arm_init |
 | 5 · XNU | 内核控制台、持续中断、时基与调度 | [QEMU 通过](../evidence/stage5.json)，八核在线。[如实描述 QEMU 后通过第 17 次中断](../evidence/qemu-vmm.json)，真机待验 |
-| 6 · 存储和根卷 | 先处理未绑定的 4 处 Image4 和 1 处 AppleARMPlatform，再记录双卷身份、认证结果、ignition_blob 返回和 launchd 启动 | 待验 |
+| 6 · 存储和根卷 | 核实双卷身份，记录原厂认证结果、ignition_blob 返回和 launchd 启动 | AppleARMPlatform 已绑定，Image4 的 4 处调用仍缺提供方。根卷与用户态待验 |
 | 7 · 用户态 | launchd 持续运行、Data 挂载、控制台或显示服务输出，另验桌面与双屏输入 | 待验 |
 
 目前没有可交付的真机启动包。后续真机工作仍须满足 [Madrid 硬件边界](bring-up.md)。

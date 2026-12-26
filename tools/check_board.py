@@ -107,7 +107,7 @@ print(json.dumps([active_page_size(ctx), parse_config(Path(sys.argv[2]).read_tex
     paths = [Path(p).resolve() for p in state["patch_order"]]
     local = [p for p in paths if not p.is_relative_to(stage.resolve())]
     check(local == [(ROOT / "patches/xnu" / name).resolve()
-                    for name in ("virt-armcpu-optional.patch", "madrid-qemu-log.patch")],
+                    for name in ("virt-armcpu-optional.patch", "madrid-qemu-log.patch", "d93-platform-rpc.patch")],
           "unexpected board patch set")
     check(board["os"]["xnu_version"] == "12377.121.6" and board["os"]["ios_version"] == "27.0", "iOS 27 source ABI")
     order = [p.name for p in paths]

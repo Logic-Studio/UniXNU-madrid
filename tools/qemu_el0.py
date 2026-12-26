@@ -170,7 +170,10 @@ def main():
                   qemu=subprocess.check_output([qemu, "--version"], text=True).splitlines()[0])
     with tempfile.TemporaryDirectory(prefix="madrid-el0-") as folder:
         cases = build(Path(folder), args.toolchain.resolve() if args.toolchain else None, scripts / "native-user.S")
-        result["observations"] = {mode: run(qemu, *case, mode) for mode, case in cases.items()}
+        runs = result["observations"] = []
+        for _ in range(2):
+            runs.append({mode: run(qemu, *case, mode) for mode, case in cases.items()})
+        check(runs[0] == runs[1], "non-repeatable CPU observations")
     print(json.dumps(result, sort_keys=True, indent=2))
 
 

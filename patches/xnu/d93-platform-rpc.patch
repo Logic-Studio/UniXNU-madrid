@@ -1,0 +1,95 @@
+diff --git a/iokit/Kernel/IOUserServer.cpp b/iokit/Kernel/IOUserServer.cpp
+--- a/iokit/Kernel/IOUserServer.cpp
++++ b/iokit/Kernel/IOUserServer.cpp
+@@ -228,4 +228,91 @@
+ /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+
++// D93AP 24A446 DriverKit dictionary RPC. Keep the XNU 12377 IOService
++// vtable intact. The older lower-case callPlatformFunction has a different ABI.
++extern "C" kern_return_t madrid_platform_rpc(IOService *, OSString *, bool,
++    OSDictionary *, OSDictionary **, OSDispatchMethod);
++
++extern "C" __attribute__((noinline, used)) kern_return_t
++madrid_platform_rpc(IOService *provider, OSString *function, bool waitForFunction,
++    OSDictionary *arguments, OSDictionary **result, OSDispatchMethod dispatch)
++{
++	if (!provider || !function || !result) {
++		return kIOReturnBadArgument;
++	}
++	constexpr uint64_t method = 0xbf66f4287c60ef85ULL;
++	struct Payload {
++		IORPCMessage rpc;
++		OSObjectRef receiver;
++		OSString *function;
++		OSDictionary *arguments;
++		bool wait;
++	};
++#pragma pack(push, 4)
++	struct Call {
++		IORPCMessageMach mach;
++		mach_msg_port_descriptor_t receiver;
++		mach_msg_ool_descriptor_t objects[2];
++		Payload body;
++	};
++	struct Answer {
++		IORPCMessageMach mach;
++		mach_msg_ool_descriptor_t dictionary;
++		IORPCMessage rpc;
++		OSObject *value;
++	};
++#pragma pack(pop)
++	union {
++		Call call;
++		struct {
++			Answer answer;
++			mach_msg_max_trailer_t trailer;
++		} incoming;
++	} frame = {};
++
++	static_assert(sizeof(Call) == 140 && sizeof(Answer) == 84);
++	static_assert(__builtin_offsetof(Call, body) == 84);
++	static_assert(__builtin_offsetof(Payload, function) == 32);
++	static_assert(__builtin_offsetof(Payload, arguments) == 40);
++	static_assert(__builtin_offsetof(Payload, wait) == 48);
++
++	Call &call = frame.call;
++	Answer &answer = frame.incoming.answer;
++	call.mach.msgh.msgh_id = kIORPCVersion190615;
++	call.mach.msgh.msgh_size = sizeof(Call);
++	call.mach.msgh_body.msgh_descriptor_count = 3;
++	call.receiver.type = MACH_MSG_PORT_DESCRIPTOR;
++	for (unsigned int i = 0; i < 2; ++i) {
++		call.objects[i].type = MACH_MSG_OOL_DESCRIPTOR;
++		call.objects[i].copy = MACH_MSG_VIRTUAL_COPY;
++	}
++	call.objects[0].address = (void *)__builtin_offsetof(Payload, function);
++	call.objects[1].address = (void *)__builtin_offsetof(Payload, arguments);
++	call.body.rpc.msgid = method;
++	call.body.rpc.flags = 0x100;
++	call.body.rpc.objectRefs = 3;
++	call.body.receiver = (OSObjectRef)provider;
++	call.body.function = function;
++	call.body.arguments = arguments;
++	call.body.wait = waitForFunction;
++
++	IORPC transfer = { &call.mach, &answer.mach, sizeof(Call), sizeof(frame.incoming), &call.body.rpc };
++	kern_return_t status = dispatch ? dispatch(provider, transfer) : provider->Invoke(transfer);
++	if (status != kIOReturnSuccess) {
++		return status;
++	}
++	if (answer.mach.msgh.msgh_size != sizeof(Answer) ||
++	    answer.mach.msgh_body.msgh_descriptor_count != 1 ||
++	    answer.rpc.msgid != method || answer.rpc.objectRefs != 1) {
++		return kIOReturnIPCError;
++	}
++	OSDictionary *dictionary = OSDynamicCast(OSDictionary, answer.value);
++	if (answer.value && !dictionary) {
++		answer.value->release();
++		return kIOReturnBadArgument;
++	}
++	*result = dictionary;
++	return kIOReturnSuccess;
++}
++
+ kern_return_t
+ IOService::GetRegistryEntryID_Impl(

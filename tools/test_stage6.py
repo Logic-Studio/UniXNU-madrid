@@ -21,6 +21,7 @@ import root_trace as trace
 import stage5
 import stage6
 import transport
+import volume_publication as publication
 
 
 class Manifest(unittest.TestCase):
@@ -348,7 +349,119 @@ class LiveGuest(unittest.TestCase):
                 live.confirm({**state, **fields}, media_record)
 
 
+class VolumePublication(unittest.TestCase):
+    def setUp(self):
+        self.fields = {i: {"UUID": media.WINDOWS[role]["uuid"], "BSD Name": f"disk{i}s1"}
+                       for i, role in [(3, "OS"), (2, "SystemOS")]}
+        self.args = dict(properties=self.fields, registered={2, 3}, state=lambda obj: 0x1e,
+                         order=("OS", "SystemOS"), root=3, bsd="disk3s1", device=0x01000005, flags=0)
+
+    def test_uuid_selects_root_independent_of_disk_order(self):
+        result = publication.published(**self.args)
+        self.assertTrue(result["volumes"]["OS"]["selected"])
+        self.assertFalse(result["volumes"]["SystemOS"]["selected"])
+        self.assertEqual(publication.published(**{**self.args, "order": ("SystemOS", "OS")}), result)
+        with self.assertRaises(ValueError):
+            publication.published(**{**self.args, "order": ("OS",)})
+        del self.fields[2]
+        single = publication.published(**{**self.args, "order": ("OS",)})
+        self.assertEqual(list(single["volumes"]), ["OS"])
+
+    def test_requires_one_registered_instance_per_uuid(self):
+        for changes in (dict(registered={3, 4}), dict(root=2), dict(flags=1), dict(bsd="disk2s1"),
+                        dict(properties={3: self.fields[3]}),
+                        dict(properties={**self.fields, 4: self.fields[2]}),
+                        dict(properties={**self.fields, 2: {"UUID": self.fields[2]["UUID"]}})):
+            with self.assertRaises(ValueError):
+                publication.published(**{**self.args, **changes})
+        for state in [0x1f, 0x1c, 0x1a, 0x16, 0x0e, 0]:
+            with self.assertRaises(ValueError):
+                publication.published(**{**self.args, "state": lambda obj: state if obj == 2 else 0x1e})
+        self.fields[2]["BSD Name"] = "disk3s1"
+        with self.assertRaises(ValueError):
+            publication.published(**self.args)
+
+    def test_correlates_concurrent_returns_by_pc_and_stack(self):
+        rows, pending = {}, {(88, sp): (sp, "BSD Name", f"disk{sp}s1") for sp in (2, 3)}
+        with self.assertRaises(ValueError):
+            publication.record_return(rows, pending, 88, 4, 1)
+        for sp in [3, 2]:
+            publication.record_return(rows, pending, 88, sp, 1)
+            self.assertEqual(rows[sp]["BSD Name"], f"disk{sp}s1")
+        self.assertFalse(pending)
+        for result in [0, 1, 2]:
+            with self.assertRaises(ValueError):
+                publication.record_return(rows, {(88, 3): (3, "BSD Name", "disk4s1")}, 88, 3, result)
+        self.assertEqual(rows[3]["BSD Name"], "disk3s1")
+
+    def test_selection_can_precede_systemos_bsd_name(self):
+        fields = copy.deepcopy(self.fields)
+        del fields[2]["BSD Name"]
+        snapshot = publication.snapshot(fields, {2, 3}, lambda obj: 10 if obj == 2 else 30,
+                                        self.args["order"], 3, "disk3s1")
+        self.assertIsNone(snapshot["SystemOS"]["bsd"])
+        self.assertEqual(snapshot["SystemOS"]["state"], 10)
+        with self.assertRaises(ValueError):
+            publication.published(**{**self.args, "properties": fields})
+        with self.assertRaises(ValueError):
+            publication.snapshot(fields, {2, 3}, lambda obj: 30, self.args["order"], 2, "disk3s1")
+        self.assertEqual(publication.published(**self.args)["volumes"]["SystemOS"]["state"], 30)
+
+    def test_only_the_stopped_cpu_can_advance(self):
+        for bad in ("S05", "T05thread:00;", "T05thread:09;", "T05thread:03;extra", "T02thread:03;"):
+            with self.assertRaises(ValueError):
+                publication.thread(bad)
+        observed = []
+
+        def request(packet):
+            observed.append(packet)
+            return "T05thread:05;"
+
+        publication.step(request, publication.thread("T05thread:05;"))
+        with self.assertRaisesRegex(ValueError, "wrong CPU"):
+            publication.step(request, publication.thread("T05thread:03;"))
+        self.assertEqual(observed, ["vCont;s:05", "vCont;s:03"])
+
+    def test_selection_must_survive_mount(self):
+        report = publication.published(**self.args)
+        counts = dict(native_owner_root_selected_device=report["device"],
+                      native_owner_root_mount_device=report["device"])
+        publication.confirm(report, self.args["order"], "disk3s1", counts)
+        for key in counts:
+            with self.assertRaises(ValueError):
+                publication.confirm(report, self.args["order"], "disk3s1", {**counts, key: 1})
+        with self.assertRaises(ValueError):
+            publication.confirm(report, self.args["order"], "disk2s1", counts)
+
+
 class PublishedTrace(unittest.TestCase):
+    def test_media_publication_evidence(self):
+        folder = media.ROOT / "evidence"
+        proof = json.loads((folder / "volume-publication.json").read_bytes())
+        handoff = json.loads((folder / "root-handoff.json").read_bytes())
+        for key in ("source", "upstream", "kernel", "strict", "fw", "root_uuid"):
+            self.assertEqual(proof[key], handoff[key])
+        self.assertEqual(len({row["chain"] for row in proof["runs"]}), 3)
+        self.assertEqual([tuple(row["order"]) for row in proof["runs"]], list(stage6.ORDERS.values()))
+        for row in proof["runs"]:
+            report = row["publication"]
+            self.assertEqual(row["virtio"], 31 - row["order"].index("OS"))
+            self.assertEqual(set(report["volumes"]), set(row["order"]))
+            self.assertEqual(row["device"], report["device"])
+            self.assertEqual(row["mounted"], report["bsd"])
+            self.assertEqual(report["volumes"]["OS"]["bsd"], row["mounted"])
+            self.assertEqual(report["at_selection"]["OS"]["bsd"], row["mounted"])
+            self.assertTrue(report["at_selection"]["OS"]["selected"])
+            self.assertEqual(len({vol["bsd"] for vol in report["volumes"].values()}), len(row["order"]))
+            for role, volume in report["volumes"].items():
+                self.assertEqual(volume["uuid"], media.WINDOWS[role]["uuid"])
+                self.assertIs(volume["selected"], role == "OS")
+                self.assertEqual(volume["state"], 0x1e)
+            self.assertEqual(row["owner_trust"], 0)
+            self.assertEqual(row["apple_root_errno"], 80)
+            self.assertIsNone(row["ignition_errno"])
+            self.assertIs(row["launchd_observed"], False)
+
     def test_three_live_handoffs_share_the_collection_and_result(self):
         evidence = media.ROOT / "evidence"
         build = json.loads((evidence / "qemu-storage.json").read_bytes())

@@ -99,7 +99,7 @@ def security_log(log):
     }
 
 
-def inspect_root(out):
+def inspect_root(out, observe_publication=False):
     from xnu_chain import memory_reader
 
     def probe(request, info, image, s):
@@ -117,9 +117,14 @@ def inspect_root(out):
             breaks[address] = marker
         info["storage_events"] = []
         info.update(apple_root_errno=None, ignition_errno=None, launchd_observed=None)
-        for _ in range(8):
-            status = request("c")
-            check(status.startswith("T05"), "unplanned stop " + status[:20])
+        for index in range(8):
+            if index == 0 and observe_publication:
+                import volume_publication
+                info["publication"] = volume_publication.trace(request, read, image, names, info["order"],
+                                                               breaks, call)
+            else:
+                status = request("c")
+                check(status.startswith("T05"), "unplanned stop " + status[:20])
             regs = struct.unpack_from("<33Q", bytes.fromhex(request("g")))
             pc = regs[32]
             check(pc in breaks, "stop outside the expected trace")
@@ -160,6 +165,8 @@ def inspect_root(out):
             check(reason != "unixnu_fileset_unmapped", "unbound import invoked")
             check(request(f"z1,{pc:x},4") == "OK", "remove " + reason)
             if reason == "root_audit":
+                if observe_publication:
+                    volume_publication.confirm(info["publication"], info["order"], root, info["counts"])
                 info["audit"] = [v & 0xffffffff for v in regs[:3]]
                 info["apple_root_errno"] = audit(info["counts"], info["audit"])
                 check("root_ioctl" in info and pending is None and

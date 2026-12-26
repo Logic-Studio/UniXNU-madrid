@@ -79,16 +79,20 @@ def installed(read, names, handoff, image):
 
 
 def callsite(path, names):
-    """Resolve the sole direct bsd_init -> VNOP_IOCTL branch in this kernel."""
+    return direct_call(path, names, "bsd_init", "VNOP_IOCTL")
+
+
+def direct_call(path, names, caller, callee):
+    """Resolve one direct call inside an exact kernel function boundary."""
     from kc_image import Image, scan
     image = Image(path.read_bytes())
     kernel = Image(image.data, image.entries["com.apple.kernel"][1])
     starts = sorted(kernel.function_starts())
-    base = names["bsd_init"]
+    base = names[caller]
     length = starts[starts.index(base) + 1] - base
     branches = scan(kernel.read(base, length), base)[0]
-    sites = [pc for pc, target, link in branches if link and target == names["VNOP_IOCTL"]]
-    check(len(sites) == 1 and sites[0] + 4 < base + length, "ambiguous bsd_init root ioctl")
+    sites = [pc for pc, target, link in branches if link and target == names[callee]]
+    check(len(sites) == 1 and sites[0] + 4 < base + length, "ambiguous call in " + caller)
     site = sites[0]
     instruction, = struct.unpack("<I", kernel.read(site, 4))
     check(instruction >> 26 == 0b100101, "expected direct ARM64 BL")

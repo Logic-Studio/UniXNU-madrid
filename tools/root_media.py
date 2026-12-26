@@ -5,6 +5,7 @@ import tomllib
 from types import SimpleNamespace
 import uuid
 
+from apfs_checkpoint import resolve, u64
 from check_board import ROOT, PROFILE
 from check_inputs import check_profile, verify
 from extract import check as require
@@ -62,47 +63,13 @@ def component(archive, name):
 
 
 def inspect_apfs(stream, window):
-    """Follow the single-record container object map of these two SHA-pinned raw images.
-
-    Offsets follow Apple's APFS reference (nx_superblock_t, omap_phys_t,
-    btree_node_phys_t and apfs_superblock_t). Do not scan for stale APSB copies.
-    """
-    def block(index):
-        require(0 <= index < window["blocks"], "APFS block outside disk")
-        stream.seek(4096 * index)
-        data = stream.read(4096)
-        require(len(data) == 4096, "short APFS metadata")
-        return data
-
-    def u64(data, offset):
-        return struct.unpack_from("<Q", data, offset)[0]
-
-    nx = block(0)
-    require(nx[32:36] == b"NXSB" and struct.unpack_from("<IQ", nx, 36) == (4096, window["blocks"])
-            and u64(nx, 184) and not any(nx[192:184 + 8 * 100]), "expected one D93AP APFS volume")
-    xid = u64(nx, 16)
-    omap = block(u64(nx, 160))
-    require(u64(omap, 8) == u64(nx, 160) and u64(omap, 16) == xid and u64(omap, 24) == 0x4000000b,
-            "wrong container object map")
-    root = block(u64(omap, 48))
-    # Physical root, fixed-size leaf, one live record. Its value is measured
-    # backwards from the end of the node data, before the 40-byte btree_info.
-    require(u64(root, 8) == u64(omap, 48) and u64(root, 16) == xid
-            and struct.unpack_from("<IIHHIH", root, 24) == (0x40000002, 11, 7, 0, 1, 0),
-            "unexpected D93AP object map tree")
-    key_offset, value_offset = struct.unpack_from("<HH", root, 56)
-    key = 56 + struct.unpack_from("<H", root, 42)[0] + key_offset
-    value = 4096 - 40 - value_offset
-    require(60 <= key and key + 16 <= value <= 4096 - 40 - 16
-            and struct.unpack_from("<QQ", root, key) == (u64(nx, 184), xid)
-            and struct.unpack_from("<II", root, value) == (0, 4096), "invalid volume mapping")
-    volume = block(u64(root, value + 8))
+    """Confirm the volume in the active checkpoint of a SHA-pinned raw image."""
+    volume, active = resolve(stream, window)
     identity = str(uuid.UUID(bytes=volume[240:256])).upper()
-    require(volume[32:36] == b"APSB" and u64(volume, 8) == u64(nx, 184)
-            and u64(volume, 16) == xid and identity == window["uuid"], "wrong APFS volume")
+    require(identity == window["uuid"], "wrong APFS volume")
     flags = u64(volume, 56)
     require(not u64(volume, 1024) or flags & 0x20, "integrity metadata on an unsealed volume")
-    return dict(uuid=identity, xid=xid, role=hex(struct.unpack_from("<H", volume, 964)[0]),
+    return dict(uuid=identity, xid=active["xid"], checkpoint=active, role=hex(struct.unpack_from("<H", volume, 964)[0]),
                 group=str(uuid.UUID(bytes=volume[1008:1024])).upper(),
                 incompatible_features=hex(flags), sealed_flag=bool(flags & 0x20),
                 snapshots=u64(volume, 216), integrity_meta_oid=u64(volume, 1024))

@@ -13,6 +13,7 @@ from unittest.mock import patch
 import uuid
 from zipfile import ZipFile
 
+import apfs_checkpoint as cp
 import apfs_imports
 import compression_status as decmpfs
 import launchd_media as files
@@ -151,13 +152,26 @@ class Manifest(unittest.TestCase):
 
 class Container(unittest.TestCase):
     def setUp(self):
-        self.data = bytearray(4096 * 5)
-        self.profile = dict(blocks=5, uuid=media.WINDOWS["OS"]["uuid"])
-        for index, oid in [(0, 1), (1, 1), (2, 2), (3, 7), (4, 7)]:
+        self.fixture()
+
+    def fixture(self):
+        self.data = bytearray(4096 * 10)
+        self.profile = dict(blocks=10, uuid=media.WINDOWS["OS"]["uuid"])
+        for index, oid in [(0, 1), (1, 1), (2, 2), (3, 7), (4, 7), (6, 1), (7, 1), (8, 1025)]:
             self.write(index, 8, "QQ", oid, 42)
-        self.write(0, 32, "4sIQ", b"NXSB", 4096, 5)
-        self.write(0, 160, "Q", 1)
-        self.write(0, 184, "Q", 7)
+        # Block zero and a historic descriptor both point to an older commit.
+        for index in (0, 6, 7):
+            self.write(index, 24, "Q4sIQ", cp.NX, b"NXSB", 4096, 10)
+            self.write(index, 104, "IIQQ", 3, 2, 5, 8)
+            self.write(index, 160, "Q", 1)
+            self.write(index, 184, "Q", 7)
+        for index in (0, 7):
+            self.write(index, 16, "Q", 41)
+            self.write(index, 160, "Q", 3)
+        self.write(6, 128, "6I", 2, 1, 0, 2, 0, 1)
+        self.write(5, 8, "QQIIII", 5, 42, cp.CP_MAP, 0, 1, 1)
+        self.write(5, 40, "IIIIQQQ", 0x80000011, 0, 4096, 0, 0, 1025, 8)
+        self.write(8, 24, "Q", 0x80000011)
         self.write(1, 24, "Q", 0x4000000b)
         self.write(1, 48, "Q", 2)
         self.write(2, 24, "IIHHIHH", 0x40000002, 11, 7, 0, 1, 0, 8)
@@ -165,15 +179,125 @@ class Container(unittest.TestCase):
         self.write(2, 64, "QQ", 7, 42)
         self.write(2, 4096 - 56, "IIQ", 0, 4096, 4)
         for i in (3, 4):
-            self.write(i, 32, "4s", b"APSB")
+            self.write(i, 24, "Q4s", 13, b"APSB")
             self.write(i, 240, "16s", uuid.UUID(self.profile["uuid"]).bytes)
         self.write(3, 216, "Q", 99)
 
     def write(self, block, offset, fmt, *values):
         struct.pack_into("<" + fmt, self.data, block * 4096 + offset, *values)
 
-    def inspect(self):
+    def inspect(self, corrupt=None):
+        for i in range(self.profile["blocks"]):
+            mod = 0xffffffff
+            words = struct.unpack_from("<1022I", self.data, 4096 * i + 8)
+            # Equivalent weighted sum, independent of the streaming implementation.
+            low = mod - sum(k * w for k, w in enumerate(reversed(words), 2)) % mod
+            high = mod - (sum(words) + low) % mod
+            self.write(i, 0, "II", low, high)
+        if corrupt is not None:
+            self.data[corrupt * 4096 + 102] ^= 1
         return media.inspect_apfs(io.BytesIO(self.data), self.profile)
+
+    def test_active_ring_supersedes_locator(self):
+        state = self.inspect()
+        active = state["checkpoint"]
+        self.assertEqual((active["locator_xid"], active["candidates"], state["xid"]), (41, [41, 42], 42))
+        self.assertEqual((active["slot"], active["nx_block"], active["map_block"]), (1, 6, 5))
+        self.assertEqual((active["ephemeral"], active["apsb"]), ([8], 4))
+
+    def test_wrapped_descriptor_and_data_ring(self):
+        self.data[7 * 4096:8 * 4096] = self.data[5 * 4096:6 * 4096]
+        self.data[5 * 4096:6 * 4096] = self.data[6 * 4096:7 * 4096]
+        self.data[6 * 4096:7 * 4096] = bytes(4096)
+        self.write(7, 8, "Q", 7)
+        self.write(5, 128, "6I", 1, 0, 2, 2, 1, 1)
+        self.data[9 * 4096:] = self.data[8 * 4096:9 * 4096]
+        self.write(7, 72, "Q", 9)
+        active = self.inspect()["checkpoint"]
+        self.assertEqual((active["nx_block"], active["map_block"], active["ephemeral"]), (5, 7, [9]))
+
+    def test_reject_invalid_metadata_checksums(self):
+        for block in (0, 1, 2, 4, 5, 6, 7, 8):
+            self.fixture()
+            with self.subTest(block=block), self.assertRaisesRegex(ValueError, "checksum"):
+                self.inspect(corrupt=block)
+
+    def test_reject_mixed_or_incomplete_checkpoint(self):
+        for index, offset, fmt, value in (
+                (0, 16, "Q", 43), (0, 104, "I", 0x80000003), (0, 120, "Q", 6), (6, 72, "Q", 1), (7, 16, "Q", 42),
+                (6, 128, "I", 0), (6, 132, "I", 0), (6, 148, "I", 50), (6, 160, "Q", 8),
+                (5, 16, "Q", 41), (5, 32, "I", 0), (5, 36, "I", 10), (5, 48, "I", 8192),
+                (5, 72, "Q", 6), (8, 8, "Q", 1030), (8, 16, "Q", 41), (4, 24, "Q", 11)):
+            self.fixture()
+            self.write(index, offset, fmt, value)
+            with self.subTest(block=index, offset=offset), self.assertRaises(ValueError):
+                self.inspect()
+
+    def test_match_checkpoint_indices_across_interleaved_disks(self):
+        a = self.inspect()
+        other = copy.deepcopy(a)
+        other["checkpoint"].update(xid=6, slot=2, mapping_slot=1)
+        volumes = {"OS": dict(apfs=a), "SystemOS": dict(apfs=other)}
+        blocks = {"OS": set(range(10)), "SystemOS": {0, 1, 2, 4, 5, 6}}
+        console = "\n".join([
+            "nx_mount:100: disk2 checkpoint search: largest xid 42, best xid 42 @ 1",
+            "nx_mount:100: disk0 checkpoint search: largest xid 6, best xid 6 @ 2",
+            "nx_mount:101: disk2 stable checkpoint indices: desc 0 data 0",
+            "nx_mount:101: disk0 stable checkpoint indices: desc 1 data 0",
+            "nx_mount:100: disk3 checkpoint search: largest xid 42, best xid 42 @ 1",
+            "nx_mount:101: disk3 stable checkpoint indices: desc 0 data 0"])
+        result = cp.observed(console, volumes, "disk3s1", blocks)
+        self.assertEqual(result["OS"]["search_disks"], ["disk2", "disk3"])
+        self.assertEqual(result["OS"]["missing"], [])
+        self.assertEqual(result["SystemOS"]["missing"], [8])
+        for old, new in (("xid 42,", "xid 43,"), ("xid 6 @", "xid 5 @"), ("42 @ 1", "42 @ 2"),
+                         ("desc 1", "desc 0"), ("data 0", "data 2"), ("disk0 stable", "disk4 stable")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                cp.observed(console.replace(old, new), volumes, "disk3s1", blocks)
+        for name in ("disk0s1", "disk4s1", "disk3", None):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                cp.observed(console, volumes, name, blocks)
+
+    def test_recorded_active_checkpoints(self):
+        report = json.loads((media.ROOT / "evidence/active-checkpoints.json").read_bytes())
+        older, guest = report["offline"], report["guest"]
+        self.assertEqual((older["build"], guest["build"]), ("23F77", "24A446"))
+        self.assertNotIn("runs", older)
+        for image, ids in [(older, (465, 16)), (guest, (497, 15))]:
+            for name, xid in zip(("OS", "SystemOS"), ids, strict=True):
+                row = image["volumes"][name]
+                self.assertEqual(row["identities"], ["Erase", "Update"])
+                volume = row["apfs"]
+                active = volume["checkpoint"]
+                self.assertEqual((volume["xid"], active["xid"], max(active["candidates"])), (xid,) * 3)
+                self.assertEqual(active["nx_block"], active["descriptor_base"] + active["slot"])
+                self.assertEqual(active["map_block"], active["descriptor_base"] + active["mapping_slot"])
+                self.assertEqual(len(set(active["ephemeral"])), 5)
+                self.assertEqual((volume["sealed_flag"], volume["snapshots"]), (name == "SystemOS", 0))
+                if image is guest:
+                    self.assertEqual(volume["uuid"], media.WINDOWS[name]["uuid"])
+                    self.assertEqual(row["sha256"], media.WINDOWS[name]["sha256"])
+        previous = json.loads((media.ROOT / "evidence/launchd-exec.json").read_bytes())
+        baseline = report["baseline"]
+        for key in ("source", "kernel", "strict", "build"):
+            self.assertEqual(baseline[key], previous["joined"][key])
+        self.assertEqual(guest["data_ranges"], previous["joined"]["data_ranges"])
+        runs = guest["runs"]
+        self.assertEqual([r["slot_systemos"] for r in runs], [30, 31, 31])
+        self.assertEqual([r["single_queue"] for r in runs], [False, False, True])
+        self.assertEqual(len({r["chain"] for r in runs}), 3)
+        for item in runs:
+            self.assertEqual(item["verified"], 281)
+            self.assertEqual(sum(item["device_reads"].values()), 281 + item["single_queue"])
+            self.assertEqual((item["write_requests"], item["owner_trust"], item["root_errno"]), (0, 0, 80))
+            self.assertEqual((item["exit_status"], item["ignition_errno"]), (1, None))
+            self.assertFalse(item["pid1"] or item["exec_confirmed"] or item["launchd"])
+            for name in ("OS", "SystemOS"):
+                observed = item["observed"][name]
+                self.assertEqual((observed["metadata_blocks"], observed["missing"]), (11, []))
+                self.assertEqual(item["root"][:-2] in observed["search_disks"], name == "OS")
+        self.assertTrue(runs[2]["packed_unchanged"])
+        self.assertEqual(runs[2]["packed_sha256"], previous["joined"]["packed"])
 
     def test_use_object_map_instead_of_first_apsb(self):
         state = self.inspect()
@@ -191,7 +315,13 @@ class Container(unittest.TestCase):
             self.inspect()
 
     def test_reject_outside_disk(self):
-        self.write(2, 4096 - 48, "Q", 5)
+        self.write(2, 4096 - 48, "Q", 10)
+        with self.assertRaises(ValueError):
+            self.inspect()
+
+    def test_reject_empty_table_with_plausible_key(self):
+        self.write(2, 42, "H", 0)
+        self.write(2, 56, "H", 8)
         with self.assertRaises(ValueError):
             self.inspect()
 
@@ -868,12 +998,16 @@ class VirtioQueues(unittest.TestCase):
             os_base, sys_base = [w["offset"] // 512 for w in single["container"]["windows"]]
             plain = event("A", 0) + event("A", 8) + event("B", 0) * 2
             path.write_text(plain)
-            original = queues.read_ranges(path, sample(False))
+            observed = {}
+            original = queues.read_ranges(path, sample(False), observed=observed)
+            self.assertEqual(observed, {"SystemOS": {0, 1}, "OS": {0}})
             self.assertEqual(original["OS"]["unique_ranges"], 1)
             self.assertEqual(original["SystemOS"]["unique_ranges"], 2)
             trace = event("F", 0) + event("F", sys_base) + event("F", sys_base + 8) + event("F", os_base) * 2
             path.write_text(trace)
-            self.assertEqual(queues.read_ranges(path, single), original)
+            packed_reads = {}
+            self.assertEqual(queues.read_ranges(path, single, observed=packed_reads), original)
+            self.assertEqual(packed_reads, observed)
             path.write_text(trace.replace(event("F", sys_base + 8), event("F", sys_base + 16)))
             self.assertNotEqual(queues.read_ranges(path, single), original)
             for bad in (trace + event("F", 0), trace.replace("req", "other"), trace.replace("F", "0xZ"),

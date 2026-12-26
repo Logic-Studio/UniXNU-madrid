@@ -109,6 +109,27 @@
 
 并发对照的 SystemOS 为 disk2s1。三组均读取 OS 199 次和 SystemOS 82 次，281 块全部验证通过，QMP 无写入和丢弃。三组实际根卷 ioctl 均返回 80，未到达 ignition_blob 或 launchd。调整发布次序未能改变恢复卷的原厂认证结果。仅接 OS 的对照在 SystemOS 等待超时后返回发布错误 2，未观察到 OS 驱动入口、已验证块或根认证调用。四次命令都退出 1。
 
+### D93AP 的 launchd 文件与用户态观测
+
+[原厂介质清单](../evidence/launchd-media.json)与[同链启动记录](../evidence/launchd-stop.json)分别回答两个问题。原厂文件与直接依赖可读取。当前启动在创建 init 进程前就被原厂根认证拒绝。
+
+| 观测项 | 结果 |
+| --- | --- |
+| OS | SystemVersion.plist 确认 27.0.1、24A446。/sbin/launchd 为 639,376 字节的 arm64e 可执行文件，LC_MAIN 偏移 0x18458。/usr/lib/dyld 为 1,447,088 字节，LC_UNIXTHREAD 入口相对文本段偏移 0x5a90 |
+| SystemOS | 共享缓存索引有 4,697 条记录。按 UUID、文件范围和基址核对 77 个子缓存，共 5,954,256,896 字节。launchd 的七个必要依赖和三个弱依赖均映射到可执行区域内的 arm64e 动态库头 |
+| QEMU | 复用 [51950780811](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51950780811) 的 SystemOS 优先构建。两盘共读取并校验 281 块。D93OS 挂载后原厂 ioctl 返回 80，审计处 `initproc` 为空，随后 panic。没有调用 ignition_blob 或进入用户态 |
+
+[离线工具](../tools/launchd_media.py)先核对两份原始磁盘的整盘 SHA-256。通过 [7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06) 的 APFS 读取器把所需文件送入内存。最后一个子缓存使用 [14 型资源分叉](https://github.com/sgan81/apfs-fuse/blob/66b86bd525e8cb90f9012543be89b1f092b75cf3/ApfsLib/Decmpfs.cpp#L207-L258)。按区间读取 10,350 块，以 [libzbitmap 2fcb080](https://github.com/eafer/libzbitmap/blob/2fcb0809f5879697c6f97df8058e9f7b1df96e0d/libzbitmap.c#L388-L443) 核对每个解压长度。调用本机可信的工具和动态库，不挂载卷或落盘原厂可执行文件。
+
+使用 [XnuPrelink 的 Image 读取器](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/kc_image.py#L10-L50)解析原始 arm64e Mach-O，缓存布局依据 [Apple dyld_cache_format.h](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/include/mach-o/dyld_cache_format.h#L94-L102)。在本地主机另用 libfsapfs 20261030 比较 OS 中三个文件，文件摘要一致。此版本未能列出 SystemOS 根目录，SystemOS 数据来自 7-Zip。这里没有验证间接依赖、运行时装载或 Apple 卷授权。
+
+```sh
+python3 tools/launchd_media.py --upstream "$UP" --os "$OS_RAW" --systemos "$SYSTEMOS_RAW" \
+  --sevenzip "$SEVENZIP" --libzbitmap "$LIBZBITMAP"
+```
+
+[只读观测器](../tools/launchd_trace.py)沿用 [UniXNU 的 dyld 栈与首指令检查](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/gdb-stop.py#L842-L872)。`load_init_program` 的进程参数必须等于 [XNU 登记的 initproc](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L1184-L1189)。跟踪 `thread_setentrypoint` 的实际入口及 dyld 栈上的主程序头，在 EL0 命中该映像的 LC_MAIN 和下一条指令，并与原始文件的头部及入口摘要匹配。程序不改写寄存器、客体内存或认证返回值。正向分支只有主机协议测试，尚无真实 EL0 成功记录。
+
 ### 历史集合对照
 
 单独使用 4a9aab7 时期的存储内核验证传输行为。相同的 FAT32 载荷分别连接双盘、逆序双盘、仅 OS，均在挂载后返回 80。另保留相同内核和随机种子，仅将 chosen 下的 229 字节恢复封装改为 208 字节原始载荷，两次均验证 281 个块并返回 80。以上排除了仅靠盘序、盘数或封装变化解决该故障的假设。当前主结果始终来自新构建及 208 字节载荷。

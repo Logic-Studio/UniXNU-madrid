@@ -1,6 +1,8 @@
 # Madrid · UniXNU 设备仓库
 
-目标为 Xiaomi 18 Pro Max（madrid，SM8975）与 iOS 27.0.1（24A446）。**QEMU 已验证到 Stage 5。** [两条模拟路径](docs/stage5.md)分别验证 Mu 虚拟固件与双屏菜单、标准 EDK II 只读 ESP 与八核 XNU。[AppleARMPlatform 的 IORPC 导入已绑定](docs/stage5.md#d93ap-的-driverkit-客户端)，严格链接还缺四处 Image4 接口。诊断集合执行到这些位置会触发 panic。[QEMU 的 PMGR 停机已解决](docs/stage5.md#进入存储阶段)，无磁盘测试停在寻找根设备，尚未验证根卷、用户态或真机，不提供可刷写镜像。
+目标为 Xiaomi 18 Pro Max（madrid，SM8975）与 iOS 27.0.1（24A446）。**QEMU 已通过 Stage 5，Stage 6 停在原厂根认证。** [新内核的五次标准 ESP 冷启动](docs/stage5.md)覆盖八核、时钟与线程切换。[Mu 双盘实测](docs/stage6.md)在同一次开机中经过双屏菜单、DarwinBoot、XNU 与只读存储，挂载 D93OS 后返回 EAUTH 80。未进入 ignition_blob 或 launchd。
+
+[PMGR 停机已解决](docs/stage5.md#进入存储阶段)，[AppleARMPlatform 的 IORPC 已绑定](docs/stage5.md#d93ap-的-driverkit-客户端)。严格预链接仍缺四处 Image4 接口。诊断集合遇到任一未绑定调用会停机。没有真机启动结论或可刷写镜像。
 
 ## 从这里开始
 
@@ -15,6 +17,7 @@
 ```sh
 python3 tools/test_hardware.py -v
 python3 tools/test_stage5.py -v
+python3 tools/test_stage6.py -v
 python3 tools/test_platform_rpc.py
 python3 tools/check_board.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common
 python3 ../UniXNU/scripts/porting-record.py check --device . --base origin/main

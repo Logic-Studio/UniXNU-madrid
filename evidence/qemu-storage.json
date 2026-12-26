@@ -1,0 +1,442 @@
+{
+  "scope": "QEMU virt only, no physical boot or UFS",
+  "release": "iPhone17,1 D93AP 24A446",
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3",
+  "device_build": "1b669e37e6efb211789040cc522622346fb2c84c",
+  "component_run": 51938040297,
+  "mu_run": 51935112311,
+  "components": {
+    "drivers/ArmCpu": "13a27d44b1693cfe9073af6ab6264f8a307eccf7",
+    "drivers/DarwinBoot": "28bf7aead2e1aa5db8433c58db5d3c9bad8bc71d",
+    "kits/XnuPrelink": "0ac4483f0ae82dda136c6fb831e43ddeb7924c30",
+    "drivers/SoftwareAES": "f0a748968973a1eb865d431e358cf1be902dbb11",
+    "drivers/VirtioMmioBlock": "4e1013eb8c45077b57f8d38d61b389fe899ea1c3",
+    "kits/VerifiedRoot": "974f043d0c71ba2e60331483a41c6c6d35274ee3"
+  },
+  "kernel": "a9948245305bf0b27925bc074beb7ae115ffb781d2053b426db9760888c243ce",
+  "reference": "7dd0acae42ef72a44e96f46e995cf58d691b525f091e2437c37fda848a6ab4c6",
+  "storage": {
+    "archive": "01ff64267cb80740f3068ce1b6159762c7e49114230e2d4de9c590c1ab62d206",
+    "page": 16384,
+    "method_count": 190,
+    "overrides": [
+      0,
+      1,
+      7,
+      14,
+      85,
+      86,
+      87,
+      168,
+      169,
+      170,
+      171,
+      172,
+      173,
+      174,
+      175,
+      176,
+      177,
+      178,
+      179,
+      180,
+      181,
+      182,
+      183,
+      184,
+      188
+    ],
+    "attributes_sha256": "49d7e79976742a883a7c1561c252ff01f86371c63b43a70daebab9524fffd497"
+  },
+  "prelink": {
+    "closure": [
+      "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+      "com.apple.driver.AppleARMPlatform",
+      "com.apple.driver.AppleARMWatchdogTimer",
+      "com.apple.driver.AppleEffaceableStorage",
+      "com.apple.driver.AppleMobileFileIntegrity",
+      "com.apple.driver.ApplePMGR",
+      "com.apple.filesystems.apfs",
+      "com.apple.iokit.CoreAnalyticsFamily",
+      "com.apple.iokit.IOCryptoAcceleratorFamily",
+      "com.apple.iokit.IOReportFamily",
+      "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+      "com.apple.iokit.IOStorageFamily",
+      "com.apple.kec.Libm",
+      "com.apple.kec.corecrypto",
+      "com.apple.kext.CoreTrust",
+      "com.apple.kpi.bsd",
+      "com.apple.kpi.dsep",
+      "com.apple.kpi.iokit",
+      "com.apple.kpi.libkern",
+      "com.apple.kpi.mach",
+      "com.apple.kpi.private",
+      "com.apple.kpi.unsupported",
+      "com.apple.security.AppleImage4",
+      "com.apple.security.Image4"
+    ],
+    "inputs": {
+      "kernelcache_sha256": "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+      "native_sha256": "a9948245305bf0b27925bc074beb7ae115ffb781d2053b426db9760888c243ce",
+      "entry": "com.apple.kernel"
+    },
+    "J820AP": "38e6d9fa5f789b8228f4617ef4c6d2a3fd8ab564abdc9b62920f1db53fc1780a",
+    "candidate": "c4b746d859206f4602ea2fd2924bd66c8613d8885daa1ae2b164c8462167b65b",
+    "before": {
+      "com.apple.driver.AppleARMWatchdogTimer": {
+        "0xfffffff007044478": 1
+      },
+      "com.apple.filesystems.apfs": {
+        "0xfffffff00ac2534c": 1,
+        "0xfffffff00ac475f4": 1,
+        "0xfffffff00ade9170": 1,
+        "0xfffffff00adee60c": 1,
+        "0xfffffff00b092a0c": 1,
+        "0xfffffff00b70c680": 2
+      },
+      "com.apple.security.Image4": {
+        "0xfffffff00b11beac": 1,
+        "0xfffffff00b11bf24": 1,
+        "0xfffffff00b11bf90": 1,
+        "0xfffffff00b11bfb0": 1
+      }
+    },
+    "first_report": "59cea3c720041309bc6063b768d94fde347590a36ea74a50127a57d8a3cc60a6",
+    "strict_report": "ee1c020ca5a51ff75429fa4d6eab789a8451ffbe0d3e3d984ae7d9b0af6a8f6c",
+    "strict_complete": false,
+    "strict_missing": {
+      "com.apple.security.Image4": {
+        "0xfffffff00b11beac": 1,
+        "0xfffffff00b11bf24": 1,
+        "0xfffffff00b11bf90": 1,
+        "0xfffffff00b11bfb0": 1
+      }
+    },
+    "diagnostic": "_unixnu_fileset_unmapped",
+    "storage_imports": {
+      "com.apple.filesystems.apfs": {
+        "0x5228": "_apfs_smr",
+        "0xede0": "_cluster_max_io_size",
+        "0xef18": "_decmpfs_cnode_free",
+        "0xf128": "_ktriage_record",
+        "0xf4d0": "_thread_tid",
+        "0xf4e8": "_throttle_lowpri_window",
+        "0xfa68": "_zfree",
+        "0xfb48": "_apfs_smr"
+      },
+      "com.apple.driver.AppleARMWatchdogTimer": {
+        "0x1a30": "_PE_arm_debug_panic_hook"
+      }
+    },
+    "matching": {
+      "com.apple.iokit.IOStorageFamily": "9e6919f8401beecc72d4d71970c1f5fc287865ed4b1e5a454b26e4bdf186f941",
+      "com.apple.filesystems.apfs": "63face4c8a11b929c7e6388605ae97b1afa1b8845b8a47a58716068ad5d7b42f",
+      "com.apple.security.AppleImage4": "6bb29543c926eec9671205b51cc40daa9ec6827babdadbb895d50214991eb354"
+    },
+    "runtime_qualified": false
+  },
+  "media": {
+    "ipsw": "9db5b0f66889580d20cb650dd729a48a665ec2d0985eb8b753a70618627f832a",
+    "restore": {
+      "SystemVolume": {
+        "path": "Firmware/043-70165-666.dmg.aea.root_hash",
+        "form": "IM4P",
+        "type": "isys",
+        "bytes": 229,
+        "manifest_sha384": "3ccb4bcbc7da49cd85f2fc8f58a0490cd4f335bc3b486e8a5db3508dd552f27432a5e6c94ee90672d59f7e7c43778bdf",
+        "personalize": true,
+        "loaded_by_iboot": false
+      },
+      "Cryptex1,SystemVolume": {
+        "path": "Firmware/043-69419-713.dmg.aea.root_hash",
+        "form": "IM4P",
+        "type": "cssy",
+        "bytes": 229,
+        "manifest_sha384": "516027792b7a2d36b09181c546eeae1c4da73a07f75cd955d444ea815cb842de51d37692967fe50601058a68c93f2ba9",
+        "personalize": true,
+        "loaded_by_iboot": false
+      },
+      "Ap,SystemVolumeCanonicalMetadata": {
+        "path": "Firmware/043-70165-666.dmg.aea.mtree",
+        "form": "IM4P",
+        "type": "msys",
+        "bytes": 39801610,
+        "manifest_sha384": "4daf3d4973600ea0e3693c52af6afdbea45b59fca2d7cb6676e2e8cf65e18193628b9f19a65ddeb5affb52bfb1e6c92b",
+        "personalize": true,
+        "loaded_by_iboot": false
+      }
+    },
+    "monitors": {
+      "Ap,SecurePageTableMonitor": {
+        "path": "Firmware/sptm.t8140.release.im4p",
+        "bytes": 210090,
+        "type": "sptm",
+        "manifest_sha384": "9b0bffe8f88329bc05aa6834660db5719baecc3559dc4518d3e78b3e606ece13d82780fc1a411fb18745041c42c37d00"
+      },
+      "Ap,TrustedExecutionMonitor": {
+        "path": "Firmware/txm.iphoneos.release.im4p",
+        "bytes": 223884,
+        "type": "trxm",
+        "manifest_sha384": "6b5c4cc10785a68743b80af7b5a7fc6846fef4fb12c197e85aa5709e199753c3a4e798c98ba5d3e938f974b40f28796f"
+      }
+    },
+    "forwarded": {
+      "component": "SystemVolume",
+      "size": 208,
+      "sha256": "58d6c2631e2003a5aa8fdeecc5b8e25f74e3c69be357166e5a5ccc4c85cbbdd5"
+    },
+    "volumes": {
+      "OS": {
+        "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+        "size": 10236198912,
+        "sha256": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+        "apfs": {
+          "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+          "xid": 497,
+          "role": "0x1",
+          "group": "00000000-0000-0000-0000-000000000000",
+          "incompatible_features": "0x8",
+          "sealed_flag": false,
+          "snapshots": 0,
+          "integrity_meta_oid": 0
+        }
+      },
+      "SystemOS": {
+        "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+        "size": 6023020544,
+        "sha256": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b",
+        "apfs": {
+          "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+          "xid": 15,
+          "role": "0x0",
+          "group": "00000000-0000-0000-0000-000000000000",
+          "incompatible_features": "0x28",
+          "sealed_flag": true,
+          "snapshots": 0,
+          "integrity_meta_oid": 1293
+        }
+      }
+    }
+  },
+  "esp": {
+    "report": "164b83c525568737cd4a408668a398e444c20d7593c47062ee7b47b92aec3f10",
+    "cold_boots": 5,
+    "extended_irq": 27,
+    "timer_interrupts": 18,
+    "ticks": 56,
+    "edk2": "67b319d14dc0d20333950b22df5732c8f1a5d39de22208783341be2f9052d3c0",
+    "cpus": 8,
+    "qemu_stage5": true,
+    "timer_17": true,
+    "distinct_threads": true
+  },
+  "mu": {
+    "firmware": {
+      "uefi": "73824302f8de8698b48a7b3eda72c9228b150766",
+      "unixnu": "ef97191f9624513d043f72de91f778d8e3f4f3d3",
+      "darwinboot": "28bf7aead2e1aa5db8433c58db5d3c9bad8bc71d",
+      "sha256": {
+        "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+        "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+      }
+    },
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "handoff": {
+      "level": 1,
+      "window": 536870912,
+      "physical_base": "0x43004000",
+      "virtual_base": "0xfffffff007004000",
+      "adt_bytes": 19680,
+      "args_pa": "0x4895c000",
+      "framebuffer": "0x70b53000",
+      "row_bytes": 4864,
+      "width": 1208,
+      "height": 2624,
+      "depth": 32
+    },
+    "order": [
+      "OS",
+      "SystemOS"
+    ],
+    "stage": {
+      "EFI/UniXNU/unixnu.toml": "96c1ce72fea3ee0c0e3cfd678dfb988cf46785744a30f5be031830c406b95924",
+      "EFI/UniXNU/Payloads/kernel.macho": "c4b746d859206f4602ea2fd2924bd66c8613d8885daa1ae2b164c8462167b65b",
+      "EFI/UniXNU/Payloads/kernel.macho.adt": "b02a3c87584fae53a908b6c8d190c48a33e4ee3cfafd574478ad5f984a9a84fb",
+      "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+      "EFI/UniXNU/Payloads/kernel.macho.vroot": "2421f44f9314e5c2e501dc24a1d3b309b14ed581895f3b3133dfc70e35829451"
+    },
+    "events": [
+      {
+        "name": "arm_init",
+        "pc": "0xfffffff00b436d10"
+      },
+      {
+        "name": "img4_interface_register",
+        "pc": "0xfffffff00b279688"
+      },
+      {
+        "name": "image4_v2_interface_register",
+        "pc": "0xfffffff00b2796f4"
+      },
+      {
+        "name": "amfi_interface_register",
+        "pc": "0xfffffff00b27971c"
+      },
+      {
+        "name": "trust_cache_runtime_init",
+        "pc": "0xfffffff00b0f3594"
+      },
+      {
+        "name": "IOFindBSDRoot",
+        "pc": "0xfffffff00b35c0ac"
+      }
+    ],
+    "root_lookup_verified": true,
+    "tree": {
+      "fdt": "cf9a8232942631f45020835ce0f6e413a5e8b02b017625bf3372610ddfc17890",
+      "adt": "b02a3c87584fae53a908b6c8d190c48a33e4ee3cfafd574478ad5f984a9a84fb",
+      "virtio_count": 32,
+      "windows": [
+        [
+          33569792,
+          512
+        ],
+        [
+          33570304,
+          512
+        ]
+      ],
+      "root_uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+      "root_input_size": 208
+    },
+    "os_mounted": true,
+    "bsd_volume": "disk2s1",
+    "root_hash_import_seen": true,
+    "snapshot_lookup_enoent": true,
+    "root_auth_requested": true,
+    "storage_events": [
+      {
+        "pc": "0xfffffff00b06e314",
+        "event": "root_audit"
+      },
+      {
+        "pc": "0xfffffff00b3fbe30",
+        "event": "panic"
+      }
+    ],
+    "counts": {
+      "madrid_qemu_aes_phase": 6,
+      "madrid_qemu_aes_error": 0,
+      "native_aes_registered": 1,
+      "native_aes_kat_status": 1,
+      "native_aes_interface_status": 1,
+      "native_aes_local_hw_key_uses": 0,
+      "madrid_qemu_storage_phase": 6,
+      "madrid_qemu_storage_error": 0,
+      "native_virtio_verified_devices": 2,
+      "native_virtio_integrity_failures": 0,
+      "native_virtio_ambiguous_policies": 0,
+      "native_virtio_read_requests": 281,
+      "native_virtio_read_failures": 0,
+      "native_virtio_ready": 1,
+      "native_verified_block_root_uuid_match": 1,
+      "native_owner_root_apple_autherr": 80,
+      "native_owner_root_decision": 1,
+      "native_owner_root_readonly": 1,
+      "native_owner_root_mount_device": 16777220,
+      "native_owner_root_selected_device": 16777220,
+      "native_owner_root_trust_enabled": 0,
+      "native_virtio_verified_blocks": 281,
+      "verified_root_policy_count": 2
+    },
+    "audit": [
+      80,
+      1,
+      16777220
+    ],
+    "security_log": {
+      "model": true,
+      "vm": true,
+      "pmgr_panic": false,
+      "trust_cache_modules": [
+        "0",
+        "1"
+      ],
+      "nonce_slot_read_enoent": 12,
+      "magazine_write_erofs": 1,
+      "asmb_setup_error": true
+    },
+    "panic_format": "rootvp not authenticated after mounting @%s:%d",
+    "uart": "12fd0a9028beb24ff6402247e3553987376f8d5b5610a527ad6748c7c422a35a",
+    "kernel_log": "660b83db56a6e56be73a742341e53147d66657c12c5d133629f29c4257d99f62"
+  },
+  "result": {
+    "read_only_transport": true,
+    "apple_root_authenticated": false,
+    "ignition_success": false,
+    "load_init_program_observed": false,
+    "chain": "78e3b22f1aca92560c6697b41e7e5d48a2ed7fbbed19ed96c213db641e96713a",
+    "console": "5c848b08cb788f4d054d6b6b563e1070a7f1be439a2d565f2176d6155ea357ce",
+    "apple_root_errno": 80,
+    "ignition_errno": null,
+    "launchd_observed": false
+  },
+  "historical_control": {
+    "scope": "Prior source kernel for transport and envelope comparisons only",
+    "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+    "candidate": "45830a6909a0df291a3d5432ffbc76d9960aa7e84fae98201725a76608000af8",
+    "observations": {
+      "disk-control01": {
+        "order": [
+          "OS",
+          "SystemOS"
+        ],
+        "volume": "2a395fa8ca1ca855ef012b14f4c3b457d818dd9d20449f3cc16280919b007abb",
+        "adt": "b7b6df2c808a885bd34d38fd9eb0c0363dc9c9e41435bf91a25482a4b37988a0",
+        "read": 281,
+        "root": "disk2s1",
+        "errno": 80,
+        "input_bytes": 229,
+        "chain": "a55521c460a0d0430090bd6e92b2a20bb8a954e173be620f7e3a4118faf769e4"
+      },
+      "disk-reversed01": {
+        "order": [
+          "SystemOS",
+          "OS"
+        ],
+        "volume": "2a395fa8ca1ca855ef012b14f4c3b457d818dd9d20449f3cc16280919b007abb",
+        "adt": "b7b6df2c808a885bd34d38fd9eb0c0363dc9c9e41435bf91a25482a4b37988a0",
+        "read": 281,
+        "root": "disk2s1",
+        "errno": 80,
+        "input_bytes": 229,
+        "chain": "44cd30d0e49bf3c971dd3bed19650f511ca6421c8d5c494dd45e6f76a9cb637e"
+      },
+      "disk-single01": {
+        "order": [
+          "OS"
+        ],
+        "volume": "2a395fa8ca1ca855ef012b14f4c3b457d818dd9d20449f3cc16280919b007abb",
+        "adt": "b7b6df2c808a885bd34d38fd9eb0c0363dc9c9e41435bf91a25482a4b37988a0",
+        "read": 199,
+        "root": "disk1s1",
+        "errno": 80,
+        "input_bytes": 229,
+        "chain": "69213c5ed89e168ab87eced848d76e42de129dcb9704ab0111268c95ca867bd0"
+      },
+      "old-payload01": {
+        "order": [
+          "OS",
+          "SystemOS"
+        ],
+        "volume": "53d633bd777864617bfc1a04b382f6a99d56a4cc2b0be1a0b3eb7cc84e9ff55f",
+        "adt": "6981d96773a03af5c1c9ca76b1a1a003739a0eb74edba1275dc4c685a7170ea9",
+        "read": 281,
+        "root": "disk3s1",
+        "errno": 80,
+        "input_bytes": 208,
+        "chain": "3bb2a07957b240fff1b64e2577d2f8c49fc73fcedcf4864766a7f52af4375208"
+      }
+    }
+  }
+}

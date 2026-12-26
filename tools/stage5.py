@@ -338,10 +338,10 @@ def registrations(report, names):
     return [key for addr in order for key in [*PROVIDERS, "trust_cache_runtime_init"] if names[key] == addr]
 
 
-def kernel_log(text):
+def kernel_log(text, expected=BOOT_ARGS):
     version = re.search(r"(?m)^\[ *\d+\.\d+\]: (Darwin Kernel Version 25\.5\.0: [^\n]+)$", text)
     args = re.search(r"(?m)^\[ *\d+\.\d+\]: XNU boot arguments: ([^\n]+)$", text)
-    check(version and args and args.group(1) == BOOT_ARGS, "missing kernel version or exact boot arguments")
+    check(version and args and args.group(1) == expected, "missing kernel version or exact boot arguments")
     return {"version": version.group(1), "boot_args": args.group(1)}
 
 
@@ -399,9 +399,7 @@ def validate_runtime(result):
     check(result["distinct_threads"], "no distinct scheduler threads")
 
 
-def main():
-    a = parse()
-    rev = inputs(a)
+def collection_metadata(a, rev):
     image = a.collection / "kernel.macho"
     meta = json.loads((a.collection / "kernel.json").read_bytes())
     check(meta["candidate_written"] and not meta["allow_missing"] and not meta["missing"] and
@@ -416,6 +414,14 @@ def main():
           not meta["runtime_qualified"] and not meta["loadable"] and
           (not meta["stubbed"] or meta["stub_symbol"] == "_unixnu_fileset_unmapped"),
           "unexpected prelink diagnostics")
+    return meta
+
+
+def main():
+    a = parse()
+    rev = inputs(a)
+    image = a.collection / "kernel.macho"
+    meta = collection_metadata(a, rev)
     names = symbols(image)
     qemu = subprocess.check_output(["qemu-system-aarch64", "--version"], text=True).splitlines()[0]
     result = {"qemu": qemu, "upstream": rev, "cpus": a.cpus, "edk2": sha(a.firmware),

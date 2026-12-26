@@ -1,0 +1,11 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -787,5 +787,7 @@ bsd_init(void)
+ 	vfsinit();
+ #if DEVELOPMENT || DEBUG
++	extern void madrid_qemu_storage_start(void);
++	madrid_qemu_storage_start();
+ 	native_apfs_load_probe();
+ 	native_mobile_graphics_load_probe();
+ 	native_iogpu_load_probe();

@@ -61,3 +61,19 @@ splash_region 为 [0xf8c60000, 0xfb760000)，共 43 MiB。它是保留区，不�
 | 背屏 | 596 × 976 | GT9615，976 × 596 | 0x01a84000 | 174 / 221 |
 
 两个 SPI 子设备均为片选 0，最高 15 MHz。根据坐标上限和[既有 Android 显示记录](https://github.com/Logic-Studio/device_xiaomi_madrid/blob/9dd208030dee2e010ee6fbba8d10b00b9e9678ca/README.md)推断正背屏归属。历史记录为 DSI-1 与 Input_0、DSI-2 与 Input_1，背屏逻辑顺时针旋转 90°。仍需验证具体面板、控制器固件与触控事件，未将 Android 模块或配置写入设备。
+
+## Stage 6 的 UFS 板级资源
+
+按 [UniXNU UFS 硬件清单](https://unixnu.com/porting/ufs#hardware-inventory)检查了两版固件各四份基础树。对 [firmware.json](../evidence/firmware.json) 中每一份 vendor_boot DTB 和对应 DTBO 先校验 SHA-256，再由 libfdt 在内存重放覆盖层。八组 [UFS 资源](../evidence/ufs.json) 一致。当前 [SM8975 公共树](https://github.com/Logic-Studio/UniXNU-sm8975-common/tree/36007f910e32fad4331ccf1e4f435aaaa4af3a2c) 声明共用控制器与时钟，Madrid 增加 PHY 型号和主控复位线路。既有 QEMU 使用 VirtIO，未涉及这些 MMIO 地址。
+
+| 项目 | 原厂静态描述 | 验证边界 |
+| --- | --- | --- |
+| 主控与 PHY | PHY 为 `qcom,ufs-phy-qmp-v5-art`，主控复位为 GCC 31 和 TLMM 226、标志 1 | 原厂覆盖后状态为 `ok`。Madrid 两节点仍为 `disabled`，没有 ADT 导出 |
+| 中断与 DMA | GIC 类型 2，扩展 SPI 索引 0x149，标志 4。ITS DeviceID 为 0x60，apps SMMU 的参数为 0x60、0 | 两个 0x60 分属不同提供方，尚无中断或上下文接管记录 |
+| 地址范围 | `ufshc_dma_resv_region` 描述从 0 开始的 4096 字节 IOVA，缺少 `reg` 和 `size` | 没有据此预留任何物理页 |
+| 电源和互连 | 八项供电引用对应七个稳压器。VCCQ 与代理投票指向同一提供方，`depends-on-supply` 指向 SMMU | 清单保留供电约束和两条互连路径，未执行上电或投票 |
+| 时钟与调校 | OPP 2 的 core、UniPro、ICE 均为 100 MHz，OPP 6 分别为 450、403、403 MHz | 未测运行频率。`dev-ref-clk-freq` 的原始值 0 保留，三个厂商调校表仅记录摘要 |
+
+GIC 类型解释见 [GICv3 绑定](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/Documentation/devicetree/bindings/interrupt-controller/arm%2Cgic-v3.yaml#L46-L53)，IOVA 语义见 [reserved-memory 规范](https://github.com/devicetree-org/dt-schema/blob/7f5e7dc518de66b6ca1ad04fbefb60af09b84fdf/dtschema/schemas/reserved-memory/reserved-memory.yaml#L111-L119)。[小米 17 Pro Max 的主控代码](https://github.com/melvincarroz/ios-hyper/blob/56d2293cc3137c549457c3d5816d9dd6e5d043b4/drivers/board/ufshc.c#L2-L22)和 [sheng 的发布流程](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/RootPublication.h#L9-L71)供结构对照。没有套用其寄存器偏移、DMA 地址、GPT 范围或电源序列。
+
+复验时，把[提取结果](reproduce.md)按版本放入 `$HW/31` 与 `$HW/36`。在本仓库运行 `python3 tools/ufs_inventory.py "$HW"`，将标准输出与清单按 JSON 对象比较。可用 `--libfdt` 指明本机库。每个目录只需 `vendor_boot-0.dtb` 到 `vendor_boot-3.dtb` 和 `dtbo-0.dtb`。常规 CI 无需原厂文件。

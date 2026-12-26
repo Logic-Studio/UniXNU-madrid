@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Logic-Studio/UniXNU-sm8975-common
-          ref: 5176230be635d8ea5c54af475d7ab642c3f2717e
+          ref: 36007f910e32fad4331ccf1e4f435aaaa4af3a2c
           path: soc
           persist-credentials: false
       - uses: actions/checkout@v4

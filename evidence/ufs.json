@@ -1,0 +1,205 @@
+{
+  "base_and_overlay_hashes": "firmware.json",
+  "matched_msm_ids": {
+    "31": [
+      [
+        "0x2c3",
+        "0x20000"
+      ],
+      [
+        "0x2c3",
+        "0x10000"
+      ],
+      [
+        "0x2c4",
+        "0x20000"
+      ],
+      [
+        "0x2c4",
+        "0x10000"
+      ]
+    ],
+    "36": [
+      [
+        "0x2c3",
+        "0x20000"
+      ],
+      [
+        "0x2c3",
+        "0x10000"
+      ],
+      [
+        "0x2c4",
+        "0x20000"
+      ],
+      [
+        "0x2c4",
+        "0x10000"
+      ]
+    ]
+  },
+  "resources": {
+    "dev_ref_clk_freq_raw": [
+      0
+    ],
+    "dma_region": {
+      "bytes": 4096,
+      "iova_start": 0,
+      "physical_address": null,
+      "source": "/soc/ufshc_dma_resv_region"
+    },
+    "interconnects": {
+      "cpu-ufs": [
+        [
+          "/soc/interconnect@31100000",
+          3
+        ],
+        [
+          "/soc/interconnect@3010000",
+          545
+        ]
+      ],
+      "ufs-ddr": [
+        [
+          "/soc/interconnect@f00000",
+          65
+        ],
+        [
+          "/soc/interconnect@1",
+          514
+        ]
+      ]
+    },
+    "iommu_dma": "fastmap",
+    "iommus": [
+      "/soc/apps-smmu@2e00000",
+      96,
+      0
+    ],
+    "msi_parent": [
+      "/soc/interrupt-controller@17000000/msi-controller@17040000",
+      96
+    ],
+    "opp_hz_by_level": {
+      "2": {
+        "bus_aggr_clk": 0,
+        "core_clk": 100000000,
+        "core_clk_ice": 100000000,
+        "core_clk_unipro": 100000000,
+        "iface_clk": 0,
+        "ref_clk": 0,
+        "rx_lane0_sync_clk": 0,
+        "rx_lane1_sync_clk": 0,
+        "tx_lane0_sync_clk": 0
+      },
+      "6": {
+        "bus_aggr_clk": 0,
+        "core_clk": 450000000,
+        "core_clk_ice": 403000000,
+        "core_clk_unipro": 403000000,
+        "iface_clk": 0,
+        "ref_clk": 0,
+        "rx_lane0_sync_clk": 0,
+        "rx_lane1_sync_clk": 0,
+        "tx_lane0_sync_clk": 0
+      }
+    },
+    "phy_compatible": [
+      "qcom,ufs-phy-qmp-v5-art"
+    ],
+    "reset-gpios": [
+      "/soc/pinctrl@f000000",
+      226,
+      1
+    ],
+    "reset_names": [
+      "rst"
+    ],
+    "resets": [
+      "/soc/clock-controller@100000",
+      31
+    ],
+    "smmu_dependency": "/soc/apps-smmu@2e00000",
+    "stock_status": "ok",
+    "supplies": {
+      "host/qcom,vccq-parent": {
+        "maximum_ua": 5680861,
+        "path": "/soc/rsc@18900000/drv@2/rpmh-regulator-s3c-e0/regulator-pmh0104-c-s3",
+        "range_uv": [
+          1224000,
+          1372000
+        ],
+        "regulator": "pmh0104_c_s3"
+      },
+      "host/qcom,vccq-proxy-vote": {
+        "maximum_ua": 1200000,
+        "path": "/soc/rsc@18900000/drv@2/rpmh-regulator-l4g-e0/regulator-pmh0110-g-l4",
+        "range_uv": [
+          1200000,
+          1200000
+        ],
+        "regulator": "pmh0110_g_l4"
+      },
+      "host/qcom,vddp-ref-clk": {
+        "maximum_ua": 12000,
+        "path": "/soc/rsc@18900000/drv@2/rpmh-regulator-l3i-e0/regulator-pmh0110-i-l3",
+        "range_uv": [
+          1200000,
+          1304000
+        ],
+        "regulator": "pmh0110_i_l3"
+      },
+      "host/vcc": {
+        "maximum_ua": 1200000,
+        "path": "/soc/rsc@18900000/drv@2/rpmh-regulator-l9b-e0/regulator-pmh0101-l9",
+        "range_uv": [
+          2504000,
+          2504000
+        ],
+        "regulator": "pmh0101_l9"
+      },
+      "host/vccq": {
+        "maximum_ua": 1200000,
+        "path": "/soc/rsc@18900000/drv@2/rpmh-regulator-l4g-e0/regulator-pmh0110-g-l4",
+        "range_uv": [
+          1200000,
+          1200000
+        ],
+        "regulator": "pmh0110_g_l4"
+      },
+      "phy/vdda-phy": {
+        "consumer_min_uv": 912000,
+        "maximum_ua": 398000,
+        "path": "/soc/rsc@18900000/drv@2/rpmh-regulator-l3f-e0/regulator-pmh0110-f-l3",
+        "range_uv": [
+          912000,
+          912000
+        ],
+        "regulator": "pmh0110_f_l3"
+      },
+      "phy/vdda-pll": {
+        "maximum_ua": 27000,
+        "path": "/soc/rsc@18900000/drv@2/rpmh-regulator-l3d-e0/regulator-pmh0110-d-l3",
+        "range_uv": [
+          1200000,
+          1256000
+        ],
+        "regulator": "pmh0110_d_l3"
+      },
+      "phy/vdda-qref": {
+        "maximum_ua": 277000,
+        "path": "/soc/rsc@18900000/drv@2/rpmh-regulator-l4d-e0/regulator-pmh0110-d-l4",
+        "range_uv": [
+          880000,
+          880000
+        ],
+        "regulator": "pmh0110_d_l4"
+      }
+    },
+    "txeq_sha256": {
+      "qcom,txeq-settings-g6-0x0198": "800d65dedea6ca87135aa51bb45a9d3690bc0ccff1b5312d61792fcb90154dd0",
+      "qcom,txeq-settings-g6-0x01AD": "74b169a31c141b825a02eaa411a8be91de2e720d547cb848e584eeafc406e5d8",
+      "qcom,txeq-settings-g6-0x01CE": "74b169a31c141b825a02eaa411a8be91de2e720d547cb848e584eeafc406e5d8"
+    }
+  }
+}

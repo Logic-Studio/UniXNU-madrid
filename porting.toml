@@ -10,7 +10,7 @@ summary = "QEMU 通过 Stage 5。Stage 6 的 Mu 双屏菜单、DarwinBoot 和原
 id = "configuration"
 status = "host-verified"
 components = ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"]
-paths = ["board.toml", ".gitignore", ".gitattributes", ".github/**", "configs/**", "feeds.toml", "unixnu.lock", "os-profiles/**", "patches/**", "dts/madrid.dts", "local.toml.example", "tools/check_board.py"]
+paths = ["board.toml", ".gitignore", ".gitattributes", ".github/**", "configs/**", "feeds.toml", "unixnu.lock", "os-profiles/**", "patches/**", "dts/madrid.dts", "local.toml.example", "tools/check_board.py", "tools/check_variants.py", "tools/test_variants.py", "evidence/restore-variants.json", "docs/restore-variants.md"]
 inputs = ["UniXNU main 988d8af，SM8975 公共树 36007f9，iPhone17,1 24A446"]
 configuration = ["Format 2，madrid_defconfig 为 16 KiB，madrid_4k_defconfig 为对照。madrid_virt_defconfig 单独使用上游 16 KiB 独立 arm64e 链接方式"]
 procedure = ["在临时导出的上游提交中解析三份配置，编译 DTB 并检查 ADT"]
@@ -37,6 +37,13 @@ result = "实际补丁的 C++17 主机测试在 Linux 与 Windows 上通过。3 
 kind = "source"
 reference = "https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/native-user.S#L1-L44"
 result = "主机测试从未修改的开放测试程序生成独立 ELF，CI 重复两轮检查 EL0 异常返回与两种权限错误。只使用测试页表，不附加 IPSW 或设备盘。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/restore-variants.json"
+revision = "d81a8df50acc26e448d8b7b3927761678ef920bd"
+command = "python3 tools/check_variants.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common --public-components"
+result = "988d8aff 上独立解析 D93AP 24A446、J820AP 24A446 和 23F84。三组页大小均为 16 KiB，各自选中本版 OS UUID。两轮核对正常安装身份和 21 个非磁盘成员，摘要一致。iPadOS 仅完成主机配置和输入检查，未生成或运行镜像。"
 
 [[area.evidence]]
 kind = "host"

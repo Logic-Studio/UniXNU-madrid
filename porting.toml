@@ -120,6 +120,13 @@ revision = "1b669e37e6efb211789040cc522622346fb2c84c"
 command = "python3 tools/stage6.py --uefi ../uefi-madrid --bundle ../bundle --upstream ../UniXNU --kernel ../kernel --package ../package --collection ../collection --run ../esp-run --ipsw ../stock.ipsw --os ../OS.dmg --systemos ../SystemOS.dmg --policy ../policy --out ../mu-run"
 result = "revision 为 Actions 内核与菜单的源码。用本分支的仿真工具观察 Mu 至 XNU 同次开机，OS 匹配且挂载成功，原生根认证 EAUTH 80 后停机。Stage 6 命令退出 1。未做真机测试。"
 
+[[area.evidence]]
+kind = "host"
+reference = "evidence/launchd-stop.json"
+revision = "9661f07eb2d857bc9ffb60c76eca3e404476faab"
+command = "python3 tools/stage6.py --uefi ../uefi-madrid --bundle ../bundle --upstream ../UniXNU --kernel ../kernel --package ../package --collection ../collection --run ../esp-run --ipsw ../stock.ipsw --os ../OS.dmg --systemos ../SystemOS.dmg --policy ../policy --observe-queues --observe-publication --systemos-first --out ../mu-init"
+result = "revision 指 Actions 51950780811 内核与菜单源码。使用本分支只读观测器冷启动，OS 挂载后原厂认证返回 80，initproc 为空，无 ignition_blob 调用和 EL0 入口。命令退出 1。"
+
 [[area]]
 id = "display"
 status = "planned"
@@ -229,7 +236,7 @@ result = "主机编译实际客户端并验证调度、返回值与错误。D93A
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json"]
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属"]
@@ -244,3 +251,8 @@ reference = "tools/check_inputs.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
 command = "python3 tools/check_inputs.py --upstream ../UniXNU --ipsw ../iPhone17,1_27.0.1_24A446_Restore.ipsw"
 result = "主机实测整包及四成员均匹配 D93AP 24A446。工具未启动设备。"
+
+[[area.evidence]]
+kind = "source"
+reference = "https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/gdb-stop.py#L842-L872"
+result = "从 dyld 栈取得主映像头，检查 EL0 首条指令完成与原始文件内容。D93AP 原厂 launchd 的 LC_MAIN 偏移是 0x18458，十项直接依赖均有 SystemOS 缓存映射。当前只有离线文件和未到达用户态的 QEMU 证据。"

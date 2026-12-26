@@ -70,7 +70,7 @@ class MadridVirtioWindows {
             return false;
         auto *device = new NativeVirtioBlock;
         if (!device) return false;
-        if (!device->init()) {
+        if (!device->init(nullptr)) {
             device->release();
             return false;
         }
@@ -107,7 +107,7 @@ public:
         // Only the two independently checked subdevices are published.
         queue = new NativeVirtioBlock;
         if (!queue) return false;
-        if (!queue->init() || !queue->openTransport(provider) || !header()) {
+        if (!queue->init(nullptr) || !queue->openTransport(provider) || !header()) {
             OSSafeReleaseNULL(queue);
             return false;
         }

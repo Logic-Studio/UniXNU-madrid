@@ -8,7 +8,7 @@
 
 - [硬件调查](docs/hardware.md) 与 [Android 只读采集](docs/runtime.md) 记录原机数据。[引导条件](docs/bring-up.md) 列出缺失的固件和内存交接证据。
 - [重建路线与两轮实验记录](docs/roadmap.md) 说明小米 17 Pro Max 和 sheng 的参考范围。[移植记录](porting.toml) 分项跟踪状态。
-- [板级配置](board.toml) 使用 [SM8975 公共树](https://github.com/Logic-Studio/UniXNU-sm8975-common/tree/5176230be635d8ea5c54af475d7ab642c3f2717e) 和 [D93AP 配置](os-profiles/ios-27.0.1-24A446/profile.toml)。[原厂输入清单](proprietary-files.txt) 仅存文件名、来源和摘要。[硬件复核步骤](docs/reproduce.md) 包括两版 OTA 的历史采集方法。
+- [板级配置](board.toml) 使用 [SM8975 公共树](https://github.com/Logic-Studio/UniXNU-sm8975-common/tree/36007f910e32fad4331ccf1e4f435aaaa4af3a2c) 和 [D93AP 配置](os-profiles/ios-27.0.1-24A446/profile.toml)。[原厂输入清单](proprietary-files.txt) 仅存文件名、来源和摘要。[硬件复核步骤](docs/reproduce.md) 包括两版 OTA 的历史采集方法。
 
 ## 主机复核
 

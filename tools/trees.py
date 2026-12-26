@@ -58,11 +58,17 @@ def merge(lib, base, extra):
     return dest.raw[:length]
 
 
-def decode(root, dtc, library):
+def load_libfdt(library):
     lib = ctypes.CDLL(library)
     lib.fdt_open_into.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
     lib.fdt_overlay_apply.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     lib.fdt_pack.argtypes = [ctypes.c_void_p]
+
+    return lib
+
+
+def decode(root, dtc, library):
+    lib = load_libfdt(library)
 
     def save(name, data):
         path = root / (name + ".dtb")

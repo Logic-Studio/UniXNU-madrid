@@ -44,6 +44,20 @@
     };
 };
 
+// Board wiring from the two Madrid overlays. Leave power sequencing,
+// PHY programming, controller access and memory allocation to future work.
+&ufs_phy {
+    compatible = "qcom,ufs-phy-qmp-v5-art";
+    status = "disabled";
+};
+
+&ufs {
+    reset-names = "rst";
+    resets = <&gcc 0x1f>;
+    reset-gpios = <&tlmm 226 1>;
+    status = "disabled";
+};
+
 &spi0 {
     touchscreen@0 {
         compatible = "goodix,gt9926";

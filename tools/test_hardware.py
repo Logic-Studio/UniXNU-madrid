@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runtime
+import ufs_inventory as ufs
 from check_inputs import check_profile, verify, verify_member
 from extract import PARTS, assemble, extract, message, sha
 from inventory import memory, nodes
@@ -20,6 +21,52 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def evidence(name):
     return json.loads((ROOT / "evidence" / (name + ".json")).read_bytes())
+
+
+class UfsTests(unittest.TestCase):
+    def test_replayed_resources(self):
+        record = evidence("ufs")
+        for name in ("31", "36"):
+            original = evidence("firmware")[name]
+            self.assertEqual(record["matched_msm_ids"][name], [row["msm_id"] for row in original["bases"]])
+            self.assertIn("dtbo-0", original["fdt_sha256"])
+        r = record["resources"]
+        self.assertEqual(r["resets"], [ufs.GCC, 31])
+        self.assertEqual(r["reset-gpios"], [ufs.TLMM, 226, 1])
+        self.assertEqual(r["phy_compatible"], ["qcom,ufs-phy-qmp-v5-art"])
+        self.assertEqual(r["iommus"], [ufs.SMMU, 96, 0])
+        self.assertEqual(r["msi_parent"], ["/soc/interrupt-controller@17000000/msi-controller@17040000", 96])
+        self.assertIsNone(r["dma_region"]["physical_address"])
+        self.assertEqual(len(r["supplies"]), 8)
+        self.assertEqual(len({s["path"] for s in r["supplies"].values()}), 7)
+        self.assertEqual(r["supplies"]["host/vccq"], r["supplies"]["host/qcom,vccq-proxy-vote"])
+        self.assertEqual([v["core_clk"] for v in r["opp_hz_by_level"].values()], [100000000, 450000000])
+
+    def test_provider_identity_and_width(self):
+        ref = struct.pack(">I", 8)
+        tree = {ufs.GCC: {"phandle": ref, "#reset-cells": struct.pack(">I", 1)}}
+        handles = ufs.references(tree)
+        raw = ref + struct.pack(">I", 31)
+        self.assertEqual(ufs.link(tree, handles, raw, "#reset-cells"), [ufs.GCC, 31])
+        for bad in (ref, raw + ref, b"\0" * 8):
+            with self.assertRaises(ValueError):
+                ufs.link(tree, handles, bad, "#reset-cells")
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            ufs.references({**tree, "/other": {"phandle": ref}})
+
+    def test_iova_only(self):
+        target, region = struct.pack(">I", 1), struct.pack(">I", 2)
+        host = {"phandle": target, "memory-region": region}
+        area = {"phandle": region, "iommu-addresses": struct.pack(">IQQ", 1, 0, 4096)}
+        path = "/soc/ufshc_dma_resv_region"
+        tree = {ufs.HOST: host, path: area}
+        handles = ufs.references(tree)
+        self.assertEqual(ufs.region(tree, handles, host), evidence("ufs")["resources"]["dma_region"])
+        for change in ({"reg": bytes(16)}, {"size": bytes(8)},
+                       {"iommu-addresses": struct.pack(">IQQ", 2, 0, 4096)},
+                       {"iommu-addresses": struct.pack(">IQQ", 1, (1 << 64) - 1, 4096)}):
+            with self.assertRaises(ValueError):
+                ufs.region({**tree, path: {**area, **change}}, handles, host)
 
 
 class ParserTests(unittest.TestCase):

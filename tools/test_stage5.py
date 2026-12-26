@@ -99,6 +99,25 @@ class Artifacts(unittest.TestCase):
 
 
 class Platform(unittest.TestCase):
+    def test_arm64_context_switch(self):
+        names = {"rtclock_intr": 16, "machine_switch_context": 32}
+        old, new = "0xfffffff400010000", "0xfffffff400020000"
+        report = dict(primary_start_event={"pc": "0x10"}, pc="0x20", skipped_target_hits=0,
+                      x0=old, x1="0x0", x2=new,
+                      entry_regions={"0:0:10": {"address": old, "bytes": "00" * 16},
+                                     "2:0:10": {"address": new, "bytes": "01" * 16}})
+        self.assertEqual(s.context_switch(report, names)["argument_registers"], ["x0", "x2"])
+        for case in [dict(x0="0x0"), dict(x2="0x0"), dict(pc="0x21"), dict(skipped_target_hits=1),
+                     dict(x0=new), dict(x1=new, x2="0x0"), dict(primary_start_event={"pc": "0x11"})]:
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                s.context_switch({**report, **case}, names)
+        report["entry_regions"]["2:0:10"]["bytes"] = "00" * 15
+        with self.assertRaises(ValueError):
+            s.context_switch(report, names)
+        report["entry_regions"]["2:0:10"] = report["entry_regions"]["0:0:10"]
+        with self.assertRaisesRegex(ValueError, "switch to self"):
+            s.context_switch({**report, "x2": old}, names)
+
     def test_vmm_only_on_qemu(self):
         root = "/device-tree"
         virt = {"compatible": b"linux,dummy-virt\0"}

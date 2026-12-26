@@ -133,6 +133,8 @@ def main():
                      help="correlate QEMU's VirtIO queues with XNU read-only block counters")
     cli.add_argument("--packed-userdata", action="store_true",
                      help="build a temporary SHNGROOT image, boot read-only slices and confirm them via QMP")
+    cli.add_argument("--userdata-cache-parent", type=Path,
+                     help="parent for a new temporary input cache, preferably on the raw input volume")
     cli.add_argument("--systemos-first", action="store_true",
                      help="require SystemOS media matching before starting OS (OS-only tests refusal)")
     cli.add_argument("--observe-ranges", action="store_true",
@@ -144,6 +146,8 @@ def main():
         if a.order != "both" or a.packed_userdata:
             cli.error("--guest-userdata requires two windows without host slicing or reordering")
         a.packed_userdata = a.systemos_first = True
+    if a.userdata_cache_parent and (not a.packed_userdata or not a.userdata_cache_parent.is_dir()):
+        cli.error("--userdata-cache-parent requires a packed disk mode and an existing directory")
     if a.observe_ranges and (not a.systemos_first or a.order == "os"):
         cli.error("--observe-ranges requires SystemOS-first publication of both windows")
     a.out.mkdir(parents=True, exist_ok=False)

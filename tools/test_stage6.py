@@ -609,6 +609,114 @@ class PackedUserdata(unittest.TestCase):
                            manifest_sha256=hashlib.sha256(self.data[:4096]).hexdigest(), objects=[],
                            source="local", hardware_tested=False, flash_command="unused")
 
+    def stage(self, directory, free, fallback, *, shared=True, raw_free=None):
+        self.sources = {}
+        raw = directory / "raw"
+        raw.mkdir()
+        for name, data in self.content.items():
+            path = directory / (name + ".dmg")
+            path.write_bytes(data)
+            self.sources[name] = path
+        link = packed.os.link
+
+        def controlled_link(source, target):
+            if source.stem in fallback:
+                raise OSError("cross-device link")
+            link(source, target)
+
+        work = directory if shared else SimpleNamespace(stat=lambda: SimpleNamespace(st_dev=raw.stat().st_dev + 1))
+
+        def available(folder):
+            if folder is work:
+                return SimpleNamespace(free=free)
+            extra = sum(map(len, self.content.values())) + 1 if raw_free is None else raw_free
+            return SimpleNamespace(free=extra)
+
+        with patch.object(packed.os, "link", controlled_link), patch.object(packed.shutil, "disk_usage", available):
+            return packed.stage_sources(self.sources, raw, work, self.total, self.windows)
+
+    def test_same_volume_does_not_duplicate_input_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            actual = self.stage(base, self.total + 1, set())
+            self.assertEqual(actual["methods"], {"OS": "hardlink", "SystemOS": "hardlink"})
+            self.assertEqual((actual["temporary_bytes"], actual["copied_bytes"]), (self.total, 0))
+            for name, source in self.sources.items():
+                self.assertTrue(source.samefile(base / "raw" / (name + ".raw.dmg")))
+
+    def test_joint_space_requirement_precedes_copy(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(packed.shutil, "copyfile") as copy:
+            required = self.total + sum(map(len, self.content.values()))
+            with self.assertRaisesRegex(ValueError, f"need {required} bytes"):
+                self.stage(Path(tmp), required - 1, packed.ORDER)
+            copy.assert_not_called()
+
+    def test_separate_volumes_and_one_failed_link(self):
+        for shared in (True, False):
+            with tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                amount = len(self.content["SystemOS"])
+                expected = self.total + amount if shared else self.total
+                actual = self.stage(base, expected + 1, {"SystemOS"}, shared=shared)
+                self.assertEqual(actual, dict(shared_volume=shared, copied_bytes=amount, temporary_bytes=expected,
+                                              methods={"OS": "hardlink", "SystemOS": "copy"}))
+                target = base / "raw/SystemOS.raw.dmg"
+                self.assertFalse(self.sources["SystemOS"].samefile(target))
+                self.assertEqual(target.read_bytes(), self.content["SystemOS"])
+
+    def test_short_cache_volume_fails_before_any_copy(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(packed.shutil, "copyfile") as copy:
+            expected = sum(map(len, self.content.values()))
+            with self.assertRaisesRegex(ValueError, f"need {expected} bytes on the input cache volume"):
+                self.stage(Path(tmp), self.total + 1, packed.ORDER, shared=False, raw_free=expected - 1)
+            copy.assert_not_called()
+
+    def test_cache_option_requires_packed_mode_and_existing_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            cmd = ["stage6", "--out", str(output)]
+            for key in ("uefi", "bundle", "upstream", "run", "collection", "kernel", "package", "ipsw",
+                        "os", "systemos", "policy"):
+                cmd.extend(["--" + key, tmp])
+            for args in (["--userdata-cache-parent", tmp],
+                         ["--guest-userdata", "--userdata-cache-parent", str(output)]):
+                with patch("sys.argv", cmd + args), patch("sys.stderr", new_callable=io.StringIO) as err:
+                    with self.assertRaises(SystemExit) as exc:
+                        stage6.main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn("--userdata-cache-parent requires", err.getvalue())
+                    self.assertFalse(output.exists())
+
+    def test_real_input_cache_matches_first_single_queue_boot(self):
+        folder = media.ROOT / "evidence"
+        previous = (folder / "launchd-exec.json").read_bytes()
+        baseline = json.loads(previous)
+        replay = json.loads((folder / "userdata-cache.json").read_bytes())
+        self.assertEqual(replay["baseline"], hashlib.sha256(previous).hexdigest())
+        self.assertEqual(replay["upstream"], baseline["upstream"])
+        new = baseline["joined"]
+        for tag in ("build", "kernel", "packed"):
+            self.assertEqual(replay[tag], new[tag])
+        self.assertTrue(replay["packed_unchanged"])
+        self.assertEqual(replay["ranges"], new["data_ranges"])
+        self.assertEqual(replay["raw_bytes"], sum(spec["size"] for spec in media.WINDOWS.values()))
+        self.assertEqual(replay["image_bytes"], packed.layout(media.WINDOWS)[0])
+        self.assertEqual(replay["cache"], dict(methods={"OS": "hardlink", "SystemOS": "hardlink"},
+                                               copied_bytes=0, shared_volume=False,
+                                               temporary_bytes=replay["image_bytes"]))
+        self.assertTrue(replay["after"]["removed"])
+        sources = replay["after"]["sources"]
+        self.assertEqual(set(sources), set(packed.ORDER))
+        for name, spec in media.WINDOWS.items():
+            self.assertEqual(sources[name], dict(same_file=True, same_mtime=True, same_nlink=True,
+                                                 size=spec["size"], sha256=spec["sha256"]))
+        orig, actual = new["boots"][0], replay["boot"]
+        self.assertNotEqual(actual["chain"], orig["chain"])
+        for key in ("order", "serial", "single_queue", "live_cache", "os_mounted", "device_reads", "verified",
+                    "write_requests", "audit", "root_errno", "owner_trust", "ignition_errno", "samples", "pid1",
+                    "init_exec", "exec_confirmed", "launchd", "exit_status"):
+            self.assertEqual(actual[key], orig[key], key)
+
     def test_rejects_wrong_bounds_even_with_updated_header_digest(self):
         self.assertEqual([e["offset"] for e in self.entries], [1 << 20, 2 << 20])
         for index in [0, 8, 12, 16, 24, 56, 64, 72, 76, 80, 112, 152, 184, 280, 4063]:

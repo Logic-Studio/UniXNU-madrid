@@ -98,6 +98,8 @@ def main():
     cli.add_argument("--order", choices=ORDERS, default="both")
     cli.add_argument("--observe-publication", action="store_true",
                      help="trace IOKit volume registration and selection before mounting root")
+    cli.add_argument("--observe-queues", action="store_true",
+                     help="correlate QEMU's VirtIO queues with XNU read-only block counters")
     a = cli.parse_args()
     a.out.mkdir(parents=True, exist_ok=False)
     check(not subprocess.check_output(["git", "-C", a.uefi, "status", "--porcelain", "--", "tools"]),
@@ -110,7 +112,12 @@ def main():
     adapter.BOOT_ARGS = BOOT_ARGS
     adapter.kernel_log = lambda text: stage5.kernel_log(text, BOOT_ARGS)
     observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication)
-    xnu_chain.run(a, adapter, info, cmd, kernel, observer)
+    if a.observe_queues:
+        import virtio_queues
+        with virtio_queues.observe(cmd, observer) as (command, probe):
+            xnu_chain.run(a, adapter, info, command, kernel, probe)
+    else:
+        xnu_chain.run(a, adapter, info, cmd, kernel, observer)
     check(all(sha(a.out / "stage" / key) == val for key, val in info["stage"].items()),
           "payload changed during boot")
     check(sha(a.out / "inputs.json") == info["inputs"], "verified media report changed")

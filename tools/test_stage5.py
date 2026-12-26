@@ -99,6 +99,31 @@ class Artifacts(unittest.TestCase):
 
 
 class Platform(unittest.TestCase):
+    def test_vmm_only_on_qemu(self):
+        root = "/device-tree"
+        virt = {"compatible": b"linux,dummy-virt\0"}
+        value = struct.pack("<I", 1)
+        s.check_qemu_vmm({root: virt, root + "/defaults": {"vmm-present": value}})
+        for props, key in [(virt, None), (virt, bytes(4)), (virt, b"\x01"),
+                           (virt, value[::-1]), ({"compatible": b"xiaomi,madrid\0"}, value)]:
+            with self.subTest(props=props, value=key), self.assertRaises(ValueError):
+                s.check_qemu_vmm({root: props, root + "/defaults": {"vmm-present": key},
+                                  root + "/chosen": {"vmm-present": value}})
+
+    def test_vmm_evidence(self):
+        report = json.loads((s.ROOT / "evidence/qemu-vmm.json").read_bytes())
+        pair = report["experiment"]
+        self.assertTrue(pair["same_random_seed"])
+        self.assertNotEqual(pair["novmm01"]["adt_sha256"], pair["vmm01"]["adt_sha256"])
+        self.assertIn("No PMGR?", pair["novmm01"]["stop"])
+        self.assertIn("Failed to mount root device", pair["vmm01"]["stop"])
+        self.assertTrue(report["timer_17"] and report["distinct_threads"])
+        self.assertEqual(report["dispatch_hits_after_timer"], 8)
+        self.assertEqual(report["extended"]["processor_avail_count"], 8)
+        self.assertGreaterEqual(report["extended"]["armcpu_timer_interrupts"], 17)
+        self.assertEqual(set(report["traces"]), {"arm_init-0", "IOFindBSDRoot-0",
+                         "rtclock_intr-8", "thread_dispatch-7", "rtclock_intr-16"})
+
     def test_published_checkpoints(self):
         folder = s.ROOT / "evidence"
         proof = json.loads((folder / "stage5.json").read_bytes())

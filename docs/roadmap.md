@@ -31,7 +31,7 @@
 | 2 · UniXNU | 双屏菜单交互、配置计数和驱动状态 | QEMU 通过。手机空载与 Advanced Logger 待验 |
 | 3 · 启动载荷 | 独立构建清单、严格链接报告、正式 ESP 上各文件的摘要 | 诊断集合和 ESP 已验证。严格链接仍缺 5 处，禁止按完整系统包验收 |
 | 4 · DarwinBoot | 记录内核、树、内存图、启动参数和真实入口 | QEMU 已过 EL1、16 KiB 页表与 arm_init |
-| 5 · XNU | 内核控制台、持续中断、时基与调度 | [QEMU 通过](../evidence/stage5.json)，八核在线。延长测试遇到 AMFI 缺 PMGR，真机待验 |
+| 5 · XNU | 内核控制台、持续中断、时基与调度 | [QEMU 通过](../evidence/stage5.json)，八核在线。[如实描述 QEMU 后通过第 17 次中断](../evidence/qemu-vmm.json)，真机待验 |
 | 6 · 存储和根卷 | 先处理未绑定的 4 处 Image4 和 1 处 AppleARMPlatform，再记录双卷身份、认证结果、ignition_blob 返回和 launchd 启动 | 待验 |
 | 7 · 用户态 | launchd 持续运行、Data 挂载、控制台或显示服务输出，另验桌面与双屏输入 | 待验 |
 

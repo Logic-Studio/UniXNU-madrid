@@ -173,7 +173,8 @@ def main():
                 options = {"before_root": early.begin} if early else {}
                 xnu_chain.run(a, adapter, info, command, kernel, probe, **options)
             if a.observe_ranges:
-                ranges = virtio_queues.read_ranges(trace, info)
+                observed = {}
+                ranges = virtio_queues.read_ranges(trace, info, observed=observed)
         else:
             xnu_chain.run(a, adapter, info, cmd, kernel, observer)
         if packed:
@@ -187,7 +188,10 @@ def main():
         check_sectors(info["serial"], media)
     result = root_trace.assess(info)
     if a.observe_ranges:
+        import apfs_checkpoint
         result["read_ranges"] = ranges
+        console = (a.out / "storage.log").read_text("utf8", errors="replace")
+        result["checkpoint_reads"] = apfs_checkpoint.observed(console, media["volumes"], info["bsd_volume"], observed)
     if packed:
         result["packed_unchanged"] = True
         result["packed_sha256"] = packed[1]["image_sha256"]

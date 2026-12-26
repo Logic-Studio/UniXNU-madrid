@@ -11,7 +11,7 @@ import tomllib
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from check_board import ROOT as DEVICE
+from check_board import ROOT as DEVICE, PROFILE
 from extract import check as require
 from stage5 import sha
 from qemu_storage.abi import BASE, DRIVER, compare, compare_methods, demangle, object_info, reference_command, stage
@@ -108,7 +108,11 @@ def build(tree):
         return dest
 
     base = compile_cpp(local)
-    bridge = compile_cpp(HERE / "MadridQemuStorage.cpp")
+    from root_media import root_uuid
+    profile = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))
+    root_uuid(profile)
+    volume = profile["root"]["systemos_volume_uuid"]
+    bridge = compile_cpp(HERE / "MadridQemuStorage.cpp", '-DMADRID_SYSTEMOS_UUID="' + volume + '"')
     original, attrs, _ = object_info(base.read_bytes(), BASE)
     concrete, actual, imports = object_info(driver.read_bytes(), DRIVER)
     changes = compare(original, concrete, demangle)
@@ -166,7 +170,8 @@ def check(work):
                  "_native_virtio_first_sector_sha256", "__ZTV17NativeVirtioBlock",
                  "__ZTV20IOBlockStorageDevice", "_native_virtio_read_checkpoint"):
         require(name in labels, "missing QEMU storage symbol " + name)
-    require(labels["_native_virtio_read_checkpoint"] in image.function_starts(), "invalid checkpoint")
+    for name in ("_native_virtio_read_checkpoint", "_madrid_qemu_systemos_checkpoint"):
+        require(labels[name] in image.function_starts(), "invalid checkpoint " + name)
     require(sha(path) == json.loads(path.with_suffix(".json").read_bytes())["native_sha256"],
             "native kernel identity changed")
     print("QEMU source storage symbols linked. No runtime result.")

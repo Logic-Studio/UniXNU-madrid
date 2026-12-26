@@ -29,7 +29,7 @@ result = "实际补丁的 C++17 主机测试在 Linux 与 Windows 上通过。3 
 [[area.evidence]]
 kind = "source"
 reference = "https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/native-user.S#L1-L44"
-result = "主机测试从未修改的开放测试程序生成独立 ELF，CI 复查 EL0 例外返回与两种权限错误。只使用测试页表，不附加 IPSW 或设备盘。"
+result = "主机测试从未修改的开放测试程序生成独立 ELF，CI 重复两轮检查 EL0 异常返回与两种权限错误。只使用测试页表，不附加 IPSW 或设备盘。"
 
 [[area.evidence]]
 kind = "host"
@@ -88,9 +88,9 @@ result = "仅 QEMU 的虚拟机声明使等待位置从 PMGR 推进到根设备�
 [[area.evidence]]
 kind = "host"
 reference = "evidence/el0.json"
-revision = "8f36e38d878706fa5bb876f3de2f73b0ca3ddd82"
+revision = "d0e6ce757efabf71edac011b29e46a2b4ed82c73"
 command = "python3 -B tools/qemu_el0.py --upstream ../UniXNU"
-result = "16 KiB 用户映射两次从 EL0 进入 EL1h 并正确返回，只读数据与禁止执行负例通过。仅验证启动核，未提供 BSD 调用服务，未运行 XNU 或 launchd。"
+result = "两轮独立运行共六次冷启动，逐次归档。每轮的正常 16 KiB 用户映射两次从 EL0 进入 EL1h 并正确返回，只读数据与禁止执行负例通过。仅验证启动核，未提供 BSD 调用服务，未运行 XNU 或 launchd。"
 
 [[area.evidence]]
 kind = "host"

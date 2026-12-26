@@ -20,9 +20,10 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def inspect_macho(data, loader=False):
+def inspect_macho(data, loader=False, *, entry_bytes=16):
     """Use XnuPrelink's ARM64-aware image reader on the unmodified file."""
     from kc_image import Image
+    check(entry_bytes in (4, 16), "unsupported entry window")
     image = Image(data)
     subtype, = struct.unpack_from("<I", data, 8)
     check(subtype == 0x80000002 and image.kind == (7 if loader else 2), "expected D93AP arm64e image")
@@ -47,13 +48,13 @@ def inspect_macho(data, loader=False):
                 check(path.startswith("/") and path not in deps, "ambiguous dylib")
                 deps[path] = "weak" if command == 0x80000018 else "required"
     check(dylinker == ([] if loader else ["/usr/lib/dyld"]), "unexpected dynamic loader")
-    check(len(entry) == 1 and entry[0] % 4 == 0 and 0 < entry[0] <= text["filesize"] - 16
+    check(len(entry) == 1 and entry[0] % 4 == 0 and 0 < entry[0] <= text["filesize"] - entry_bytes
           and text["filesize"] <= len(data)
-          and code["va"] <= text["va"] + entry[0] <= code["va"] + code["size"] - 16,
+          and code["va"] <= text["va"] + entry[0] <= code["va"] + code["size"] - entry_bytes,
           "entry outside executable text")
     offset = entry[0]
     return dict(sha256=digest(data), bytes=len(data), header_sha256=digest(data[:32]),
-                entry_offset=offset, entry_sha256=digest(data[offset:offset + 16]), dependencies=deps)
+                entry_offset=offset, entry_sha256=digest(data[offset:offset + entry_bytes]), dependencies=deps)
 
 
 CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e"
@@ -162,6 +163,16 @@ def read_file(tool, disk, path, stream=None):
     return result.stdout
 
 
+def system_reader(tool, disk, library):
+    def system(path):
+        if path.endswith(".77.dyldlinkedit"):
+            return unpack_linkedit(read_file(tool, disk, path, "decmpfs"),
+                                   read_file(tool, disk, path, "ResourceFork"), library)
+        return read_file(tool, disk, path)
+
+    return system
+
+
 def collect(disks, tool, library):
     before = {}
     for role, path in disks.items():
@@ -170,12 +181,7 @@ def collect(disks, tool, library):
         before[role] = path.stat()
         check(sha(path) == pin["sha256"], "wrong original " + role + " bytes")
 
-    def system(path):
-        if path.endswith(".77.dyldlinkedit"):
-            return unpack_linkedit(read_file(tool, disks["SystemOS"], path, "decmpfs"),
-                                   read_file(tool, disks["SystemOS"], path, "ResourceFork"), library)
-        return read_file(tool, disks["SystemOS"], path)
-
+    system = system_reader(tool, disks["SystemOS"], library)
     version = read_file(tool, disks["OS"], "System/Library/CoreServices/SystemVersion.plist")
     info = plistlib.loads(version)
     check((info["ProductVersion"], info["ProductBuildVersion"]) == ("27.0.1", "24A446"), "wrong OS")

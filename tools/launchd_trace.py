@@ -56,7 +56,7 @@ class Observer:
         self.pending[addr] = label
         self.expected = addr
 
-    def observe(self, reason, packet, initproc=None):
+    def observe(self, reason, packet, lookup_proc=None):
         r = self.record
         pc, pstate = struct.unpack_from("<QI", packet, 32 * 8)
         index = len(r["events"])
@@ -67,7 +67,7 @@ class Observer:
             r["levels"].append(0)
         if reason == "load_init_program":
             proc, = struct.unpack_from("<Q", packet)
-            check(self.info["apple_root_errno"] == 0 and MIN_VA <= proc == initproc,
+            check(self.info["apple_root_errno"] == 0 and MIN_VA <= proc == lookup_proc,
                   "load_init_program had no authenticated initproc")
             r["initproc_matched"] = True
             self.arm(self.names["thread_setentrypoint"], "thread_setentrypoint")

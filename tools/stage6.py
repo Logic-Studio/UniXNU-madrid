@@ -105,6 +105,9 @@ def prepare(a, resources):
         check(stage[name] == info["stage"][name], "kernel or trust cache changed since Stage 5")
     info.update(volume=sha(volume), stage=stage, order=order, tree=tree, storage=meta["qemu_storage"],
                 inputs=sha(a.out / "inputs.json"), strict=sha(a.collection / "strict.json"))
+    if a.observe_processes:
+        import process_trace
+        info["process_layout"] = process_trace.layout(a.kernel, meta)
     return info, cmd, payloads / "kernel.macho", packed
 
 
@@ -114,6 +117,8 @@ def main():
                 "os", "systemos", "policy", "out"):
         cli.add_argument("--" + key, type=Path, required=True)
     cli.add_argument("--order", choices=ORDERS, default="both")
+    cli.add_argument("--observe-processes", action="store_true",
+                     help="inspect BSD bootstrap using the matching native kernel's process-layout.json")
     cli.add_argument("--observe-publication", action="store_true",
                      help="trace IOKit volume registration and selection before mounting root")
     cli.add_argument("--observe-queues", action="store_true",
@@ -154,6 +159,9 @@ def main():
     if packed:
         result["packed_unchanged"] = True
         result["packed_sha256"] = packed[1]["image_sha256"]
+    if a.observe_processes:
+        import process_trace
+        result["pid1_observed"] = process_trace.confirm(info)
     status = info["security_log"]
     check(status["model"] and status["vm"] and not status["pmgr_panic"]
           and status["trust_cache_modules"] == ["0", "1"], "incomplete platform security log")

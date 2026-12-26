@@ -1,0 +1,134 @@
+{
+  "build": "24A446",
+  "closure_sha256": "f376787fcf63ef435390ee3b2cf71dc7427fb090d1229e8211b1ded407c0f4da",
+  "export_tables": 4697,
+  "groups": {
+    "/sbin/launchd": {
+      "imports": 705,
+      "local": 103,
+      "missing": [],
+      "missing_required": 0,
+      "named": 4,
+      "programs": 1,
+      "renamed": 17,
+      "required": 704,
+      "resolution_sha256": "a8e94de09edbf8cde232cd7242cfad0de32bffaf7635fca22882a47374447808",
+      "special_ordinals": {},
+      "weak_imports": 1,
+      "weak_library_imports": 0,
+      "whole": 598
+    },
+    "/usr/libexec/xpcproxy": {
+      "imports": 196,
+      "local": 0,
+      "missing": [],
+      "missing_required": 0,
+      "named": 0,
+      "programs": 1,
+      "renamed": 8,
+      "required": 196,
+      "resolution_sha256": "16e581ec331323dc0aedc1082e9de40674b1ae51ca085af640332e6fdb0318b5",
+      "special_ordinals": {},
+      "weak_imports": 0,
+      "weak_library_imports": 0,
+      "whole": 196
+    },
+    "selected": {
+      "imports": 42424,
+      "local": 34930,
+      "missing": [
+        {
+          "library": "/usr/appleinternal/lib/liblinkguard.dylib",
+          "program": "/System/Library/PrivateFrameworks/AXAssetLoader.framework/Support/axassetsd",
+          "symbol_sha256": "d6b421350cbd98d2e3b6c5f658e80cde58c958ecd0eaa953b18b9bd393c500e0",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/usr/appleinternal/lib/liblinkguard.dylib",
+          "program": "/System/Library/PrivateFrameworks/AppleMediaServices.framework/amsaccountsd",
+          "symbol_sha256": "d6b421350cbd98d2e3b6c5f658e80cde58c958ecd0eaa953b18b9bd393c500e0",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/usr/appleinternal/lib/liblinkguard.dylib",
+          "program": "/System/Library/PrivateFrameworks/AskPermission.framework/Support/askpermissiond",
+          "symbol_sha256": "d6b421350cbd98d2e3b6c5f658e80cde58c958ecd0eaa953b18b9bd393c500e0",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/AppleInternal/Library/Frameworks/TapToRadarKit.framework/TapToRadarKit",
+          "program": "/usr/libexec/DumpPanic",
+          "symbol_sha256": "351a960bf1e57829c607d7af74d64a2be02870e0ef9acc2faa8e3beb7d1ebdda",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/AppleInternal/Library/Frameworks/TapToRadarKit.framework/TapToRadarKit",
+          "program": "/usr/libexec/DumpPanic",
+          "symbol_sha256": "2f7759340777ea2667693f73c20904e4f686f0d303ac0cabbef62edebc85c6ae",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/AppleInternal/Library/Frameworks/TapToRadarKit.framework/TapToRadarKit",
+          "program": "/usr/libexec/DumpPanic",
+          "symbol_sha256": "54d0a28606a0075998dd663b234b2614e19d0df4136533c89b6d8a0934db607c",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/AppleInternal/Library/Frameworks/TapToRadarKit.framework/TapToRadarKit",
+          "program": "/usr/libexec/DumpPanic",
+          "symbol_sha256": "6dd2e289787f2479ebcd1ff2bd99feabe4ddbb20dd47207d294bb09ed1e39aee",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/usr/appleinternal/lib/liblinkguard.dylib",
+          "program": "/usr/libexec/backboardd",
+          "symbol_sha256": "d6b421350cbd98d2e3b6c5f658e80cde58c958ecd0eaa953b18b9bd393c500e0",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/usr/appleinternal/lib/liblinkguard.dylib",
+          "program": "/usr/libexec/locationd",
+          "symbol_sha256": "d6b421350cbd98d2e3b6c5f658e80cde58c958ecd0eaa953b18b9bd393c500e0",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/System/Library/Frameworks/SecureConfigDB.framework/SecureConfigDB",
+          "program": "/usr/libexec/logd",
+          "symbol_sha256": "ac73b300d5dc193198127193a2362bdb89140d4c4a70a9fad4657ea81694022a",
+          "weak_import": true,
+          "weak_library": true
+        },
+        {
+          "library": "/usr/appleinternal/lib/liblinkguard.dylib",
+          "program": "/usr/libexec/timed",
+          "symbol_sha256": "d6b421350cbd98d2e3b6c5f658e80cde58c958ecd0eaa953b18b9bd393c500e0",
+          "weak_import": true,
+          "weak_library": true
+        }
+      ],
+      "missing_required": 0,
+      "named": 290,
+      "programs": 52,
+      "renamed": 288,
+      "required": 40144,
+      "resolution_sha256": "5250a3cc7060e3830584f0aad9ed6b286bc30fcdaad181cdff6feb353f254884",
+      "special_ordinals": {
+        "-3": 44
+      },
+      "weak_imports": 2236,
+      "weak_library_imports": 2158,
+      "whole": 7149
+    }
+  },
+  "inspection": "offline",
+  "linkedit_sha256": "d2cd665b33ba5121e9a0d34c714329b66c92dd725c91496dcebd79e0307eeb10"
+}

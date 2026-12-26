@@ -10,6 +10,7 @@ import unittest
 import launchd_integrity as integrity
 import launchd_jobs as jobs
 import launchd_closure as closure
+import launchd_symbols as sym
 import process_layout as layout
 import process_trace as trace
 
@@ -203,6 +204,105 @@ class LibraryGraph(unittest.TestCase):
         self.assertEqual(all_refs, closure.traverse(dict(reversed(graph.items())), ["/app"], include_weak=True))
         with self.assertRaisesRegex(ValueError, "missing graph root"):
             closure.traverse(graph, ["/not-here"], include_weak=True)
+
+
+class ImportNames(unittest.TestCase):
+    """Tiny byte fixtures exercise table traversal without executing a guest binary."""
+    def test_d93ap_name_coverage(self):
+        data = json.loads((EVIDENCE / "launchd-symbols.json").read_bytes())
+        base = (EVIDENCE / "launchd-closure.json").read_bytes()
+        self.assertEqual(data["closure_sha256"], hashlib.sha256(base).hexdigest())
+        self.assertEqual(data["export_tables"], json.loads(base)["cached_images"])
+        self.assertEqual((data["inspection"], data["build"]), ("offline", "24A446"))
+        self.assertRegex(data["linkedit_sha256"], "^[0-9a-f]{64}$")
+        expected = {jobs.SUPPORT[0]: (705, 704, 103, 598, 4), jobs.SUPPORT[1]: (196, 196, 0, 196, 0),
+                    "selected": (42424, 40144, 34930, 7149, 290)}
+        self.assertEqual(data["groups"].keys(), expected.keys())
+        for name, group in data["groups"].items():
+            self.assertEqual(tuple(group[k] for k in ("imports", "required", "local", "whole", "named")), expected[name])
+            self.assertEqual(group["missing_required"], 0)
+            self.assertRegex(group["resolution_sha256"], "^[0-9a-f]{64}$")
+            hits = sum(group[k] for k in ("local", "whole", "named"))
+            self.assertEqual(hits + sum(group["special_ordinals"].values()) + len(group["missing"]), group["imports"])
+            if name in jobs.SUPPORT:
+                self.assertEqual((group["missing"], group["special_ordinals"]), ([], {}))
+            else:
+                self.assertEqual(group["special_ordinals"], {"-3": 44})
+                self.assertEqual(len(group["missing"]), 11)
+                self.assertTrue(all(row["weak_library"] and row["weak_import"] for row in group["missing"]))
+                self.assertEqual(len({row["library"] for row in group["missing"]}), 3)
+
+    def test_table_cannot_cross_linkedit(self):
+        segment = struct.pack("<II16s4Q4I", 0x19, 72, b"__LINKEDIT", 0x8000, 64, 16, 64, 1, 1, 0, 0)
+        table = struct.pack("<4I", sym.EXPORTS, 16, 48, 32)
+        image = bytes(16) + struct.pack("<II", 2, len(segment + table)) + bytes(8) + segment + table
+        self.assertEqual(sym.ranges(image, 0, sym.EXPORTS), (0x8020, 48, 32))
+        for bad in (image[:-1], image[:-4] + struct.pack("<I", 33), image[:-8] + struct.pack("<2I", 15, 1)):
+            with self.assertRaises(ValueError):
+                sym.ranges(bad, 0, sym.EXPORTS)
+
+    @staticmethod
+    def tree(name, terminal):
+        # One child at the root. All fixture offsets fit into one ULEB byte.
+        return b"\x00\x01" + name + b"\0" + bytes([len(name) + 4, len(terminal)]) + terminal + b"\0"
+
+    def test_formats_weak_import_and_reserved_ordinals(self):
+        for fmt, width in ((1, 4), (2, 8)):
+            table = b"".join((ordinal | 256 | (3 * i << 9)).to_bytes(width, "little")
+                             for i, ordinal in enumerate((1, 240, 253)))
+            blob = struct.pack("<7I", 0, 28, 28, 28 + len(table), 3, fmt, 0) + table + b"_a\0_b\0_c\0"
+            self.assertEqual(list(sym.imports(blob)), [(1, True, b"_a"), (240, True, b"_b"), (-3, True, b"_c")])
+            for bad in (blob[:-1], blob[:26], blob[:12] + bytes(4) + blob[16:],
+                        blob[:20] + bytes(4) + blob[24:], blob[:24] + b"\x01" + blob[25:]):
+                with self.assertRaises(ValueError):
+                    list(sym.imports(bad))
+
+    def test_export_table_local_alias_and_unrelated_library(self):
+        direct = self.tree(b"_impl", b"\x00\x20")
+        graph = {"/provider": {}, "/source": {"/private": 0, "/provider": 0}, "/private": {}}
+        tables = {"/source": b"\0\0", "/provider": direct, "/private": b"\0\0"}
+        self.assertIsNone(sym.resolve(tables, graph, "/source", b"_impl"))
+        tables["/source"] = self.tree(b"_entry", b"\x08\x02_impl\0")
+        self.assertEqual(sym.resolve(tables, graph, "/source", b"_entry"), ("named", "/provider", b"_impl"))
+        tables["/source"] = self.tree(b"_impl", b"\x08\x02\0")
+        self.assertEqual(sym.resolve(tables, graph, "/source", b"_impl"), ("named", "/provider", b"_impl"))
+        graph["/source"]["/provider"] = closure.REEXPORT
+        self.assertIsNone(sym.resolve(tables, graph, "/source", b"_entry"))
+        tables["/source"] = b"\0\0"
+        self.assertEqual(sym.resolve(tables, graph, "/source", b"_impl"), ("whole", "/provider", b"_impl"))
+        graph["/provider"]["/source"] = closure.REEXPORT
+        with self.assertRaisesRegex(ValueError, "cyclic"):
+            sym.resolve(tables, graph, "/provider", b"_nonexistent")
+
+    def test_bad_trie_and_unrelated_ordinal(self):
+        for tree in (b"\x80", b"\x80" * 10, b"\0\x01abc", b"\0\x01abc\0\xff\x01",
+                     b"\0\x01a\0\x05\0\x01b\0\x05", b"\0\x02a\0\x09a\0\x09\0\0",
+                     self.tree(b"abc", b"\x08\x00\0"), self.tree(b"abc", b"\x08\x01abc"),
+                     self.tree(b"abc", b"\x10\x01"), self.tree(b"abc", b"\x40\x01")):
+            with self.subTest(tree=tree), self.assertRaises(ValueError):
+                sym.lookup_name(tree, b"abc")
+        tables = {"/lib": self.tree(b"abc", b"\x08\x02\0")}
+        with self.assertRaisesRegex(ValueError, "ordinal"):
+            sym.resolve(tables, {"/lib": {"/only": 0}}, "/lib", b"abc")
+
+    def test_mapping_identity_and_import_classification(self):
+        graph = sym.Symbols(jobs.checked_path)
+        graph.images = {"/bin": {"/provider": 0, "/optional": closure.WEAK}, "/provider": {}}
+        graph.rows = {"/bin": [(1, False, b"_hit"), (1, False, b"_missing"),
+                               (2, False, b"_other"), (1, True, b"_weak"), (-3, False, b"_global")]}
+        trie = self.tree(b"_hit", b"\x00\x01")
+        graph.locations = {"/provider": (0x8000, 16, len(trie))}
+        with self.assertRaisesRegex(ValueError, "unmapped"):
+            graph.subcache(sym.LINKEDIT, bytes(16) + trie, [(0x8000, len(trie), 0, 1, 1)])
+        self.assertIsNone(graph.linkedit_sha256)
+        graph.subcache(sym.LINKEDIT, bytes(16) + trie, [(0x8000, len(trie), 16, 1, 1)])
+        summary = graph.audit(["/bin"])
+        self.assertEqual((summary["local"], summary["required"], summary["missing_required"]), (1, 2, 1))
+        self.assertEqual(len(summary["missing"]), 3)
+        self.assertEqual(summary["special_ordinals"], {"-3": 1})
+        graph.rows["/bin"].append((3, False, b"_hit"))
+        with self.assertRaisesRegex(ValueError, "ordinal"):
+            graph.audit(["/bin"])
 
 
 class Integrity(unittest.TestCase):

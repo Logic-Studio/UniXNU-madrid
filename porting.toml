@@ -36,7 +36,7 @@ result = "三份配置和五个 DTB 通过，缺失 DRAM 被拒绝，模拟 ADT 
 [[area.evidence]]
 kind = "source"
 reference = "https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/build-sheng-source-storage.py#L228-L233"
-result = "QEMU 构建沿用本次 BSD kern_exec.o.json 的编译参数来导出进程字段。只生成单独的临时目标文件，不链接到内核。"
+result = "QEMU 构建沿用本次 BSD kern_exec.o.json 的编译参数来导出进程字段。只生成单独的临时目标文件，不链接到内核。主机工作流独立检查原厂服务声明、静态文件完整性和进程身份采样。"
 
 [[area]]
 id = "firmware"
@@ -117,6 +117,13 @@ findings = ["旧分支默认组在挂载后报 EAUTH 80，双匹配组在选根�
 completion = ["严格预链接无未绑定接口，根卷认证、ignition_blob 返回与 launchd 启动分别有证据"]
 limits = ["只验证主机模拟的只读传输和挂载，未启用 UFS。AppleARMPlatform 已绑定。严格检查仍有四处 Image4 缺项。原生认证拒绝，ignition_blob 与 launchd 未到达"]
 next_action = ["核对正式 Image4 V2 服务和已授权安装卷交接材料，补齐严格链接后复验根认证与用户态"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/userland.json"
+revision = "300235c7bee30ea38ea9589e406658c888ef5d5a"
+command = "python3 tools/test_userland.py -v"
+result = "原版同构建进程布局通过主机校验。QEMU 默认和逆序双盘共六处采样均只见 PID 0，原始 ioctl 和审计均返回 80，未观察到 PID 1 或用户态入口。另一次顺序观测提前中止，单独记入文档。"
 
 [[area.evidence]]
 kind = "host"
@@ -248,7 +255,7 @@ result = "主机编译实际客户端并验证调度、返回值与错误。D93A
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md"]
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属"]
@@ -277,4 +284,11 @@ result = "根据 XNU 版本 3 注册表布局，在 16 KiB 来宾中核实类型
 [[area.evidence]]
 kind = "source"
 reference = "https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/proc_ro.h#L69-L77"
-result = "进程唯一标识和原父进程身份由 proc_ro 提供。独立 arm64e 样例已验证布局读取器能提取字段宽度和偏移。真实布局随 XNU 归档导出，绑定原生内核摘要。"
+result = "进程唯一标识和原父进程身份由 proc_ro 提供。独立样例与 b295cb9 的 16 KiB arm64e 归档均已导出字段宽度和偏移。全局 initproc 只读取是否为空，另核对内核自身的两次进程查找与 PID 1 身份。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/launchd-jobs.json"
+revision = "300235c7bee30ea38ea9589e406658c888ef5d5a"
+command = "python3 tools/test_userland.py -v"
+result = "729 条原厂服务声明与对应 plist 的身份和程序相符。选取 50 个候选程序及 launchd、xpcproxy，1371 项必需直接引用均可定位。连同 dyld 共核对 53 个文件的 31814 个原始代码槽和静态缓存条目。只验证文件完整性。"

@@ -19,7 +19,7 @@ import root_trace
 import stage5
 from stage5 import sha
 import transport
-from volume_publication import READY, check_sectors, systemos_slot
+from volume_publication import EarlyTrace, READY, check_sectors, systemos_slot
 
 BOOT_ARGS = stage5.BOOT_ARGS + " madrid-qemu-block=1 madrid-qemu-aes=1"
 ORDERS = {"both": ("OS", "SystemOS"), "reverse": ("SystemOS", "OS"), "os": ("OS",)}
@@ -157,14 +157,17 @@ def main():
         adapter = SimpleNamespace(**vars(stage5))
         adapter.BOOT_ARGS = boot_args(info["order"], a.systemos_first, a.guest_userdata)
         adapter.kernel_log = lambda text: stage5.kernel_log(text, adapter.BOOT_ARGS)
-        observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication or a.systemos_first)
+        early = EarlyTrace() if a.systemos_first else None
+        observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication or a.systemos_first,
+                                           early=early)
         if a.observe_queues or packed or a.systemos_first:
             import virtio_queues
             if a.observe_ranges:
                 trace = Path(resources.enter_context(tempfile.TemporaryDirectory())) / "reads.log"
                 cmd = [*cmd, "-d", "trace:virtio_blk_handle_read", "-D", str(trace)]
             with virtio_queues.observe(cmd, observer, packed) as (command, probe):
-                xnu_chain.run(a, adapter, info, command, kernel, probe)
+                options = {"before_root": early.begin} if early else {}
+                xnu_chain.run(a, adapter, info, command, kernel, probe, **options)
             if a.observe_ranges:
                 ranges = virtio_queues.read_ranges(trace, info)
         else:

@@ -912,14 +912,17 @@ class SystemOSFirst(unittest.TestCase):
         with self.assertRaises(ValueError):
             publication.systemos_slot(("SystemOS",))
 
-    def test_systemos_entry_may_precede_root_lookup(self):
+    def test_early_observation_requires_both_driver_entries(self):
         self.slot = 30
         self.record = dict(slot=30, events=[])
         self.seq = publication.Sequence(stage6.ORDERS["both"], self.record)
         with self.assertRaises(ValueError):
             self.hit(publication.FIRST, self.system, 1, 2)
+        with self.assertRaises(ValueError):
+            self.hit(publication.FIRST, self.system, 1, 1)
+        self.hit(publication.START, self.system, 0, 0)
         self.hit(publication.FIRST, self.system, 1, 1)
-        self.assertFalse(self.record["events"][0]["entry_observed"])
+        self.assertTrue(self.record["events"][0]["entry_observed"])
         self.hit(publication.READY, self.media, 1, 82)
         with self.assertRaises(ValueError):
             self.hit(publication.FIRST, self.os, 2, 83, 31)

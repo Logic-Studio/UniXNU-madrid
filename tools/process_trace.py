@@ -61,34 +61,38 @@ class Bootstrap:
         return self.address
 
 
-def validate(record, native):
+MOUNT_WIDTHS = {"mount": (8, 8, 4, 16, 1024, 1024, 8), "vnode": (4, 1, 4)}
+
+
+def validate(record, native, *, mounts=False):
+    schema, widths = (process_layout.MOUNT_FIELDS, MOUNT_WIDTHS) if mounts else (process_layout.FIELDS, WIDTHS)
     check(record["kernel"] == native and record["page_bytes"] == 16384, "layout and native kernel disagree")
     for key in ("record", "source", "kernel"):
         check(re.fullmatch("[0-9a-f]{64}", record[key]), "invalid BSD build hash")
     fields = record["fields"]
-    check(fields.keys() == process_layout.FIELDS.keys(), "wrong BSD records")
-    for name, keys in process_layout.FIELDS.items():
+    check(fields.keys() == schema.keys(), "wrong BSD records")
+    for name, keys in schema.items():
         group = fields[name]
         check(group.keys() == {*keys, "size"} and type(group["size"]) is int and 0 < group["size"] <= 65536,
               "wrong BSD field set")
         end = 0
-        for key, width in zip(keys, WIDTHS[name], strict=True):
+        for key, width in zip(keys, widths[name], strict=True):
             off, n = group[key]
             check(type(off) is int and type(n) is int and n == width and end <= off <= group["size"] - n
                   and (n not in (4, 8) or off % n == 0), "bad offset or width: " + key)
             end = off + n
 
 
-def layout(kernel, meta):
+def layout(kernel, meta, *, mounts=False):
     # Stage 6 has already tied this artifact to the KC, configuration and upstream.
-    name = "process-layout.json"
+    name = "mount-layout.json" if mounts else "process-layout.json"
     stage5.check_build(kernel, meta["upstream"], [name, "kernel.macho", "kernel.json"])
     raw = (kernel / name).read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     check((kernel / "SHA256SUMS").read_text().splitlines().count(digest + "  " + name) == 1,
-          "unmatched process layout")
+          "unmatched BSD layout")
     record = json.loads(raw)
-    validate(record, meta["inputs"]["native_sha256"])
+    validate(record, meta["inputs"]["native_sha256"], mounts=mounts)
     return dict(record, sha256=digest)
 
 

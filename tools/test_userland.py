@@ -336,6 +336,54 @@ def artificial_layout():
     return layout.decode(struct.pack("<" + "I" * len(words), *words))
 
 
+def mount_layout_data():
+    # Synthetic layouts cover the decoder and guest reader only.
+    words = list(layout.MOUNT_HEADER)
+    for widths in trace.MOUNT_WIDTHS.values():
+        words.append(4096)
+        offset = 0
+        for width in widths:
+            words.extend((offset, width))
+            offset += (width + 7) & ~7
+    return struct.pack("<" + "I" * len(words), *words)
+
+
+def synthetic_mount_layout():
+    return layout.decode(mount_layout_data(), layout.MOUNT_FIELDS, layout.MOUNT_HEADER, 1024)
+
+
+class MountLayout(unittest.TestCase):
+    def test_contains_only_required_mount_and_vnode_data(self):
+        source = layout.translation_unit(Path("vfs_subr.c"), layout.MOUNT_FIELDS, layout.MOUNT_HEADER)
+        self.assertIn("struct mount, mnt_list.tqe_prev", source)
+        self.assertIn("struct vnode, v_flag", source)
+        self.assertNotIn("v_mount", source)
+        self.assertNotIn("v_specinfo", source)
+        fields = synthetic_mount_layout()
+        self.assertEqual(fields["mount"]["mnt_vfsstat.f_mntfromname"][1], 1024)
+        self.assertEqual(fields["vnode"]["v_type"][1], 1)
+
+    def test_rejects_swapped_record_and_foreign_kernel(self):
+        fields = synthetic_mount_layout()
+        manifest = dict(kernel="a" * 64, source="b" * 64, record="c" * 64, fields=fields, page_bytes=16384)
+        trace.validate(manifest, manifest["kernel"], mounts=True)
+        with self.assertRaises(ValueError):
+            trace.validate(manifest, manifest["kernel"])
+        with self.assertRaises(ValueError):
+            trace.validate(manifest, "d" * 64, mounts=True)
+        fields["mount"]["mnt_flag"][1] = 8
+        with self.assertRaises(ValueError):
+            trace.validate(manifest, manifest["kernel"], mounts=True)
+
+    def test_rejects_bad_markers_and_overlap(self):
+        raw = mount_layout_data()
+        for index, value in ((0, layout.HEADER[0]), (1, 0), (2, 4), (3, 16), (5, 1025), (6, 0)):
+            data = bytearray(raw)
+            struct.pack_into("<I", data, 4 * index, value)
+            with self.assertRaises(ValueError):
+                layout.decode(data, layout.MOUNT_FIELDS, layout.MOUNT_HEADER, 1024)
+
+
 class Process(unittest.TestCase):
     def setUp(self):
         self.fields = artificial_layout()

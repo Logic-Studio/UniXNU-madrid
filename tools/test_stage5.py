@@ -118,6 +118,25 @@ class Platform(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "switch to self"):
             s.context_switch({**report, "x2": old}, names)
 
+    def test_virt_ipi_mode(self):
+        for option in ("armcpu-self-ipi=1", "armcpu-spi-ipi=0"):
+            prefix = option.split("=")[0] + "="
+            self.assertEqual([arg for arg in s.BOOT_ARGS.split() if arg.startswith(prefix)], [option])
+        modes = {"_ZL8gSelfIpi": 1, "_ZL7gSpiIpi": 0}
+        s.validate_sgi_mode(modes)
+        for wrong in [{"_ZL8gSelfIpi": 1}, {"_ZL7gSpiIpi": 0},
+                      dict(modes, _ZL8gSelfIpi=0), dict(modes, _ZL7gSpiIpi=1)]:
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "SGI self-IPI"):
+                s.validate_sgi_mode(wrong)
+
+    def test_virt_ipi_delivery(self):
+        state = {"armcpu_core_sgi": [1] * 8, "armcpu_ipi_sent": 8}
+        s.validate_ipi_delivery(state, 8)
+        for wrong in [dict(state, armcpu_ipi_sent=7), dict(state, armcpu_core_sgi=[1] * 7),
+                      dict(state, armcpu_core_sgi=[8] + [0] * 7)]:
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "per-core"):
+                s.validate_ipi_delivery(wrong, 8)
+
     def test_vmm_only_on_qemu(self):
         root = "/device-tree"
         virt = {"compatible": b"linux,dummy-virt\0"}

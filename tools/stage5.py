@@ -15,12 +15,15 @@ from check_board import ROOT, PROFILE, unpack_adt
 from check_inputs import check_profile, verify
 from extract import check
 
-BOOT_ARGS = "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 armcpu-self-ipi=1"
+# virt does not implement the board-specific SPI range starting at INTID 1004.
+BOOT_ARGS = ("-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 "
+             "madrid-log-args=1 armcpu-self-ipi=1 armcpu-spi-ipi=0")
 GIB = 1 << 30
 COUNTERS = {
     "armdt_platform_configured": 4, "armdt_platform_cpu_count": 4,
     "armdt_platform_bus_count": 4, "armdt_platform_device_count": 4,
     "armdt_platform_defaults_count": 4, "armdt_platform_nvram_proxy": 4,
+    "_ZL8gSelfIpi": 1, "_ZL7gSpiIpi": 1,
     "_ZL15gCoreOnlineMask": 4, "armcpu_ipi_sent": 8,
     "processor_avail_count": 4, "sched_tick": 4,
     "armcpu_registered": 4, "armcpu_gic_ready": 4, "armcpu_timer_interrupts": 8,
@@ -381,6 +384,18 @@ def context_switch(report, names):
                 argument_registers=["x0", "x2"], readable_bytes=16, pc=report["pc"])
 
 
+def validate_sgi_mode(state):
+    # ArmCpu counts both SPI and SGI in armcpu_core_sgi. Verify the live mode too.
+    check(state.get("_ZL8gSelfIpi") == 1 and state.get("_ZL7gSpiIpi") == 0,
+          "expected QEMU SGI self-IPI mode")
+
+
+def validate_ipi_delivery(state, cpus):
+    received = state["armcpu_core_sgi"][:cpus]
+    check(len(received) == cpus and all(received) and state["armcpu_ipi_sent"] >= cpus,
+          "missing per-core self-IPI")
+
+
 def validate_runtime(result):
     timer = result["timer"]
     validate_platform(timer, result["cpus"])
@@ -393,8 +408,7 @@ def validate_runtime(result):
           timer["armcpu_timer_interrupts"] > 1,
           "timer did not repeat")
     check(timer["armcpu_irq_id"] == 27 and timer["armcpu_irq_phase"] == 2, "expected virtual timer")
-    check(all(timer["armcpu_core_sgi"][:result["cpus"]]) and timer["armcpu_ipi_sent"] >= result["cpus"],
-          "missing per-core self-IPI")
+    validate_ipi_delivery(timer, result["cpus"])
     check(timer["sched_tick"] > 1, "scheduler ticks did not advance")
     check(result["distinct_threads"], "no distinct scheduler threads")
 
@@ -472,6 +486,7 @@ def main():
     check("thread_dispatch" in result["observed"], "missing independent dispatch event")
     save()
     validate_runtime(result)
+    validate_sgi_mode(result["timer"])
     for folder in ["arm_init-0", "IOFindBSDRoot-0", "rtclock_intr-8", "machine_switch_context-0"]:
         result.setdefault("traces", {})[folder] = {
             name: sha(a.out / folder / name) for name in ["gdb-uart.log", "gdb-stop.json"]}
@@ -487,6 +502,8 @@ def main():
         extended = observe(a, names, "rtclock_intr", skip=16)
         state = counters(extended, names)
         validate_platform(state, a.cpus)
+        validate_sgi_mode(state)
+        validate_ipi_delivery(state, a.cpus)
         check(sum(state["armcpu_core_timer"]) >= 17 and state["armcpu_irq_id"] == 27
               and state["armcpu_timer_interrupts"] >= 17 and state["sched_tick"] > 1,
               "extended timer observation failed")

@@ -1,0 +1,411 @@
+{
+  "artifacts": {
+    "kernel": {
+      "id": 17918913667,
+      "sha256": "05575a796cf76824a4d142a3cf6bf61caf225af34b674599ce020ff4f406c97d"
+    },
+    "package": {
+      "id": 17916027923,
+      "sha256": "3667a66d73c954969b05fb3406eeaff9ba660722d6c3144d5b9749e7e9f83794"
+    },
+    "reference": {
+      "id": 17919388635,
+      "sha256": "565a055c9c914827d3caa5b52f187a2b9ff04839b235e80d2ec8039c18c35aca"
+    }
+  },
+  "build": 51959572703,
+  "control": {
+    "chain": "f16c65fc8ce8aca9467c2323a5d0a251d762615013e975794f49b14e70a568a1",
+    "console": "6b9510829abb83e6795549e4fcfd04507431e1c2247fe1bd7bf8a1190da1f2d3",
+    "events": [
+      "root_audit",
+      "panic"
+    ],
+    "exit": 1,
+    "ignition_errno": null,
+    "init_trace": {
+      "events": [],
+      "initproc_present_at_root_audit": false,
+      "levels": []
+    },
+    "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41",
+    "integrity_failures": 0,
+    "ioctl": {
+      "call": "0xfffffff00b06e0d4",
+      "command": "0x80046833",
+      "continuation": "0xfffffff00b06e0d8",
+      "errno": 80
+    },
+    "launchd_observed": false,
+    "order": [
+      "OS",
+      "SystemOS"
+    ],
+    "os_mounted": true,
+    "owner_trust": 0,
+    "queues": {
+      "OS": {
+        "bytes_read": 815104,
+        "completed": 199,
+        "depth": 8,
+        "discards": 0,
+        "in_use": 0,
+        "queue": 0,
+        "read_only": true,
+        "reads": 199,
+        "submitted": 199,
+        "version_1": true,
+        "writes": 0
+      },
+      "SystemOS": {
+        "bytes_read": 335872,
+        "completed": 82,
+        "depth": 8,
+        "discards": 0,
+        "in_use": 0,
+        "queue": 0,
+        "read_only": true,
+        "reads": 82,
+        "submitted": 82,
+        "version_1": true,
+        "writes": 0
+      }
+    },
+    "reads": {
+      "OS": 199,
+      "SystemOS": 82
+    },
+    "security_log": {
+      "asmb_setup_error": true,
+      "magazine_write_erofs": 1,
+      "model": true,
+      "nonce_slot_read_enoent": 12,
+      "pmgr_panic": false,
+      "trust_cache_modules": [
+        "0",
+        "1"
+      ],
+      "vm": true
+    },
+    "serial": {
+      "events": [
+        {
+          "devices": 1,
+          "entry_observed": false,
+          "event": "first_read",
+          "first_sector": "541804858b8e29fad1ba19ae2f83b76665cde2ea81e90a27a5025235e9ebae8b",
+          "mmio": "0xa003c00",
+          "reads": 1,
+          "role": "SystemOS",
+          "sectors": 11763712
+        },
+        {
+          "devices": 1,
+          "event": "ready",
+          "reads": 82,
+          "role": "SystemOS",
+          "slot": 30,
+          "state": 30,
+          "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8"
+        },
+        {
+          "devices": 1,
+          "event": "start",
+          "reads": 82,
+          "role": "OS"
+        },
+        {
+          "devices": 2,
+          "entry_observed": true,
+          "event": "first_read",
+          "first_sector": "5aa4f52f753ad2ac14108d8c4a14756c34c72545b8c9bddd390e34692467dd1d",
+          "mmio": "0xa003e00",
+          "reads": 83,
+          "role": "OS",
+          "sectors": 19992576
+        }
+      ],
+      "first_read_return": "0xfffffff00b3f0e84",
+      "slot": 30
+    },
+    "verified": 281,
+    "volumes": {
+      "OS": {
+        "bsd": "disk3s1",
+        "selected": true,
+        "state": 30,
+        "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263"
+      },
+      "SystemOS": {
+        "bsd": "disk1s1",
+        "selected": false,
+        "state": 30,
+        "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8"
+      }
+    }
+  },
+  "esp": {
+    "boots": 5,
+    "cpus": 8,
+    "distinct_threads": true,
+    "report": "cef0886c482ac35bbc2e1f4b5a50aad4b6ffc9cc7644131afa1428e7129cd6b4",
+    "sched_tick": 56,
+    "timer_17": true,
+    "timer_interrupts": 18,
+    "timer_irq": 27
+  },
+  "fw": {
+    "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+    "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+  },
+  "kernel": "65c892b49e032f7494e75e2e6111e9b0c7d4c17c38a2a3d42944812c9ca856d5",
+  "objects": {
+    "board_sha256": "0fbce8197a9b226d07290ca018200654dabfe159295000d1dc7f5ada1dab3042",
+    "changed": [
+      "MadridQemuStorage.o",
+      "NativeVirtioBlock.late.o"
+    ],
+    "current": "7ac5b2450f76dc82b4fd11aad5335846e691442ea27c213cdc6832a5392b80ad",
+    "objects": 11,
+    "previous": "d466a038095bf5cb19f232545d8c0bae6278a22ff32c630255fa051c30369421",
+    "virtio_sha256": "f65de1b58fd1b25a558c379f3608535753476f9ef5a85da80af65447587192a3"
+  },
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "repeat": {
+    "control": {
+      "chain": "3f3ef43bf371475c2ef38edc8010120a26ced36a6f9d788bb9abfd77d7e86480",
+      "console": "c995658640173c449b5ca1dacc1b45aac4936c9da4ea2bab73e4baf9dd471533",
+      "exit": 1,
+      "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41",
+      "ioctl": {
+        "call": "0xfffffff00b06e0d4",
+        "command": "0x80046833",
+        "continuation": "0xfffffff00b06e0d8",
+        "errno": 80
+      },
+      "ranges": {
+        "OS": {
+          "byte_count": 815104,
+          "ranges_sha256": "01e945a278822f757f8d7d8b25e51e0d2de52066c3d8ecd6bbb8c5016ee9a27e",
+          "reads": 199,
+          "unique_ranges": 98
+        },
+        "SystemOS": {
+          "byte_count": 335872,
+          "ranges_sha256": "1ed7b76db96f0e691b1fbf99bda4de321e684b492c19d43c06e94330e5c244a4",
+          "reads": 82,
+          "unique_ranges": 70
+        }
+      },
+      "result": "2ca004ba6c30af61ea19ab5a66025cf53dad5e2d898a88899c420dfc0acb765c"
+    },
+    "single": {
+      "chain": "7c8654588f514efc02d5d20aabd3fe8813734b2a942836ed750255ec4c3f778b",
+      "console": "88fc4dac8b078345f41a4771df071d0d4df44fdb01b7ecd919a6e09122d1aad0",
+      "exit": 1,
+      "inputs": "e297d7342d9411f9416718c28f354be0597f6491ebe152045e0f5f61570e50bf",
+      "ioctl": {
+        "call": "0xfffffff00b06e0d4",
+        "command": "0x80046833",
+        "continuation": "0xfffffff00b06e0d8",
+        "errno": 80
+      },
+      "ranges": {
+        "OS": {
+          "byte_count": 815104,
+          "ranges_sha256": "01e945a278822f757f8d7d8b25e51e0d2de52066c3d8ecd6bbb8c5016ee9a27e",
+          "reads": 199,
+          "unique_ranges": 98
+        },
+        "SystemOS": {
+          "byte_count": 335872,
+          "ranges_sha256": "1ed7b76db96f0e691b1fbf99bda4de321e684b492c19d43c06e94330e5c244a4",
+          "reads": 82,
+          "unique_ranges": 70
+        }
+      },
+      "result": "f46b84701c1d3b80a75af6aeea0d6bcf314b8c560807dcd157e2e472d217e264"
+    }
+  },
+  "single": {
+    "chain": "1e5839da847d163210f994a1e100fd709969213ffcc344156126ac91f19fa914",
+    "console": "bece890951dcea8878e3d62a8aa791ce633cc048b5f64169be34f443d87905b2",
+    "container": {
+      "capacity": 16260268032,
+      "header_verified": 1,
+      "manifest_sha256": "259b1b8d5a99c9cf4befa8de7aa8f4541fbd2f885c28c723ef8b8965a4c49d81",
+      "windows": [
+        {
+          "bytes": 815104,
+          "name": "OS",
+          "offset": 1048576,
+          "reads": 199
+        },
+        {
+          "bytes": 335872,
+          "name": "SystemOS",
+          "offset": 10237247488,
+          "reads": 82
+        }
+      ]
+    },
+    "events": [
+      "root_audit",
+      "panic"
+    ],
+    "exit": 1,
+    "fat": "da02b5c88ddde3536e3bfc0338398ae3b9ef1226f04de472e6d944da36db0d5f",
+    "ignition_errno": null,
+    "image_after": "2e0c4484c6132f398ba476d5fb562717711b8737b5ad104e41d96d6c4ae4719f",
+    "init_trace": {
+      "events": [],
+      "initproc_present_at_root_audit": false,
+      "levels": []
+    },
+    "inputs": "e297d7342d9411f9416718c28f354be0597f6491ebe152045e0f5f61570e50bf",
+    "integrity_failures": 0,
+    "ioctl": {
+      "call": "0xfffffff00b06e0d4",
+      "command": "0x80046833",
+      "continuation": "0xfffffff00b06e0d8",
+      "errno": 80
+    },
+    "launchd_observed": false,
+    "order": [
+      "OS",
+      "SystemOS"
+    ],
+    "os_mounted": true,
+    "owner_trust": 0,
+    "queues": {
+      "userdata": {
+        "bytes_read": 1155072,
+        "completed": 282,
+        "depth": 8,
+        "discards": 0,
+        "in_use": 0,
+        "queue": 0,
+        "read_only": true,
+        "reads": 282,
+        "submitted": 282,
+        "version_1": true,
+        "writes": 0
+      }
+    },
+    "reads": {
+      "userdata": 282
+    },
+    "security_log": {
+      "asmb_setup_error": true,
+      "magazine_write_erofs": 1,
+      "model": true,
+      "nonce_slot_read_enoent": 12,
+      "pmgr_panic": false,
+      "trust_cache_modules": [
+        "0",
+        "1"
+      ],
+      "vm": true
+    },
+    "serial": {
+      "events": [
+        {
+          "devices": 1,
+          "entry_observed": true,
+          "event": "first_read",
+          "first_sector": "541804858b8e29fad1ba19ae2f83b76665cde2ea81e90a27a5025235e9ebae8b",
+          "mmio": "0xa003e00",
+          "reads": 1,
+          "role": "SystemOS",
+          "sectors": 11763712
+        },
+        {
+          "devices": 1,
+          "event": "ready",
+          "reads": 82,
+          "role": "SystemOS",
+          "slot": 31,
+          "state": 30,
+          "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8"
+        },
+        {
+          "devices": 1,
+          "event": "start",
+          "reads": 82,
+          "role": "OS"
+        },
+        {
+          "devices": 2,
+          "entry_observed": true,
+          "event": "first_read",
+          "first_sector": "5aa4f52f753ad2ac14108d8c4a14756c34c72545b8c9bddd390e34692467dd1d",
+          "mmio": "0xa003e00",
+          "reads": 83,
+          "role": "OS",
+          "sectors": 19992576
+        }
+      ],
+      "first_read_return": "0xfffffff00b3f0e84",
+      "single_device": true,
+      "slot": 31
+    },
+    "verified": 281,
+    "volumes": {
+      "OS": {
+        "bsd": "disk3s1",
+        "selected": true,
+        "state": 30,
+        "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263"
+      },
+      "SystemOS": {
+        "bsd": "disk1s1",
+        "selected": false,
+        "state": 30,
+        "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8"
+      }
+    }
+  },
+  "source": "6bd1bc60a373af9f7d4f6b2636005d1f34cb4fa9",
+  "strict": "1ffcd9379b2b308c61db8f78ff695f6df148f2d5790559cf3d0345566324fc48",
+  "truncated": {
+    "chain": "4119c808ff745d31062832a33f010ce860bd38dc9b7572c99fee604b63e823cf",
+    "expected_bytes": 16260268032,
+    "fat": "da02b5c88ddde3536e3bfc0338398ae3b9ef1226f04de472e6d944da36db0d5f",
+    "header_verified": 0,
+    "image_bytes": 4096,
+    "input": "259b1b8d5a99c9cf4befa8de7aa8f4541fbd2f885c28c723ef8b8965a4c49d81",
+    "rejection": {
+      "devices": 0,
+      "error": 9,
+      "read_errors": 0,
+      "reads": 1,
+      "sample": "IOFindBSDRoot",
+      "verified": 0
+    },
+    "repeat": {
+      "chain": "2b5b3c7b80bd1345daa81589bfa6858ec32071e7d3e17fcce9ee7ea95ed6e727",
+      "first_sector": 0,
+      "rejection": {
+        "devices": 0,
+        "error": 9,
+        "provider": 0,
+        "read_errors": 0,
+        "reads": 1,
+        "sample": "madrid_qemu_systemos_checkpoint",
+        "slot": 31,
+        "verified": 0
+      },
+      "sectors": 8
+    },
+    "source": "truncated container, header only"
+  },
+  "unbound": {
+    "com.apple.security.Image4": {
+      "0xfffffff00b11beac": 1,
+      "0xfffffff00b11bf24": 1,
+      "0xfffffff00b11bf90": 1,
+      "0xfffffff00b11bfb0": 1
+    }
+  },
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3"
+}

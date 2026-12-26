@@ -109,6 +109,40 @@
 
 并发对照的 SystemOS 为 disk2s1。三组均读取 OS 199 次和 SystemOS 82 次，281 块全部验证通过，QMP 无写入和丢弃。三组实际根卷 ioctl 均返回 80，未到达 ignition_blob 或 launchd。调整发布次序未能改变恢复卷的原厂认证结果。仅接 OS 的对照在 SystemOS 等待超时后返回发布错误 2，未观察到 OS 驱动入口、已验证块或根认证调用。四次命令都退出 1。
 
+### 分区镜像在来宾内拆分
+
+[上游 Stage 6](https://unixnu.com/porting/bring-up#stage-6-storage-and-root)要求存储路径发布 OS、SystemOS 并由 XNU 匹配根卷。小米 17 Pro Max 参考项目当前仍使用 [iPhone12,1 24A437](https://github.com/melvincarroz/ios-hyper/blob/fe8b5d11508000c2bf35a5e314146ced9461028a/ios-hyper-build.sh#L91-L97)。Madrid 沿用 iPhone17,1 的 24A446 原始双卷，参考 sheng 的 [窗口范围](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/RootLayout.h#L160-L211)、[读地址换算](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/RootWindowRead.h#L3-L55)和[发布顺序](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/RootPublication.h#L9-L71)。QEMU 只模拟一份只读分区镜像。没有提供整盘 GPT、UFS 链路或 Data 卷。
+
+#### 单个 VirtIO 设备
+
+1. 主机使用 UniXNU 的 `userdata.build`，把两份原始卷封入同一份 SHNGROOT v1 临时文件。将整份文件挂给一个只读 VirtIO MMIO 端点，不传窗口偏移。QMP 回读文件路径、大小、只读状态、队列索引和 I/O 计数。
+2. [设备层编译脚本](../tools/qemu_storage/window_pins.py)比对上游驱动摘要，在临时副本中扩展传输层。校验上游队列协商、原有[逐卷策略及读校验](https://github.com/UniXNU/VirtioMmioBlock/blob/4e1013eb8c45077b57f8d38d61b389fe899ea1c3/NativeVirtioBlock.cpp#L374-L446)与异步 I/O 代码保持原样。构建完成后保留原始上游工作树。
+3. [来宾驱动](../tools/qemu_storage/MadridVirtioWindows.inc)将第一个 4 KiB 块复制到本地缓冲，检查头部摘要、容量、对齐、保留字节、卷名和长度。[地址转换](../tools/qemu_storage/MadridRootLayout.h)逐次检查请求不能越过窗口末端。容器队列由驱动内部持有，两个只读卷各自拥有校验缓冲。只在物理读取前加窗口偏移，策略继续使用卷内相对块号。
+4. 每个卷在发布前对应一份独立的签名读策略，核对容量、UUID 并读取首扇区。先等 SystemOS 的 IOMedia 匹配，再发布 OS。封装头不属于任何 APFS 卷，单计一次读取。块读取校验和 Apple 根卷认证分别记录。
+
+#### 复验方法
+
+使用[同一构建的三个归档](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51959572703)按文末步骤生成集合并做五次 ESP 冷启动。主机需要额外空间放置一份 16,260,268,032 字节的临时文件。对照组为文末的 Stage 6 命令加上 `--systemos-first --observe-publication --observe-queues`，实验组只加 `--guest-userdata`，两次输出到新目录。后者自动开启上述观测并要求原始窗口顺序，与 `--packed-userdata` 互斥。读取 `chain.json` 中的 `serial`、`queues`、`container` 和 `root_ioctl`，并比对 `result.json` 中的整盘摘要。只使用普通文件。
+
+在支持 `virtio_blk_handle_read` 的 QEMU 上可为每组追加 `--observe-ranges`。从临时事件日志读取扇区和长度，以 512 字节为单位。只有 SystemOS 匹配后才能启动 OS，据此识别两块独立设备。单设备先单独核对封装头请求，按窗口范围分类并扣除偏移。两组均核对首次读取位置和每卷的读次数、字节数。将所有卷内 (起始字节, 字节数) 保留重复项后按数值排序，每对用两个小端 64 位数编码。对每个卷分别计算 SHA-256，记录于 `result.json`。不保留 QEMU 主机对象地址。此比较不要求并发读取顺序一致。
+
+#### 读范围及根认证
+
+[实测记录](../evidence/guest-userdata.json)的内核源自 6bd1bc6。与前一版相比，11 个对象中仅 MadridQemuStorage.o 和 NativeVirtioBlock.late.o 变化。严格预链接仍有四个 Image4 缺项。上游诊断集合五次 ESP 冷启动均成功。Mu 下使用同一份集合对照，每组先采集一次，再跟踪一次读范围。
+
+| 项目 | 单端点 | 双端点对照 |
+| --- | ---: | ---: |
+| 封装头读取次数 | 1 | 0 |
+| SystemOS 读取次数 / 不同范围数 | 82 / 70 | 82 / 70 |
+| OS 读取次数 / 不同范围数 | 199 / 98 | 199 / 98 |
+| 已验证的 4 KiB 卷数据块 | 281 | 281 |
+| 写入、丢弃、完整性失败 | 0 | 0 |
+| 原厂根认证返回值 | 80 | 80 |
+
+每个卷的读范围摘要及首扇区摘要在两种布局间均相同。单端点的容量和两项偏移与官方容器一致，前后整盘摘要相同。SystemOS 在第 82 块后匹配，OS 首读为第 83 块。两次完整实验和两次范围复验均达到 OS 挂载，随后在原厂认证处停止。所有启动均保持 owner 根信任关闭，没有到达 ignition_blob 或 launchd，Stage 6 命令退出 1。
+
+另用同一份单端点 FAT 进行两次负向测试。保留原封装头 4096 字节作为独立只读普通文件，头部声明的容量仍为完整分区长度。第一次在 IOFindBSDRoot 读到驱动错误 9。第二次直接观察到 SystemOS 发布检查点收到空对象、槽 31 和错误 9，QEMU 仅收到扇区 0 起的 8 个扇区请求。两次均未通过头部检查，启动的已验证卷数为 0。这个驱动错误码与 Apple 根认证的 errno 分开记录。
+
 ### D93AP 的 launchd 文件与用户态观测
 
 [原厂介质清单](../evidence/launchd-media.json)与[同链启动记录](../evidence/launchd-stop.json)分别回答两个问题。原厂文件与直接依赖可读取。当前启动在创建 init 进程前就被原厂根认证拒绝。

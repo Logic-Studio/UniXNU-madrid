@@ -130,6 +130,8 @@ def main():
                      help="build a temporary SHNGROOT image, boot read-only slices and confirm them via QMP")
     cli.add_argument("--systemos-first", action="store_true",
                      help="require SystemOS media matching before starting OS (OS-only tests refusal)")
+    cli.add_argument("--observe-ranges", action="store_true",
+                     help="hash read ranges per volume on a SystemOS-first two-volume boot")
     cli.add_argument("--guest-userdata", action="store_true",
                      help="attach one complete SHNGROOT file and require guest window publication")
     a = cli.parse_args()
@@ -137,6 +139,8 @@ def main():
         if a.order != "both" or a.packed_userdata:
             cli.error("--guest-userdata requires two windows without host slicing or reordering")
         a.packed_userdata = a.systemos_first = True
+    if a.observe_ranges and (not a.systemos_first or a.order == "os"):
+        cli.error("--observe-ranges requires SystemOS-first publication of both windows")
     a.out.mkdir(parents=True, exist_ok=False)
     check(not subprocess.check_output(["git", "-C", a.uefi, "status", "--porcelain", "--", "tools"]),
           "uncommitted firmware tools")
@@ -151,8 +155,13 @@ def main():
         observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication or a.systemos_first)
         if a.observe_queues or packed or a.systemos_first:
             import virtio_queues
+            if a.observe_ranges:
+                trace = Path(resources.enter_context(tempfile.TemporaryDirectory())) / "reads.log"
+                cmd = [*cmd, "-d", "trace:virtio_blk_handle_read", "-D", str(trace)]
             with virtio_queues.observe(cmd, observer, packed) as (command, probe):
                 xnu_chain.run(a, adapter, info, command, kernel, probe)
+            if a.observe_ranges:
+                ranges = virtio_queues.read_ranges(trace, info)
         else:
             xnu_chain.run(a, adapter, info, cmd, kernel, observer)
         if packed:
@@ -165,6 +174,8 @@ def main():
     if a.systemos_first:
         check_sectors(info["serial"], media)
     result = root_trace.assess(info)
+    if a.observe_ranges:
+        result["read_ranges"] = ranges
     if packed:
         result["packed_unchanged"] = True
         result["packed_sha256"] = packed[1]["image_sha256"]

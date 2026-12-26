@@ -1,6 +1,9 @@
 """Read-only QMP counters for the Madrid QEMU VirtIO storage experiment."""
 from contextlib import contextmanager
+import hashlib
 import json
+import re
+import struct
 from pathlib import Path
 import socket
 
@@ -110,6 +113,66 @@ def capture(query, order, counts, packed=None, guest=None):
           counts["native_virtio_read_requests"] == counts["native_virtio_verified_blocks"]),
           "QEMU and XNU report different totals")
     return result
+
+
+def read_ranges(trace, info):
+    """Compare QEMU's request offsets to the two guest first-read checkpoints."""
+    # hw/block/trace-events gives sector and nsectors in 512-byte units.
+    # Keep opaque host object IDs private to this function.
+    serial, queues = info["serial"], info["queues"]
+    guest = info.get("container")
+    check(bool(serial.get("single_device")) == (guest is not None), "wrong window mode")
+    count = sum(q["reads"] for q in queues.values())
+    check(count and 0 < trace.stat().st_size <= count * 256, "missing or oversized block trace")
+    rows = trace.read_text(encoding="ascii").splitlines()
+    check(len(rows) == count, "incomplete block trace")
+    first = [e for e in serial["events"] if e["event"] == "first_read"]
+    check([e["role"] for e in first] == ["SystemOS", "OS"], "need ordered boot")
+    groups = {e["role"]: [] for e in first}
+    devices = {}
+    pattern = re.compile(r"virtio_blk_handle_read vdev ((?:0x)?[a-fA-F0-9]+) req "
+                         r"(?:0x)?[a-fA-F0-9]+ sector ([0-9]+) nsectors ([0-9]+)")
+    for index, line in enumerate(rows):
+        match = pattern.fullmatch(line)
+        check(match, "unsupported QEMU trace event")
+        device, sector, sectors = match.groups()
+        start, length = int(sector) * 512, int(sectors) * 512
+        check(start % 4096 == length % 4096 == 0 and 0 < length <= 65536, "unaligned request")
+        slot = devices.setdefault(device, len(devices))
+        if guest:
+            check(slot == 0, "more than one container device")
+            if index == 0:
+                check((start, length) == (0, 4096), "missing initial header read")
+                continue
+            windows = [w for w in guest["windows"] if w["offset"] <= start and
+                       start + length <= w["offset"] + WINDOWS[w["name"]]["size"]]
+            check(len(windows) == 1, "read outside a unique partition window")
+            role = windows[0]["name"]
+            start -= windows[0]["offset"]
+        else:
+            check(slot < 2, "unexpected extra block device")
+            # Only SystemOS can be read until the second start is permitted.
+            role = first[slot]["role"]
+        group = groups[role]
+        check(start + length <= WINDOWS[role]["size"], "read beyond end of volume")
+        if not group:
+            checkpoint = first[0 if role == "SystemOS" else 1]
+            blocks = sum(n for entries in groups.values() for _, n in entries) // 4096
+            check((start, length) == (0, 4096) and blocks + 1 == checkpoint["reads"],
+                  "wrong initial read or order")
+        group.append((start, length))
+    summary = {}
+    for role, group in groups.items():
+        expected = next(w for w in guest["windows"] if w["name"] == role) if guest else queues[role]
+        size = sum(n for _, n in group)
+        check(group and len(group) == expected["reads"] and
+              size == expected["bytes" if guest else "bytes_read"], "per-volume trace mismatch")
+        digest = hashlib.sha256()
+        for start, length in sorted(group):
+            digest.update(struct.pack("<QQ", start, length))
+        summary[role] = dict(reads=len(group), byte_count=size, unique_ranges=len(set(group)),
+                             ranges_sha256=digest.hexdigest())
+    return summary
 
 
 def check_slice(description, packed, role):

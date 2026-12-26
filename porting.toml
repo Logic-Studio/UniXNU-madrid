@@ -340,6 +340,13 @@ result = "两个构建均定位四个 load_init_program_at_path 调用和一处�
 
 [[area.evidence]]
 kind = "host"
+reference = "tools/test_userland.py"
+revision = "c2570cf7a29e039b5dfe02d60845e9a41e8f56a6"
+command = "python3 tools/test_userland.py -v"
+result = "主机合成测试区分进程与 VFS 记录，拒绝内核摘要、字段范围和宽度不匹配。使用 vfs_subr 的编译参数生成独立临时对象，不链接到来宾内核。"
+
+[[area.evidence]]
+kind = "host"
 reference = "evidence/launchd-symbols.json"
 revision = "424c08e13b2b170bba2da3aeadaa0ce288be10d7"
 command = "python3 tools/test_userland.py -v"

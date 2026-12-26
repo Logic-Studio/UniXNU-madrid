@@ -41,6 +41,21 @@
 
 这两个时点的差别说明选根时其他服务可能还在匹配。0x1e 包含注册、匹配、首次发布、首次匹配四个位，未置失活位。两组双盘到认证前均已发布两个卷。盘号不固定，根 UUID 始终指向 OS。仅确认 D93OS 完成只读挂载。没有 SystemOS 完成 VFS 挂载的证据。模拟器使用两个独立的 VirtIO MMIO 端点，未验证手机上的 UFS、userdata 分区方案或写入路径。
 
+### 主分支重建与 VirtIO 只读队列
+
+使用 [main 构建 51942033399](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51942033399) 的 kernel、reference 和 package，按下方步骤在新目录重新组装。采样命令为 `stage6.py` 配合 `--observe-publication --observe-queues`，分别运行默认双盘、`--order reverse` 和 `--order os`。构建来自 a79ed3b，上游仍为 ef97191。主分支[独立复验记录](../evidence/virtio-queues.json)含三个归档、诊断集合、严格报告、标准 ESP 测试和各次启动日志的摘要。
+
+标准 ESP 五次冷启动通过。在第 17 次时钟入口停下时，八个 CPU 可用，中断号 27，累计定时器中断 19 次，调度计数 66。另一次启动核对不同线程的上下文切换。严格报告仍有四个 Image4 缺项。
+
+[队列观察工具](../tools/virtio_queues.py)通过临时回环套接字接收 QEMU 发起的 QMP 连接，在内核调试断点停机时查询 [VirtIO](https://github.com/qemu/qemu/blob/master/qapi/virtio.json) 和[块设备计数](https://github.com/qemu/qemu/blob/master/qapi/block-core.json)。按设备路径关联队列、原始镜像长度与后端节点名。检查只读协商、版本 1、[驱动配置的队列深度](https://github.com/UniXNU/VirtioMmioBlock/blob/4e1013eb8c45077b57f8d38d61b389fe899ea1c3/NativeVirtioBlock.cpp#L61)及提交和完成计数。QEMU 11.2.0 支持本次使用的实验性查询。缺少相应接口时本项检查失败。默认运行不开 QMP。
+
+| 虚拟设备 | 队列 | 已提交和已完成 | 后端读取字节 | 在途、写入、丢弃 |
+| --- | --- | --- | --- | --- |
+| OS | 0，深度 8 | 199 | 815104 | 均为 0 |
+| SystemOS | 0，深度 8 | 82 | 335872 | 均为 0 |
+
+两次双盘启动交换接入顺序，读数按卷保持一致。单盘只有 OS。三次读取总数分别为 281、281、199，均与 XNU 读取请求及完整性检查计数一致。三次原厂认证都拒绝，退出码 1。未观察到 ignition_blob 返回或 launchd 启动。VirtIO MMIO 环形队列没有物理 UFS 的链路档位，SM8975 的链路速率和硬件命令队列仍待验证。
+
 ### 历史集合对照
 
 单独使用 4a9aab7 时期的存储内核验证传输行为。相同的 FAT32 载荷分别连接双盘、逆序双盘、仅 OS，均在挂载后返回 80。另保留相同内核和随机种子，仅将 chosen 下的 229 字节恢复封装改为 208 字节原始载荷，两次均验证 281 个块并返回 80。以上排除了仅靠盘序、盘数或封装变化解决该故障的假设。当前主结果始终来自新构建及 208 字节载荷。

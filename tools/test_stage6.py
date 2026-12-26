@@ -22,6 +22,7 @@ import stage5
 import stage6
 import transport
 import volume_publication as publication
+import virtio_queues as queues
 
 
 class Manifest(unittest.TestCase):
@@ -349,6 +350,91 @@ class LiveGuest(unittest.TestCase):
                 live.confirm({**state, **fields}, media_record)
 
 
+class VirtioQueues(unittest.TestCase):
+    def setUp(self):
+        self.device = {"name": "virtio-blk", "device-id": 2, "num-vqs": 1, "started": True,
+                       "broken": False, "disabled": False, "status": {"statuses": sorted(queues.READY)},
+                       "guest-features": {"transports": ["VIRTIO_F_VERSION_1: negotiated"],
+                                          "dev-features": ["VIRTIO_BLK_F_RO: negotiated"]}}
+        self.queue = {"name": "virtio-blk", "queue-index": 0, "vring-num": 8,
+                      "inuse": 0, "last-avail-idx": 5, "used-idx": 5}
+        self.stats = {"rd_operations": 5, "rd_bytes": 20480, "rd_merged": 0}
+        for op in ("rd", "wr", "unmap", "zone_append"):
+            for prefix in ("failed_", "invalid_"):
+                self.stats[prefix + op + "_operations"] = 0
+            if op != "rd":
+                self.stats[op + "_operations"] = self.stats[op + "_bytes"] = 0
+        self.data = {"query-status": {"running": False, "status": "debug"},
+                     "query-block": [], "query-blockstats": [], "x-query-virtio": []}
+        for role in ("SystemOS", "OS"):
+            path, node = "/machine/" + role, "d93-" + role.lower()
+            block = {"node-name": node, "ro": True, "drv": "raw", "image": {"virtual-size": media.WINDOWS[role]["size"]}}
+            self.data["query-block"].append({"qdev": path, "inserted": block})
+            self.data["query-blockstats"].insert(0, {"qdev": path, "node-name": node, "stats": self.stats})
+            self.data["x-query-virtio"].append({"name": "virtio-blk", "path": path})
+        self.counts = {"native_virtio_read_requests": 10, "native_virtio_verified_blocks": 10}
+
+    def query(self, command, **args):
+        if command == "x-query-virtio-status":
+            return self.device
+        if command == "x-query-virtio-queue-status":
+            self.assertEqual(args["queue"], 0)
+            return self.queue
+        return self.data[command]
+
+    def test_queue_uses_device_identity_and_guest_counter(self):
+        result = queues.capture(self.query, ("OS", "SystemOS"), self.counts)
+        self.assertEqual(result["OS"]["reads"], 5)
+        self.assertEqual(result["SystemOS"]["depth"], 8)
+        for key in self.counts:
+            with self.assertRaises(ValueError):
+                queues.capture(self.query, ("OS", "SystemOS"), {**self.counts, key: 9})
+        self.data["query-blockstats"].reverse()
+        self.data["query-blockstats"][0]["node-name"] = "d93-os"
+        with self.assertRaises(ValueError):
+            queues.capture(self.query, ("OS", "SystemOS"), self.counts)
+
+    def test_rejects_broken_queue_writes_and_discard(self):
+        for key in ("wr_operations", "wr_bytes", "unmap_operations", "zone_append_bytes",
+                    "invalid_rd_operations", "failed_wr_operations", "rd_bytes", "rd_merged"):
+            with self.assertRaises(ValueError):
+                queues.measure(self.device, self.queue, {**self.stats, key: 1})
+        for key in ("inuse", "used-idx", "last-avail-idx", "vring-num"):
+            with self.assertRaises(ValueError):
+                queues.measure(self.device, {**self.queue, key: 1}, self.stats)
+        for change in ({"broken": True}, {"guest-features": {"transports": [], "dev-features": []}},
+                       {"num-vqs": 2}, {"status": {"statuses": []}}):
+            with self.assertRaises(ValueError):
+                queues.measure({**self.device, **change}, self.queue, self.stats)
+
+    def test_requires_unique_paused_read_only_backends(self):
+        for target, key, value in [(self.data["query-status"], "running", True),
+                                   (self.data["query-block"][0]["inserted"], "ro", False),
+                                   (self.data["query-block"][0]["inserted"]["image"], "virtual-size", 1),
+                                   (self.data["query-block"][0], "qdev", "/machine/OS")]:
+            with patch.dict(target, {key: value}), self.assertRaises(ValueError):
+                queues.capture(self.query, ("OS", "SystemOS"), self.counts)
+
+    def test_session_accepts_only_bounded_matching_replies(self):
+        sent = []
+        conn = SimpleNamespace(sendall=lambda b: sent.append(json.loads(b)["execute"]))
+        info = dict(qemu="QEMU emulator version 11.2.0 (test)", order=["OS", "SystemOS"], counts=self.counts)
+        hello = {"QMP": {"version": {"qemu": {"major": 11, "minor": 2, "micro": 0}}}}
+        valid = {"id": "qmp_capabilities", "return": {}}
+
+        def stream(rows):
+            return io.BytesIO(b"".join(json.dumps(record).encode() + b"\n" for record in rows))
+
+        for rows in [[hello], [hello, {"id": "other", "return": {}}],
+                     [hello, {"id": "qmp_capabilities", "error": {}}],
+                     [hello, valid, *([{"event": "STOP"}] * 32)]]:
+            with self.assertRaises(ValueError):
+                queues.session(conn, stream(rows), info)
+        self.assertTrue(sent and set(sent) <= {"qmp_capabilities", "query-status"})
+        with self.assertRaises(ValueError):
+            queues.session(conn, io.BytesIO(b" " * (1 << 20)), info)
+
+
 class VolumePublication(unittest.TestCase):
     def setUp(self):
         self.fields = {i: {"UUID": media.WINDOWS[role]["uuid"], "BSD Name": f"disk{i}s1"}
@@ -435,6 +521,31 @@ class VolumePublication(unittest.TestCase):
 
 
 class PublishedTrace(unittest.TestCase):
+    def test_main_build_queue_evidence(self):
+        proof = json.loads((media.ROOT / "evidence/virtio-queues.json").read_bytes())
+        self.assertEqual(proof["unbound"], IMAGE4_IMPORTS)
+        self.assertEqual(proof["esp"]["boots"], 5)
+        self.assertTrue(proof["esp"]["distinct_threads"] and proof["esp"]["timer_17"])
+        self.assertEqual((proof["esp"]["cpus"], proof["esp"]["timer_irq"]), (8, 27))
+        self.assertGreaterEqual(proof["esp"]["interrupts"], 17)
+        self.assertEqual([tuple(row["order"]) for row in proof["runs"]], list(stage6.ORDERS.values()))
+        self.assertEqual(len({row["chain"] for row in proof["runs"]}), 3)
+        for row in proof["runs"]:
+            self.assertEqual(set(row["queues"]), set(row["order"]))
+            self.assertEqual(row["guest_reads"], row["verified_blocks"])
+            self.assertEqual(row["guest_reads"], sum(q["reads"] for q in row["queues"].values()))
+            for role, q in row["queues"].items():
+                self.assertTrue(q["read_only"] and q["version_1"])
+                self.assertEqual((q["queue"], q["depth"], q["in_use"], q["writes"], q["discards"]),
+                                 (0, 8, 0, 0, 0))
+                self.assertEqual(q["reads"], {"OS": 199, "SystemOS": 82}[role])
+                self.assertEqual(q["submitted"], q["completed"])
+                self.assertEqual(q["completed"], q["reads"])
+                self.assertEqual(q["reads"] * 4096, q["bytes_read"])
+            self.assertEqual((row["owner_trust"], row["apple_root_errno"]), (0, 80))
+            self.assertIsNone(row["ignition_errno"])
+            self.assertIs(row["launchd_observed"], False)
+
     def test_media_publication_evidence(self):
         folder = media.ROOT / "evidence"
         proof = json.loads((folder / "volume-publication.json").read_bytes())

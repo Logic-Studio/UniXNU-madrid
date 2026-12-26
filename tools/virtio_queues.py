@@ -1,0 +1,119 @@
+"""Read-only QMP counters for the Madrid QEMU VirtIO storage experiment."""
+from contextlib import contextmanager
+import json
+import socket
+
+from extract import check
+from root_media import WINDOWS
+
+READY = {"VIRTIO_CONFIG_S_ACKNOWLEDGE", "VIRTIO_CONFIG_S_DRIVER", "VIRTIO_CONFIG_S_FEATURES_OK",
+         "VIRTIO_CONFIG_S_DRIVER_OK"}
+QUERIES = {"qmp_capabilities", "query-status", "query-block", "query-blockstats", "x-query-virtio",
+           "x-query-virtio-status", "x-query-virtio-queue-status"}
+
+
+def unique(rows, field):
+    result = {row[field]: row for row in rows}
+    check(len(result) == len(rows) and all(result), "missing or duplicate " + field)
+    return result
+
+
+def labels(values):
+    return {item.split(":", 1)[0] for item in values}
+
+
+def measure(status, queue, counters):
+    """One modern read-only device with a single split queue, sampled at rest."""
+    check(status["name"] == "virtio-blk" and status["device-id"] == 2 and status["num-vqs"] == 1 and
+          status["started"] and not status["broken"] and not status["disabled"], "block device not ready")
+    features = status["guest-features"]
+    check(labels(status["status"]["statuses"]) == READY and
+          "VIRTIO_BLK_F_RO" in labels(features["dev-features"]) and
+          labels(features["transports"]) == {"VIRTIO_F_VERSION_1"}, "wrong guest negotiation")
+    check(queue["name"] == "virtio-blk" and queue["queue-index"] == 0 and
+          queue["vring-num"] == 8 and queue["inuse"] == 0, "not an idle eight-entry queue")
+    reads = counters["rd_operations"]
+    check(0 < reads < 65536 and queue["last-avail-idx"] == queue["used-idx"] == reads and
+          counters["rd_bytes"] == reads * 4096 and counters["rd_merged"] == 0,
+          "queue and backend read accounting disagree")
+    for op in ("rd", "wr", "unmap", "zone_append"):
+        check(counters["failed_" + op + "_operations"] == counters["invalid_" + op + "_operations"] == 0,
+              "invalid or failed " + op)
+        if op != "rd":
+            check(counters[op + "_operations"] == counters[op + "_bytes"] == 0, "unexpected " + op)
+    return dict(queue=queue["queue-index"], depth=queue["vring-num"], in_use=queue["inuse"],
+                submitted=queue["last-avail-idx"], completed=queue["used-idx"], reads=reads,
+                bytes_read=counters["rd_bytes"], writes=counters["wr_operations"],
+                discards=counters["unmap_operations"], version_1=True, read_only=True)
+
+
+def capture(query, order, counts):
+    vm = query("query-status")
+    check(not vm["running"] and vm["status"] == "debug", "guest must be stopped by the debugger")
+    devices = unique(query("x-query-virtio"), "path")
+    disks = unique(query("query-block"), "qdev")
+    stats = unique(query("query-blockstats"), "qdev")
+    check(set(devices) == set(disks) == set(stats) and len(disks) == len(order), "different block devices")
+    roles = {"d93-" + role.lower(): role for role in order}
+    result = {}
+    for path, row in disks.items():
+        block = row["inserted"]
+        node = block["node-name"]
+        check(node in roles and node == stats[path]["node-name"] and block["drv"] == "raw" and block["ro"],
+              "wrong disk or writable backend")
+        role = roles.pop(node)
+        check(block["image"]["virtual-size"] == WINDOWS[role]["size"] and devices[path]["name"] == "virtio-blk",
+              "wrong image size or device type")
+        status = query("x-query-virtio-status", path=path)
+        queue = query("x-query-virtio-queue-status", path=path, queue=0)
+        result[role] = measure(status, queue, stats[path]["stats"])
+    check(not roles and sum(row["reads"] for row in result.values()) ==
+          counts["native_virtio_read_requests"] == counts["native_virtio_verified_blocks"],
+          "QEMU and XNU report different totals")
+    return result
+
+
+def session(conn, replies, info):
+    """Negotiate QMP and issue only the required read-only queries."""
+    def receive():
+        line = replies.readline(1 << 20)
+        check(line.endswith(b"\n"), "short or oversized QMP message")
+        return json.loads(line)
+
+    def query(command, **arguments):
+        check(command in QUERIES, "unexpected QMP command")
+        packet = dict(execute=command, arguments=arguments, id=command)
+        conn.sendall(json.dumps(packet).encode() + b"\r\n")
+        for _ in range(32):
+            row = receive()
+            if "event" in row:
+                continue
+            check(row.get("id") == command and "return" in row and "error" not in row,
+                  "missing or invalid QMP reply for " + command)
+            return row["return"]
+        raise ValueError("QMP event limit reached")
+
+    version = receive()["QMP"]["version"]["qemu"]
+    release = ".".join(str(version[k]) for k in ("major", "minor", "micro"))
+    check(info["qemu"].startswith("QEMU emulator version " + release + " "), "QMP executable mismatch")
+    query("qmp_capabilities")
+    return capture(query, info["order"], info["counts"])
+
+
+@contextmanager
+def observe(cmd, callback):
+    """QEMU connects out to a temporary loopback listener. No monitor server."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(10)
+        args = [*cmd, "-qmp", f"tcp:127.0.0.1:{listener.getsockname()[1]}"]
+
+        def probe(request, info, image, stage5):
+            conn, _ = listener.accept()
+            with conn, conn.makefile("rb") as replies:
+                conn.settimeout(10)
+                callback(request, info, image, stage5)
+                info["queues"] = session(conn, replies, info)
+
+        yield args, probe

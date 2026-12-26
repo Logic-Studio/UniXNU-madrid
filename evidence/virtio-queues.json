@@ -1,0 +1,162 @@
+{
+  "scope": "Read-only VirtIO MMIO in QEMU. No UFS speed or hardware result.",
+  "source": "a79ed3b24915dd052f8e84bdd376398d23d821f9",
+  "build": 51942033399,
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3",
+  "artifacts": {
+    "kernel": {
+      "id": 17910706775,
+      "sha256": "61083edf45ebfd1baaf6fcca433a150de51a925248ebdc4d43027b7ef6015db1"
+    },
+    "package": {
+      "id": 17909827916,
+      "sha256": "7b275c1425a5947b8ee948524b7a6f449f5856c37e23d5a61a231b0a4cc9e8b7"
+    },
+    "reference": {
+      "id": 17911395777,
+      "sha256": "a6d912df3c386e269fce92d3c2b747ab89e49b5ab0c0fcc71a8afd5830aaeacc"
+    }
+  },
+  "kernel": "690da2725485983cde6fc5e7ecb15196adc8e9126e049db227910f67daf23af8",
+  "strict": "54e45814d42bd50d062ec68ee9e9f6190e86b8a43ca17e021f0e34fd18db7414",
+  "unbound": {
+    "com.apple.security.Image4": {
+      "0xfffffff00b11beac": 1,
+      "0xfffffff00b11bf24": 1,
+      "0xfffffff00b11bf90": 1,
+      "0xfffffff00b11bfb0": 1
+    }
+  },
+  "esp": {
+    "report": "dcf7de0b07568109bb73a20bec1bb07d2e1343f7515192fa43f3b28ebd7d1e79",
+    "boots": 5,
+    "timer_17": true,
+    "distinct_threads": true,
+    "cpus": 8,
+    "sched_tick": 66,
+    "interrupts": 19,
+    "timer_irq": 27
+  },
+  "runs": [
+    {
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "queues": {
+        "OS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 199,
+          "completed": 199,
+          "reads": 199,
+          "bytes_read": 815104,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true
+        },
+        "SystemOS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 82,
+          "completed": 82,
+          "reads": 82,
+          "bytes_read": 335872,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true
+        }
+      },
+      "guest_reads": 281,
+      "verified_blocks": 281,
+      "root": "disk3s1",
+      "apple_root_errno": 80,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "owner_trust": 0,
+      "chain": "9ab8dc0cef0130d0d007bb4a8d954ff53ebf6a9b70b14eeffcc4541d3df12c0e",
+      "console": "1cc8e99a4c0d1207c1bfb5d33443e423e800ad88c27df75055b9be510c0a9bf9"
+    },
+    {
+      "order": [
+        "SystemOS",
+        "OS"
+      ],
+      "queues": {
+        "SystemOS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 82,
+          "completed": 82,
+          "reads": 82,
+          "bytes_read": 335872,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true
+        },
+        "OS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 199,
+          "completed": 199,
+          "reads": 199,
+          "bytes_read": 815104,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true
+        }
+      },
+      "guest_reads": 281,
+      "verified_blocks": 281,
+      "root": "disk3s1",
+      "apple_root_errno": 80,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "owner_trust": 0,
+      "chain": "29a5cf8420d85024423c77d87dca1dd4108b9eec5d5700ff3c516ad4ee7ead16",
+      "console": "0bc2f763deb09acabb12949d627f674dd3751e7eae214f3b094ecece45e76481"
+    },
+    {
+      "order": [
+        "OS"
+      ],
+      "queues": {
+        "OS": {
+          "queue": 0,
+          "depth": 8,
+          "in_use": 0,
+          "submitted": 199,
+          "completed": 199,
+          "reads": 199,
+          "bytes_read": 815104,
+          "writes": 0,
+          "discards": 0,
+          "version_1": true,
+          "read_only": true
+        }
+      },
+      "guest_reads": 199,
+      "verified_blocks": 199,
+      "root": "disk1s1",
+      "apple_root_errno": 80,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "owner_trust": 0,
+      "chain": "bb57223d03ffc0ba161aac2f40843b132668eb10b88299f17c3a97109596948f",
+      "console": "4e5b5881f5714fda5a0dcec6e077b39d3356c19e08921f4a4a5acf6b2590cdcf"
+    }
+  ],
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "fw": {
+    "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+    "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+  }
+}

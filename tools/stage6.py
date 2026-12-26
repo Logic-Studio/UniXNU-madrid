@@ -1,5 +1,6 @@
 """Observe a read-only Madrid QEMU mount through Mu, UniXNU, DarwinBoot and native XNU."""
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import shutil
@@ -53,15 +54,21 @@ def validate(a):
     return meta
 
 
-def prepare(a):
+def prepare(a, resources):
     import xnu_chain
     import xnu_volume
     meta = validate(a)
     disks = {"OS": a.os, "SystemOS": a.systemos}
     root, media = root_media.originals(a.ipsw, disks, a.out)
+    packed = None
+    if a.packed_userdata:
+        import packed_userdata
+        work = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="madrid-qemu-")))
+        packed = packed_userdata.build(a, disks, work)
+        media["packed"] = packed[1]
     (a.out / "inputs.json").write_text(json.dumps(media, indent=2) + "\n")
     order = ORDERS[a.order]
-    drives = transport.blockdev(disks, order)
+    drives = transport.blockdev(disks, order, packed)
     # Reuse the firmware project's Stage 5 replay checks and machine. The
     # intermediate ESP never boots. Only the read-only final payload is run.
     with tempfile.TemporaryDirectory(dir=a.out) as tmp:
@@ -88,7 +95,7 @@ def prepare(a):
         check(stage[name] == info["stage"][name], "kernel or trust cache changed since Stage 5")
     info.update(volume=sha(volume), stage=stage, order=order, tree=tree, storage=meta["qemu_storage"],
                 inputs=sha(a.out / "inputs.json"), strict=sha(a.collection / "strict.json"))
-    return info, cmd, payloads / "kernel.macho"
+    return info, cmd, payloads / "kernel.macho", packed
 
 
 def main():
@@ -101,6 +108,8 @@ def main():
                      help="trace IOKit volume registration and selection before mounting root")
     cli.add_argument("--observe-queues", action="store_true",
                      help="correlate QEMU's VirtIO queues with XNU read-only block counters")
+    cli.add_argument("--packed-userdata", action="store_true",
+                     help="build a temporary SHNGROOT image, boot read-only slices and confirm them via QMP")
     a = cli.parse_args()
     a.out.mkdir(parents=True, exist_ok=False)
     check(not subprocess.check_output(["git", "-C", a.uefi, "status", "--porcelain", "--", "tools"]),
@@ -108,22 +117,28 @@ def main():
     sys.path.extend(str(p.resolve()) for p in (a.uefi / "tools", a.upstream / "scripts",
                     a.upstream / "scripts/qemu-entry", a.upstream / "kits/XnuPrelink"))
     import xnu_chain
-    info, cmd, kernel = prepare(a)
-    adapter = SimpleNamespace(**vars(stage5))
-    adapter.BOOT_ARGS = BOOT_ARGS
-    adapter.kernel_log = lambda text: stage5.kernel_log(text, BOOT_ARGS)
-    observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication)
-    if a.observe_queues:
-        import virtio_queues
-        with virtio_queues.observe(cmd, observer) as (command, probe):
-            xnu_chain.run(a, adapter, info, command, kernel, probe)
-    else:
-        xnu_chain.run(a, adapter, info, cmd, kernel, observer)
+    with ExitStack() as resources:
+        info, cmd, kernel, packed = prepare(a, resources)
+        adapter = SimpleNamespace(**vars(stage5))
+        adapter.BOOT_ARGS = BOOT_ARGS
+        adapter.kernel_log = lambda text: stage5.kernel_log(text, BOOT_ARGS)
+        observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication)
+        if a.observe_queues or packed:
+            import virtio_queues
+            with virtio_queues.observe(cmd, observer, packed) as (command, probe):
+                xnu_chain.run(a, adapter, info, command, kernel, probe)
+        else:
+            xnu_chain.run(a, adapter, info, cmd, kernel, observer)
+        if packed:
+            check(sha(packed[0]) == packed[1]["image_sha256"], "packed disk changed while booting")
     check(all(sha(a.out / "stage" / key) == val for key, val in info["stage"].items()),
           "payload changed during boot")
     check(sha(a.out / "inputs.json") == info["inputs"], "verified media report changed")
     root_handoff.confirm(info, json.loads((a.out / "inputs.json").read_bytes()))
     result = root_trace.assess(info)
+    if packed:
+        result["packed_unchanged"] = True
+        result["packed_sha256"] = packed[1]["image_sha256"]
     status = info["security_log"]
     check(status["model"] and status["vm"] and not status["pmgr_panic"]
           and status["trust_cache_modules"] == ["0", "1"], "incomplete platform security log")

@@ -14,6 +14,7 @@ import uuid
 from zipfile import ZipFile
 
 import apfs_imports
+import packed_userdata as packed
 from check_inputs import volume_pins
 from collection import IMAGE4_IMPORTS, validate_report
 from qemu_storage import policy
@@ -406,6 +407,70 @@ class LiveGuest(unittest.TestCase):
                 live.confirm({**state, **fields}, media_record)
 
 
+class PackedUserdata(unittest.TestCase):
+    def setUp(self):
+        self.content = {"OS": b"A" * 4096, "SystemOS": b"B" * 8192}
+        self.windows = {key: dict(size=len(data), sha256=hashlib.sha256(data).hexdigest())
+                        for key, data in self.content.items()}
+        self.total, self.entries = packed.layout(self.windows)
+        self.data = bytearray(self.total)
+        struct.pack_into("<8sIIQ", self.data, 0, b"SHNGROOT", 1, 2, self.total)
+        for index, row in enumerate(self.entries):
+            struct.pack_into("<32sQQII32s40s", self.data, 24 + index * 128, row["name"].encode(),
+                             row["offset"], row["size"], 512, 1, bytes.fromhex(row["sha256"]), bytes(40))
+            self.data[row["offset"]:row["offset"] + row["size"]] = self.content[row["name"]]
+        self.data[4064:4096] = hashlib.sha256(self.data[:4064]).digest()
+        self.report = dict(image_bytes=self.total, userdata_bytes=self.total, windows=self.entries,
+                           image_sha256=hashlib.sha256(self.data).hexdigest(),
+                           manifest_sha256=hashlib.sha256(self.data[:4096]).hexdigest(), objects=[],
+                           source="local", hardware_tested=False, flash_command="unused")
+
+    def test_rejects_wrong_bounds_even_with_updated_header_digest(self):
+        self.assertEqual([e["offset"] for e in self.entries], [1 << 20, 2 << 20])
+        for index in [0, 8, 12, 16, 24, 56, 64, 72, 76, 80, 112, 152, 184, 280, 4063]:
+            bad = self.data[:4096]
+            bad[index] ^= 1
+            bad[4064:] = hashlib.sha256(bad[:4064]).digest()
+            with self.assertRaises(ValueError):
+                packed.manifest(bad, self.windows)
+
+    def test_readback_rejects_mutated_window_or_padding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "data.img"
+            image.write_bytes(self.data)
+            record = packed.inspect(image, self.report, self.windows)
+            self.assertNotIn("flash_command", record)
+            for offset in [4064, 4096, 1 << 20, 2 << 20, self.total - 1]:
+                bad = bytearray(self.data)
+                bad[offset] ^= 1
+                image.write_bytes(bad)
+                # A self-consistent aggregate digest cannot mask the wrong window.
+                report = dict(self.report, image_sha256=hashlib.sha256(bad).hexdigest())
+                with self.assertRaises(ValueError):
+                    packed.inspect(image, report, self.windows)
+
+    def test_two_read_only_slices_are_matched_by_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "test,packed.img"
+            image.write_bytes(self.data)
+            disks = {role: Path(tmp) / role for role in self.content}
+            for role, path in disks.items():
+                path.write_bytes(self.content[role])
+            with patch.object(transport, "WINDOWS", self.windows):
+                args = transport.blockdev(disks, ("SystemOS", "OS"), (image, self.report))
+            options = [json.loads(args[i + 1]) for i, flag in enumerate(args) if flag == "-blockdev"]
+            self.assertEqual([o["offset"] for o in options], [2 << 20, 1 << 20])
+            for desc, key in zip(options, ("SystemOS", "OS"), strict=True):
+                self.assertTrue(desc["read-only"] and desc["file"]["read-only"])
+                self.assertEqual(Path(desc["file"]["filename"]), image.resolve())
+                self.assertEqual(queues.check_slice("json:" + json.dumps(desc), (image, self.report), key),
+                                 desc["offset"])
+                for changed in (dict(desc, offset=0), dict(desc, size=512),
+                                dict(desc, file={"driver": "file", "filename": str(disks[key])})):
+                    with self.assertRaises(ValueError):
+                        queues.check_slice("json:" + json.dumps(changed), (image, self.report), key)
+
+
 class VirtioQueues(unittest.TestCase):
     def setUp(self):
         self.device = {"name": "virtio-blk", "device-id": 2, "num-vqs": 1, "started": True,
@@ -577,6 +642,37 @@ class VolumePublication(unittest.TestCase):
 
 
 class PublishedTrace(unittest.TestCase):
+    def test_official_packed_windows_against_loose_control(self):
+        folder = media.ROOT / "evidence"
+        proof = json.loads((folder / "packed-userdata.json").read_bytes())
+        control = json.loads((folder / "d93-root-profile.json").read_bytes())
+        prior = json.loads((folder / "virtio-queues.json").read_bytes())
+        for key in ("source", "upstream", "build", "kernel", "strict", "fw", "qemu"):
+            self.assertEqual(proof[key], prior[key])
+        self.assertEqual(proof["root_uuid"], control["root_match_volume_uuid"])
+        container = proof["container"]
+        total, expected = packed.layout(media.WINDOWS)
+        self.assertEqual((container["image_bytes"], container["windows"]), (total, expected))
+        for key in ("image_sha256", "manifest_sha256"):
+            self.assertRegex(container[key], "^[0-9a-f]{64}$")
+        runs = proof["runs"]
+        self.assertEqual([tuple(row["order"]) for row in runs],
+                         [stage6.ORDERS[k] for k in ("both", "both", "reverse")])
+        self.assertEqual(len({row["chain"] for row in runs}), 3)
+        for key in ("root", "chain", "inputs", "console"):
+            self.assertEqual(runs[0][key], control[key])
+        for index, row in enumerate(runs):
+            self.assertEqual(row["image_after"], container["image_sha256"] if index else None)
+            queues_by_role = copy.deepcopy(prior["runs"][0]["queues"])
+            if index:
+                for window in expected:
+                    queues_by_role[window["name"]]["offset"] = window["offset"]
+            self.assertEqual(row["queues"], queues_by_role)
+            self.assertEqual(row["verified_blocks"], 281)
+            self.assertEqual((row["owner_trust"], row["apple_root_errno"]), (0, 80))
+            self.assertIsNone(row["ignition_errno"])
+            self.assertIs(row["launchd_observed"], False)
+
     def test_main_build_queue_evidence(self):
         proof = json.loads((media.ROOT / "evidence/virtio-queues.json").read_bytes())
         self.assertEqual(proof["unbound"], IMAGE4_IMPORTS)

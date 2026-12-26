@@ -1,6 +1,7 @@
 """Read-only QMP counters for the Madrid QEMU VirtIO storage experiment."""
 from contextlib import contextmanager
 import json
+from pathlib import Path
 import socket
 
 from extract import check
@@ -47,7 +48,7 @@ def measure(status, queue, counters):
                 discards=counters["unmap_operations"], version_1=True, read_only=True)
 
 
-def capture(query, order, counts):
+def capture(query, order, counts, packed=None):
     vm = query("query-status")
     check(not vm["running"] and vm["status"] == "debug", "guest must be stopped by the debugger")
     devices = unique(query("x-query-virtio"), "path")
@@ -67,13 +68,25 @@ def capture(query, order, counts):
         status = query("x-query-virtio-status", path=path)
         queue = query("x-query-virtio-queue-status", path=path, queue=0)
         result[role] = measure(status, queue, stats[path]["stats"])
+        if packed:
+            result[role]["offset"] = check_slice(block["file"], packed, role)
     check(not roles and sum(row["reads"] for row in result.values()) ==
           counts["native_virtio_read_requests"] == counts["native_virtio_verified_blocks"],
           "QEMU and XNU report different totals")
     return result
 
 
-def session(conn, replies, info):
+def check_slice(description, packed, role):
+    check(description.startswith("json:"), "no QMP window description")
+    fields = json.loads(description[5:])
+    window, = [entry for entry in packed[1]["windows"] if entry["name"] == role]
+    check(fields["driver"] == "raw" and fields["offset"] == window["offset"]
+          and fields["size"] == window["size"] and fields["file"]["driver"] == "file"
+          and Path(fields["file"]["filename"]).resolve() == packed[0].resolve(), "wrong active window")
+    return fields["offset"]
+
+
+def session(conn, replies, info, packed=None):
     """Negotiate QMP and issue only the required read-only queries."""
     def receive():
         line = replies.readline(1 << 20)
@@ -97,11 +110,11 @@ def session(conn, replies, info):
     release = ".".join(str(version[k]) for k in ("major", "minor", "micro"))
     check(info["qemu"].startswith("QEMU emulator version " + release + " "), "QMP executable mismatch")
     query("qmp_capabilities")
-    return capture(query, info["order"], info["counts"])
+    return capture(query, info["order"], info["counts"], packed)
 
 
 @contextmanager
-def observe(cmd, callback):
+def observe(cmd, callback, packed=None):
     """QEMU connects out to a temporary loopback listener. No monitor server."""
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -114,6 +127,6 @@ def observe(cmd, callback):
             with conn, conn.makefile("rb") as replies:
                 conn.settimeout(10)
                 callback(request, info, image, stage5)
-                info["queues"] = session(conn, replies, info)
+                info["queues"] = session(conn, replies, info, packed)
 
         yield args, probe

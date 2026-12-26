@@ -85,6 +85,13 @@ def describe_virt(adt):
     return tree
 
 
+def check_qemu_vmm(tree):
+    """Only the upstream ArmVirt fixture may report the virtual machine."""
+    check(tree["/device-tree"]["compatible"] == b"linux,dummy-virt\0" and
+          tree["/device-tree/defaults"].get("vmm-present") == struct.pack("<I", 1),
+          "expected QEMU VMM declaration in /defaults")
+
+
 def prepare(a):
     from unixnu.ipsw import Ipsw
     profile = tomllib.loads((ROOT / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))
@@ -103,7 +110,7 @@ def prepare(a):
         trust = tmp / "kernel.macho.trustcache"
         subprocess.run([*shell, scripts / "bundle-ipsw-trust.py", trust, *caches], check=True)
         adt = tmp / "kernel.macho.adt"
-        subprocess.run([*shell, scripts / "qemu-entry/make-dt.py", "--armvirt", "--armcpu",
+        subprocess.run([*shell, scripts / "qemu-entry/make-dt.py", "--armvirt", "--armcpu", "--qemu-vmm-present",
                         "--nvram-proxy", "--amfi-platform-only", "--trust-cache", "--crypto-hash-method", "sha2-384",
                         "--osenvironment", "main", "--smp", str(a.cpus), "--qemu-accel", "tcg",
                         "--dram-size", str(2 * GIB), "--owned-memory-size", str(512 << 20),
@@ -111,6 +118,7 @@ def prepare(a):
         tree = describe_virt(adt)
         for path in ["defaults", "options", "chosen", "cpus", "arm-io/intc", "psci"]:
             check("/device-tree/" + path in tree, f"missing {path}")
+        check_qemu_vmm(tree)
         check(tree["/device-tree"]["compatible"] == b"linux,dummy-virt\0" and
               tree["/device-tree/arm-io/intc"]["compatible"] == b"arm,gic-v3\0" and
               tree["/device-tree/chosen"]["nvram-proxy-data"], "unexpected platform tree")
@@ -357,7 +365,7 @@ def validate_runtime(result):
     timer = result["timer"]
     validate_platform(timer, result["cpus"])
     early = result["scheduler"]
-    # The third dispatch after the first timer can precede secondary startup.
+    # Dispatch is sampled on a separate cold boot and can precede secondary startup.
     check(early["armdt_platform_configured"] and early["armcpu_gic_ready"] and
           early["armcpu_timer_interrupts"] > 0 and early["processor_avail_count"] >= 1,
           "dispatch before timer or platform initialization")
@@ -427,7 +435,9 @@ def main():
     kernel_log(console(timer, names["msgbuf"]))
     print(result["timer"], flush=True)
     save()
-    dispatch = observe(a, names, "thread_dispatch", skip=2, start="rtclock_intr")
+    # First activations may have no outgoing thread. Still require two distinct
+    # pointers at a fixed checkpoint, without retrying failed observations.
+    dispatch = observe(a, names, "thread_dispatch", skip=7, start="rtclock_intr")
     result["scheduler"] = counters(dispatch, names)
     result["distinct_threads"] = int(dispatch["x0"], 16) != int(dispatch["x1"], 16) and all(
         int(dispatch[k], 16) > 0xfffffff000000000 for k in ["x0", "x1"])
@@ -437,7 +447,7 @@ def main():
     registrations(dispatch, names)
     kernel_log(console(dispatch, names["msgbuf"]))
     validate_runtime(result)
-    for folder in ["arm_init-0", "IOFindBSDRoot-0", "rtclock_intr-8", "thread_dispatch-2"]:
+    for folder in ["arm_init-0", "IOFindBSDRoot-0", "rtclock_intr-8", "thread_dispatch-7"]:
         result.setdefault("traces", {})[folder] = {
             name: sha(a.out / folder / name) for name in ["gdb-uart.log", "gdb-stop.json"]}
     check(all(sha(a.out / "esp" / path) == digest for path, digest in result["esp"].items()),
@@ -452,9 +462,15 @@ def main():
         extended = observe(a, names, "rtclock_intr", skip=16)
         state = counters(extended, names)
         validate_platform(state, a.cpus)
-        check(sum(state["armcpu_core_timer"]) >= 17 and state["armcpu_irq_id"] == 27,
+        check(sum(state["armcpu_core_timer"]) >= 17 and state["armcpu_irq_id"] == 27
+              and state["armcpu_timer_interrupts"] >= 17 and state["sched_tick"] > 1,
               "extended timer observation failed")
         registrations(extended, names)
+        kernel_log(console(extended, names["msgbuf"]))
+        check(all(sha(a.out / "esp" / path) == digest for path, digest in result["esp"].items()),
+              "ESP changed during extended observation")
+        result["traces"]["rtclock_intr-16"] = {
+            name: sha(a.out / "rtclock_intr-16" / name) for name in ["gdb-uart.log", "gdb-stop.json"]}
         result["timer_17"] = True
         result["extended"] = state
         save()

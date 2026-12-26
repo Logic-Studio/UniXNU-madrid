@@ -1,6 +1,6 @@
 # Madrid · UniXNU 设备仓库
 
-目标为 Xiaomi 18 Pro Max（madrid，SM8975）与 iOS 27.0.1（24A446）。**QEMU 已验证到 Stage 5。** [两条模拟路径](docs/stage5.md)分别验证 Mu 虚拟固件与双屏菜单、标准 EDK II 只读 ESP 与八核 XNU。诊断集合仍有 5 处未绑定接口，执行到这些位置会触发 panic。延长测试出现 AMFI 缺少 PMGR 的 panic，尚未验证根卷、用户态或真机，不提供可刷写镜像。
+目标为 Xiaomi 18 Pro Max（madrid，SM8975）与 iOS 27.0.1（24A446）。**QEMU 已验证到 Stage 5。** [两条模拟路径](docs/stage5.md)分别验证 Mu 虚拟固件与双屏菜单、标准 EDK II 只读 ESP 与八核 XNU。诊断集合仍有 5 处未绑定接口，执行到这些位置会触发 panic。[QEMU 的 PMGR 停机已解决](docs/stage5.md#进入存储阶段)，无磁盘测试停在寻找根设备，尚未验证根卷、用户态或真机，不提供可刷写镜像。
 
 ## 从这里开始
 

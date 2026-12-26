@@ -1,0 +1,73 @@
+{
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "upstream": "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a",
+  "build": "19fe6420de3899e9a85c7d4ebe00570f96d37207",
+  "edk2": "67b319d14dc0d20333950b22df5732c8f1a5d39de22208783341be2f9052d3c0",
+  "esp": {
+    "EFI/BOOT/BOOTAA64.EFI": "bf0c1ecc5a3fcfe860e662645943a08a1acc3386da9f95622dc25a9ac5e77829",
+    "EFI/UniXNU/unixnu.toml": "72c72376897c6b47a53b4402ba078fd1bf1ab27ee52fd2b7d6f8ea1fb0196bb2",
+    "EFI/UniXNU/Payloads/DarwinBoot.efi": "6f9be0e04bb0d184ddeaacdc5acfad8c54a7580c2cfbb90759cd5e733af6d7bd",
+    "EFI/UniXNU/Payloads/kernel.macho": "a3480cae2d0b3bbd031452369ae6d03e84a86ff21f67348c1b70cafb04aab160",
+    "EFI/UniXNU/Payloads/kernel.macho.adt": "b0a03cfca38f0f00db0774b32336755cdd527d3a957937b4482f456ff7bc86a6",
+    "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c"
+  },
+  "dispatch_hits_after_timer": 8,
+  "distinct_threads": true,
+  "timer_17": true,
+  "traces": {
+    "arm_init-0": {
+      "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+      "gdb-stop.json": "790c403dda729551ac031eb4272bf9efa45a14df5d0d4b780d4e6e1360b576ba"
+    },
+    "IOFindBSDRoot-0": {
+      "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+      "gdb-stop.json": "1c5b3c834181346cdeda938ad3b5f9172024dc70e6a548e0aa06255319107270"
+    },
+    "rtclock_intr-8": {
+      "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+      "gdb-stop.json": "0097357942e22a1cce6234bc6fd3b99222b6641b57a211b2af421a88efe3e119"
+    },
+    "thread_dispatch-7": {
+      "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+      "gdb-stop.json": "0d79cc7f4984ef8ca3507276fddef385af981c4ffb7078b92c4a30dcff59cfe0"
+    },
+    "rtclock_intr-16": {
+      "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+      "gdb-stop.json": "4523cc0705bcb1ebdd0154a8b170db5b50077c2d3bf92eac72ad117e4f2d767b"
+    }
+  },
+  "extended": {
+    "armcpu_timer_interrupts": 17,
+    "armcpu_irq_id": 27,
+    "sched_tick": 44,
+    "armcpu_ipi_interrupts": 32,
+    "processor_avail_count": 8
+  },
+  "experiment": {
+    "changed": "/defaults/vmm-present",
+    "encoding": "le32",
+    "same_random_seed": true,
+    "novmm01": {
+      "adt_sha256": "023dfae1984072df5545d13aa68703526296aad180d379ef4a2e10567ddcd2e8",
+      "stop": "\"AMFI: No PMGR?\\n\" @%s:%d",
+      "x0": "0xfffffff007652ec1",
+      "pc": "0xfffffff00b3f5588",
+      "lr": "0xfffffff00922add0",
+      "timers": 15,
+      "ticks": 65,
+      "stop_sha256": "a649a0328e6b762ef1c5c8ffc084d09c8dc84fe6e09b7e998831d58d500a8115",
+      "uart_sha256": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef"
+    },
+    "vmm01": {
+      "adt_sha256": "5fe9f3c6ac71346913875c63b4b9d1fce4e703d9888f697e06d5d92ae547c255",
+      "stop": "Failed to mount root device @%s:%d",
+      "x0": "0xfffffff0072c51b6",
+      "pc": "0xfffffff00b3f5588",
+      "lr": "0xfffffff00b4a69d4",
+      "timers": 29,
+      "ticks": 124,
+      "stop_sha256": "3e4d9ab1ab9492044428614fea75770e8258379f65f8e43a62d44c8058f8dfc3",
+      "uart_sha256": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef"
+    }
+  }
+}

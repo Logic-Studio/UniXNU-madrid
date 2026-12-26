@@ -59,14 +59,22 @@ python3 tools/stage5.py --collection ../collection --upstream ../UniXNU \
 
 两套 Image4 注册槽应保留各自的原始指针。根据[上游 Darwin 26 KPI 适配](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/patches/xnu-12377/darwin26-kpi.patch#L387-L421)，AMFI v5 会复制到内核的 `amfi_darwin26`，须比对复制后的对象。三个注册调用均须早于 trust_cache_runtime_init。注册成功不能证明系统卷认证或用户态启动。
 
-[启动检查](../tools/stage5.py)调用原版 gdb-stop.py。对同一 ESP 冷启动四次，分别捕获 arm_init、IOFindBSDRoot、第 9 次 rtclock_intr，以及首次时钟中断之后的第 3 次 thread_dispatch。使用内核符号和寄存器校验启动参数、16 KiB 页、平台状态、计时器、每核 SGI 和线程指针。读取内核 msgbuf，拒绝单独的固件回显。保留每个目录下的串口和 GDB JSON，仅提交不含原始转储的精简证据。NVRAM 使用易失代理，不向手机或持久变量写入。
+[启动检查](../tools/stage5.py)调用原版 gdb-stop.py。对同一 ESP 冷启动四次，分别捕获 arm_init、IOFindBSDRoot、第 9 次 rtclock_intr，以及首次时钟中断之后的第 8 次 thread_dispatch（最初记录取第 3 次）。使用内核符号和寄存器校验启动参数、16 KiB 页、平台状态、计时器、每核 SGI 和线程指针。读取内核 msgbuf，拒绝单独的固件回显。保留每个目录下的串口和 GDB JSON，仅提交不含原始转储的精简证据。NVRAM 使用易失代理，不向手机或持久变量写入。
 
-## 本轮结果
+## 初次验证
 
 [平台报告](../evidence/stage5.json)使用 3f070a9 构建的 arm64e 内核，进入 `arm_init` 时 PC 为 `0xfffffff00b430468`。页表为 16 KiB，计时器为 62.5 MHz。ArmDTPlatform 发布 8 个 CPU、1 条总线和 3 个设备，NVRAM 代理已配置。短时观测的在线位图为 0xff，时钟中断计数 9，SGI 总数 33。调度样本收到不同线程指针。延长运行未通过。
 
-## 验收范围
+## 初次验收范围
 
 - [Stage 5](https://unixnu.com/porting/bring-up#stage-5-kernel-entry)检查版本与启动参数、引导映射、平台专家、设备树节点和 NVRAM。到达 IOFindBSDRoot 证明已开始寻找根设备。未附加 iOS 系统卷。
 - 项目额外验证 PPI 27、线程切换和副核。启用 `armcpu-self-ipi=1` 后每核应有 SGI 记录，不主张跨核发送或线程迁移。ArmCpu [启动辅助线程](https://github.com/UniXNU/ArmCpu/blob/13a27d44b1693cfe9073af6ab6264f8a307eccf7/ArmCpu.cpp#L942-L949)可能晚于[副核自身](https://github.com/UniXNU/ArmCpu/blob/13a27d44b1693cfe9073af6ab6264f8a307eccf7/ArmCpu.cpp#L978-L1005)写入步骤编号。以在线位图、Mach CPU 数、副核运行数、PSCI 返回码、MPIDR 和失败码联合判断。调度样本取自另一轮冷启动，可能早于副核全部上线。
 - 追加 `--extended` 会在上述检查后保留原定的第 17 次时钟中断目标。它另启一轮并在早停时返回失败。未开启自发 SGI 的早期对照曾命中第 17 次，开启后连续三轮分别在第 15、12 和 15 次之后停在 [AMFI 缺少 PMGR](../evidence/pmgr-stop.json)。三轮 ESP 的 ADT 只有上游生成的 random-seed 不同，其他文件相同。没有证据证明 SGI 是原因。报告分别保留第 9 次的短时采样和第 17 次的延长结果，不将前者作为后者通过的依据。[上游组件检查](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/scripts/check-apfs-component-checkpoints.py#L55-L60)也记录过同一错误。此处没有伪造 PMGR 或修改认证策略。
+
+## 进入存储阶段
+
+QEMU 应按[上游说明](https://unixnu.com/reference/qemu)通过 `--qemu-vmm-present` 传递真实执行环境。脚本检查 `linux,dummy-virt` 和 `/defaults/vmm-present` 的小端 32 位值 1。Madrid 物理板、PMGR 驱动、AMFI 和启动参数均未改动。对照在 19fe642 的内核和菜单上进行，配套上游为 4a9aab7。核查到 ccd2dc1 只改动了 macOS 测试。
+
+[同种子冷启动对照](../evidence/qemu-vmm.json)只改变上述属性。用上游 gdb-stop.py 在 panic 和未绑定调用入口设断点，限制 240 秒，从本次集合的 x0 指针读取原因。缺省组在 15 次时钟中断后报 `AMFI: No PMGR?`。声明虚拟机后出现 `Still waiting for root device`，29 次中断后报 `Failed to mount root device`。两组均未接入系统盘。这个结果只确认虚拟平台跨过 PMGR 等待。
+
+在前述 stage5.py 命令增加 `--extended`，选新输出目录。主分支复测的第 3 次调度曾出现 x0 为空。现固定在第 8 次采样，仍须两个不同的内核指针。另一次冷启动命中第 17 次时钟中断，8 核可用，调度 tick 为 44。脚本在延长检查后再次校验 ESP 并记录串口和调试报告摘要。这里的中断次数只描述采样点，不能推断长时间运行稳定。

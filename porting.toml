@@ -50,13 +50,13 @@ result = "Mu 平台构建、QEMU 正负例、两次交互菜单和两次最小�
 id = "cpu"
 status = "host-verified"
 components = ["ArmCpu", "ArmDTPlatform"]
-paths = ["evidence/hardware.json", "evidence/stage5.json", "evidence/pmgr-stop.json"]
+paths = ["evidence/hardware.json", "evidence/stage5.json", "evidence/pmgr-stop.json", "evidence/qemu-vmm.json"]
 inputs = ["SM8975 八核与 19.2 MHz 静态描述，QEMU virt 八核与 62.5 MHz 虚拟时基"]
 configuration = ["TCG、8 个 Cortex-A710、GICv3、PSCI HVC、16 KiB 页、512 MiB 内核窗口"]
 procedure = ["同一只读 ESP 独立冷启动四次。检查 arm_init、平台专家和控制台，读取 PPI 27 与每核 SGI，再确认时钟中断后的实际线程调度"]
 findings = ["原生对照缺少 Image4。加载原厂提供方后，虚拟树缺少 CTRR 说明引起开发版断言。按 QEMU 特性补齐说明后，观察到三项注册、八核在线和连续时钟中断"]
 completion = ["入口、日志、平台匹配和调度均有观测证据"]
-limits = ["只验收 QEMU，未验证 Madrid 的物理 GIC、19.2 MHz、中断亲和性或真实功耗。自发 SGI 不证明跨核 IPI。三次延长观测在 AMFI 等待 PMGR 后 panic"]
+limits = ["只验收 QEMU，未验证 Madrid 的物理 GIC、19.2 MHz、中断亲和性或真实功耗。自发 SGI 不证明跨核 IPI。未声明虚拟机时 AMFI 等待 PMGR，声明后停在无磁盘的根设备查找"]
 next_action = ["Stage 6 先处理集合缺口和存储，真机继续核实内存边界和引导交接"]
 
 [[area.evidence]]
@@ -65,6 +65,13 @@ reference = "evidence/stage5.json"
 revision = "3f070a94aae62e228eb11efdd8e2e02e70f46057"
 command = "python3 tools/stage5.py --upstream ../UniXNU --kernel ../madrid-kernel --package ../madrid-package --collection ../collection --firmware ../qemu/share/qemu/edk2-aarch64-code.fd --ipsw ../iPhone17,1_27.0.1_24A446_Restore.ipsw --out ../stage5-run"
 result = "8 核可用，7 副核启动，GICv3 与 NVRAM 代理就绪，命中第 9 次 rtclock_intr 和时钟后的第 3 次 thread_dispatch。延长到第 17 次的测试因 AMFI 缺 PMGR 失败"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-vmm.json"
+revision = "19fe6420de3899e9a85c7d4ebe00570f96d37207"
+command = "python3 tools/stage5.py --upstream ../UniXNU --kernel ../madrid-kernel --package ../madrid-package --collection ../collection --firmware ../qemu/share/qemu/edk2-aarch64-code.fd --ipsw ../iPhone17,1_27.0.1_24A446_Restore.ipsw --out ../qemu-vmm --extended"
+result = "仅 QEMU 的虚拟机声明使等待位置从 PMGR 推进到根设备。8 核、17 次时钟和第 8 次调度通过，未挂载磁盘"
 
 [[area]]
 id = "memory"
@@ -198,7 +205,7 @@ paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "to
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属"]
-findings = ["旧整包摘要字段与上游按文件名查表的接口不兼容。已拆分归档摘要与四项成员摘要。ESP 重新提取两份缓存，核对所有文件摘要，按独立冷启动记录入口、中断和调度"]
+findings = ["旧整包摘要字段与上游按文件名查表的接口不兼容。已拆分归档摘要与四项成员摘要。ESP 重新提取两份缓存，核对所有文件摘要，按独立冷启动记录入口、中断和调度。固定在第 8 次调度取样以避开首次激活的空指针，追加第 17 次时钟后核查 ESP 和运行记录"]
 completion = ["原厂输入通过，摘要错误、解包身份错误及缓存配对错误在主机检查被拒绝"]
 limits = ["只能说明文件和元数据相符，不能证明 Image4 或根卷认证"]
 next_action = ["保留各次独立运行的控制台和调试器记录，存储验证另开阶段"]

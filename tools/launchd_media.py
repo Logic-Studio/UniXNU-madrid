@@ -89,7 +89,7 @@ def index_cache(data):
     return lookup, parts
 
 
-def inspect_cache(read, deps, *, visit=None):
+def inspect_cache(read, deps, *, visit=None, subcache=None):
     data = read(CACHE)
     lookup, parts = index_cache(data)
     check(set(deps) <= lookup.keys(), "missing launchd dependency")
@@ -117,6 +117,8 @@ def inspect_cache(read, deps, *, visit=None):
                     check((magic, cpu, subtype & 0xffffff, kind) == (0xfeedfacf, 0x100000c, 2, 6),
                           "expected arm64e dylib " + name)
                     found[name] = suffix
+        if subcache:
+            subcache(suffix, buf, maps)
         del buf
     check(set(found) == set(deps), "dependency outside subcache mappings")
     return dict(index_sha256=hashlib.sha256(data).hexdigest(), uuid=str(uuid.UUID(bytes=data[0x58:0x68])),

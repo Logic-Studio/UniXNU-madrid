@@ -16,6 +16,7 @@ from zipfile import ZipFile
 
 from extract import check
 import launchd_closure as closure
+import launchd_symbols as symbols
 import launchd_media as media
 import launchd_integrity as integrity
 import root_media
@@ -221,11 +222,14 @@ def inspect(volume, disks, tool, library, reference, bundle, *, graph=None):
                     static_entries=sum(cache.values()), verified_startup={p: slots[p] for p in (*SUPPORT, "/usr/lib/dyld")})
     check(selected[SUPPORT[0]]["sha256"] == reference["launchd"]["sha256"], "different launchd")
     requested = {k for image in selected.values() for k in image["dependencies"] if k in names}
-    verified = media.inspect_cache(system, requested, visit=graph.mapped if graph else None)
+    verified = media.inspect_cache(system, requested, visit=graph.mapped if graph else None,
+                                   subcache=graph.subcache if isinstance(graph, symbols.Symbols) else None)
     check(all(verified[k] == v for k, v in reference["cache"].items() if k != "dependency_files"),
           "unexpected subcache metadata")
     mappings = verified["dependency_files"]
     detail = {"closure": graph.report(selected, names, SUPPORT)} if graph else {}
+    if isinstance(graph, symbols.Symbols):
+        detail["symbols"] = graph.results(SUPPORT)
     return dict(**detail, integrity=coverage, mapped_cache_libraries=len(mappings), mapped_subcaches=len(set(mappings.values())),
                 mapping_digest=media.digest(json.dumps(sorted(mappings.items())).encode()),
                 summary=summary, cache_sha256=media.digest(raw), plist_signature_sha256=media.digest(read(CACHE + ".sig")),
@@ -253,7 +257,7 @@ def check_paths(report, disks):
     report.update(unresolved_names=len(names), exact_path_matches=hits)
 
 
-def collect(ipsw, disks, tool, library, bundle, *, transitive=False):
+def collect(ipsw, disks, tool, library, bundle, *, transitive=False, audit_symbols=False):
     import pyfsapfs
     check(pyfsapfs.get_version() == "20261030", "use reviewed libfsapfs")
     reference = json.loads((root_media.ROOT / "evidence/launchd-media.json").read_bytes())
@@ -269,11 +273,12 @@ def collect(ipsw, disks, tool, library, bundle, *, transitive=False):
         try:
             check(fs.number_of_volumes == 1 and not fs.volumes[0].is_locked(), "expected single readable OS")
             inputs = dict(disks, AppOS=app)
-            report = inspect(fs.volumes[0], inputs, tool, library, reference, bundle,
-                             graph=closure.Graph(checked_path) if transitive else None)
+            graph = (symbols.Symbols(checked_path) if audit_symbols else
+                     closure.Graph(checked_path) if transitive else None)
+            report = inspect(fs.volumes[0], inputs, tool, library, reference, bundle, graph=graph)
         finally:
             fs.close()
-        if transitive:
+        if transitive or audit_symbols:
             check_paths(report["closure"], inputs)
     for role, old in before.items():
         now = disks[role].stat()
@@ -287,13 +292,20 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for option in ("upstream", "ipsw", "os", "systemos", "sevenzip", "libzbitmap", "trustcache"):
         cli.add_argument("--" + option, type=Path, required=True)
-    cli.add_argument("--transitive", action="store_true", help="traverse required and weak library references")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--transitive", action="store_true", help="traverse required and weak library references")
+    mode.add_argument("--symbols", action="store_true", help="check import names against declared providers")
     a = cli.parse_args()
     sys.path.insert(0, str(a.upstream.resolve(strict=True) / "kits/XnuPrelink"))
     inputs = {"OS": a.os.resolve(strict=True), "SystemOS": a.systemos.resolve(strict=True)}
     check(a.trustcache.is_file() and a.trustcache.stat().st_size == 94884, "expected D93AP bundle")
     report = collect(a.ipsw, inputs, a.sevenzip.resolve(strict=True), a.libzbitmap, a.trustcache.read_bytes(),
-                     transitive=a.transitive)
-    if a.transitive:
-        report = closure.attest(report, (root_media.ROOT / "evidence/launchd-jobs.json").read_bytes())
+                     transitive=a.transitive, audit_symbols=a.symbols)
+    if a.transitive or a.symbols:
+        evidence = root_media.ROOT / "evidence"
+        providers = report.pop("symbols", None)
+        report = closure.attest(report, (evidence / "launchd-jobs.json").read_bytes())
+        if a.symbols:
+            report = symbols.attest(dict(closure=report, symbols=providers),
+                                    (evidence / "launchd-closure.json").read_bytes())
     print(json.dumps(report, indent=2, sort_keys=True))

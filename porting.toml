@@ -281,7 +281,7 @@ result = "主机编译实际客户端并验证调度、返回值与错误。D93A
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json"]
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属"]
@@ -316,6 +316,13 @@ result = "根据 XNU 版本 3 注册表布局，在 16 KiB 来宾中核实类型
 kind = "source"
 reference = "https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/proc_ro.h#L69-L77"
 result = "进程唯一标识和原父进程身份由 proc_ro 提供。独立样例与 b295cb9 的 16 KiB arm64e 归档均已导出字段宽度和偏移。全局 initproc 只读取是否为空，另核对内核自身的两次进程查找与 PID 1 身份。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/launchd-symbols.json"
+revision = "424c08e13b2b170bba2da3aeadaa0ce288be10d7"
+command = "python3 tools/test_userland.py -v"
+result = "原厂 launchd 的 705 项与 xpcproxy 的 196 项导入均命中指定库或其重导出。52 个程序的 40144 个普通必需名称均定位，11 条弱引用未命中，另有 44 条动态查找。未验证运行时绑定。"
 
 [[area.evidence]]
 kind = "host"

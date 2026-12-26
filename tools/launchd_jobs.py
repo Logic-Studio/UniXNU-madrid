@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from zipfile import ZipFile
 
 from extract import check
+import launchd_closure as closure
 import launchd_media as media
 import launchd_integrity as integrity
 import root_media
@@ -158,7 +159,7 @@ def dependencies(selected, cache, standalone_names):
                 program_hashes=media.digest(json.dumps(sorted((k, r["sha256"]) for k, r in selected.items())).encode()))
 
 
-def inspect(volume, disks, tool, library, reference, bundle):
+def inspect(volume, disks, tool, library, reference, bundle, *, graph=None):
     def read(path, limit=8 << 20):
         item = volume.get_file_entry_by_path(checked_path(path))
         check(item and stat.S_ISREG(item.file_mode) and 0 < item.size <= limit, "missing regular file " + path)
@@ -198,7 +199,10 @@ def inspect(volume, disks, tool, library, reference, bundle):
     index = system(media.CACHE)
     check(media.digest(index) == reference["cache"]["index_sha256"], "wrong dyld index")
     names, _ = media.index_cache(index)
-    library_hash = standalone(zbm(tool, disks["SystemOS"], RAMROD, library))
+    loose = zbm(tool, disks["SystemOS"], RAMROD, library)
+    library_hash = standalone(loose)
+    if graph:
+        graph.file(RAMROD, loose, 6)
     # SpringBoard's __text has exactly one instruction. The launchd
     # observer retains its own, stricter 16-byte comparison unchanged.
     cache = integrity.static_module(bundle)
@@ -209,17 +213,20 @@ def inspect(volume, disks, tool, library, reference, bundle):
             check(media.inspect_macho(data, loader=True) == reference["dyld"], "different dyld")
         else:
             selected[path] = media.inspect_macho(data, entry_bytes=4)
+        if graph:
+            graph.file(path, data, 7 if path == closure.DYLD else 2)
         slots[path] = integrity.inspect(data, cache)
     coverage = dict(files=len(slots), code_slots=sum(slots.values()), signing_bytes=4096,
                     segment_alignment=16384, trustcache=media.digest(bundle),
                     static_entries=sum(cache.values()), verified_startup={p: slots[p] for p in (*SUPPORT, "/usr/lib/dyld")})
     check(selected[SUPPORT[0]]["sha256"] == reference["launchd"]["sha256"], "different launchd")
     requested = {k for image in selected.values() for k in image["dependencies"] if k in names}
-    verified = media.inspect_cache(system, requested)
+    verified = media.inspect_cache(system, requested, visit=graph.mapped if graph else None)
     check(all(verified[k] == v for k, v in reference["cache"].items() if k != "dependency_files"),
           "unexpected subcache metadata")
     mappings = verified["dependency_files"]
-    return dict(integrity=coverage, mapped_cache_libraries=len(mappings), mapped_subcaches=len(set(mappings.values())),
+    detail = {"closure": graph.report(selected, names, SUPPORT)} if graph else {}
+    return dict(**detail, integrity=coverage, mapped_cache_libraries=len(mappings), mapped_subcaches=len(set(mappings.values())),
                 mapping_digest=media.digest(json.dumps(sorted(mappings.items())).encode()),
                 summary=summary, cache_sha256=media.digest(raw), plist_signature_sha256=media.digest(read(CACHE + ".sig")),
                 available=dict(Counter(role for role, _ in headers.values())), unresolved=missing,
@@ -230,7 +237,23 @@ def inspect(volume, disks, tool, library, reference, bundle):
                 startup=dependencies(selected, names, {RAMROD}), xpcproxy_sha256=selected[SUPPORT[1]]["sha256"])
 
 
-def collect(ipsw, disks, tool, library, bundle):
+def check_paths(report, disks):
+    """Record exact APFS path matches outside the cache. No runtime overlay is assumed."""
+    import pyfsapfs
+    misses = report["groups"]["selected"]["including_weak"]["unresolved"]
+    names = sorted({row["chain"][-1] for row in misses})
+    hits = {}
+    for role, path in disks.items():
+        fs = pyfsapfs.open(str(path), "r")
+        try:
+            check(fs.number_of_volumes == 1 and not fs.volumes[0].is_locked(), "expected readable volume")
+            hits[role] = [name for name in names if fs.volumes[0].get_file_entry_by_path(checked_path(name))]
+        finally:
+            fs.close()
+    report.update(unresolved_names=len(names), exact_path_matches=hits)
+
+
+def collect(ipsw, disks, tool, library, bundle, *, transitive=False):
     import pyfsapfs
     check(pyfsapfs.get_version() == "20261030", "use reviewed libfsapfs")
     reference = json.loads((root_media.ROOT / "evidence/launchd-media.json").read_bytes())
@@ -245,9 +268,13 @@ def collect(ipsw, disks, tool, library, bundle):
         fs = pyfsapfs.open(str(disks["OS"]), "r")
         try:
             check(fs.number_of_volumes == 1 and not fs.volumes[0].is_locked(), "expected single readable OS")
-            report = inspect(fs.volumes[0], dict(disks, AppOS=app), tool, library, reference, bundle)
+            inputs = dict(disks, AppOS=app)
+            report = inspect(fs.volumes[0], inputs, tool, library, reference, bundle,
+                             graph=closure.Graph(checked_path) if transitive else None)
         finally:
             fs.close()
+        if transitive:
+            check_paths(report["closure"], inputs)
     for role, old in before.items():
         now = disks[role].stat()
         check(os.path.samestat(old, now) and (old.st_mtime_ns, old.st_size) == (now.st_mtime_ns, now.st_size),
@@ -260,9 +287,13 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for option in ("upstream", "ipsw", "os", "systemos", "sevenzip", "libzbitmap", "trustcache"):
         cli.add_argument("--" + option, type=Path, required=True)
+    cli.add_argument("--transitive", action="store_true", help="traverse required and weak library references")
     a = cli.parse_args()
     sys.path.insert(0, str(a.upstream.resolve(strict=True) / "kits/XnuPrelink"))
     inputs = {"OS": a.os.resolve(strict=True), "SystemOS": a.systemos.resolve(strict=True)}
     check(a.trustcache.is_file() and a.trustcache.stat().st_size == 94884, "expected D93AP bundle")
-    report = collect(a.ipsw, inputs, a.sevenzip.resolve(strict=True), a.libzbitmap, a.trustcache.read_bytes())
+    report = collect(a.ipsw, inputs, a.sevenzip.resolve(strict=True), a.libzbitmap, a.trustcache.read_bytes(),
+                     transitive=a.transitive)
+    if a.transitive:
+        report = closure.attest(report, (root_media.ROOT / "evidence/launchd-jobs.json").read_bytes())
     print(json.dumps(report, indent=2, sort_keys=True))

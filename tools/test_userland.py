@@ -9,6 +9,7 @@ import unittest
 
 import launchd_integrity as integrity
 import launchd_jobs as jobs
+import launchd_closure as closure
 import process_layout as layout
 import process_trace as trace
 
@@ -86,6 +87,122 @@ class Jobs(unittest.TestCase):
         signed = result["integrity"]
         self.assertEqual(signed["trustcache"], original["sidecars"]["TrustCache"]["sha256"])
         self.assertEqual((signed["files"], signed["code_slots"]), (53, 31814))
+
+
+class LibraryGraph(unittest.TestCase):
+    def link(self, name, cmd=0xc, flags=None):
+        path = name.encode() + b"\0"
+        offset = 24 if flags is None else 28
+        length = (offset + len(path) + 7) & ~7
+        command = struct.pack("<6I", cmd, length, offset, 2 if flags is None else closure.MARKER, 0, 0)
+        if flags is not None:
+            command += struct.pack("<I", flags)
+        return (command + path).ljust(length, b"\0")
+
+    def image(self, *commands, kind=6, platform=2, uuid=1):
+        build = struct.pack("<6I", 0x32, 24, platform, 0, 0, 0)
+        identity = struct.pack("<II", 0x1b, 24) + uuid.to_bytes(16, "little")
+        body = build + identity + b"".join(commands)
+        return struct.pack("<8I", 0xfeedfacf, 0x100000c, 0x80000002, kind,
+                           2 + len(commands), len(body), 0, 0) + body
+
+    def test_mapping_and_extended_attributes(self):
+        image = self.image(self.link("/lib", closure.ID), self.link("/x", 0x80000018),
+                           self.link("/y", 0x8000001f), self.link("/z", 0x80000023),
+                           self.link("/w", flags=closure.DELAYED | closure.WEAK))
+        graph = closure.Graph(jobs.checked_path)
+        graph.mapped("/lib", bytes(16) + image, 16, 16 + len(image))
+        self.assertEqual(graph.images["/lib"], {"/x": 1, "/y": 2, "/z": 4, "/w": 9})
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            graph.mapped("/lib", image, 0, len(image))
+        with self.assertRaisesRegex(ValueError, "bounds"):
+            closure.header(image, 0, len(image) - 1, "/lib", 6, jobs.checked_path)
+
+    def test_reject_wrong_identity_kind_platform_attributes_or_path(self):
+        install = self.link("/lib", closure.ID)
+        for data in (self.image(), self.image(install, install), self.image(install, kind=7),
+                     self.image(install, platform=1), self.image(install, uuid=0),
+                     self.image(self.link("/other", closure.ID)), self.image(install, self.link("/bad", flags=16)),
+                     self.image(install, self.link("@rpath/test")), self.image(install, self.link("/a"), self.link("/a")),
+                     self.image(install, self.link("/abcdef")[:-1] + b"x"),
+                     self.image(install, struct.pack("<II", 0x20, 8)),
+                     self.image(install, struct.pack("<II", 0x1b, 0))):
+            with self.subTest(size=len(data)), self.assertRaises(ValueError):
+                closure.header(data, 0, len(data), "/lib", 6, jobs.checked_path)
+
+    def test_dyld_identity_and_graph_coverage(self):
+        graph = closure.Graph(jobs.checked_path)
+        good = self.image(kind=7)
+        graph.file(closure.DYLD, good, 7)
+        with self.assertRaisesRegex(ValueError, "UUID"):
+            graph.mapped(closure.DYLD, self.image(kind=7, uuid=2), 0, len(good))
+        graph.mapped(closure.DYLD, good, 0, len(good))
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            graph.report({}, {closure.DYLD: 1, "/absent": 2}, ())
+        graph.file("/bin", self.image(self.link("/test"), kind=2), 2)
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            graph.report({"/bin": dict(dependencies={"/test": "weak"})}, {closure.DYLD: 1}, ())
+
+    def test_real_startup_reference_graph(self):
+        evidence = json.loads((EVIDENCE / "launchd-closure.json").read_bytes())
+        jobs_file = (EVIDENCE / "launchd-jobs.json").read_bytes()
+        jobs_data = json.loads(jobs_file)
+        self.assertEqual(evidence["launchd_jobs"], hashlib.sha256(jobs_file).hexdigest())
+        for name in ("inspection", "build", "volumes"):
+            self.assertEqual(evidence[name], jobs_data[name])
+        original = json.loads((EVIDENCE / "launchd-media.json").read_bytes())
+        self.assertEqual(evidence["cached_images"], original["cache"]["images"])
+        self.assertEqual(evidence["exact_path_matches"], {key: [] for key in jobs_data["volumes"]})
+        self.assertRegex(evidence["dyld_uuid"], "^[0-9a-f]{32}$")
+        self.assertRegex(evidence["graph_sha256"], "^[0-9a-f]{64}$")
+        counts = {jobs.SUPPORT[0]: (50, 444, 56, 461, 12), jobs.SUPPORT[1]: (41, 410, 42, 412, 3),
+                  "selected": (1841, 33783, 2049, 36347, 13390)}
+        self.assertEqual(evidence["groups"].keys(), counts.keys())
+        for name, data in evidence["groups"].items():
+            strong, all_refs = data["required_only"], data["including_weak"]
+            self.assertEqual(strong["programs"], jobs_data["startup"]["programs"] if name == "selected" else 1)
+            self.assertEqual((strong["libraries"], strong["required"], all_refs["libraries"],
+                              all_refs["required"], all_refs["weak"]), counts[name])
+            self.assertEqual((strong["weak"], strong["unresolved"]), (0, []))
+            for metric in ("reexports", "upward", "delayed_init"):
+                self.assertGreater(strong[metric], 0)
+                self.assertGreaterEqual(all_refs[metric], strong[metric])
+            missed = all_refs["unresolved"]
+            self.assertTrue(all(row["weak"] is True for row in missed))
+            if name in jobs.SUPPORT:
+                self.assertEqual(missed, [dict(weak=True, chain=[
+                    name, "/usr/lib/libobjc.A.dylib", "/usr/lib/libobjc-env.dylib"])])
+            else:
+                names = {row["chain"][-1] for row in missed}
+                self.assertEqual((len(missed), len(names)), (34, 19))
+                self.assertEqual(evidence["unresolved_names"], len(names))
+                self.assertTrue(set(jobs_data["startup"]["weak_unresolved"]) <= names)
+
+    def test_direct_evidence_must_match(self):
+        jobs_file = (EVIDENCE / "launchd-jobs.json").read_bytes()
+        bundle = json.loads(jobs_file)
+        bundle["closure"] = {}
+        summary = closure.attest(bundle, jobs_file)
+        self.assertEqual(summary["launchd_jobs"], hashlib.sha256(jobs_file).hexdigest())
+        bundle["startup"]["required"] -= 1
+        with self.assertRaisesRegex(ValueError, "evidence changed"):
+            closure.attest(bundle, jobs_file)
+
+    def test_reexport_cycle_and_missing_requirement_below_a_weak_edge(self):
+        graph = {"/app": {"/a": 2, "/absent": 1, "/plugin": 9},
+                 "/a": {"/b": 0}, "/b": {"/a": 4, "/unknown": 0},
+                 "/plugin": {"/missing": 0, "/a": 1}}
+        strong = closure.traverse(graph, ["/app"], include_weak=False)
+        self.assertEqual((strong["libraries"], strong["required"], strong["reexports"], strong["upward"]),
+                         (2, 4, 1, 1))
+        self.assertEqual(strong["unresolved"], [dict(weak=False, chain=["/app", "/a", "/b", "/unknown"])])
+        all_refs = closure.traverse(graph, ["/app"], include_weak=True)
+        self.assertEqual((all_refs["libraries"], all_refs["weak"], all_refs["delayed_init"]), (3, 3, 1))
+        self.assertIn(dict(weak=False, chain=["/app", "/plugin", "/missing"]), all_refs["unresolved"])
+        self.assertIn(dict(weak=True, chain=["/app", "/absent"]), all_refs["unresolved"])
+        self.assertEqual(all_refs, closure.traverse(dict(reversed(graph.items())), ["/app"], include_weak=True))
+        with self.assertRaisesRegex(ValueError, "missing graph root"):
+            closure.traverse(graph, ["/not-here"], include_weak=True)
 
 
 class Integrity(unittest.TestCase):

@@ -1,0 +1,399 @@
+{
+  "build": "24A446",
+  "cached_images": 4697,
+  "dyld_uuid": "d3f59b02ee07371bb0913f150a078ed8",
+  "exact_path_matches": {
+    "AppOS": [],
+    "OS": [],
+    "SystemOS": []
+  },
+  "graph_sha256": "929001abe0422bd797bd7072ba5c30871d2b5848985d6f3d83de24687d3e4f8e",
+  "groups": {
+    "/sbin/launchd": {
+      "including_weak": {
+        "delayed_init": 1,
+        "libraries": 56,
+        "paths_sha256": "d746f7a3ceb4d2285daab8a0709ebc3bdf64fd62eba9d19754a3a6af8068bdf3",
+        "programs": 1,
+        "reexports": 40,
+        "required": 461,
+        "unresolved": [
+          {
+            "chain": [
+              "/sbin/launchd",
+              "/usr/lib/libobjc.A.dylib",
+              "/usr/lib/libobjc-env.dylib"
+            ],
+            "weak": true
+          }
+        ],
+        "upward": 58,
+        "weak": 12
+      },
+      "required_only": {
+        "delayed_init": 1,
+        "libraries": 50,
+        "paths_sha256": "c783252bdcb9ab9c5fa380f27a976a1ce08ddda4d5e65a5b6f0255046435aa8e",
+        "programs": 1,
+        "reexports": 40,
+        "required": 444,
+        "unresolved": [],
+        "upward": 58,
+        "weak": 0
+      }
+    },
+    "/usr/libexec/xpcproxy": {
+      "including_weak": {
+        "delayed_init": 1,
+        "libraries": 42,
+        "paths_sha256": "74cda952b0bf20cab4b2df40a87ea3aaa733cefcaa9580f9d9d42274719a9ba5",
+        "programs": 1,
+        "reexports": 36,
+        "required": 412,
+        "unresolved": [
+          {
+            "chain": [
+              "/usr/libexec/xpcproxy",
+              "/usr/lib/libobjc.A.dylib",
+              "/usr/lib/libobjc-env.dylib"
+            ],
+            "weak": true
+          }
+        ],
+        "upward": 58,
+        "weak": 3
+      },
+      "required_only": {
+        "delayed_init": 1,
+        "libraries": 41,
+        "paths_sha256": "60b0bdd3839db39578d40009900e6d4a25d83b3e87c1c6e1f5f053313eb8b2b3",
+        "programs": 1,
+        "reexports": 36,
+        "required": 410,
+        "unresolved": [],
+        "upward": 58,
+        "weak": 0
+      }
+    },
+    "selected": {
+      "including_weak": {
+        "delayed_init": 178,
+        "libraries": 2049,
+        "paths_sha256": "ca98fd132e2b9a4c564b12dbd2252ce0d50cf8271cc842c0e1f67bf770a04a79",
+        "programs": 52,
+        "reexports": 180,
+        "required": 36347,
+        "unresolved": [
+          {
+            "chain": [
+              "/System/Library/PrivateFrameworks/AXAssetLoader.framework/Support/axassetsd",
+              "/usr/appleinternal/lib/liblinkguard.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/PrivateFrameworks/AppleMediaServices.framework/amsaccountsd",
+              "/usr/appleinternal/lib/liblinkguard.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/PrivateFrameworks/AskPermission.framework/Support/askpermissiond",
+              "/usr/appleinternal/lib/liblinkguard.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/DumpPanic",
+              "/AppleInternal/Library/Frameworks/TapToRadarKit.framework/TapToRadarKit"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/backboardd",
+              "/usr/appleinternal/lib/liblinkguard.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/locationd",
+              "/usr/appleinternal/lib/liblinkguard.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/logd",
+              "/System/Library/Frameworks/SecureConfigDB.framework/SecureConfigDB"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/sharingd",
+              "/System/Library/PrivateFrameworks/PencilPairing.framework/PencilPairing"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/timed",
+              "/usr/appleinternal/lib/liblinkguard.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/Applications/CheckerBoard.app/CheckerBoard",
+              "/usr/lib/libobjc.A.dylib",
+              "/usr/lib/libobjc-env.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/PrivateFrameworks/AssistantServices.framework/assistantd",
+              "/System/Library/Frameworks/CoreAudio.framework/CoreAudio",
+              "/System/Library/PrivateFrameworks/RemoteProcessingBlock.framework/RemoteProcessingBlock"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/PrivateFrameworks/AssistantServices.framework/assistantd",
+              "/System/Library/Frameworks/Speech.framework/Speech",
+              "/System/Library/PrivateFrameworks/IsolatedContextLogging.framework/IsolatedContextLogging"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/PrivateFrameworks/AssistantServices.framework/assistantd",
+              "/System/Library/PrivateFrameworks/CoreSpeechFoundation.framework/CoreSpeechFoundation",
+              "/System/Library/PrivateFrameworks/AppleDisplayPlatform.framework/AppleDisplayPlatform"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/DumpPanic",
+              "/System/Library/PrivateFrameworks/CoreDiagnostics.framework/CoreDiagnostics",
+              "/System/Library/Frameworks/SecureConfigDB.framework/SecureConfigDB"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/locationd",
+              "/System/Library/PrivateFrameworks/CoreRepairCore.framework/CoreRepairCore",
+              "/System/Library/PrivateFrameworks/ChassisAttestation.framework/ChassisAttestation"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/lockdownd",
+              "/usr/lib/libramrod.dylib",
+              "/usr/lib/libimg4.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/lockdownd",
+              "/usr/lib/libramrod.dylib",
+              "/usr/lib/updaters/libAppleTypeCRetimerUpdater.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/lockdownd",
+              "/usr/lib/libramrod.dylib",
+              "/usr/lib/updaters/libBMCMCUUpdater.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/remindd",
+              "/System/Library/Frameworks/FoundationModels.framework/FoundationModels",
+              "/System/Library/PrivateFrameworks/IntelligencePlatformLibrary_AppleInternal.framework/IntelligencePlatformLibrary_AppleInternal"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/remindd",
+              "/System/Library/PrivateFrameworks/TokenGeneration.framework/TokenGeneration",
+              "/System/Library/PrivateFrameworks/IntelligencePlatformLibrary_AppleInternal.framework/IntelligencePlatformLibrary_AppleInternal"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/sharingd",
+              "/usr/lib/libtailspin.dylib",
+              "/System/Library/PrivateFrameworks/Darwinup.framework/Darwinup"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/Applications/CheckerBoard.app/CheckerBoard",
+              "/System/Library/PrivateFrameworks/StorageKit.framework/StorageKit",
+              "/System/Library/PrivateFrameworks/DiskImages2.framework/DiskImages2",
+              "/usr/local/lib/libcurl.4.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/CoreServices/ClarityBoard.app/ClarityBoard",
+              "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+              "/System/Library/PrivateFrameworks/VoiceProcessor.framework/VoiceProcessor",
+              "/System/Library/PrivateFrameworks/RemoteProcessingBlock.framework/RemoteProcessingBlock"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/CoreServices/SpringBoard.app/SpringBoard",
+              "/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard",
+              "/System/Library/PrivateFrameworks/CMCapture.framework/CMCapture",
+              "/System/Library/PrivateFrameworks/ISPKit.framework/ISPKit"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/PrivateFrameworks/AssistantServices.framework/assistantd",
+              "/System/Library/Frameworks/CoreAudio.framework/CoreAudio",
+              "/System/Library/PrivateFrameworks/AudioDSPGraph.framework/AudioDSPGraph",
+              "/System/Library/PrivateFrameworks/RemoteProcessingBlock.framework/RemoteProcessingBlock"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/PrivateFrameworks/AssistantServices.framework/assistantd",
+              "/System/Library/Frameworks/Speech.framework/Speech",
+              "/System/Library/PrivateFrameworks/EmbeddedAcousticRecognition.framework/EmbeddedAcousticRecognition",
+              "/System/Library/PrivateFrameworks/IsolatedContextLogging.framework/IsolatedContextLogging"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/PrivateFrameworks/AssistantServices.framework/assistantd",
+              "/System/Library/PrivateFrameworks/SiriMessageBus.framework/SiriMessageBus",
+              "/System/Library/PrivateFrameworks/AppleIntelligenceReporting.framework/AppleIntelligenceReporting",
+              "/System/Library/PrivateFrameworks/IntelligencePlatformLibrary_AppleInternal.framework/IntelligencePlatformLibrary_AppleInternal"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/locationd",
+              "/usr/lib/libcryptex.dylib",
+              "/usr/lib/libcryptex_core.dylib",
+              "/System/Library/Frameworks/SecureConfigDB.framework/SecureConfigDB"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/remindd",
+              "/System/Library/PrivateFrameworks/GenerativeFunctions.framework/GenerativeFunctions",
+              "/System/Library/PrivateFrameworks/GenerativeAgents.framework/GenerativeAgents",
+              "/System/Library/PrivateFrameworks/IntelligencePlatformLibrary_AppleInternal.framework/IntelligencePlatformLibrary_AppleInternal"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/aonsensed",
+              "/System/Library/Frameworks/NearbyInteraction.framework/NearbyInteraction",
+              "/System/Library/SubFrameworks/ARKitCore.framework/ARKitCore",
+              "/System/Library/PrivateFrameworks/AppleCV3DMOVKit.framework/AppleCV3DMOVKit",
+              "/System/Library/PrivateFrameworks/JasperDepth.framework/JasperDepth"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/Applications/CheckerBoard.app/CheckerBoard",
+              "/System/Library/Frameworks/CoreMotion.framework/CoreMotion",
+              "/System/Library/PrivateFrameworks/Espresso.framework/Espresso",
+              "/System/Library/PrivateFrameworks/MLCompilerServices.framework/MLCompilerServices",
+              "/System/Library/PrivateFrameworks/MLCompilerRuntime.framework/MLCompilerRuntime",
+              "/System/Library/PrivateFrameworks/MLCompilerRuntime.framework/Libraries/libmlc_rt.dylib"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/usr/libexec/sharingd",
+              "/System/Library/PrivateFrameworks/SharingUI.framework/SharingUI",
+              "/System/Library/PrivateFrameworks/CommunicationsUICore.framework/CommunicationsUICore",
+              "/System/Library/PrivateFrameworks/AVConference.framework/AVConference",
+              "/System/Library/PrivateFrameworks/AudioServerDriver.framework/AudioServerDriver",
+              "/System/Library/PrivateFrameworks/RemoteProcessingBlock.framework/RemoteProcessingBlock"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/CoreServices/SpringBoard.app/SpringBoard",
+              "/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard",
+              "/System/Library/Frameworks/SafariServices.framework/SafariServices",
+              "/System/Library/PrivateFrameworks/PasswordManagerUI.framework/PasswordManagerUI",
+              "/System/Library/PrivateFrameworks/PrivateCloudCompute.framework/PrivateCloudCompute",
+              "/System/Library/PrivateFrameworks/CloudAttestation.framework/CloudAttestation",
+              "/System/Library/Frameworks/SecureConfigDB.framework/SecureConfigDB"
+            ],
+            "weak": true
+          },
+          {
+            "chain": [
+              "/System/Library/CoreServices/SpringBoard.app/SpringBoard",
+              "/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard",
+              "/System/Library/Frameworks/SafariServices.framework/SafariServices",
+              "/System/Library/PrivateFrameworks/PasswordManagerUI.framework/PasswordManagerUI",
+              "/System/Library/PrivateFrameworks/PrivateCloudCompute.framework/PrivateCloudCompute",
+              "/System/Library/PrivateFrameworks/CloudAttestation.framework/CloudAttestation",
+              "/System/Library/PrivateFrameworks/libnarrativecert.framework/libnarrativecert"
+            ],
+            "weak": true
+          }
+        ],
+        "upward": 208,
+        "weak": 13390
+      },
+      "required_only": {
+        "delayed_init": 144,
+        "libraries": 1841,
+        "paths_sha256": "4427314cd6514b44cb1310cd3f7a01413a8045801568b10333f99924573192c6",
+        "programs": 52,
+        "reexports": 174,
+        "required": 33783,
+        "unresolved": [],
+        "upward": 175,
+        "weak": 0
+      }
+    }
+  },
+  "inspection": "offline",
+  "launchd_jobs": "ba73f46087e4588c5809cc6bc52aac010ec93bc069ea3e46c73f1d2a71a59401",
+  "unresolved_names": 19,
+  "volumes": {
+    "AppOS": "37f1a44e69120d0a1bab947bb4d69714e2e0dcfb9a8d75c13b71df336463a408",
+    "OS": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+    "SystemOS": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b"
+  }
+}

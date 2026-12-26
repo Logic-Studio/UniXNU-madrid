@@ -13,6 +13,7 @@ import zipfile
 
 from extract import check
 from inventory import cells, memory, nodes, strings
+import ufs_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = "ios-27.0.1-24A446"
@@ -144,6 +145,7 @@ def compile_tree(tmp, soc, revision=None, fixture=False):
 
 def verify_dtb(tree, variant):
     data = evidence("hardware")
+    ufs_inventory.check_board(tree, evidence("ufs"))
     controllers = data["controllers"]
     reserved = memory(tree)
     original = evidence("memory-map")

@@ -33,6 +33,10 @@
 | 4 · DarwinBoot | 记录内核、树、内存图、启动参数和真实入口 | QEMU 已过 EL1、16 KiB 页表与 arm_init |
 | 5 · XNU | 内核控制台、持续中断、时基与调度 | [QEMU 通过](../evidence/stage5.json)，八核在线。[如实描述 QEMU 后通过第 17 次中断](../evidence/qemu-vmm.json)，真机待验 |
 | 6 · 存储和根卷 | 核实双卷身份，记录原厂认证结果、ignition_blob 返回和 launchd 启动 | [Mu 同次开机已达 APFS 挂载](stage6.md)。原厂认证 EAUTH 80。AppleARMPlatform 已绑定，Image4 的 4 处调用仍缺提供方，ignition_blob 和 launchd 未到达 |
-| 7 · 用户态 | launchd 持续运行、Data 挂载、控制台或显示服务输出，另验桌面与双屏输入 | 待验 |
+| 7 · 用户态 | launchd 持续运行、Data 挂载、控制台或显示服务输出，另验桌面与双屏输入 | [原厂启动文件、库和导入名称已离线复核](userland.md)。目前只观察到 PID 0，用户态运行待验 |
+
+### 当前优先项
+
+先沿用正式 ESP 和原厂双卷，按顺序区分 BSD 进程创建、init 候选文件、exec 调用与返回、dyld 栈和 launchd 首条用户指令。保留原厂根认证和各阶段独立的验收条件。Image4 四项接口的完整实现后置。launchd 和 xpcproxy 的必需库与导入名称均可定位，运行时绑定与服务启动仍需在原厂根认证通过后实测。
 
 目前没有可交付的真机启动包。后续真机工作仍须满足 [Madrid 硬件边界](bring-up.md)。

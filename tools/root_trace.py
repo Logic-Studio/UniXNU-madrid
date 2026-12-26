@@ -5,6 +5,7 @@ import struct
 from extract import check
 import root_handoff
 import launchd_trace
+import launchd_exec
 import compression_status
 import process_trace
 from root_media import WINDOWS
@@ -142,6 +143,12 @@ def inspect_root(out, observe_publication=False, early=None):
         init = launchd_trace.Observer(info, request, names, breaks)
         bootstrap = process_trace.Bootstrap(image, names, info)
         fields = info.get("process_layout", {}).get("fields")
+        program = launchd_exec.Observer(image, names, info, request, read, breaks) if fields else None
+
+        def finished():
+            return (info["launchd_observed"] and info["ignition_errno"] is not None
+                    and (program is None or program.complete))
+
         if fields:
             info["process_samples"] = [process_trace.sample(read, names, fields, "IOFindBSDRoot")]
             for marker in process_trace.BOOTSTRAP:
@@ -149,7 +156,8 @@ def inspect_root(out, observe_publication=False, early=None):
                 check(addr not in breaks and request(f"Z1,{addr:x},4") == "OK", "watch " + marker)
                 breaks[addr] = marker
         # Two ioctl stops, root audit, bootstrap, PID lookups, ignition, five init stops and panic.
-        for index in range(14 + len(process_trace.LOOKUPS)):
+        extra = launchd_exec.MAX_STOPS if program else 0
+        for index in range(14 + len(process_trace.LOOKUPS) + extra):
             if index == 0 and early is not None:
                 info["publication"] = early.finish(breaks, call)
             elif index == 0 and observe_publication:
@@ -172,6 +180,12 @@ def inspect_root(out, observe_publication=False, early=None):
                     pending = None
                 check(request(f"z1,{pc:x},4") == "OK", "remove " + reason)
                 continue
+            if reason in launchd_exec.STOPS:
+                check(program and request(f"z1,{pc:x},4") == "OK", "retire " + reason)
+                program.observe(reason, regs)
+                if finished():
+                    return
+                continue
             if reason in process_trace.LOOKUPS:
                 check(info["apple_root_errno"] == 0, "BSD lookup before root audit")
                 bootstrap.observe(reason, regs)
@@ -189,7 +203,11 @@ def inspect_root(out, observe_publication=False, early=None):
                 check(request(f"z1,{pc:x},4") == "OK", "retire " + reason)
                 proc = bootstrap.identity(any(read(names["initproc"], 8))) if reason == "load_init_program" else None
                 init.observe(reason, packet, proc)
-                if info["launchd_observed"] and info["ignition_errno"] is not None:
+                if program and reason == "load_init_program":
+                    program.begin(proc)
+                if program and reason == "dyld_entry":
+                    program.argv(regs)
+                if finished():
                     return
                 continue
             if reason == "root_audit":
@@ -207,7 +225,7 @@ def inspect_root(out, observe_publication=False, early=None):
                 else:
                     check(regs[31] == stack, "unrelated sysctl return")
                     info["ignition_errno"] = regs[0] & 0xffffffff
-                    if info["launchd_observed"]:
+                    if finished():
                         return
                 continue
             info["counts"] = {k: int.from_bytes(read(names[k], n), "little") for k, n in FIELDS.items()}

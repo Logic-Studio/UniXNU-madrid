@@ -1,0 +1,399 @@
+{
+  "candidate_files": {
+    "/sbin/launchd": {
+      "mode": "0o100755",
+      "sha256": "c640246d38aaeb2d2372aff1e5aa0de59dec267f53c0dfc155f7837e717af68b",
+      "size": 639376
+    },
+    "/usr/appleinternal/sbin/launchd.debug": null,
+    "/usr/appleinternal/sbin/launchd.development": null
+  },
+  "fw": {
+    "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+    "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+  },
+  "import_names": "fc4849ab691ec192b1bb41589cc6cebe44bfe43af7c3dcb924c17a7cd4797a01",
+  "joined": {
+    "artifacts": {
+      "kernel": {
+        "id": 17924299371,
+        "sha256": "36b22167fa06261f8ef81b4018d1b37415e9fcdcdd1230b5c8fc77fdf82be22f"
+      },
+      "package": {
+        "id": 17923189517,
+        "sha256": "6c07982cc134ad9d86b923fdd873f2fc539a1b82fb5acda40ad0368a447f59ca"
+      },
+      "reference": {
+        "id": 17925751897,
+        "sha256": "fac29b97a44b6259aed04cf5eadb8c6a26b9ab5c7a50ce9cf5aad5f14bf4be97"
+      }
+    },
+    "boots": [
+      {
+        "audit": 80,
+        "chain": "f9137fe1cdb0ce1cdddc44728c6106089bf6a7c59c47c285dc324f57dd72315c",
+        "console": "9f9b3e61630d5bcb99e7466220622fcb6f3a9fa313b113eb688798901a5b42e7",
+        "device_reads": {
+          "userdata": 282
+        },
+        "driver_at_lookup": {
+          "devices": 0,
+          "events": 0,
+          "reads": 0,
+          "start_seen": false
+        },
+        "esp_volume": "4e6031cf3b2f127e1aecf89eded607d378f9064d3ec2d165cfe04b9eb8f1697f",
+        "exec_confirmed": false,
+        "exit_status": 1,
+        "ignition_errno": null,
+        "init_exec": {
+          "attempts": [],
+          "exec_call": 292,
+          "path_calls": [
+            276,
+            348,
+            416,
+            512
+          ]
+        },
+        "launchd": false,
+        "live_cache": {
+          "sha256": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+          "size": 94884
+        },
+        "order": [
+          "OS",
+          "SystemOS"
+        ],
+        "os_mounted": true,
+        "owner_trust": 0,
+        "pid1": false,
+        "root_errno": 80,
+        "samples": [
+          [
+            "IOFindBSDRoot",
+            "kernel_task",
+            0,
+            null
+          ],
+          [
+            "root_audit",
+            "kernel_task",
+            0,
+            null
+          ],
+          [
+            "panic",
+            "kernel_task",
+            0,
+            null
+          ]
+        ],
+        "serial": true,
+        "single_queue": true,
+        "uart": "87e4331f2b88b3ac7a1aea6645360b53106cee39c745afe2db44f2f136726421",
+        "verified": 281,
+        "write_requests": 0
+      },
+      {
+        "audit": 80,
+        "chain": "5707f1d11c8927c820ca91ad158b199b6594bf45d6d4409e00eebe44b0206267",
+        "console": "403f7d8383ebac6cfb2974563bd3a29a25bb7dda303ce3772bc4d97fcf30d1ed",
+        "device_reads": {
+          "OS": 199,
+          "SystemOS": 82
+        },
+        "driver_at_lookup": {
+          "devices": 0,
+          "events": 0,
+          "reads": 0,
+          "start_seen": true
+        },
+        "esp_volume": "398f92a1b817013b26434acd12f29f9e6eb2dfe8447481d1ca4750971b43c847",
+        "exec_confirmed": false,
+        "exit_status": 1,
+        "ignition_errno": null,
+        "init_exec": {
+          "attempts": [],
+          "exec_call": 292,
+          "path_calls": [
+            276,
+            348,
+            416,
+            512
+          ]
+        },
+        "launchd": false,
+        "live_cache": {
+          "sha256": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+          "size": 94884
+        },
+        "order": [
+          "OS",
+          "SystemOS"
+        ],
+        "os_mounted": true,
+        "owner_trust": 0,
+        "pid1": false,
+        "root_errno": 80,
+        "samples": [
+          [
+            "IOFindBSDRoot",
+            "kernel_task",
+            0,
+            null
+          ],
+          [
+            "root_audit",
+            "kernel_task",
+            0,
+            null
+          ],
+          [
+            "panic",
+            "kernel_task",
+            0,
+            null
+          ]
+        ],
+        "serial": true,
+        "single_queue": false,
+        "uart": "9674fb6c829ca7575355cffb2bb1af436ccb4bc65e4a0e4feb1faad688b4f9a5",
+        "verified": 281,
+        "write_requests": 0
+      }
+    ],
+    "build": 51977619912,
+    "container": {
+      "capacity": 16260268032,
+      "header_verified": 1,
+      "manifest_sha256": "259b1b8d5a99c9cf4befa8de7aa8f4541fbd2f885c28c723ef8b8965a4c49d81",
+      "windows": [
+        {
+          "bytes": 815104,
+          "name": "OS",
+          "offset": 1048576,
+          "reads": 199
+        },
+        {
+          "bytes": 335872,
+          "name": "SystemOS",
+          "offset": 10237247488,
+          "reads": 82
+        }
+      ]
+    },
+    "data_ranges": {
+      "OS": {
+        "byte_count": 815104,
+        "ranges_sha256": "01e945a278822f757f8d7d8b25e51e0d2de52066c3d8ecd6bbb8c5016ee9a27e",
+        "reads": 199,
+        "unique_ranges": 98
+      },
+      "SystemOS": {
+        "byte_count": 335872,
+        "ranges_sha256": "1ed7b76db96f0e691b1fbf99bda4de321e684b492c19d43c06e94330e5c244a4",
+        "reads": 82,
+        "unique_ranges": 70
+      }
+    },
+    "esp": {
+      "boots": 5,
+      "cpus": 8,
+      "distinct_threads": true,
+      "report": "3f8de7cedfd2ada8f21cdfaa2fbd80322ccdc4e3bb608a0a0965360e854a8276",
+      "sched_tick": 54,
+      "timer_17": true,
+      "timer_interrupts": 17,
+      "timer_irq": 27
+    },
+    "kernel": "6ca25a8f466a28cb1082936ccdc7de9c31913d9f108092878f9e8b64618ab8fa",
+    "layout": "9e4d9c1b3fc7682e3b31dc5fe3844a26ec92b9e83c23af546fb2297aa7062b47",
+    "native": "f62844f66f5414516df87d68cfe2a193caf163053f8cb8c3e43fce73c2e24127",
+    "objects": {
+      "board_sha256": "0fbce8197a9b226d07290ca018200654dabfe159295000d1dc7f5ada1dab3042",
+      "changed": [
+        "MadridQemuStorage.o",
+        "NativeVirtioBlock.late.o"
+      ],
+      "current": "7ac5b2450f76dc82b4fd11aad5335846e691442ea27c213cdc6832a5392b80ad",
+      "objects": 11,
+      "previous": "d466a038095bf5cb19f232545d8c0bae6278a22ff32c630255fa051c30369421",
+      "virtio_sha256": "f65de1b58fd1b25a558c379f3608535753476f9ef5a85da80af65447587192a3"
+    },
+    "packed": "2e0c4484c6132f398ba476d5fb562717711b8737b5ad104e41d96d6c4ae4719f",
+    "source": "82144e6230a6e3c96b60787f80b478effdafd5a2",
+    "strict": "7134807a420796338690dff0909e513f92b5dadbeafc779cbdef77b99e301cfd"
+  },
+  "lib_closure": "f376787fcf63ef435390ee3b2cf71dc7427fb090d1229e8211b1ded407c0f4da",
+  "missing_systemos": {
+    "chain": "aea59f95cc25187c3e78c9e705bd6fe64a99fba6e9e64c2b70f66291d84a38bf",
+    "driver": {
+      "devices": 0,
+      "error": 2,
+      "event": "refused",
+      "reads": 0,
+      "slot": 30
+    },
+    "exit_status": 1,
+    "init_exec": {
+      "attempts": [],
+      "exec_call": 292,
+      "path_calls": [
+        276,
+        348,
+        416,
+        512
+      ]
+    },
+    "launchd": null,
+    "order": [
+      "OS"
+    ],
+    "root_errno": null,
+    "root_ioctl_seen": false
+  },
+  "observer": "caaf177368fb70e669b69bff7592642a7847e816",
+  "original": {
+    "boots": [
+      {
+        "audit": 80,
+        "chain": "0f0436ca5f198a4467d54b3816136c9f2b436c8f5524f32052458763dcf382e4",
+        "console": "61de6ab1ed9a7e2434bf44d66161bf52311d1a699101c5051eec07ba52331a5d",
+        "device_reads": {
+          "OS": 199,
+          "SystemOS": 82
+        },
+        "driver_at_lookup": {
+          "devices": 0,
+          "events": 0,
+          "reads": 0,
+          "start_seen": true
+        },
+        "esp_volume": "65ee7faff14ac2ebe4d902f4b96b69eafebed9af8f016c78f4140e0056c4ca16",
+        "exec_confirmed": false,
+        "exit_status": 1,
+        "ignition_errno": null,
+        "init_exec": {
+          "attempts": [],
+          "exec_call": 292,
+          "path_calls": [
+            276,
+            348,
+            416,
+            512
+          ]
+        },
+        "launchd": false,
+        "live_cache": {
+          "sha256": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+          "size": 94884
+        },
+        "order": [
+          "SystemOS",
+          "OS"
+        ],
+        "os_mounted": true,
+        "owner_trust": 0,
+        "pid1": false,
+        "root_errno": 80,
+        "samples": [
+          [
+            "IOFindBSDRoot",
+            "kernel_task",
+            0,
+            null
+          ],
+          [
+            "root_audit",
+            "kernel_task",
+            0,
+            null
+          ],
+          [
+            "panic",
+            "kernel_task",
+            0,
+            null
+          ]
+        ],
+        "serial": true,
+        "single_queue": false,
+        "uart": "782928e3c92979f717d750688441a2fc0ea837fe1473388cb5d78ecbf56e647c",
+        "verified": 281,
+        "write_requests": 0
+      },
+      {
+        "audit": 80,
+        "chain": "fda02b813fa4cfa02a21e28ca34363784e98cd6e36c9526401366d6b7b4f6f83",
+        "console": "2c7eab793be2296666725242f3e9c3cd8dd790ddef23254e632cb63dc0fe4e73",
+        "device_reads": {
+          "OS": 199,
+          "SystemOS": 82
+        },
+        "driver_at_lookup": null,
+        "esp_volume": "295bc02a3d294843314ad5346b8f59e77973038db2140d3fc4a7cfa1c6ee6149",
+        "exec_confirmed": false,
+        "exit_status": 1,
+        "ignition_errno": null,
+        "init_exec": {
+          "attempts": [],
+          "exec_call": 292,
+          "path_calls": [
+            276,
+            348,
+            416,
+            512
+          ]
+        },
+        "launchd": false,
+        "live_cache": {
+          "sha256": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+          "size": 94884
+        },
+        "order": [
+          "OS",
+          "SystemOS"
+        ],
+        "os_mounted": true,
+        "owner_trust": 0,
+        "pid1": false,
+        "root_errno": 80,
+        "samples": [
+          [
+            "IOFindBSDRoot",
+            "kernel_task",
+            0,
+            null
+          ],
+          [
+            "root_audit",
+            "kernel_task",
+            0,
+            null
+          ],
+          [
+            "panic",
+            "kernel_task",
+            0,
+            null
+          ]
+        ],
+        "serial": false,
+        "single_queue": false,
+        "uart": "12fd0a9028beb24ff6402247e3553987376f8d5b5610a527ad6748c7c422a35a",
+        "verified": 281,
+        "write_requests": 0
+      }
+    ],
+    "build": 51971178845,
+    "kernel": "6694b6665d49ac6d6598af62c192050eb9d19f6fc6b42d09e1903071c9d4fdcb",
+    "layout": "fe1d05fde0aab00579187030a325724dbe62d233a06bf410337c41ca05d9d3e0",
+    "reference": "e026ea3444ded6a381b36f13a73fddc4300539422292256f527ea800eddeae49",
+    "source": "b295cb98ea5b601bfa2d9de835d5ad7519b1a8a4"
+  },
+  "os_sha256": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "uefi": "4519eb68cc3ca68a30b2aa8efcfa27805f903230",
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3"
+}

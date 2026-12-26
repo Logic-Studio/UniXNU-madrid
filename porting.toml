@@ -132,6 +132,13 @@ next_action = ["核对正式 Image4 V2 服务和已授权安装卷交接材料�
 
 [[area.evidence]]
 kind = "host"
+reference = "evidence/launchd-exec.json"
+revision = "a1cb18ad29a32a8b33fa802b11e1e1831f99ae40"
+command = "python3 tools/test_userland.py -v"
+result = "主分支 51977619912 重建后复验五次 ESP 和两次 Mu。单盘与双盘均校验相同的 281 个卷数据块，单盘另读一次容器头。认证均返回 80。缺卷对照在数据块读取前返回 2，未执行根认证。"
+
+[[area.evidence]]
+kind = "host"
 reference = "evidence/pre-root.json"
 revision = "d9f7ffb8d8fe058e8863fc702baaecffa4a9933a"
 command = "python3 tools/test_stage6.py -v"
@@ -281,7 +288,7 @@ result = "主机编译实际客户端并验证调度、返回值与错误。D93A
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json", "tools/launchd_exec.py", "evidence/launchd-exec.json"]
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属"]
@@ -316,6 +323,13 @@ result = "根据 XNU 版本 3 注册表布局，在 16 KiB 来宾中核实类型
 kind = "source"
 reference = "https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/proc_ro.h#L69-L77"
 result = "进程唯一标识和原父进程身份由 proc_ro 提供。独立样例与 b295cb9 的 16 KiB arm64e 归档均已导出字段宽度和偏移。全局 initproc 只读取是否为空，另核对内核自身的两次进程查找与 PID 1 身份。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/launchd-exec.json"
+revision = "a1cb18ad29a32a8b33fa802b11e1e1831f99ae40"
+command = "python3 tools/test_userland.py -v"
+result = "两个构建均定位四个 load_init_program_at_path 调用和一处直接 __mac_execve 调用。四次 Mu 双卷启动和独立缺卷组都未进入候选路径。正向协议只在主机测试中覆盖。"
 
 [[area.evidence]]
 kind = "host"

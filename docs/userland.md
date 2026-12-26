@@ -81,3 +81,25 @@ launchd 与 xpcproxy 都经 libobjc.A.dylib 弱引用 /usr/lib/libobjc-env.dylib
 两个 Mu 运行均完成双卷发布，OS 读取 199 次，SystemOS 读取 82 次。OS 只读挂载后，原始 ioctl 与审计都返回 80，随后内核 panic。三个采样点均只有 PID 0 的 kernel_task，nprocs 为 0，initproc 为空。两次都没有进入 PID 1 的查找或初始化，没有观察到 ignition_blob 返回、dyld 或 launchd。两次模拟命令均以 1 退出。
 
 另一次启用 `--systemos-first` 的诊断运行在 IOFindBSDRoot 确认了 PID 0，随后因发布观测顺序不符而中止。它未到达根认证，未纳入上述两次运行。驱动可早于 IOFindBSDRoot 开始执行，顺序采样需要独立核对观测窗口。[后续四次冷启动](stage6.md#发布观测与根查找的先后关系)从存储入口开始观测，均捕获两个驱动入口、各自首次读取及原始认证错误。三处进程采样仍均只见 PID 0。
+
+## XNU 实际调用和 launchd 首条指令
+
+使用 `--observe-processes` 时，[主机观测器](../tools/launchd_exec.py)从本次最终集合的函数边界、分支目标和原始 ARM64 BL 指令找调用点。两次构建的 load_init_program 内分别在相对偏移 276、348、416、512 字节调用 load_init_program_at_path。后者在偏移 292 字节处直接调用 __mac_execve。编译器内联了 [execve 包装函数](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/kern_exec.c#L5984-L5998)。不能只观察同名的 execve 入口，也不能用四个静态调用点推断发生过四次尝试。
+
+原始 [DEVELOPMENT 候选顺序](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/kern_exec.c#L8029-L8131)在默认设置下先查找开发版，再查找 /sbin/launchd。本次未指定 `launchdsuffix`。在原厂 OS 的相应路径没有找到开发版和调试版，正式文件为 639,376 字节，权限 0755。文件存在无法证明 XNU 实际选择了它。
+
+通过原生根认证、进程查找和 load_init_program 身份核对后，主机才安装以下观测点。主机不调用来宾函数，也不写入来宾寄存器和内存。
+
+1. 读取候选路径，核对原始进程、调用位置、栈和临时用户页。只记录已知候选名称。
+2. 对照 [XNU 的参数准备](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/kern_exec.c#L7944-L8027)，核对 __mac_execve 的调用方和参数块。独立记录内外两次返回，区分准备阶段失败和已调用 exec 的失败。
+3. 对照实际 dyld 栈的 argv[0] 与 /sbin/launchd。允许新线程在旧线程返回前进入 dyld。[Apple 源码说明](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/kern_exec.c#L6127-L6149)指出，单独的零返回值不能保证激活完成。仍须验证 PID 1、原始映像、LC_MAIN 对应的 EL0 PC 和首条指令完成。
+
+[四次 Mu 观测](../evidence/launchd-exec.json)使用相同的执行观测代码。对构建 51971178845 分别运行普通双盘和逆序 SystemOS 优先发布。[主分支构建 51977619912](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51977619912)的五次 ESP 冷启动均通过。8 个处理器在线，PPI 27、第 17 次时钟中断、54 次调度 tick 和不同线程切换均有记录。随后运行单盘 SHNGROOT 与双盘对照。两者均启用 SystemOS 优先发布及读范围跟踪。
+
+在 [Stage 6 复验](stage6.md#复验)命令上追加 `--observe-publication --observe-queues --observe-processes`。按证据文件中的次序，四次附加参数为 `--order reverse --systemos-first --observe-ranges`、默认顺序、`--guest-userdata --observe-ranges` 和 `--systemos-first --observe-ranges`。每次使用新输出目录，并分别匹配同次构建的内核、UEFI 应用和 RELEASE-LTO 参考。
+
+四次均挂载 OS。现场交接的 94,884 字节信任缓存与核对启动文件时使用的缓存摘要一致。四次根认证均返回 80，命令均以 1 退出。每次只观察到 PID 0，init_path_attempts 为零，未进入 exec 或 EL0，未观察到 ignition_blob 返回。开发版缺失后的回退、参数准备失败、错误返回地址和成功配对的交接仅由主机合成测试覆盖。提交的证据只包含文件及日志摘要、计数、候选路径和进程元数据。
+
+首次组装单盘容器时，跨盘复制与容器共用临时盘，分配空间失败。该次没有进入 QEMU，未计入启动次数。将输入缓存与容器放在不同临时盘后重试，详见[磁盘空间分配](stage6.md#复验方法)。
+
+缺卷对照另用第一组内核和 `--order os --systemos-first`，保留上述进程、队列和发布观测参数。SystemOS 在槽位 30 报错 2 时还没有读到任何已验证块。运行已取得 IOFindBSDRoot 的 PID 0 采样，随后主机观测器中止，未完成整链核验。没有原始根认证调用或结果文件，该次不计入四次双卷运行。

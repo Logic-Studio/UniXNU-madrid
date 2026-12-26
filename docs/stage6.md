@@ -132,7 +132,9 @@
 
 #### 复验方法
 
-使用[同一构建的三个归档](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51959572703)按文末步骤生成集合并做五次 ESP 冷启动。主机需要额外空间放置一份 16,260,268,032 字节的临时文件。对照组为文末的 Stage 6 命令加上 `--systemos-first --observe-publication --observe-queues`，实验组只加 `--guest-userdata`，两次输出到新目录。后者自动开启上述观测并要求原始窗口顺序，与 `--packed-userdata` 互斥。读取 `chain.json` 中的 `serial`、`queues`、`container` 和 `root_ioctl`，并比对 `result.json` 中的整盘摘要。只使用普通文件。
+使用[同一构建的三个归档](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51959572703)按文末步骤生成集合并做五次 ESP 冷启动。运行前核对下述两个目录所在卷的可用空间。对照组为文末的 Stage 6 命令加上 `--systemos-first --observe-publication --observe-queues`，实验组只加 `--guest-userdata`，两次输出到新目录。后者自动开启上述观测并要求原始窗口顺序，与 `--packed-userdata` 互斥。读取 `chain.json` 中的 `serial`、`queues`、`container` 和 `root_ioctl`，并比对 `result.json` 中的整盘摘要。只使用普通文件。
+
+容器在 Python 的临时目录中创建，大小为 16,260,268,032 字节。原始磁盘文件的输入缓存位于 `--out` 下。若无法创建硬链接，例如输入与输出跨卷，主机还需复制原始 OS 和 SystemOS，共 16,259,219,456 字节。两者共用文件系统时需同时容纳容器与这两份副本。在 Windows 上可只为本次进程指定另一块本地盘的 `TMPDIR`、`TEMP` 和 `TMP`，保留普通输出目录作为输入缓存。首次空间不足的组装没有产生来宾证据，复验须另选新输出目录。
 
 在支持 `virtio_blk_handle_read` 的 QEMU 上可为每组追加 `--observe-ranges`。从临时事件日志读取扇区和长度，以 512 字节为单位。只有 SystemOS 匹配后才能启动 OS，据此识别两块独立设备。单设备先单独核对封装头请求，按窗口范围分类并扣除偏移。两组均核对首次读取位置和每卷的读次数、字节数。将所有卷内 (起始字节, 字节数) 保留重复项后按数值排序，每对用两个小端 64 位数编码。对每个卷分别计算 SHA-256，记录于 `result.json`。不保留 QEMU 主机对象地址。此比较不要求并发读取顺序一致。
 

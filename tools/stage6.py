@@ -189,7 +189,10 @@ def main():
         result["packed_sha256"] = packed[1]["image_sha256"]
     if a.observe_processes:
         import process_trace
+        import launchd_exec
         result["pid1_observed"] = process_trace.confirm(info)
+        result["launchd_exec_confirmed"] = launchd_exec.confirm(info["init_exec"], result["apple_root_authenticated"])
+        result["init_path_attempts"] = len(info["init_exec"]["attempts"])
     status = info["security_log"]
     check(status["model"] and status["vm"] and not status["pmgr_panic"]
           and status["trust_cache_modules"] == ["0", "1"], "incomplete platform security log")

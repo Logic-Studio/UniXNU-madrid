@@ -82,8 +82,8 @@ def callsite(path, names):
     return direct_call(path, names, "bsd_init", "VNOP_IOCTL")
 
 
-def direct_call(path, names, caller, callee):
-    """Resolve one direct call inside an exact kernel function boundary."""
+def direct_calls(path, names, caller, callee):
+    """Resolve direct calls and their continuations within a single kernel function."""
     from kc_image import Image, scan
     image = Image(path.read_bytes())
     kernel = Image(image.data, image.entries["com.apple.kernel"][1])
@@ -92,11 +92,17 @@ def direct_call(path, names, caller, callee):
     length = starts[starts.index(base) + 1] - base
     branches = scan(kernel.read(base, length), base)[0]
     sites = [pc for pc, target, link in branches if link and target == names[callee]]
-    check(len(sites) == 1 and sites[0] + 4 < base + length, "ambiguous call in " + caller)
-    site = sites[0]
-    instruction, = struct.unpack("<I", kernel.read(site, 4))
-    check(instruction >> 26 == 0b100101, "expected direct ARM64 BL")
-    return site
+    check(sites and len(sites) == len(set(sites)), "missing or duplicate calls in " + caller)
+    for site in sites:
+        instruction, = struct.unpack("<I", kernel.read(site, 4))
+        check(site + 4 < base + length and instruction >> 26 == 0b100101, "expected direct ARM64 BL")
+    return sites
+
+
+def direct_call(path, names, caller, callee):
+    sites = direct_calls(path, names, caller, callee)
+    check(len(sites) == 1, "ambiguous call in " + caller)
+    return sites[0]
 
 
 def entry(regs, vnode, context):

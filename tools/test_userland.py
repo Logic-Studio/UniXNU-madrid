@@ -10,6 +10,7 @@ import unittest
 import launchd_integrity as integrity
 import launchd_jobs as jobs
 import launchd_closure as closure
+import launchd_exec as launch
 import process_layout as layout
 import process_trace as trace
 
@@ -391,6 +392,148 @@ class Process(unittest.TestCase):
         samples[-1] = self.snapshot("panic")
         with self.assertRaises(ValueError):
             trace.confirm(info)
+
+
+class InitExec(unittest.TestCase):
+    """Host-only register fixtures. They do not execute the referenced binaries."""
+    def setUp(self):
+        from unittest.mock import patch
+        k = launch.MIN_VA
+        self.proc, self.sp, self.scratch, self.path = k + 0x600, k + 0x20000, 0x160000000, k + 0x50000
+        self.names = {launch.PROGRAM: k + 0x1000, launch.AT_PATH: k + 0x2000, launch.EXEC: k + 0x3000}
+        self.inner = self.names[launch.AT_PATH] + 292
+        self.stops, self.words, self.user, self.commands = {}, {}, {}, []
+        self.info = dict(apple_root_errno=0, init_trace=dict(initproc_matched=True))
+        paths = [self.names[launch.PROGRAM] + n for n in (276, 348, 416, 512)]
+        with patch.object(launch, "direct_calls", return_value=paths), patch.object(launch, "direct_call",
+                                                                                 return_value=self.inner):
+            self.observer = launch.Observer(None, self.names, self.info, self.request, self.read, self.stops)
+        self.record = self.info["init_exec"]
+
+    def request(self, command):
+        self.commands.append(command)
+        if command.startswith("m"):
+            addr, count = (int(v, 16) for v in command[1:].split(","))
+            return self.user[addr][:count].hex()
+        self.assertRegex(command, r"^[Zz]1,[0-9a-f]+,4$")
+        return "OK"
+
+    def read(self, addr, length):
+        data = self.words[addr][:length]
+        self.assertEqual(len(data), length)
+        return data
+
+    def stop(self, label, x0, x1=0, x2=0, *, lr=0, frame=None):
+        addr, = [k for k, v in self.stops.items() if v == label]
+        del self.stops[addr]
+        self.observer.observe(label, [x0, x1, x2] + [0] * 27 + [lr, frame or self.sp, addr])
+
+    def attempt(self, path=launch.RELEASE, *, proc=None, delta=416, scratch=None):
+        self.words[self.path] = (path.encode() + b"\0").ljust(64, b"\0")
+        self.stop("init_path", proc or self.proc, scratch or self.scratch, self.path,
+                  lr=self.names[launch.PROGRAM] + delta + 4)
+
+    def enter(self, *, argp=None, caller=None):
+        self.frame = self.sp - 160
+        length = len(self.record["attempts"][-1]["path"]) + 1
+        vector = self.scratch + ((length + 7) & ~7)
+        self.words[self.frame + 56] = struct.pack("<4Q", self.scratch, argp or vector, 0, 0)
+        self.stop("init_exec", self.proc, self.frame + 56, lr=caller or self.inner + 4, frame=self.frame)
+
+    def leave(self, error):
+        self.stop("init_exec_return", error, frame=self.frame)
+        self.stop("init_path_return", error)
+
+    def dyld(self, argv0=launch.RELEASE):
+        stack = 0x160005000
+        self.user[stack + 16] = struct.pack("<QQ", stack + 96, 0)
+        self.user[stack + 96] = argv0.encode().ljust(16, b"\0")
+        self.observer.argv([0] * 31 + [stack, 0])
+
+    def test_development_absent_then_release(self):
+        self.observer.begin(self.proc)
+        self.attempt(launch.CANDIDATES[1], delta=348)
+        self.enter()
+        self.leave(2)
+        self.attempt()
+        self.enter()
+        self.dyld()
+        self.assertFalse(self.observer.complete)
+        self.leave(0)
+        self.assertTrue(self.observer.complete)
+        self.assertFalse(self.stops)
+        self.assertEqual([row["exec_errno"] for row in self.record["attempts"]], [2, 0])
+        self.assertTrue(launch.confirm(self.record, True))
+        self.assertNotIn("launchd_observed", self.info)
+        with self.assertRaisesRegex(ValueError, "before authenticated"):
+            launch.confirm(self.record, False)
+
+    def test_path_preparation_failure(self):
+        self.observer.begin(self.proc)
+        self.attempt(launch.CANDIDATES[1], delta=348)
+        self.stop("init_path_return", 14)
+        first = self.record["attempts"][0]
+        self.assertEqual((first["exec_entered"], first["exec_errno"], first["path_errno"]), (False, None, 14))
+        self.assertIn(f"z1,{self.names[launch.EXEC]:x},4", self.commands)
+        self.attempt()
+        self.enter()
+        self.leave(0)
+        with self.assertRaisesRegex(ValueError, "missing init arguments"):
+            launch.confirm(self.record, True)
+        self.dyld()
+        self.assertTrue(launch.confirm(self.record, True))
+
+    def test_denial_and_preexisting_stops(self):
+        self.info["apple_root_errno"] = 80
+        self.assertFalse(launch.confirm(self.record, False))
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            self.observer.begin(self.proc)
+        self.info["apple_root_errno"] = 0
+        self.stops[self.names[launch.AT_PATH]] = "panic"
+        with self.assertRaisesRegex(ValueError, "cannot observe"):
+            self.observer.begin(self.proc)
+        self.assertFalse(self.commands)
+
+    def test_caller_frame_and_argument_rejection(self):
+        for bad in ("unknown_path", "wrong_proc", "unaligned", "path_site", "exec_lr", "argp",
+                    "exec_sp", "path_sp", "mismatch", "zero_without_exec", "bad_argv", "double_begin"):
+            with self.subTest(case=bad), self.assertRaises(ValueError):
+                self.setUp()
+                self.observer.begin(self.proc)
+                self.attempt("/sbin/another" if bad == "unknown_path" else launch.RELEASE,
+                             proc=self.proc + 8 if bad == "wrong_proc" else self.proc,
+                             scratch=self.scratch + 1 if bad == "unaligned" else self.scratch,
+                             delta=272 if bad == "path_site" else 416)
+                if bad == "zero_without_exec":
+                    self.stop("init_path_return", 0)
+                self.enter(caller=self.inner if bad == "exec_lr" else None,
+                           argp=self.scratch + 80 if bad == "argp" else None)
+                if bad == "bad_argv":
+                    self.dyld("/sbin/other")
+                self.stop("init_exec_return", 0, frame=self.frame + (16 if bad == "exec_sp" else 0))
+                self.stop("init_path_return", 2 if bad == "mismatch" else 0,
+                          frame=self.sp + (16 if bad == "path_sp" else 0))
+                if bad == "double_begin":
+                    self.observer.begin(self.proc)
+
+    def test_path_failure_or_repeated_candidate(self):
+        self.observer.begin(self.proc)
+        self.attempt(launch.CANDIDATES[1], delta=348)
+        self.enter()
+        self.leave(2)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.attempt(launch.CANDIDATES[1], delta=348)
+
+    def test_final_exec_failure_is_not_completion(self):
+        self.observer.begin(self.proc)
+        self.attempt()
+        self.enter()
+        self.leave(8)
+        self.assertFalse(self.observer.complete)
+        self.assertFalse(self.stops)
+        self.assertEqual(self.record["attempts"][0]["exec_errno"], 8)
+        with self.assertRaises(ValueError):
+            launch.confirm(self.record, True)
 
 
 class GuestEvidence(unittest.TestCase):

@@ -10,7 +10,7 @@
 - 每个 Label 和程序路径都匹配。路径以 [Program 优先，缺失时采用 ProgramArguments 首项](https://github.com/apple-oss-distributions/launchd/blob/d448a1c8f70a61202f8705f94337f686b87c30c4/man/launchd.plist.5#L145-L153)。区分布尔和整数并按值比较嵌套结构，726 份完全相同。其余 3 份差异涉及包信息和网络配置，详见 `differing_keys`。只记录缓存签名文件摘要。
 - 717 个不同程序路径中，OS 找到 699 个可执行文件。按明确的 Cryptex 路径在 SystemOS 找到 1 个映像头，在 AppOS 的双架构文件中找到 10 个 arm64e 切片。余下 7 条保留原路径。另用 7-Zip 递归查找三个卷中的同名条目，只在 OS 找到 `/usr/libexec/dietapplecamerad`。声明要求 `/usr/sbin/dietapplecamerad`，保留路径差异。
 - 按缓存的 `RunAtLoad=true` 筛出 55 份声明，排除显式禁用项后有 50 个不同程序。未匹配的 `/usr/sbin/sntpd` 在禁用项中。此处只用于选样，无法据此推断真实调度、条件覆盖或启动顺序。
-- 这 50 个程序加上 launchd 和 xpcproxy 共列出 1,924 项直接库引用，其中 1,371 项必需引用都已定位。1,914 项对应 608 个不同缓存库，逐个验证到 33 个子缓存内的可执行映射和 arm64e 库头。1 项对应 SystemOS 的独立 `/usr/lib/libramrod.dylib`，并核对安装名。另 9 项弱引用涉及 4 个未定位库名。没有推断传递依赖或动态加载结果。
+- 这 50 个程序加上 launchd 和 xpcproxy 共列出 1,924 项直接库引用，其中 1,371 项必需引用都已定位。1,914 项对应 608 个不同缓存库，逐个验证到 33 个子缓存内的可执行映射和 arm64e 库头。1 项对应 SystemOS 的独立 `/usr/lib/libramrod.dylib`，并核对安装名。另 9 项弱引用涉及 4 个未定位库名。该统计仅覆盖直接引用，递归结果见下表。
 
 ### 文件完整性
 
@@ -29,6 +29,22 @@ python3 tools/launchd_jobs.py --upstream "$UP" --ipsw "$IPSW" \
   --sevenzip "$SEVENZIP" --libzbitmap "$LIBZBITMAP"
 python3 tools/test_userland.py -v
 ```
+
+### 递归库依赖
+
+在上述 launchd_jobs.py 命令末尾追加 `--transitive` 可复算[递归依赖报告](../evidence/launchd-closure.json)。工具先重做直接依赖核查，要求结果与已提交的 launchd-jobs.json 完全相符。随后核对 4,697 个缓存映像的可执行映射、类型、arm64e 架构和 iOS 平台，逐项检查动态库安装名。缓存中的 dyld 与 OS 文件具有相同的 LC_UUID。
+
+[上游缓存审计](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/audit-target-dyld-cache.py)使用 Darwin 23 的格式参考。本次使用同一原厂 D93AP 卷的 [dyld 缓存索引与映射](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/include/mach-o/dyld_cache_format.h#L94-L165)，按 [Apple 的加载命令解析规则](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/mach_o/UnsafeHeader.cpp#L1356-L1378)处理普通引用、弱链接、重导出、向上依赖和延迟初始化。扩展命令的标记和名称偏移同时匹配才采用 flags。各标志可重叠，不能将其计数相加。
+
+| 起点 | 仅沿必需引用可达的库 | 必需引用数 | 包括弱链接后可达的库 | 未定位的弱引用 |
+|---|---:|---:|---:|---:|
+| /sbin/launchd | 50 | 444 | 56 | 1 |
+| /usr/libexec/xpcproxy | 41 | 410 | 42 | 1 |
+| 上述两项和 50 个服务程序 | 1,841 | 33,783 | 2,049 | 34 |
+
+先仅沿必需引用遍历，再从同一组起点纳入弱链接，每个映像在单轮中只展开一次。表中库数不含起点，最后一行对全部程序共同去重。两轮均找到了所有必需库，包括沿弱链接到达的库所需的必需依赖。
+
+launchd 与 xpcproxy 都经 libobjc.A.dylib 弱引用 /usr/lib/libobjc-env.dylib。52 个程序共有 19 个未定位的库名。报告保留每条未定位引用的最短来源路径，在 OS、SystemOS 和 AppOS 上逐一查找原始绝对路径也未命中。此检查未重建运行时挂载覆盖关系，未校验符号绑定、版本协商或库初始化结果。弱引用缺项没有被归为启动失败原因。
 
 ## 从内核查找到 PID 1
 

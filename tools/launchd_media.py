@@ -89,7 +89,7 @@ def index_cache(data):
     return lookup, parts
 
 
-def inspect_cache(read, deps):
+def inspect_cache(read, deps, *, visit=None):
     data = read(CACHE)
     lookup, parts = index_cache(data)
     check(set(deps) <= lookup.keys(), "missing launchd dependency")
@@ -104,11 +104,15 @@ def inspect_cache(read, deps):
         check(maps[0][0] == first, "subcache base")
         for vm, size, off, _, prot in maps:
             check(size and vm + size <= 1 << 64 and off + size <= len(buf), "subcache mapping")
-            for name in deps:
+            for name in (lookup if visit else deps):
                 addr = lookup[name]
                 if vm <= addr < vm + size:
                     pos = off + addr - vm
                     check(name not in found and addr + 32 <= vm + size and prot & 4, "image mapping")
+                    if visit:
+                        visit(name, buf, pos, off + size)
+                        if name not in deps:
+                            continue
                     magic, cpu, subtype, kind = struct.unpack_from("<4I", buf, pos)
                     check((magic, cpu, subtype & 0xffffff, kind) == (0xfeedfacf, 0x100000c, 2, 6),
                           "expected arm64e dylib " + name)

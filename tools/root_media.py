@@ -135,6 +135,42 @@ def forwarded(wrapper, decode):
     return data
 
 
+def root_uuid(profile):
+    """Check the UniXNU OS window model against the independent read policy."""
+    windows = profile["userdata"]["windows"]
+    require([(item["name"], item["component"]) for item in windows] ==
+            [(role, WINDOWS[role]["component"]) for role in ("OS", "SystemOS")], "unexpected IPSW windows")
+    require(not windows[0].get("optional", False), "OS window cannot be optional")
+    for role, spec in WINDOWS.items():
+        label = role.lower()
+        require(profile["root"][label + "_volume_uuid"] == spec["uuid"]
+                and profile["root"][label + "_image_sha256"] == spec["sha256"], "wrong root profile: " + role)
+    selected = profile["payload"]["adt"]["root_match_volume_uuid"]
+    require(selected == profile["root"]["os_volume_uuid"], "OS UUID is not the selected root")
+    return selected
+
+
+def verify_raw(stream, spec, identities):
+    """For these two D93AP components, Digest covers the logical disk bytes."""
+    pin, digest = hashlib.sha256(), hashlib.sha384()
+    size = 0
+    for chunk in iter(lambda: stream.read(8 << 20), b""):
+        size += len(chunk)
+        pin.update(chunk)
+        digest.update(chunk)
+    require(size == spec["size"] and pin.hexdigest() == spec["sha256"], "raw disk size or SHA-256 mismatch")
+    checked = []
+    for identity in identities:
+        entry = identity["Manifest"][spec["component"]]
+        info = entry["Info"]
+        require(info["Path"] == spec["member"] and info["HashMethod"] == "sha2-384" and
+                info["Personalize"] is False and entry["Digest"] == digest.digest(),
+                "raw disk differs from BuildManifest: " + spec["component"])
+        checked.append(identity["Info"]["RestoreBehavior"])
+    require(sorted(checked) == ["Erase", "Update"], "missing normal identity")
+    return dict(raw_sha384=digest.hexdigest(), identities=sorted(checked))
+
+
 def originals(ipsw, disks, out):
     """Recheck all input bytes independently of previous boot and policy reports."""
     from unixnu.ipsw import Ipsw, im4p_payload
@@ -145,11 +181,13 @@ def originals(ipsw, disks, out):
     require((spec["product"], spec["device_class"], spec["build"]) ==
             ("iPhone17,1", "d93ap", "24A446"), "unexpected release")
     require(disks.keys() == WINDOWS.keys(), "OS and SystemOS required")
-    report = {"ipsw": spec["archive_sha256"], "volumes": {}, "apple_root_confirmed": False}
+    report = {"ipsw": spec["archive_sha256"], "root_match_volume_uuid": root_uuid(profile),
+              "volumes": {}, "apple_root_confirmed": False}
     require(out.is_dir() and not (out / 'ipsw').exists(), 'use a new IPSW work directory')
     archive = Ipsw(SimpleNamespace(out_root=out, board=profile), str(ipsw.resolve()))
     with archive.stream, archive.zip:
         verify(archive, spec)
+        identities = normal_identities(archive)
         report["monitors"] = monitors(archive)
         report["restore"] = {}
         root, report["restore"]["SystemVolume"] = component(archive, "SystemVolume")
@@ -157,10 +195,12 @@ def originals(ipsw, disks, out):
             _, report["restore"][key] = component(archive, key)
     for name, path in disks.items():
         spec = WINDOWS[name]
-        require(path.is_file() and path.stat().st_size == spec["size"] == spec["blocks"] * 4096 and
-                sha(path) == spec["sha256"], f"raw image mismatch for {name}")
+        require(path.is_file() and path.stat().st_size == spec["size"] == spec["blocks"] * 4096,
+                f"raw image mismatch for {name}")
         with path.open("rb") as file:
-            report["volumes"][name] = dict(spec, first_sector=hashlib.sha256(file.read(512)).hexdigest(),
+            validated = verify_raw(file, spec, identities)
+            file.seek(0)
+            report["volumes"][name] = dict(spec, **validated, first_sector=hashlib.sha256(file.read(512)).hexdigest(),
                                            apfs=inspect_apfs(file, spec))
     payload = forwarded(root, im4p_payload)
     report["forwarded"] = dict(component="SystemVolume", size=len(payload),

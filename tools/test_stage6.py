@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import struct
 import tempfile
+import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -13,6 +14,7 @@ import uuid
 from zipfile import ZipFile
 
 import apfs_imports
+from check_inputs import volume_pins
 from collection import IMAGE4_IMPORTS, validate_report
 from qemu_storage import policy
 import root_handoff as live
@@ -46,6 +48,60 @@ class Manifest(unittest.TestCase):
             archive.writestr(self.path, self.data)
             return media.component(SimpleNamespace(zip=archive, identity=self.identity,
                 manifest={"BuildIdentities": [self.identity, self.update]}), "SystemVolume")
+
+    def test_profile_and_root_selection_match_the_read_policy(self):
+        path = media.ROOT / "os-profiles" / media.PROFILE / "profile.toml"
+        profile = tomllib.loads(path.read_text(encoding="utf8"))
+        self.assertEqual(media.root_uuid(profile), media.WINDOWS["OS"]["uuid"])
+        for role, spec in media.WINDOWS.items():
+            self.assertIn(spec["member"], profile["ipsw"]["sha256"])
+            for field in ("_volume_uuid", "_image_sha256"):
+                with patch.dict(profile["root"], {role.lower() + field: "wrong"}), self.assertRaises(ValueError):
+                    media.root_uuid(profile)
+        with patch.dict(profile["payload"]["adt"], {"root_match_volume_uuid": media.WINDOWS["SystemOS"]["uuid"]}):
+            with self.assertRaises(ValueError):
+                media.root_uuid(profile)
+        profile["userdata"]["windows"].reverse()
+        with self.assertRaises(ValueError):
+            media.root_uuid(profile)
+
+    def test_raw_disk_is_bound_to_both_normal_manifests(self):
+        data = b"logical volume" * 512
+        spec = dict(media.WINDOWS["OS"], size=len(data), sha256=hashlib.sha256(data).hexdigest())
+        rows = [self.identity, self.update]
+        for row in rows:
+            entry = row["Manifest"]["OS"]
+            entry["Info"].update(HashMethod="sha2-384", Personalize=False)
+            entry["Digest"] = hashlib.sha384(data).digest()
+        record = media.verify_raw(io.BytesIO(data), spec, rows)
+        self.assertEqual(record["identities"], ["Erase", "Update"])
+        self.assertEqual(record["raw_sha384"], hashlib.sha384(data).hexdigest())
+        for row in rows:
+            entry = row["Manifest"]["OS"]
+            with patch.dict(entry, {"Digest": bytes(48)}), self.assertRaises(ValueError):
+                media.verify_raw(io.BytesIO(data), spec, rows)
+            for key, value in [("HashMethod", "sha2-256"), ("Personalize", True), ("Path", "wrong")]:
+                with patch.dict(entry["Info"], {key: value}), self.assertRaises(ValueError):
+                    media.verify_raw(io.BytesIO(data), spec, rows)
+        for data_in, config, identities in [(data[:-1], spec, rows), (data, dict(spec, sha256="bad"), rows),
+                                            (data, spec, rows[:1]), (data, spec, [rows[0], rows[0]])]:
+            with self.assertRaises(ValueError):
+                media.verify_raw(io.BytesIO(data_in), config, identities)
+
+    def test_archive_pins_apply_to_zip_members_only(self):
+        with ZipFile(io.BytesIO(), "w") as archive:
+            spec = {"sha256": {}}
+            members = {}
+            for disk in media.WINDOWS.values():
+                key, value = disk["component"], disk["member"]
+                members[key] = value
+                archive.writestr(value, key.encode())
+                spec["sha256"][value] = hashlib.sha256(key.encode()).hexdigest()
+            ipsw = SimpleNamespace(member=members.__getitem__, zip=archive)
+            self.assertEqual(set(volume_pins(ipsw, spec)), set(members))
+            spec["sha256"][members["OS"]] = media.WINDOWS["OS"]["sha256"]
+            with self.assertRaises(ValueError):
+                volume_pins(ipsw, spec)
 
     def test_forwarded_isys(self):
         payload = struct.pack("<4I", 2, 0, 1, 32).ljust(208, b"\0")

@@ -1,0 +1,44 @@
+{
+  "scope": "Byte identity of stock D93AP 24A446 disk windows and the source OS profile. No Apple install or seal claim.",
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3",
+  "profile": "85ed68af7a0a6bbd62fbc759da5673e84e2ab7b0ed2cf3d68edebd13682dd6e8",
+  "ipsw": "9db5b0f66889580d20cb650dd729a48a665ec2d0985eb8b753a70618627f832a",
+  "root_match_volume_uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+  "kernel": "690da2725485983cde6fc5e7ecb15196adc8e9126e049db227910f67daf23af8",
+  "source": "a79ed3b24915dd052f8e84bdd376398d23d821f9",
+  "volumes": {
+    "OS": {
+      "component": "OS",
+      "member": "043-70165-666.dmg.aea",
+      "zip_member_sha256": "ae709850aafc979b545b87fd6e6e641783336fe77f98f5e15f7dcbf66a1dd9b9",
+      "raw_bytes": 10236198912,
+      "raw_sha256": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+      "raw_sha384": "84e45708ec9a24f9c62c20554f64303a80702b6a6249f3c7fe134d6ccad4091f374db81efbf961d3be2fa95a525583b7",
+      "manifest_matches": [
+        "Erase",
+        "Update"
+      ],
+      "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263"
+    },
+    "SystemOS": {
+      "component": "Cryptex1,SystemOS",
+      "member": "043-69419-713.dmg.aea",
+      "zip_member_sha256": "23bd07e51c154ea4c1afd5f59c24e05ddeab2b6d0cbd380d4623c13fb5a93091",
+      "raw_bytes": 6023020544,
+      "raw_sha256": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b",
+      "raw_sha384": "8198d650d0aacec7245a7754fe6449afefaebff1519632ef27e6cce98501312987e9299a01e3e59fc76cfd766348887f",
+      "manifest_matches": [
+        "Erase",
+        "Update"
+      ],
+      "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8"
+    }
+  },
+  "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41",
+  "chain": "f9cdcfa09c246fb73963f1fc1feb7230776ff60783852f0cb9b08fa2b03c5630",
+  "console": "0a458afbdc19e2e2dff62d219bdd3c3bd28d644c4b6bf6460f83333cc927123a",
+  "root": "disk3s1",
+  "apple_root_errno": 80,
+  "ignition_errno": null,
+  "launchd_observed": false
+}

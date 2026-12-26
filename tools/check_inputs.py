@@ -11,11 +11,12 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENTS = ("KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache")
+VOLUMES = ("OS", "Cryptex1,SystemOS")
 
 
 def check_profile(spec):
     pins = spec.get("sha256")
-    if not isinstance(pins, dict) or len(pins) != len(COMPONENTS):
+    if not isinstance(pins, dict) or len(pins) != len(COMPONENTS + VOLUMES):
         raise ValueError("ipsw.sha256 must map each required member basename to a digest")
     if tuple(spec.get("fetch", ())) != COMPONENTS:
         raise ValueError("expected kernel, device tree and both trust caches")
@@ -38,7 +39,8 @@ def verify(ipsw, spec):
     if identity["Info"].get("Variant") != "Customer Erase Install (IPSW)":
         raise ValueError("unexpected BuildIdentity variant")
     names = {key: Path(ipsw.member(key)).name for key in COMPONENTS}
-    if set(names.values()) != set(spec["sha256"]):
+    volumes = {Path(ipsw.member(key)).name for key in VOLUMES}
+    if set(names.values()) | volumes != set(spec["sha256"]):
         raise ValueError("BuildIdentity and pinned member set differ")
     for volume, cache in (("OS", "StaticTrustCache"), ("Cryptex1,SystemOS", "Cryptex1,SystemTrustCache")):
         member = ipsw.member(volume)
@@ -48,6 +50,19 @@ def verify(ipsw, spec):
         data = ipsw.extract(key).read_bytes()
         verify_member(data, spec["sha256"][name], identity["Manifest"][key].get("Digest"))
         print(key, name, len(data), "bytes verified")
+
+
+def volume_pins(ipsw, spec):
+    """Check the two original ZIP members in place without writing large files."""
+    result = {}
+    for component in VOLUMES:
+        member = ipsw.member(component)
+        with ipsw.zip.open(member) as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        if actual != spec["sha256"][Path(member).name]:
+            raise ValueError("volume archive differs from profile: " + component)
+        result[component] = actual
+    return result
 
 
 def main():
@@ -75,6 +90,8 @@ def main():
         ipsw = Ipsw(SimpleNamespace(out_root=Path(scratch), board=settings), str(archive))
         with ipsw.stream, ipsw.zip:
             verify(ipsw, spec)
+            for key in volume_pins(ipsw, spec):
+                print(key, "archive member verified")
     print(spec["product"], spec["build"], "archive and component checks passed")
 
 

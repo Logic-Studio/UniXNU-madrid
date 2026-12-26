@@ -39,6 +39,9 @@ header_version = 4
 embed_ramdisk_in_kernel = true
 ramdisk_compression = "uefi-chunks"
 
+# The D93AP OS profile supplies root_match_volume_uuid and both userdata windows.
+# Madrid GPT geometry is unverified. Keep physical first_lba and last_lba unset.
+# The QEMU disk layout is generated separately and is never phone geometry.
 [payload.adt]
 chip_id = "8140"
 unique_chip_id = "required"

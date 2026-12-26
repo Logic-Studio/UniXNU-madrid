@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import plistlib
 from pathlib import Path
 import struct
 import subprocess
@@ -118,6 +119,10 @@ print(json.dumps([active_page_size(ctx), parse_config(Path(sys.argv[2]).read_tex
     check("darwin26-syscalls.patch" in {p.name for p in paths}, "missing Darwin 26 system calls")
     check(ipsw["sha256"] == read(f"os-profiles/{PROFILE}/profile.toml")["ipsw"]["sha256"],
           "IPSW pins lost in profile resolution")
+    profile = read(f"os-profiles/{PROFILE}/profile.toml")
+    check(board["root"] == profile["root"] and board["userdata"]["windows"] == profile["userdata"]["windows"]
+          and board["payload"]["adt"]["root_match_volume_uuid"] == profile["root"]["os_volume_uuid"],
+          "root selection lost in profile resolution")
     print(PROFILE, config_name, active, "byte pages,", len(paths), "patches resolved")
 
 
@@ -258,6 +263,10 @@ def verify(tmp, stage, profile, soc):
     check(strings(root["model"]) == ["iPhone17,1"] and strings(root["compatible"]) ==
           ["D93AP", "xiaomi,madrid", "qcom,sm8975"], "phone identity")
     chosen = adt["/device-tree/chosen"]
+    rule = chosen["root-matching"]
+    root_uuid = read(f"os-profiles/{PROFILE}/profile.toml")["root"]["os_volume_uuid"]
+    check(rule.endswith(b"\0") and plistlib.loads(b'<?xml version="1.0"?>' + rule[:-1]) ==
+          {"IOProviderClass": "IOMedia", "IOPropertyMatch": {"UUID": root_uuid}}, "D93AP OS root match")
     check(chosen["board-id"] == struct.pack("<I", 12) and
           chosen["chip-id"] == struct.pack("<I", 0x8140), "phone board and chip")
     check(chosen["dram-base"] == struct.pack("<Q", 1 << 36), "fixture RAM")

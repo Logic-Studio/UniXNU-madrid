@@ -56,6 +56,19 @@
 
 两次双盘启动交换接入顺序，读数按卷保持一致。单盘只有 OS。三次读取总数分别为 281、281、199，均与 XNU 读取请求及完整性检查计数一致。三次原厂认证都拒绝，退出码 1。未观察到 ignition_blob 返回或 launchd 启动。VirtIO MMIO 环形队列没有物理 UFS 的链路档位，SM8975 的链路速率和硬件命令队列仍待验证。
 
+### D93AP 原厂清单与双卷身份
+
+[手机 OS 配置](../os-profiles/ios-27.0.1-24A446/profile.toml)沿用 UniXNU [同版本配置的字段](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/profiles/os/ipados-27.0.1-24A446/profile.toml)，所有值来自 iPhone17,1。配置列出两个磁盘窗口、两个 APFS 卷的 UUID、原始镜像 SHA-256 及 `payload.adt.root_match_volume_uuid`。上游 [ADT 生成器](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/unixnu/devicetree.py#L386-L390) 与 QEMU 均按同一 OS UUID 选根。未配置手机 GPT 起止扇区，不能据此构建手机分区镜像。
+
+[本次核对](../evidence/d93-root-profile.json)区分三层输入。先执行 `python3 tools/check_inputs.py --upstream "$UP" --ipsw "$IPSW"`。工具检查整包 SHA-256、四个启动成员及两个原始 .aea 成员的 SHA-256，两个大成员通过 ZIP 流检查。再按下方步骤运行 Stage 6，两份 [raw 整盘逻辑字节](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/unixnu/udif.py#L1-L8)同时检查 SHA-256 与 SHA-384。
+
+| 组件 | raw 字节数 | Erase 身份 Digest | Upgrade 身份 Digest |
+| --- | --- | --- | --- |
+| OS | 10236198912 | 相符 | 相符 |
+| Cryptex1,SystemOS | 6023020544 | 相符 | 相符 |
+
+在这两项 24A446 组件上，BuildManifest 的 SHA-384 对应完整 raw 字节。对 .aea 封装文件计算 SHA-384 得不到同一值。此结论限于这两个成员。卷与清单相符只能证明输入一致性。[Apple 的签名系统卷](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)还要求核验签名密封值。以 a79ed3b 构建的存储集合重新启动，选中 disk3s1，读取计数为 199 和 82。原厂根认证仍返回 80。
+
 ### 历史集合对照
 
 单独使用 4a9aab7 时期的存储内核验证传输行为。相同的 FAT32 载荷分别连接双盘、逆序双盘、仅 OS，均在挂载后返回 80。另保留相同内核和随机种子，仅将 chosen 下的 229 字节恢复封装改为 208 字节原始载荷，两次均验证 281 个块并返回 80。以上排除了仅靠盘序、盘数或封装变化解决该故障的假设。当前主结果始终来自新构建及 208 字节载荷。

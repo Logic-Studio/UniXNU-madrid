@@ -77,7 +77,8 @@ def prepare(a):
     policy_file = payloads / "kernel.macho.vroot"
     shutil.copyfile(a.policy / policy_file.name, policy_file)
     check(sha(policy_file) == meta["qemu_storage"]["policy_sha256"], "policy changed in transit")
-    tree = transport.describe(machine, drives, a.upstream, a.out, payloads / "kernel.macho.adt", root)
+    tree = transport.describe(machine, drives, a.upstream, a.out, payloads / "kernel.macho.adt",
+                              root, media["root_match_volume_uuid"])
     volume, record = xnu_volume.prepare(a.upstream, dest, a.out)
     cmd = xnu_volume.command(a.bundle, volume, record, a.out) + drives
     check(cmd[:len(machine)] == machine, "FDT is for a different machine")

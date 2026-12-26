@@ -24,9 +24,10 @@ def blockdev(disks, order):
     return options
 
 
-def describe(machine, drives, upstream, out, adt, root):
+def describe(machine, drives, upstream, out, adt, root, root_uuid):
     """Use the same machine and disk arguments when dumping the QEMU FDT."""
     from unixnu.devicetree import node
+    check(root_uuid == WINDOWS["OS"]["uuid"], "OS profile and read policy disagree")
     fdt = out / "virt.dtb"
     args = machine.copy()
     args[args.index("-machine") + 1] += ",dumpdtb=" + str(fdt.resolve())
@@ -36,7 +37,7 @@ def describe(machine, drives, upstream, out, adt, root):
                     "--amfi-platform-only", "--trust-cache", "--crypto-hash-method", "sha2-384",
                     "--osenvironment", "main", "--smp", "8", "--qemu-accel", "tcg",
                     "--dram-size", str(2 << 30), "--owned-memory-size", str(512 << 20),
-                    "--virtio-mmio-fdt", fdt, "--root-match-volume-uuid", WINDOWS["OS"]["uuid"],
+                    "--virtio-mmio-fdt", fdt, "--root-match-volume-uuid", root_uuid,
                     "--output", adt], check=True)
     tree = stage5.describe_virt(adt)
     stage5.check_qemu_vmm(tree)
@@ -65,4 +66,4 @@ def describe(machine, drives, upstream, out, adt, root):
     check(stage5.unpack_adt(raw) == tree, "inconsistent final ADT")
     adt.write_bytes(raw)
     return dict(fdt=stage5.sha(fdt), adt=stage5.sha(adt), virtio_count=len(ranges),
-                windows=ranges[-2:], root_uuid=WINDOWS["OS"]["uuid"], root_input_size=len(root))
+                windows=ranges[-2:], root_uuid=root_uuid, root_input_size=len(root))

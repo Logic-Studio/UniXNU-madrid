@@ -1,4 +1,4 @@
-# Phone identity for native kernel builds and ADT tests. D93AP fileset validation only.
+# D93AP identity and disk windows for native builds and read-only host validation.
 [os]
 name = "ios-27.0.1-24A446"
 arch = "arm64e"
@@ -36,6 +36,25 @@ fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustC
 "DeviceTree.d93ap.im4p" = "042e179b2ae99dd0a762ee7acd7d1b23d06d7fb1af7f9376e2478a263323b376"
 "043-70165-666.dmg.aea.trustcache" = "80b0364868ad73891fa1b1478617aed59d781425e8397c7dd969914afc0536e4"
 "043-69419-713.dmg.aea.trustcache" = "51519177c5288f5e71c9473f8a0e49f739b947acf1da30abb2993fb629f13b77"
+"043-70165-666.dmg.aea" = "ae709850aafc979b545b87fd6e6e641783336fe77f98f5e15f7dcbf66a1dd9b9"
+"043-69419-713.dmg.aea" = "23bd07e51c154ea4c1afd5f59c24e05ddeab2b6d0cbd380d4623c13fb5a93091"
+
+# Follow UniXNU's split between OS-specific volume identities and device GPT geometry.
+# These windows are logical disks. The two .aea pins above cover ZIP members.
+[userdata]
+windows = [
+  { name = "OS", component = "OS" },
+  { name = "SystemOS", component = "Cryptex1,SystemOS", optional = true },
+]
+
+[root]
+os_volume_uuid = "C3A4D926-411E-4365-9855-1B66A5CE0263"
+os_image_sha256 = "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095"
+systemos_volume_uuid = "ECFE851C-29F1-40D4-86BD-13597F9A1EE8"
+systemos_image_sha256 = "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b"
+
+[payload.adt]
+root_match_volume_uuid = "C3A4D926-411E-4365-9855-1B66A5CE0263"
 
 [adt.root.string]
 model = "iPhone17,1"

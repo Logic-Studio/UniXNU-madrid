@@ -127,6 +127,13 @@ revision = "9661f07eb2d857bc9ffb60c76eca3e404476faab"
 command = "python3 tools/stage6.py --uefi ../uefi-madrid --bundle ../bundle --upstream ../UniXNU --kernel ../kernel --package ../package --collection ../collection --run ../esp-run --ipsw ../stock.ipsw --os ../OS.dmg --systemos ../SystemOS.dmg --policy ../policy --observe-queues --observe-publication --systemos-first --out ../mu-init"
 result = "revision 指 Actions 51950780811 内核与菜单源码。使用本分支只读观测器冷启动，OS 挂载后原厂认证返回 80，initproc 为空，无 ignition_blob 调用和 EL0 入口。命令退出 1。"
 
+[[area.evidence]]
+kind = "host"
+reference = "evidence/compression.json"
+revision = "9661f07eb2d857bc9ffb60c76eca3e404476faab"
+command = "python3 tools/stage6.py --uefi ../uefi-madrid --bundle ../bundle --upstream ../UniXNU --kernel ../kernel --package ../package --collection ../collection --run ../esp-run --ipsw ../stock.ipsw --os ../OS.dmg --systemos ../SystemOS.dmg --policy ../policy --observe-queues --observe-publication --systemos-first --out ../mu-compression"
+result = "revision 指 Actions 51950780811 的内核和菜单源码。Mu 冷启动，原厂根认证返回 80 后两个解压类型均已登记，当前未观测到实际文件解压、ignition_blob 或 launchd。退出 1。"
+
 [[area]]
 id = "display"
 status = "planned"
@@ -236,7 +243,7 @@ result = "主机编译实际客户端并验证调度、返回值与错误。D93A
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json"]
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属"]
@@ -256,3 +263,8 @@ result = "主机实测整包及四成员均匹配 D93AP 24A446。工具未启动
 kind = "source"
 reference = "https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/gdb-stop.py#L842-L872"
 result = "从 dyld 栈取得主映像头，检查 EL0 首条指令完成与原始文件内容。D93AP 原厂 launchd 的 LC_MAIN 偏移是 0x18458，十项直接依赖均有 SystemOS 缓存映射。当前只有离线文件和未到达用户态的 QEMU 证据。"
+
+[[area.evidence]]
+kind = "source"
+reference = "https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/decmpfs.h#L263-L275"
+result = "根据 XNU 版本 3 注册表布局，在 16 KiB 来宾中核实类型 4 与 14 的 fetch 字段均非空。仅比较集合链接入口的 32 字节，不调用或追踪来宾函数指针。"

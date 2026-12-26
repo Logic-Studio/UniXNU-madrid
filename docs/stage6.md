@@ -130,6 +130,20 @@ python3 tools/launchd_media.py --upstream "$UP" --os "$OS_RAW" --systemos "$SYST
 
 [只读观测器](../tools/launchd_trace.py)沿用 [UniXNU 的 dyld 栈与首指令检查](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/gdb-stop.py#L842-L872)。`load_init_program` 的进程参数必须等于 [XNU 登记的 initproc](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L1184-L1189)。跟踪 `thread_setentrypoint` 的实际入口及 dyld 栈上的主程序头，在 EL0 命中该映像的 LC_MAIN 和下一条指令，并与原始文件的头部及入口摘要匹配。程序不改写寄存器、客体内存或认证返回值。正向分支只有主机协议测试，尚无真实 EL0 成功记录。
 
+### D93AP 解压器注册状态
+
+[同次启动记录](../evidence/compression.json)包含当前镜像中三个文件的 `com.apple.decmpfs` 属性头和两种类型的内核登记结果。只保存属性头的类型、逻辑长度和 SHA-256。OS 上用 pyfsapfs 20261030 以只读方式读取属性头，7-Zip 26.06 也将这两个文件列为 ZLIB-rsrc。SystemOS 上用前节的 7-Zip 流读取方法。每个头按小端 `<4sIQ` 解释，前四字节均为 `fpmc`。
+
+| 所在卷 | 文件 | 类型 | 解压后字节数 |
+| --- | --- | ---: | ---: |
+| OS | /sbin/launchd | 4 | 639376 |
+| OS | /usr/lib/dyld | 4 | 1447088 |
+| SystemOS | dyld_shared_cache_arm64e.77.dyldlinkedit | 14 | 678281216 |
+
+按“SystemOS 优先发布”一节为 Stage 6 命令追加 `--observe-queues --observe-publication --systemos-first` 后冷启动，检查 `chain.json` 的 `compression` 字段。参照[上游固定注册表检查](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/check-owner-root-compression-checkpoints.py#L62-L74)与 [XNU 注册表定义](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/decmpfs.h#L263-L275)，在原厂根认证返回后、进入 panic 前只读采样。16 KiB 来宾的第 4 和第 14 项指向原厂 AppleFSCompressionTypeZlib 同一份版本 3 注册表。两个 `fetch` 字段均非空。针对集合重定位记录指向的入口，只读比对的 32 字节均与集合相符。观测器不解引用运行时函数指针。
+
+这里确认了登记状态。没有观测到这些文件在来宾中完成解压，也未验证回调执行。原厂根认证返回 80，尚未进入 ignition_blob 或 launchd。没有对来宾执行写入。
+
 ### 历史集合对照
 
 单独使用 4a9aab7 时期的存储内核验证传输行为。相同的 FAT32 载荷分别连接双盘、逆序双盘、仅 OS，均在挂载后返回 80。另保留相同内核和随机种子，仅将 chosen 下的 229 字节恢复封装改为 208 字节原始载荷，两次均验证 281 个块并返回 80。以上排除了仅靠盘序、盘数或封装变化解决该故障的假设。当前主结果始终来自新构建及 208 字节载荷。

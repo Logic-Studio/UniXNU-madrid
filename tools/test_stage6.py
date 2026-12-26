@@ -14,6 +14,7 @@ import uuid
 from zipfile import ZipFile
 
 import apfs_imports
+import compression_status as decmpfs
 import launchd_media as files
 import launchd_trace as init
 import packed_userdata as packed
@@ -400,6 +401,62 @@ class InitObserver(unittest.TestCase):
         for addr, length in ((0, 16), (live.MIN_VA, 32), (self.base, 64), (init.USER_LIMIT - 8, 16)):
             with self.assertRaisesRegex(ValueError, "bounds"):
                 init.user_bytes(self.request, addr, length)
+
+
+class Compression(unittest.TestCase):
+    def observe(self, first=0x2000, version=3, fetch=0x9876, target=0x3000, base=0x1000, code=b"A"):
+        section = dict(segment="__DATA", name="__bss", va=0x1000, size=15 * 8)
+        provider = SimpleNamespace(segments=[dict(name="__DATA_CONST", va=0x2000, filesize=56),
+                                            dict(name="__TEXT_EXEC", va=0x3000, filesize=32)],
+                                   read=lambda addr, size: b"A" * size)
+        reads = {(0x1020, 8): struct.pack("<Q", first), (0x1070, 8): bytes(8),
+                 (0x2000, 48): struct.pack("<6Q", version, 0, 0, fetch, 0, 0),
+                 (0x3000, 32): code * 32}
+        links = {0x2018: (target,)} if target else {}
+        return decmpfs.observe(lambda addr, size: reads[addr, size], base, [section], provider, links)
+
+    def test_read_only_known_record_and_entry(self):
+        self.assertEqual(self.observe(), {"4": dict(present=True, registration_offset=0, version=3,
+                         fetch_nonzero=True, linked_fetch_offset=0, entry_32_matches=True),
+                         "14": dict(present=False)})
+        self.assertFalse(self.observe(code=b"B")["4"]["entry_32_matches"])
+        self.assertFalse(self.observe(fetch=0)["4"]["fetch_nonzero"])
+        self.assertNotIn("fetch_nonzero", self.observe(version=1)["4"])
+
+    def test_unknown_addresses_are_never_followed(self):
+        for address in (0x1ff8, 0x2001, 0x2010):
+            self.assertEqual(self.observe(first=address)["4"], dict(present=True))
+        for destination in (None, 0x2ffc, 0x3004, 0x9876):
+            self.assertNotIn("entry_32_matches", self.observe(target=destination)["4"])
+        for table in (0x1001, 0x1008):
+            with self.assertRaises(ValueError):
+                self.observe(base=table)
+
+    def test_audit_matches_media_and_preserves_apple_refusal(self):
+        path = init.REFERENCE.parent
+        run = json.loads((path / "compression.json").read_bytes())
+        original = json.loads((path / "systemos-first.json").read_bytes())
+        for key in ("build", "source", "upstream", "strict", "kernel", "qemu"):
+            self.assertEqual(run[key], original[key])
+        self.assertEqual(run["launchd_media"], files.digest(init.REFERENCE.read_bytes()))
+        self.assertEqual(run["provider"], decmpfs.COMPONENT)
+        self.assertEqual(set(run["compression"]), {"4", "14"})
+        self.assertEqual({str(row["type"]) for row in run["decmpfs"].values()}, set(run["compression"]))
+        for name, row in run["decmpfs"].items():
+            header = struct.pack("<4sIQ", b"fpmc", row["type"], row["bytes"])
+            self.assertEqual(files.digest(header), row["header_sha256"])
+            if name in ("/sbin/launchd", "/usr/lib/dyld"):
+                self.assertEqual(row["type"], 4)
+                self.assertEqual(row["bytes"], json.loads(init.REFERENCE.read_bytes())[Path(name).name]["bytes"])
+        for entry in run["compression"].values():
+            self.assertTrue(entry["present"] and entry["fetch_nonzero"] and entry["entry_32_matches"])
+            self.assertEqual(entry["version"], 3)
+        self.assertEqual(run["events"], ["root_audit", "panic"])
+        self.assertEqual(run["verified"], 281)
+        self.assertEqual((run["owner_trust"], run["ioctl"]["errno"], run["exit_status"]), (0, 80, 1))
+        self.assertFalse(run["result"]["apple_root_authenticated"])
+        self.assertIsNone(run["result"]["ignition_errno"])
+        self.assertFalse(run["result"]["launchd_observed"])
 
 
 class LaunchFiles(unittest.TestCase):

@@ -5,6 +5,7 @@ import struct
 from extract import check
 import root_handoff
 import launchd_trace
+import compression_status
 from root_media import WINDOWS
 
 FIELDS = dict.fromkeys(("madrid_qemu_aes_phase", "madrid_qemu_aes_error", "native_aes_registered",
@@ -168,6 +169,7 @@ def inspect_root(out, observe_publication=False):
                     return
                 continue
             if reason == "root_audit":
+                info["compression"] = compression_status.inspect(read, image, names)
                 info["init_trace"]["initproc_present_at_root_audit"] = any(read(names["initproc"], 8))
             if reason in ("ignition_blob", "ignition_return"):
                 check(info["apple_root_errno"] == 0, "ignition before successful root audit")

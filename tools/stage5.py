@@ -168,7 +168,7 @@ def symbols(kernel):
     image = Image(image.data, image.entries["com.apple.kernel"][1])
     lookup = {name[1:]: addr for addr, labels in image.symbols().items() for name in labels
               if name.startswith("_")}
-    for key in ["arm_init", "panic", "msgbuf", "rtclock_intr", "thread_dispatch", *COUNTERS,
+    for key in ["arm_init", "panic", "msgbuf", "rtclock_intr", "thread_dispatch", "machine_switch_context", *COUNTERS,
                 "unixnu_fileset_unmapped", "trust_cache_runtime_init", "amfi_darwin26", *PROVIDERS, *PROVIDERS.values()]:
         check(key in lookup, f"missing XNU symbol {key}")
     return lookup
@@ -204,6 +204,8 @@ def observe(a, names, function, skip=0, start=None):
     if direct:
         cmd.extend(["--read-entry-region", "0:0:480"])
     else:
+        if function == "machine_switch_context":
+            cmd.extend(["--read-entry-region", "0:0:10", "--read-entry-region", "2:0:10"])
         for name, length in COUNTERS.items():
             cmd.extend(["--read-memory", f"{names[name]:x}:{length:x}"])
         trace = [*PROVIDERS, "trust_cache_runtime_init"]
@@ -361,14 +363,32 @@ def validate_platform(state, cpus):
               state["armcpu_smp_psci_rc"][core] == 0, f"CPU {core} did not start cleanly")
 
 
+def context_switch(report, names):
+    """Validate the first arm64 machine_switch_context(old, continuation, new) after a timer."""
+    start = report["primary_start_event"]
+    check(int(start["pc"], 16) == names["rtclock_intr"] and report["skipped_target_hits"] == 0
+          and int(report["pc"], 16) == names["machine_switch_context"], "wrong scheduler observation")
+    pointers = []
+    for arg in (0, 2):
+        pointer = int(report[f"x{arg}"], 16)
+        region = report["entry_regions"][f"{arg}:0:10"]
+        check(0xfffffff000000000 < pointer <= (1 << 64) - 16 and not pointer % 8
+              and int(region["address"], 16) == pointer and len(bytes.fromhex(region["bytes"])) == 16,
+              "invalid thread argument")
+        pointers.append(pointer)
+    check(pointers[0] != pointers[1], "switch to self")
+    return dict(symbol="machine_switch_context", after="rtclock_intr", hit=1,
+                argument_registers=["x0", "x2"], readable_bytes=16, pc=report["pc"])
+
+
 def validate_runtime(result):
     timer = result["timer"]
     validate_platform(timer, result["cpus"])
     early = result["scheduler"]
-    # Dispatch is sampled on a separate cold boot and can precede secondary startup.
+    # A switch is sampled on a separate cold boot and can precede secondary startup.
     check(early["armdt_platform_configured"] and early["armcpu_gic_ready"] and
           early["armcpu_timer_interrupts"] > 0 and early["processor_avail_count"] >= 1,
-          "dispatch before timer or platform initialization")
+          "switch before timer or platform initialization")
     check(result["timer_hits"] == 9 and sum(timer["armcpu_core_timer"]) >= 9 and
           timer["armcpu_timer_interrupts"] > 1,
           "timer did not repeat")
@@ -435,19 +455,18 @@ def main():
     kernel_log(console(timer, names["msgbuf"]))
     print(result["timer"], flush=True)
     save()
-    # First activations may have no outgoing thread. Still require two distinct
-    # pointers at a fixed checkpoint, without retrying failed observations.
-    dispatch = observe(a, names, "thread_dispatch", skip=7, start="rtclock_intr")
-    result["scheduler"] = counters(dispatch, names)
-    result["distinct_threads"] = int(dispatch["x0"], 16) != int(dispatch["x1"], 16) and all(
-        int(dispatch[k], 16) > 0xfffffff000000000 for k in ["x0", "x1"])
+    # A processor bootstrap can dispatch with no outgoing thread. Observe
+    # the actual ARM64 context switch independently of the bootstrap count.
+    switch = observe(a, names, "machine_switch_context", start="rtclock_intr")
+    result["scheduler"] = counters(switch, names)
+    result["switch"] = context_switch(switch, names)
+    result["distinct_threads"] = int(switch["x0"], 16) != int(switch["x2"], 16)
+    registrations(switch, names)
+    kernel_log(console(switch, names["msgbuf"]))
+    check("thread_dispatch" in result["observed"], "missing independent dispatch event")
     save()
-    result["dispatch_pc"] = dispatch["pc"]
-    result["dispatch_hits_after_timer"] = dispatch["skipped_target_hits"] + 1
-    registrations(dispatch, names)
-    kernel_log(console(dispatch, names["msgbuf"]))
     validate_runtime(result)
-    for folder in ["arm_init-0", "IOFindBSDRoot-0", "rtclock_intr-8", "thread_dispatch-7"]:
+    for folder in ["arm_init-0", "IOFindBSDRoot-0", "rtclock_intr-8", "machine_switch_context-0"]:
         result.setdefault("traces", {})[folder] = {
             name: sha(a.out / folder / name) for name in ["gdb-uart.log", "gdb-stop.json"]}
     check(all(sha(a.out / "esp" / path) == digest for path, digest in result["esp"].items()),

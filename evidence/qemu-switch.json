@@ -1,0 +1,65 @@
+{
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "observer": "ccd2dc1b4e25d518e007812f39ce375164c8cebe",
+  "old_sample": {
+    "observer_stop": "thread_dispatch",
+    "hit": 8,
+    "bootstrap": true,
+    "current_nonzero": true,
+    "trace": "857a0042aa616dd0fb986f0e7132cc527c374e48e2b820e0dda64ebbec0bd0e2"
+  },
+  "registers": [
+    "x0",
+    "x2"
+  ],
+  "switches": [
+    {
+      "kernel_build": "1d3f3b1065a6ca2c4482bc27788a83d41fbafe66",
+      "kernel": "cbe1105eba989b97b50e079e14b42211067be1bba6ead1b5e31ec539fbdf71b2",
+      "adt": "ecc647e6867adf8ec135046ebf38e153ec243e518b44c3ef329a55adfe7d4f85",
+      "pc": "0xfffffff00ad7c13c",
+      "start": "0xfffffff00ad7dc9c",
+      "skipped": 0,
+      "distinct": true,
+      "readable_bytes_per_arg": 16,
+      "cpu_count": 1,
+      "tick_interrupts": 1,
+      "trace": "c7c0f17bb7f1c0b2b4c710d91eb14b354ac8b33a00539e5e2da03a0b21e413a9"
+    },
+    {
+      "kernel_build": "19fe6420de3899e9a85c7d4ebe00570f96d37207",
+      "kernel": "a3480cae2d0b3bbd031452369ae6d03e84a86ff21f67348c1b70cafb04aab160",
+      "adt": "b0a03cfca38f0f00db0774b32336755cdd527d3a957937b4482f456ff7bc86a6",
+      "pc": "0xfffffff00ad7c13c",
+      "start": "0xfffffff00ad7dc9c",
+      "skipped": 0,
+      "distinct": true,
+      "readable_bytes_per_arg": 16,
+      "cpu_count": 1,
+      "tick_interrupts": 1,
+      "trace": "fa41a615e03ca8fa403506111833e61fe6e6d476e3956cf004c9fd87825dc5ba"
+    },
+    {
+      "kernel_build": "1d3f3b1065a6ca2c4482bc27788a83d41fbafe66",
+      "kernel": "cbe1105eba989b97b50e079e14b42211067be1bba6ead1b5e31ec539fbdf71b2",
+      "adt": "8a9d1b0e89bae6b418486c1f2e4e6cf4a40d73da2488eca72a8cdd82ac148b56",
+      "pc": "0xfffffff00ad7c13c",
+      "start": "0xfffffff00ad7dc9c",
+      "skipped": 0,
+      "distinct": true,
+      "readable_bytes_per_arg": 16,
+      "cpu_count": 1,
+      "tick_interrupts": 1,
+      "trace": "dc58dd6fc9e6dab10b8448876fbca68018d9f666550475255ce07a8b8e7c81e3"
+    }
+  ],
+  "full_run": {
+    "dispatch": true,
+    "online": 8,
+    "timer_17": true,
+    "timer_interrupts": 18,
+    "sched_tick": 66,
+    "stage5": true,
+    "report": "2888a98c47cdda2010eb990af0da1222a23dc2bb112c587b6d31c62667712574"
+  }
+}

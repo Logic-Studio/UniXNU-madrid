@@ -59,7 +59,7 @@ python3 tools/stage5.py --collection ../collection --upstream ../UniXNU \
 
 两套 Image4 注册槽应保留各自的原始指针。根据[上游 Darwin 26 KPI 适配](https://github.com/UniXNU/UniXNU/blob/4a9aab78c1f42c1819ad8e994da7743e4ad1e14a/patches/xnu-12377/darwin26-kpi.patch#L387-L421)，AMFI v5 会复制到内核的 `amfi_darwin26`，须比对复制后的对象。三个注册调用均须早于 trust_cache_runtime_init。注册成功不能证明系统卷认证或用户态启动。
 
-[启动检查](../tools/stage5.py)调用原版 gdb-stop.py。对同一 ESP 冷启动四次，分别捕获 arm_init、IOFindBSDRoot、第 9 次 rtclock_intr，以及首次时钟中断之后的第 8 次 thread_dispatch（最初记录取第 3 次）。使用内核符号和寄存器校验启动参数、16 KiB 页、平台状态、计时器、每核 SGI 和线程指针。读取内核 msgbuf，拒绝单独的固件回显。保留每个目录下的串口和 GDB JSON，仅提交不含原始转储的精简证据。NVRAM 使用易失代理，不向手机或持久变量写入。
+[启动检查](../tools/stage5.py)调用原版 gdb-stop.py。对同一 ESP 冷启动四次，分别捕获 arm_init、IOFindBSDRoot、第 9 次 rtclock_intr，以及首次时钟入口之后的首次 machine_switch_context。使用内核符号和寄存器校验启动参数、16 KiB 页、平台状态、计时器、每核 SGI 和线程指针。读取内核 msgbuf，拒绝单独的固件回显。保留每个目录下的串口和 GDB JSON，仅提交不含原始转储的精简证据。NVRAM 使用易失代理，不向手机或持久变量写入。
 
 ## 初次验证
 
@@ -77,4 +77,12 @@ QEMU 应按[上游说明](https://unixnu.com/reference/qemu)通过 `--qemu-vmm-p
 
 [同种子冷启动对照](../evidence/qemu-vmm.json)只改变上述属性。用上游 gdb-stop.py 在 panic 和未绑定调用入口设断点，限制 240 秒，从本次集合的 x0 指针读取原因。缺省组在 15 次时钟中断后报 `AMFI: No PMGR?`。声明虚拟机后出现 `Still waiting for root device`，29 次中断后报 `Failed to mount root device`。两组均未接入系统盘。这个结果只确认虚拟平台跨过 PMGR 等待。
 
-在前述 stage5.py 命令增加 `--extended`，选新输出目录。主分支复测的第 3 次调度曾出现 x0 为空。现固定在第 8 次采样，仍须两个不同的内核指针。另一次冷启动命中第 17 次时钟中断，8 核可用，调度 tick 为 44。脚本在延长检查后再次校验 ESP 并记录串口和调试报告摘要。这里的中断次数只描述采样点，不能推断长时间运行稳定。
+在前述 stage5.py 命令增加 `--extended`，选新输出目录。旧实验的第 3 次调度曾出现 x0 为空，PMGR 对照当时改在第 8 次采样，仍要求两个不同的内核指针。另一次冷启动命中第 17 次时钟中断，8 核可用，调度 tick 为 44。脚本在延长检查后再次校验 ESP 并记录串口和调试报告摘要。这里的中断次数只描述采样点，不能推断长时间运行稳定。
+
+## ARM64 线程切换
+
+在 [D93AP 回归](../evidence/qemu-switch.json)中，首次时钟之后的第 8 次 `thread_dispatch` 也曾收到空的旧线程。Apple 的 [ARM64 首线程入口](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/arm64/cswitch.s#L303-L320)明确将首个参数清零。[调度器](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/kern/sched_prim.c#L3446-L3458)用它识别处理器首次启动。改变采样序号无法区分这种情况与常规切换。
+
+上游 `--primary-start-address` 在首次 `rtclock_intr` 后启用 [machine_switch_context(old, continuation, new)](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/arm64/pcb.c#L457-L485) 停点。检查 x0 和 x2 的地址、对齐、互异和各 16 字节可读范围，允许 x1 为空。保留另一轮第 9 次时钟观测中的 `thread_dispatch` 记录。两个停点可以跨核，只能证明时钟入口之后发起了线程切换。
+
+同一失败 ESP、上次 PMGR 对照 ESP 和全新 ESP 均通过首个切换检查，未跳过任何切换。全新一组完成五次独立冷启动，第 17 次时钟停点观察到 8 核在线和 66 个调度 tick。三组只保存摘要，不提交线程内存。

@@ -1,0 +1,42 @@
+name: Madrid EL0 CPU test
+on:
+  push:
+    paths: [".github/workflows/qemu-el0.yml", "tools/qemu_el0.py", "tools/el0/**", "evidence/el0.json"]
+  pull_request:
+    paths: [".github/workflows/qemu-el0.yml", "tools/qemu_el0.py", "tools/el0/**", "evidence/el0.json"]
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: madrid
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: main
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: scripts/qemu-entry
+      - name: Install LLVM and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y clang lld llvm qemu-system-arm
+      - name: Exercise the three translation cases on TCG
+        run: |
+          python3 -B madrid/tools/qemu_el0.py --upstream upstream > observed.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          observed = json.loads(Path("observed.json").read_bytes())
+          reference = json.loads(Path("madrid/evidence/el0.json").read_bytes())
+          print(json.dumps(observed, indent=2))
+          for key in ("scope", "source", "observations"):
+              if observed[key] != reference[key]:
+                  raise SystemExit("Unexpected EL0 result for " + key)
+          PY

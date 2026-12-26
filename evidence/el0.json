@@ -1,0 +1,125 @@
+{
+  "observations": [
+    {
+      "no_exec": {
+        "events": [
+          "_unexpected"
+        ],
+        "fault": {
+          "elr": "0x100004000",
+          "esr": "0x8200000f",
+          "far": "0x100004000"
+        },
+        "tcr": "0x2409cb51c"
+      },
+      "normal": {
+        "code_sha256": "61d1979312eb74b80bf8a6f2dc78eda76c3575f321d0740fadae7dfe79b56fc2",
+        "el0_returns": [
+          "0x100004008",
+          "0x100004048"
+        ],
+        "events": [
+          "start",
+          "_resume",
+          "returned",
+          "_resume",
+          "returned",
+          "checkpoint"
+        ],
+        "page_size_result": 0,
+        "requests": [
+          {
+            "elr": "0x100004008",
+            "esr": "0x56000080",
+            "x16": 20
+          },
+          {
+            "elr": "0x100004048",
+            "esr": "0x56000080",
+            "x16": 202
+          }
+        ],
+        "syscall_services": false,
+        "tcr": "0x2409cb51c"
+      },
+      "read_only": {
+        "events": [
+          "start",
+          "_resume",
+          "returned",
+          "_unexpected"
+        ],
+        "fault": {
+          "elr": "0x100004010",
+          "esr": "0x9200004f",
+          "far": "0x100008000"
+        },
+        "tcr": "0x2409cb51c"
+      }
+    },
+    {
+      "no_exec": {
+        "events": [
+          "_unexpected"
+        ],
+        "fault": {
+          "elr": "0x100004000",
+          "esr": "0x8200000f",
+          "far": "0x100004000"
+        },
+        "tcr": "0x2409cb51c"
+      },
+      "normal": {
+        "code_sha256": "61d1979312eb74b80bf8a6f2dc78eda76c3575f321d0740fadae7dfe79b56fc2",
+        "el0_returns": [
+          "0x100004008",
+          "0x100004048"
+        ],
+        "events": [
+          "start",
+          "_resume",
+          "returned",
+          "_resume",
+          "returned",
+          "checkpoint"
+        ],
+        "page_size_result": 0,
+        "requests": [
+          {
+            "elr": "0x100004008",
+            "esr": "0x56000080",
+            "x16": 20
+          },
+          {
+            "elr": "0x100004048",
+            "esr": "0x56000080",
+            "x16": 202
+          }
+        ],
+        "syscall_services": false,
+        "tcr": "0x2409cb51c"
+      },
+      "read_only": {
+        "events": [
+          "start",
+          "_resume",
+          "returned",
+          "_unexpected"
+        ],
+        "fault": {
+          "elr": "0x100004010",
+          "esr": "0x9200004f",
+          "far": "0x100008000"
+        },
+        "tcr": "0x2409cb51c"
+      }
+    }
+  ],
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "scope": "standalone-cpu",
+  "source": {
+    "gdb_packets.py": "71b2d22789c4838adadef6b2ccb3dc9e5a988b4434cd23089ff4b7cbde8d0c06",
+    "native-user.S": "6146d5d575e1a53207cb056b0e6c6cf639a4f3d6645deab2bd825ee342fe6a6c"
+  },
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3"
+}

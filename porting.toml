@@ -27,6 +27,11 @@ command = "python3 tools/test_platform_rpc.py"
 result = "实际补丁的 C++17 主机测试在 Linux 与 Windows 上通过。3 份配置各解析 110 项补丁，5 份设备树与离线硬件记录一致。"
 
 [[area.evidence]]
+kind = "source"
+reference = "https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/native-user.S#L1-L44"
+result = "主机测试从未修改的开放测试程序生成独立 ELF，CI 重复两轮检查 EL0 异常返回与两种权限错误。只使用测试页表，不附加 IPSW 或设备盘。"
+
+[[area.evidence]]
 kind = "host"
 reference = "tools/check_board.py"
 revision = "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
@@ -57,7 +62,7 @@ result = "Mu 平台构建、QEMU 正负例、两次交互菜单和两次最小�
 id = "cpu"
 status = "host-verified"
 components = ["ArmCpu", "ArmDTPlatform"]
-paths = ["evidence/hardware.json", "evidence/stage5.json", "evidence/pmgr-stop.json", "evidence/qemu-vmm.json", "evidence/qemu-switch.json"]
+paths = ["evidence/hardware.json", "evidence/stage5.json", "evidence/pmgr-stop.json", "evidence/qemu-vmm.json", "evidence/qemu-switch.json", "tools/qemu_el0.py", "tools/el0/**", "docs/el0.md", "evidence/el0.json"]
 inputs = ["SM8975 八核与 19.2 MHz 静态描述，QEMU virt 八核与 62.5 MHz 虚拟时基"]
 configuration = ["TCG、8 个 Cortex-A710、GICv3、PSCI HVC、16 KiB 页、512 MiB 内核窗口"]
 procedure = ["同一只读 ESP 独立冷启动四次。检查 arm_init、平台专家和控制台，读取 PPI 27 与每核 SGI，再确认时钟中断后的实际线程调度"]
@@ -79,6 +84,13 @@ reference = "evidence/qemu-vmm.json"
 revision = "19fe6420de3899e9a85c7d4ebe00570f96d37207"
 command = "python3 tools/stage5.py --upstream ../UniXNU --kernel ../madrid-kernel --package ../madrid-package --collection ../collection --firmware ../qemu/share/qemu/edk2-aarch64-code.fd --ipsw ../iPhone17,1_27.0.1_24A446_Restore.ipsw --out ../qemu-vmm --extended"
 result = "仅 QEMU 的虚拟机声明使等待位置从 PMGR 推进到根设备。8 核、17 次时钟和第 8 次调度通过，未挂载磁盘"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/el0.json"
+revision = "d0e6ce757efabf71edac011b29e46a2b4ed82c73"
+command = "python3 -B tools/qemu_el0.py --upstream ../UniXNU"
+result = "两轮独立运行共六次冷启动，逐次归档。每轮的正常 16 KiB 用户映射两次从 EL0 进入 EL1h 并正确返回，只读数据与禁止执行负例通过。仅验证启动核，未提供 BSD 调用服务，未运行 XNU 或 launchd。"
 
 [[area.evidence]]
 kind = "host"

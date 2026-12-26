@@ -162,7 +162,9 @@ python3 tools/launchd_media.py --upstream "$UP" --os "$OS_RAW" --systemos "$SYST
   --sevenzip "$SEVENZIP" --libzbitmap "$LIBZBITMAP"
 ```
 
-[只读观测器](../tools/launchd_trace.py)沿用 [UniXNU 的 dyld 栈与首指令检查](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/gdb-stop.py#L842-L872)。`load_init_program` 的进程参数必须等于 [XNU 登记的 initproc](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L1184-L1189)。跟踪 `thread_setentrypoint` 的实际入口及 dyld 栈上的主程序头，在 EL0 命中该映像的 LC_MAIN 和下一条指令，并与原始文件的头部及入口摘要匹配。程序不改写寄存器、客体内存或认证返回值。正向分支只有主机协议测试，尚无真实 EL0 成功记录。
+[只读观测器](../tools/launchd_trace.py)沿用 [UniXNU 的 dyld 栈与首指令检查](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/qemu-entry/gdb-stop.py#L842-L872)。`load_init_program` 的进程参数须匹配内核通过 proc_find(1) 与 current_proc() 确认的进程。只核对 [XNU 登记的 initproc](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L1184-L1189) 是否为空。跟踪 `thread_setentrypoint` 的实际入口及 dyld 栈上的主程序头，在 EL0 命中该映像的 LC_MAIN 和下一条指令，并与原始文件的头部及入口摘要匹配。程序不改写寄存器、客体内存或认证返回值。这条正向分支只有主机协议测试，尚无原厂 launchd 在 EL0 执行的记录。
+
+[原厂服务与 PID 1 复验](userland.md)单独核对程序、直接依赖和 4 KiB 代码槽。使用带进程布局的内核构建时可加 `--observe-processes`，在同次 QEMU 运行中核对实际 BSD 进程表。
 
 ### D93AP 解压器注册状态
 

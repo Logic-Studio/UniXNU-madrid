@@ -6,6 +6,7 @@ from extract import check
 import root_handoff
 import launchd_trace
 import compression_status
+import process_trace
 from root_media import WINDOWS
 
 FIELDS = dict.fromkeys(("madrid_qemu_aes_phase", "madrid_qemu_aes_error", "native_aes_registered",
@@ -138,7 +139,16 @@ def inspect_root(out, observe_publication=False):
         info["storage_events"] = []
         info.update(apple_root_errno=None, ignition_errno=None, launchd_observed=None)
         init = launchd_trace.Observer(info, request, names, breaks)
-        for index in range(12):
+        bootstrap = process_trace.Bootstrap(image, names, info)
+        fields = info.get("process_layout", {}).get("fields")
+        if fields:
+            info["process_samples"] = [process_trace.sample(read, names, fields, "IOFindBSDRoot")]
+            for marker in process_trace.BOOTSTRAP:
+                addr = names[marker]
+                check(addr not in breaks and request(f"Z1,{addr:x},4") == "OK", "watch " + marker)
+                breaks[addr] = marker
+        # Two ioctl stops, root audit, bootstrap, PID lookups, ignition, five init stops and panic.
+        for index in range(14 + len(process_trace.LOOKUPS)):
             if index == 0 and observe_publication:
                 import volume_publication
                 info["publication"] = volume_publication.trace(request, read, image, names, info["order"],
@@ -160,10 +170,22 @@ def inspect_root(out, observe_publication=False):
                     pending = None
                 check(request(f"z1,{pc:x},4") == "OK", "remove " + reason)
                 continue
+            if reason in process_trace.LOOKUPS:
+                check(info["apple_root_errno"] == 0, "BSD lookup before root audit")
+                bootstrap.observe(reason, regs)
+                check(request(f"z1,{pc:x},4") == "OK", "retire " + reason)
+                continue
             info["storage_events"].append(dict(pc=hex(pc), event=reason))
+            if fields and reason in ("root_audit", "panic", *process_trace.BOOTSTRAP, *launchd_trace.STOPS[:2]):
+                expected = bootstrap.address if reason in ("bsdinit_task", "load_init_program") else None
+                info["process_samples"].append(process_trace.sample(read, names, fields, reason, expected))
+            if reason in process_trace.BOOTSTRAP:
+                check(info["apple_root_errno"] == 0, "bootstrap before authenticated root")
+                check(request(f"z1,{pc:x},4") == "OK", "retire " + reason)
+                continue
             if reason in launchd_trace.STOPS:
                 check(request(f"z1,{pc:x},4") == "OK", "retire " + reason)
-                proc = int.from_bytes(read(names["initproc"], 8), "little") if reason == "load_init_program" else None
+                proc = bootstrap.identity(any(read(names["initproc"], 8))) if reason == "load_init_program" else None
                 init.observe(reason, packet, proc)
                 if info["launchd_observed"] and info["ignition_errno"] is not None:
                     return
@@ -218,6 +240,8 @@ def inspect_root(out, observe_publication=False):
                     volume_publication.confirm(info["publication"], info["order"], root, info["counts"])
                 info["audit"] = [v & 0xffffffff for v in regs[:3]]
                 info["apple_root_errno"] = audit(info["counts"], info["audit"])
+                if info["apple_root_errno"] == 0:
+                    bootstrap.arm(request, breaks)
                 check("root_ioctl" in info and pending is None and
                       info["root_ioctl"]["errno"] == info["apple_root_errno"], "missing or inconsistent return")
         raise ValueError("storage stop limit")

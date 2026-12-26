@@ -1,0 +1,101 @@
+{
+  "available": {
+    "AppOS": 10,
+    "OS": 699,
+    "SystemOS": 1
+  },
+  "build": "24A446",
+  "cache_sha256": "e43bd079fde67ecd7bd9766c0d7f0c069e4a70e9f31b35eacbf405721969c4a5",
+  "header_manifest": "0e151b87d41a6aa1a7539062512102a8d133a048100f4c57c5b07cb31ef9ee9d",
+  "inspection": "offline",
+  "integrity": {
+    "code_slots": 31814,
+    "files": 53,
+    "segment_alignment": 16384,
+    "signing_bytes": 4096,
+    "static_entries": 3821,
+    "trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+    "verified_startup": {
+      "/sbin/launchd": 150,
+      "/usr/lib/dyld": 347,
+      "/usr/libexec/xpcproxy": 28
+    }
+  },
+  "mapped_cache_libraries": 608,
+  "mapped_subcaches": 33,
+  "mapping_digest": "e21b161e257451a6ddef7dd3db2f5a191b7e503fb991505677673ae987d15ec7",
+  "plist_signature_sha256": "1807b37dd1445fd677166baf9f267ed758a70a89a0c21f60a9b67f381513680c",
+  "standalone_library_sha256": "426f2ecb0538dfc310398dd5231a572188b68c8545b138cff66dd8183cc1dafc",
+  "startup": {
+    "cache_hits": 1914,
+    "edges": 1924,
+    "loose_hits": 1,
+    "program_hashes": "a9f593ac19134d085e56f2bc9163124d8bde86dfe5897d8f008e8b17f1a4c2dd",
+    "programs": 52,
+    "required": 1371,
+    "required_unresolved": [],
+    "weak_misses": 9,
+    "weak_unresolved": [
+      "/AppleInternal/Library/Frameworks/TapToRadarKit.framework/TapToRadarKit",
+      "/System/Library/Frameworks/SecureConfigDB.framework/SecureConfigDB",
+      "/System/Library/PrivateFrameworks/PencilPairing.framework/PencilPairing",
+      "/usr/appleinternal/lib/liblinkguard.dylib"
+    ]
+  },
+  "summary": {
+    "declarations": 729,
+    "differing_keys": {
+      "/System/Library/LaunchDaemons/com.apple.fairplayd.H2.plist": [
+        "CFBundleDevelopmentRegion",
+        "CFBundleInfoDictionaryVersion"
+      ],
+      "/System/Library/LaunchDaemons/com.apple.lskdd.plist": [
+        "CFBundleDevelopmentRegion",
+        "CFBundleInfoDictionaryVersion"
+      ],
+      "/System/Library/LaunchDaemons/com.apple.textcomposerd.plist": [
+        "NSAppTransportSecurity"
+      ]
+    },
+    "equal_plists": 726,
+    "folders": {
+      "DeveloperModeLaunchDaemons": 4,
+      "LaunchAngels": 39,
+      "LaunchDaemons": 659,
+      "NanoLaunchDaemons": 22,
+      "NanoLaunchDaemonsAltAccount": 5
+    },
+    "labels": 724,
+    "other_files": [
+      "/System/Library/LaunchDaemons/com.apple.jetsamproperties.D93.plist"
+    ],
+    "program_paths": 717,
+    "repeated_labels": {
+      "com.apple.CommCenter": 2,
+      "com.apple.corerepaird": 2,
+      "com.apple.sysdiagnose": 2,
+      "com.apple.sysmond": 2,
+      "com.apple.systemstatusd": 2
+    },
+    "run_at_load": 55,
+    "selected_programs": 50
+  },
+  "unresolved": [
+    "/System/Library/PrivateFrameworks/HealthContent.framework/healthcontentd",
+    "/System/Library/PrivateFrameworks/RealityCamera.framework/realitycamerad",
+    "/usr/appleinternal/libexec/ptdremoted",
+    "/usr/local/bin/cellularcertd",
+    "/usr/local/libexec/carrierutilitiesd",
+    "/usr/sbin/dietapplecamerad",
+    "/usr/sbin/sntpd"
+  ],
+  "unresolved_run_at_load": [
+    "/System/Library/LaunchDaemons/com.apple.sntpd.plist"
+  ],
+  "volumes": {
+    "AppOS": "37f1a44e69120d0a1bab947bb4d69714e2e0dcfb9a8d75c13b71df336463a408",
+    "OS": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+    "SystemOS": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b"
+  },
+  "xpcproxy_sha256": "f34f1ab3ea7f47c49fbf4737bf3aeaf9a32638c9b947db3936e6f75baf3c5f39"
+}

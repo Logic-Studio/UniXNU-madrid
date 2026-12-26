@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/qemu-storage.yml
       - tools/qemu_storage/**
+      - tools/process_layout.py
       - evidence/d93-storage-abi.json
 permissions:
   contents: read
@@ -97,6 +98,7 @@ jobs:
           export XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,$WORK/tree/build/madrid-qemu-storage/libMadridQemuStorage.a"
           ./unixnu build kernel --skip-prelink -j "$(sysctl -n hw.ncpu)"
           python3 ../probe/tools/qemu_storage/build.py --check "$WORK"
+          python3 ../madrid/tools/process_layout.py "$WORK" ../results/process-layout.json
           cp "$WORK"/kernel/kernel.{macho,json} ../results/
           cp "$WORK/tree/build/madrid-qemu-storage/archive.json" ../results/
           cd ../results

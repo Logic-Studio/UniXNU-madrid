@@ -79,7 +79,96 @@ def snapshot(properties, registered, state, order, root, name):
     return result
 
 
-def trace(request, read, image, names, order, reserved, ioctl):
+START = "_ZN17NativeVirtioBlock5startEP9IOService"
+FIRST = "native_virtio_read_checkpoint"
+READY = "madrid_qemu_systemos_checkpoint"
+
+
+def systemos_slot(order):
+    # QEMU virt fills the 32 MMIO buses from the highest slot down.
+    # Keep slot 30 empty for the deliberate OS-only timeout control.
+    check(tuple(order) in (("OS", "SystemOS"), ("SystemOS", "OS"), ("OS",)), "unsupported MMIO order")
+    return 31 if order[0] == "SystemOS" else 30
+
+
+class Sequence:
+    """Observe actual driver starts, first reads and the SystemOS publication decision."""
+    sequence = (FIRST, READY, START, FIRST)
+
+    def __init__(self, order, record):
+        self.slot = systemos_slot(order)
+        self.events = record["events"]
+        self.blocks = []
+        self.initial = None
+        check(record["slot"] == self.slot and not self.events, "unexpected publication record")
+
+    def hit(self, reason, args, fields, registered, state, counter):
+        obj, slot, error = args
+        # The checkpoint passes two 32-bit integers in W1 and W2.
+        slot, error = slot & 0xffffffff, error & 0xffffffff
+        position = len(self.events)
+        devices = counter("verified_devices", 4)
+        reads = counter("verified_blocks", 8)
+        if reason == READY and error:
+            self.events.append(dict(event="refused", slot=slot, error=error, devices=devices, reads=reads))
+            raise ValueError(f"SystemOS was not ready on slot {slot}, error {error}")
+        # bsd_init schedules the first driver before IOFindBSDRoot. Its
+        # entry can precede this observation interval. The initial read is
+        # mandatory, and the OS driver's later entry must always be seen.
+        if position == 0 and reason == START:
+            check(self.initial is None and not devices and not reads and obj >= root_handoff.MIN_VA,
+                  "repeated or late first driver")
+            self.initial = obj
+            return
+        check(position < len(self.sequence) and reason == self.sequence[position], "wrong driver order")
+        system = position < 2
+        role = "SystemOS" if system else "OS"
+        expected = self.slot if system else 61 - self.slot
+        check(obj >= root_handoff.MIN_VA, "missing service")
+        if reason == START:
+            check(obj not in self.blocks and devices == len(self.blocks), "premature or repeated block start")
+            self.blocks.append(obj)
+            row = dict(event="start")
+        elif reason == FIRST:
+            # These are shared per-driver counters. Serial publication is
+            # required so that no other block instance updates them here.
+            sectors = counter("sectors", 8)
+            mmio = counter("mmio_physical", 8)
+            check(devices == (1 if system else 2) and sectors * 512 == WINDOWS[role]["size"]
+                  and mmio == 0xa000000 + 512 * expected, "wrong device count, capacity or MMIO slot")
+            if system:
+                check(reads == 1 and self.initial in (None, obj), "wrong initial block instance")
+                self.blocks.append(obj)
+            else:
+                check(obj == self.blocks[-1], "wrong OS block instance")
+            first = counter("first_sector_sha256", 32).to_bytes(32, "little").hex()
+            row = dict(event="first_read", sectors=sectors, mmio=hex(mmio), first_sector=first,
+                       entry_observed=not system or self.initial is not None)
+        else:
+            check(slot == expected and devices == 1 and self.blocks[0] in registered and obj in registered,
+                  "SystemOS service or window not registered")
+            uuids = [key for key, value in fields.items() if "UUID" in value
+                     and value["UUID"] in (WINDOWS["SystemOS"]["uuid"], WINDOWS["OS"]["uuid"])]
+            check(uuids == [obj] and fields[obj]["UUID"] == WINDOWS["SystemOS"]["uuid"],
+                  "SystemOS does not uniquely precede OS")
+            value = state(obj)
+            check(value & (ACTIVE | INACTIVE) == ACTIVE and reads > 1, "SystemOS matching incomplete")
+            row = dict(event="ready", state=value, uuid=fields[obj]["UUID"], slot=slot)
+        self.events.append(dict(row, role=role, devices=devices, reads=reads))
+
+    def finish(self, registered):
+        check(len(self.events) == len(self.sequence) and len(self.blocks) == 2 and
+              all(block in registered for block in self.blocks), "incomplete sequential publication")
+
+
+def check_sectors(serial, media):
+    observed = [row for row in serial["events"] if row["event"] == "first_read"]
+    check([row["role"] for row in observed] == ["SystemOS", "OS"] and
+          all(row["first_sector"] == media["volumes"][row["role"]]["first_sector"] for row in observed),
+          "driver first sectors do not match the raw inputs")
+
+
+def trace(request, read, image, names, order, reserved, ioctl, serial=None):
     """Leave the VM stopped at bsd_init's root ioctl for the existing audit."""
     def state(obj):
         return u32(obj + 72)
@@ -113,6 +202,18 @@ def trace(request, read, image, names, order, reserved, ioctl):
     finish = prop + len(body) - 4
     stops = {prop, register, select, finish}
     check(len(stops) == 4, "overlapping media breakpoints")
+    extra = {}
+    if serial is not None:
+        sequence = Sequence(order, serial)
+        first_return = root_handoff.direct_call(image, names, START, FIRST) + 4
+        serial["first_read_return"] = hex(first_return)
+        extra = {names[key]: key for key in sequence.sequence}
+        check(len(extra) == 3 and not stops.intersection(extra), "overlapping publication breakpoints")
+        stops.update(extra)
+
+    def counter(name, width):
+        return int.from_bytes(read(names["native_virtio_" + name], width), "little")
+
     for pc in (prop, register):
         check(read(pc, 4) == bytes.fromhex("7f2303d5"), "unexpected IOService entry")
     for pc in stops:
@@ -136,9 +237,15 @@ def trace(request, read, image, names, order, reserved, ioctl):
                 point(address, "z")
             result = published(properties, registered, state, order, *selection)
             result["at_selection"] = initial
+            if extra:
+                sequence.finish(registered)
             return result
         check(pc in stops, "unplanned stop during volume publication")
-        if pc == prop:
+        if pc in extra:
+            if extra[pc] == FIRST:
+                check(lr == first_return, "first read outside NativeVirtioBlock::start")
+            sequence.hit(extra[pc], regs[:3], properties, registered, state, counter)
+        elif pc == prop:
             check(all(stack != sp for _, stack in pending), "reused live property stack")
             key = string(regs[1], 10)
             if key in ("UUID", "BSD Name"):

@@ -19,21 +19,27 @@ import root_trace
 import stage5
 from stage5 import sha
 import transport
+from volume_publication import READY, check_sectors, systemos_slot
 
 BOOT_ARGS = stage5.BOOT_ARGS + " madrid-qemu-block=1 madrid-qemu-aes=1"
 ORDERS = {"both": ("OS", "SystemOS"), "reverse": ("SystemOS", "OS"), "os": ("OS",)}
 
 
-def menu(path):
-    """Restrict the firmware-volume menu to one existing entry and the two driver flags."""
+def boot_args(order, systemos_first):
+    return BOOT_ARGS + (f" madrid-qemu-sys={systemos_slot(order)}" if systemos_first else "")
+
+
+def menu(path, order=None, systemos_first=False):
+    """Restrict the firmware-volume menu to one existing entry and the requested QEMU flags."""
     data = path.read_text("ascii")
     cfg = tomllib.loads(data)
     check("driver" not in cfg and len(cfg["entry"]) == 1 and cfg["boot"]["default"] == "madrid"
           and cfg["entry"][0]["id"] == "madrid" and cfg["entry"][0]["path"] == "Payloads/kernel.macho"
           and cfg["entry"][0]["args"] == stage5.BOOT_ARGS and data.count(stage5.BOOT_ARGS) == 1,
           "unexpected firmware menu")
-    cfg["entry"][0]["args"] = BOOT_ARGS
-    data = data.replace(stage5.BOOT_ARGS, BOOT_ARGS)
+    args = boot_args(order, systemos_first)
+    cfg["entry"][0]["args"] = args
+    data = data.replace(stage5.BOOT_ARGS, args)
     check(tomllib.loads(data) == cfg, "menu changed beyond the transport arguments")
     path.write_text(data, encoding="ascii", newline="\n")
 
@@ -58,6 +64,8 @@ def prepare(a, resources):
     import xnu_chain
     import xnu_volume
     meta = validate(a)
+    if a.systemos_first:
+        check(READY in stage5.symbols(a.collection / "kernel.macho"), "ordered publication kernel required")
     disks = {"OS": a.os, "SystemOS": a.systemos}
     root, media = root_media.originals(a.ipsw, disks, a.out)
     packed = None
@@ -79,7 +87,9 @@ def prepare(a, resources):
         machine = command[:command.index("-device")]
         dest = a.out / "stage"
         shutil.copytree(pre.out / "stage", dest)
-    menu(dest / "EFI/UniXNU/unixnu.toml")
+    if a.systemos_first:
+        info["serial"] = dict(slot=systemos_slot(order), events=[])
+    menu(dest / "EFI/UniXNU/unixnu.toml", order, a.systemos_first)
     payloads = dest / "EFI/UniXNU/Payloads"
     policy_file = payloads / "kernel.macho.vroot"
     shutil.copyfile(a.policy / policy_file.name, policy_file)
@@ -110,6 +120,8 @@ def main():
                      help="correlate QEMU's VirtIO queues with XNU read-only block counters")
     cli.add_argument("--packed-userdata", action="store_true",
                      help="build a temporary SHNGROOT image, boot read-only slices and confirm them via QMP")
+    cli.add_argument("--systemos-first", action="store_true",
+                     help="require SystemOS media matching before starting OS (OS-only tests refusal)")
     a = cli.parse_args()
     a.out.mkdir(parents=True, exist_ok=False)
     check(not subprocess.check_output(["git", "-C", a.uefi, "status", "--porcelain", "--", "tools"]),
@@ -120,10 +132,10 @@ def main():
     with ExitStack() as resources:
         info, cmd, kernel, packed = prepare(a, resources)
         adapter = SimpleNamespace(**vars(stage5))
-        adapter.BOOT_ARGS = BOOT_ARGS
-        adapter.kernel_log = lambda text: stage5.kernel_log(text, BOOT_ARGS)
-        observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication)
-        if a.observe_queues or packed:
+        adapter.BOOT_ARGS = boot_args(info["order"], a.systemos_first)
+        adapter.kernel_log = lambda text: stage5.kernel_log(text, adapter.BOOT_ARGS)
+        observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication or a.systemos_first)
+        if a.observe_queues or packed or a.systemos_first:
             import virtio_queues
             with virtio_queues.observe(cmd, observer, packed) as (command, probe):
                 xnu_chain.run(a, adapter, info, command, kernel, probe)
@@ -134,7 +146,10 @@ def main():
     check(all(sha(a.out / "stage" / key) == val for key, val in info["stage"].items()),
           "payload changed during boot")
     check(sha(a.out / "inputs.json") == info["inputs"], "verified media report changed")
-    root_handoff.confirm(info, json.loads((a.out / "inputs.json").read_bytes()))
+    media = json.loads((a.out / "inputs.json").read_bytes())
+    root_handoff.confirm(info, media)
+    if a.systemos_first:
+        check_sectors(info["serial"], media)
     result = root_trace.assess(info)
     if packed:
         result["packed_unchanged"] = True

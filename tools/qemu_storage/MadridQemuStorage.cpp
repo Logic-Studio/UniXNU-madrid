@@ -5,6 +5,10 @@
 #include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
+#include <IOKit/IORegistryEntry.h>
+#include <kern/thread.h>
+#include <libkern/c++/OSIterator.h>
+#include <libkern/c++/OSString.h>
 #include <IOKit/storage/IOBlockStorageDevice.h>
 #include <libkern/OSKextLib.h>
 #include <libkern/c++/OSArray.h>
@@ -84,6 +88,90 @@ static bool publishTransport(uint64_t offset)
     return ok;
 }
 
+// The sheng publisher waits for the signed SystemOS window before starting OS.
+// On virt, match the actual block ancestor and its own platform provider.
+// Never use the root audit API to probe a secondary volume.
+static uint64_t slotOffset(uint32_t slot)
+{
+    return 0x02000000ULL + slot * 0x200ULL;
+}
+
+static bool matchesProperty(IORegistryEntry *entry, const char *key, const void *expected, size_t size)
+{
+    OSObject *property = entry->copyProperty(key);
+    OSData *data = OSDynamicCast(OSData, property);
+    bool ok = data && data->getLength() == size && !memcmp(data->getBytesNoCopy(), expected, size);
+    OSSafeReleaseNULL(property);
+    return ok;
+}
+
+static bool isWindow(IOService *media, uint32_t slot)
+{
+    IORegistryIterator *parents = IORegistryIterator::iterateOver(
+        media, gIOServicePlane, kIORegistryIterateRecursively | kIORegistryIterateParents);
+    if (!parents) return false;
+    bool found = false;
+    bool complete = false;
+    for (unsigned n = 0; n < 256 && parents->isValid(); ++n) {
+        IORegistryEntry *entry = parents->getNextObject();
+        if (!entry) {
+            complete = parents->isValid();
+            break;
+        }
+        if (!entry->metaCast("NativeVirtioBlock")) continue;
+        if (found) break;
+        IORegistryEntry *provider = entry->copyParentEntry(gIOServicePlane);
+        const uint64_t range[] = {slotOffset(slot), 0x200};
+        const char type[] = "virtio,mmio";
+        found = provider && provider->metaCast("IOPlatformDevice") &&
+                matchesProperty(provider, "reg", range, sizeof(range)) &&
+                matchesProperty(provider, "compatible", type, sizeof(type));
+        OSSafeReleaseNULL(provider);
+        if (!found) break;
+    }
+    parents->release();
+    return found && complete;
+}
+
+extern "C" __attribute__((noinline)) void
+madrid_qemu_systemos_checkpoint(IOService *media, uint32_t slot, uint32_t error)
+{
+    __asm__ volatile("" : : "r"(media), "r"(slot), "r"(error) : "memory");
+}
+
+static void publishAfterSystemOS(void *argument, wait_result_t)
+{
+    const uint32_t slot = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(argument));
+    OSDictionary *matching = IOService::serviceMatching("IOMedia");
+    OSDictionary *fields = OSDictionary::withCapacity(1);
+    OSString *uuid = OSString::withCString(MADRID_SYSTEMOS_UUID);
+    bool ok = matching && fields && uuid && fields->setObject("UUID", uuid) &&
+              matching->setObject("IOPropertyMatch", fields);
+    OSSafeReleaseNULL(uuid);
+    OSSafeReleaseNULL(fields);
+    // This thread must not hold up bsd_init's APFS load on the boot thread.
+    IOService *media = ok ? IOService::waitForMatchingService(matching, 30000000000ULL) : nullptr;
+    OSIterator *all = media ? IOService::getMatchingServices(matching) : nullptr;
+    OSSafeReleaseNULL(matching);
+    uint32_t error = 0;
+    if (!ok) error = 1;
+    else if (!media) error = 2;
+    else if (!all || all->getNextObject() != media || all->getNextObject() || !all->isValid()) error = 3;
+    else if (!isWindow(media, slot)) error = 4;
+    else if (media->isInactive() || !(media->getState() & kIOServiceMatchedState)) error = 5;
+    OSSafeReleaseNULL(all);
+    madrid_qemu_systemos_checkpoint(media, slot, error);
+    if (!error) {
+        if (publishTransport(slotOffset(slot == 30 ? 31 : 30))) madrid_qemu_storage_phase = 6;
+        else error = 6;
+    }
+    if (error) {
+        madrid_qemu_storage_error = error;
+        IOLog("Madrid: SystemOS publication error %u on slot %u\n", error, slot);
+    }
+    OSSafeReleaseNULL(media);
+}
+
 extern "C" void madrid_qemu_storage_start(void)
 {
     if (madrid_qemu_storage_phase || !isVirt()) return;
@@ -117,5 +205,20 @@ extern "C" void madrid_qemu_storage_start(void)
     // This is catalogue acceptance only. Use the driver's own first-read
     // checkpoint, device registers and backend counters to assess I/O.
     if (!native_source_root_policies_load() || verified_root_policy_count != 2) return;
-    if (publishTransport(0x02003c00) && publishTransport(0x02003e00)) madrid_qemu_storage_phase = 6;
+    uint32_t slot = 0;
+    if (!PE_parse_boot_argn("madrid-qemu-sys", &slot, sizeof(slot))) {
+        if (publishTransport(slotOffset(30)) && publishTransport(slotOffset(31))) madrid_qemu_storage_phase = 6;
+        return;
+    }
+    if ((slot != 30 && slot != 31) || !publishTransport(slotOffset(slot))) {
+        madrid_qemu_storage_error = 7;
+        return;
+    }
+    thread_t worker = nullptr;
+    if (kernel_thread_start(publishAfterSystemOS,
+                            reinterpret_cast<void *>(static_cast<uintptr_t>(slot)), &worker) != KERN_SUCCESS) {
+        madrid_qemu_storage_error = 8;
+        return;
+    }
+    thread_deallocate(worker);
 }

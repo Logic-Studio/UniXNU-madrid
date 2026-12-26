@@ -275,5 +275,46 @@ class Process(unittest.TestCase):
         with self.assertRaises(ValueError):
             trace.confirm(info)
 
+
+class GuestEvidence(unittest.TestCase):
+    def test_native_build_and_startup_files(self):
+        data = json.loads((EVIDENCE / "userland.json").read_bytes())
+        files = json.loads((EVIDENCE / "launchd-jobs.json").read_bytes())
+        for name in ("launchd_jobs", "launchd_media"):
+            path = EVIDENCE / (name.replace("_", "-") + ".json")
+            self.assertEqual(data[name], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(data["build"], 51971178845)
+        self.assertEqual((data["esp"]["boots"], data["esp"]["cpus"], data["esp"]["timer_irq"]), (5, 8, 27))
+        self.assertTrue(data["esp"]["distinct_threads"])
+        fields = data["process_layout"]
+        trace.validate(fields, "21a5056336ff90794bf7048c03da8a7871b86af181318c1753a2e35cef3fa251")
+        self.assertEqual(fields["sha256"], "fe1d05fde0aab00579187030a325724dbe62d233a06bf410337c41ca05d9d3e0")
+        self.assertEqual(files["integrity"]["files"], files["startup"]["programs"] + 1)
+
+    def test_recorded_processes_precede_pid_one(self):
+        data = json.loads((EVIDENCE / "userland.json").read_bytes())
+        observations = data["observations"]
+        self.assertEqual(len(observations), 2)
+        self.assertEqual(len({run["result"]["chain"] for run in observations}), 2)
+        for run in observations:
+            result = run["result"]
+            self.assertEqual(run["events"], ["root_audit", "panic"])
+            self.assertEqual((run["owner_trust"], run["exit_status"], run["ioctl"]["errno"]), (0, 1, 80))
+            self.assertEqual(run["bsd_bootstrap"]["lookups"], [])
+            self.assertEqual((run["verified"], run["reads"]), (281, {"OS": 199, "SystemOS": 82}))
+            self.assertEqual(result["apple_root_errno"], 80)
+            self.assertIsNone(result["ignition_errno"])
+            for key in ("apple_root_authenticated", "load_init_program_observed", "pid1_observed", "launchd_observed"):
+                self.assertIs(result[key], False)
+            self.assertEqual(run["init_trace"]["events"], [])
+            for sample in run["process_samples"]:
+                self.assertEqual(sample["listed"], 1)
+                self.assertEqual((sample["kernel"]["pid"], sample["kernel"]["comm"]), (0, "kernel_task"))
+                self.assertIsNone(sample["init"])
+            info = dict(run, apple_root_errno=result["apple_root_errno"],
+                        storage_events=[dict(event=e) for e in run["events"]])
+            self.assertFalse(trace.confirm(info))
+
+
 if __name__ == "__main__":
     unittest.main()

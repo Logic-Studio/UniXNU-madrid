@@ -1,0 +1,308 @@
+{
+  "artifacts": {
+    "kernel": {
+      "id": 17921651956,
+      "sha256": "a6e297dd64645be11c9f8dd5a50a315f0487ca7bbc0de60a638374eea1c06079"
+    },
+    "package": {
+      "id": 17920826985,
+      "sha256": "5ea018d8fa04d1121a1dd8408b14682c7b27f3fd1648f6b368f867d274b6b323"
+    },
+    "reference": {
+      "id": 17922682180,
+      "sha256": "f447c273b6e9ed88482f603ebb71dd0c6ca2e23b6fb97916cd227f4e3fd24a69"
+    }
+  },
+  "build": 51971178845,
+  "esp": {
+    "boots": 5,
+    "cpus": 8,
+    "distinct_threads": true,
+    "report": "180e1091ca79bcb60ce838803404d99d7cf1d69ca816db300148d622774c0f18",
+    "sched_tick": 50,
+    "timer_17": true,
+    "timer_interrupts": 17,
+    "timer_irq": 27
+  },
+  "fw": {
+    "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+    "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+  },
+  "kernel": "6694b6665d49ac6d6598af62c192050eb9d19f6fc6b42d09e1903071c9d4fdcb",
+  "launchd_jobs": "ba73f46087e4588c5809cc6bc52aac010ec93bc069ea3e46c73f1d2a71a59401",
+  "launchd_media": "58160b37d99a62c3982ad24648f865d2117058b081248cc38ca54bcf44b37966",
+  "observations": [
+    {
+      "bsd_bootstrap": {
+        "lookups": [],
+        "sites": {
+          "current_proc": 20,
+          "proc_find": 52
+        }
+      },
+      "events": [
+        "root_audit",
+        "panic"
+      ],
+      "exit_status": 1,
+      "init_trace": {
+        "events": [],
+        "initproc_present_at_root_audit": false,
+        "levels": []
+      },
+      "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41",
+      "ioctl": {
+        "call": "0xfffffff00b06e0d4",
+        "command": "0x80046833",
+        "continuation": "0xfffffff00b06e0d8",
+        "errno": 80
+      },
+      "mode": "OS-then-SystemOS",
+      "owner_trust": 0,
+      "process_samples": [
+        {
+          "event": "IOFindBSDRoot",
+          "init": null,
+          "kernel": {
+            "comm": "kernel_task",
+            "original_parent": 0,
+            "original_version": 0,
+            "parent_unique": 0,
+            "pid": 0,
+            "ppid": 0,
+            "stat": 2,
+            "unique": 0,
+            "version": 0
+          },
+          "listed": 1,
+          "nprocs": 0
+        },
+        {
+          "event": "root_audit",
+          "init": null,
+          "kernel": {
+            "comm": "kernel_task",
+            "original_parent": 0,
+            "original_version": 0,
+            "parent_unique": 0,
+            "pid": 0,
+            "ppid": 0,
+            "stat": 2,
+            "unique": 0,
+            "version": 0
+          },
+          "listed": 1,
+          "nprocs": 0
+        },
+        {
+          "event": "panic",
+          "init": null,
+          "kernel": {
+            "comm": "kernel_task",
+            "original_parent": 0,
+            "original_version": 0,
+            "parent_unique": 0,
+            "pid": 0,
+            "ppid": 0,
+            "stat": 2,
+            "unique": 0,
+            "version": 0
+          },
+          "listed": 1,
+          "nprocs": 0
+        }
+      ],
+      "reads": {
+        "OS": 199,
+        "SystemOS": 82
+      },
+      "result": {
+        "apple_root_authenticated": false,
+        "apple_root_errno": 80,
+        "chain": "53e4634cd7a02bcf0f26de77f2ae6d8d61e45724552be1ae0a9556c26a3f8297",
+        "console": "09ba6b5aab01af75c742281d5a2bc6d5cc63fbbf83fc2d493846cdb58e94f3a5",
+        "ignition_errno": null,
+        "ignition_success": false,
+        "launchd_observed": false,
+        "load_init_program_observed": false,
+        "pid1_observed": false,
+        "read_only_transport": true
+      },
+      "verified": 281
+    },
+    {
+      "bsd_bootstrap": {
+        "lookups": [],
+        "sites": {
+          "current_proc": 20,
+          "proc_find": 52
+        }
+      },
+      "events": [
+        "root_audit",
+        "panic"
+      ],
+      "exit_status": 1,
+      "init_trace": {
+        "events": [],
+        "initproc_present_at_root_audit": false,
+        "levels": []
+      },
+      "inputs": "f54466c2202e79656eabb95759f155338245662eba7bc09d6c7c54cdf892ee41",
+      "ioctl": {
+        "call": "0xfffffff00b06e0d4",
+        "command": "0x80046833",
+        "continuation": "0xfffffff00b06e0d8",
+        "errno": 80
+      },
+      "mode": "SystemOS-then-OS",
+      "owner_trust": 0,
+      "process_samples": [
+        {
+          "event": "IOFindBSDRoot",
+          "init": null,
+          "kernel": {
+            "comm": "kernel_task",
+            "original_parent": 0,
+            "original_version": 0,
+            "parent_unique": 0,
+            "pid": 0,
+            "ppid": 0,
+            "stat": 2,
+            "unique": 0,
+            "version": 0
+          },
+          "listed": 1,
+          "nprocs": 0
+        },
+        {
+          "event": "root_audit",
+          "init": null,
+          "kernel": {
+            "comm": "kernel_task",
+            "original_parent": 0,
+            "original_version": 0,
+            "parent_unique": 0,
+            "pid": 0,
+            "ppid": 0,
+            "stat": 2,
+            "unique": 0,
+            "version": 0
+          },
+          "listed": 1,
+          "nprocs": 0
+        },
+        {
+          "event": "panic",
+          "init": null,
+          "kernel": {
+            "comm": "kernel_task",
+            "original_parent": 0,
+            "original_version": 0,
+            "parent_unique": 0,
+            "pid": 0,
+            "ppid": 0,
+            "stat": 2,
+            "unique": 0,
+            "version": 0
+          },
+          "listed": 1,
+          "nprocs": 0
+        }
+      ],
+      "reads": {
+        "OS": 199,
+        "SystemOS": 82
+      },
+      "result": {
+        "apple_root_authenticated": false,
+        "apple_root_errno": 80,
+        "chain": "c664ec9ac524d4a116ca2f71f198305a8ba37703c4511855fa79b497ab6c41da",
+        "console": "8b0d6c672e6a4c615b9d23e3ac330b27e6845c6e57641db5f939c43a1b413e35",
+        "ignition_errno": null,
+        "ignition_success": false,
+        "launchd_observed": false,
+        "load_init_program_observed": false,
+        "pid1_observed": false,
+        "read_only_transport": true
+      },
+      "verified": 281
+    }
+  ],
+  "observer": "c21dcf08a81c0be2757f3a28ae7dd29f7c3b69b7",
+  "process_layout": {
+    "fields": {
+      "proc": {
+        "p_comm": [
+          1492,
+          17
+        ],
+        "p_list.le_next": [
+          0,
+          8
+        ],
+        "p_pid": [
+          96,
+          4
+        ],
+        "p_ppid": [
+          32,
+          4
+        ],
+        "p_proc_ro": [
+          24,
+          8
+        ],
+        "p_puniqueid": [
+          72,
+          8
+        ],
+        "p_stat": [
+          100,
+          1
+        ],
+        "size": 1976
+      },
+      "proc_ro": {
+        "p_idversion": [
+          24,
+          4
+        ],
+        "p_orig_ppid": [
+          28,
+          4
+        ],
+        "p_orig_ppidversion": [
+          32,
+          4
+        ],
+        "p_uniqueid": [
+          16,
+          8
+        ],
+        "pr_proc": [
+          0,
+          8
+        ],
+        "size": 96
+      }
+    },
+    "kernel": "21a5056336ff90794bf7048c03da8a7871b86af181318c1753a2e35cef3fa251",
+    "page_bytes": 16384,
+    "record": "c5d4445fc84683e577f1d332f080688a1d64b8473f1273adbc6af5e41a1a0c31",
+    "sha256": "fe1d05fde0aab00579187030a325724dbe62d233a06bf410337c41ca05d9d3e0",
+    "source": "d18e4ea82f238d47661a4b52f7daaac94a850cc6e5f5036d9c1d3be78a04d278"
+  },
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "source": "b295cb98ea5b601bfa2d9de835d5ad7519b1a8a4",
+  "strict": "6c1d80462ce4945309ac32ba16dfac9631afc67601cf656e5e611e33c8e698e2",
+  "unbound": {
+    "com.apple.security.Image4": {
+      "0xfffffff00b11beac": 1,
+      "0xfffffff00b11bf24": 1,
+      "0xfffffff00b11bf90": 1,
+      "0xfffffff00b11bfb0": 1
+    }
+  },
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3"
+}

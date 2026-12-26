@@ -46,4 +46,4 @@ python3 tools/test_userland.py -v
 
 两个 Mu 运行均完成双卷发布，OS 读取 199 次，SystemOS 读取 82 次。OS 只读挂载后，原始 ioctl 与审计都返回 80，随后内核 panic。三个采样点均只有 PID 0 的 kernel_task，nprocs 为 0，initproc 为空。两次都没有进入 PID 1 的查找或初始化，没有观察到 ignition_blob 返回、dyld 或 launchd。两次模拟命令均以 1 退出。
 
-另一次启用 `--systemos-first` 的诊断运行在 IOFindBSDRoot 确认了 PID 0，随后因发布观测顺序不符而中止。它未到达根认证，未纳入上述两次运行。驱动可早于 IOFindBSDRoot 开始执行，顺序采样需要独立核对观测窗口。
+另一次启用 `--systemos-first` 的诊断运行在 IOFindBSDRoot 确认了 PID 0，随后因发布观测顺序不符而中止。它未到达根认证，未纳入上述两次运行。驱动可早于 IOFindBSDRoot 开始执行，顺序采样需要独立核对观测窗口。[后续四次冷启动](stage6.md#发布观测与根查找的先后关系)从存储入口开始观测，均捕获两个驱动入口、各自首次读取及原始认证错误。三处进程采样仍均只见 PID 0。

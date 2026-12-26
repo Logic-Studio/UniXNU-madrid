@@ -1,0 +1,249 @@
+{
+  "build": 51971178845,
+  "data_ranges": {
+    "OS": {
+      "byte_count": 815104,
+      "ranges_sha256": "01e945a278822f757f8d7d8b25e51e0d2de52066c3d8ecd6bbb8c5016ee9a27e",
+      "reads": 199,
+      "unique_ranges": 98
+    },
+    "SystemOS": {
+      "byte_count": 335872,
+      "ranges_sha256": "1ed7b76db96f0e691b1fbf99bda4de321e684b492c19d43c06e94330e5c244a4",
+      "reads": 82,
+      "unique_ranges": 70
+    }
+  },
+  "device_host": "a5466d9f25c24b9c03b42168826ab2150ba4e070",
+  "firmware": {
+    "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+    "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+  },
+  "interrupted": {
+    "chain": "1c0d7e1e4d77b95914d7d8a8da327033b76ebc76e1ded9c7b0c5ac2ec6611347",
+    "exit_status": 1,
+    "observed_events": 0,
+    "observer": "c21dcf08a81c0be2757f3a28ae7dd29f7c3b69b7",
+    "root_ioctl_observed": false
+  },
+  "kernel": "6694b6665d49ac6d6598af62c192050eb9d19f6fc6b42d09e1903071c9d4fdcb",
+  "layout": "fe1d05fde0aab00579187030a325724dbe62d233a06bf410337c41ca05d9d3e0",
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "runs": [
+    {
+      "at_lookup": {
+        "devices": 0,
+        "events": 0,
+        "reads": 0,
+        "start_seen": true
+      },
+      "chain": "6933bc5f5d179eb45706f1050bfd741d65f51d6b6cae7360d418428dd1e47dbd",
+      "checkpoints": [
+        [
+          "SystemOS",
+          "first_read",
+          1
+        ],
+        [
+          "SystemOS",
+          "ready",
+          82
+        ],
+        [
+          "OS",
+          "start",
+          82
+        ],
+        [
+          "OS",
+          "first_read",
+          83
+        ]
+      ],
+      "console": "d80294271d4f44028f6c2f92f61d27cbfc13f0ec2886eb5b4cbb80af58a7b7d2",
+      "driver_starts_observed": [
+        true,
+        true
+      ],
+      "exit_status": 1,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "lookup_count": 1,
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "owner_trust": 0,
+      "pid1_observed": false,
+      "reads": {
+        "OS": 199,
+        "SystemOS": 82
+      },
+      "root_errno": 80,
+      "root_lookup_verified": true,
+      "uart": "7483438676146724d870c014f4cb76ad0cf95eb2a7cf30106271535bf0b1a8d1"
+    },
+    {
+      "at_lookup": {
+        "devices": 0,
+        "events": 0,
+        "reads": 0,
+        "start_seen": true
+      },
+      "chain": "b2226fc12b14ea232166bf27131237c4c43a34885e35c1baff347f7d34074532",
+      "checkpoints": [
+        [
+          "SystemOS",
+          "first_read",
+          1
+        ],
+        [
+          "SystemOS",
+          "ready",
+          82
+        ],
+        [
+          "OS",
+          "start",
+          82
+        ],
+        [
+          "OS",
+          "first_read",
+          83
+        ]
+      ],
+      "console": "90586257d0eead8897cbff9b72517f9465ec0519f7a4228db324ceae36317484",
+      "driver_starts_observed": [
+        true,
+        true
+      ],
+      "exit_status": 1,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "lookup_count": 1,
+      "order": [
+        "SystemOS",
+        "OS"
+      ],
+      "owner_trust": 0,
+      "pid1_observed": false,
+      "reads": {
+        "OS": 199,
+        "SystemOS": 82
+      },
+      "root_errno": 80,
+      "root_lookup_verified": true,
+      "uart": "782928e3c92979f717d750688441a2fc0ea837fe1473388cb5d78ecbf56e647c"
+    },
+    {
+      "at_lookup": {
+        "devices": 0,
+        "events": 0,
+        "reads": 0,
+        "start_seen": true
+      },
+      "chain": "bdc7e50a7aaeebb8f8a5ec4952670eccb46a5dd72aa00e0b98c475d966115dbe",
+      "checkpoints": [
+        [
+          "SystemOS",
+          "first_read",
+          1
+        ],
+        [
+          "SystemOS",
+          "ready",
+          82
+        ],
+        [
+          "OS",
+          "start",
+          82
+        ],
+        [
+          "OS",
+          "first_read",
+          83
+        ]
+      ],
+      "console": "cdb3e62a0fa1e653f68f73d730967d6f8aaa77c7a5d475a51d9c32bf50143fcd",
+      "driver_starts_observed": [
+        true,
+        true
+      ],
+      "exit_status": 1,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "lookup_count": 1,
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "owner_trust": 0,
+      "pid1_observed": false,
+      "reads": {
+        "OS": 199,
+        "SystemOS": 82
+      },
+      "root_errno": 80,
+      "root_lookup_verified": true,
+      "uart": "7483438676146724d870c014f4cb76ad0cf95eb2a7cf30106271535bf0b1a8d1"
+    },
+    {
+      "at_lookup": {
+        "devices": 0,
+        "events": 0,
+        "reads": 0,
+        "start_seen": true
+      },
+      "chain": "da8dd3ac9c66d46776d4d2a522f5a7cba4ab776ea5fb72adefb49574d41fd9b4",
+      "checkpoints": [
+        [
+          "SystemOS",
+          "first_read",
+          1
+        ],
+        [
+          "SystemOS",
+          "ready",
+          82
+        ],
+        [
+          "OS",
+          "start",
+          82
+        ],
+        [
+          "OS",
+          "first_read",
+          83
+        ]
+      ],
+      "console": "3d2ff3af91a17033bf921a235908e44fc6f10aa2a9a08e52a012c710350d0c89",
+      "driver_starts_observed": [
+        true,
+        true
+      ],
+      "exit_status": 1,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "lookup_count": 1,
+      "order": [
+        "SystemOS",
+        "OS"
+      ],
+      "owner_trust": 0,
+      "pid1_observed": false,
+      "reads": {
+        "OS": 199,
+        "SystemOS": 82
+      },
+      "root_errno": 80,
+      "root_lookup_verified": true,
+      "uart": "782928e3c92979f717d750688441a2fc0ea837fe1473388cb5d78ecbf56e647c"
+    }
+  ],
+  "source": "b295cb98ea5b601bfa2d9de835d5ad7519b1a8a4",
+  "uefi_host": "91cdbc4053a96deaffdf0095c614d9ca30df38b1",
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3"
+}

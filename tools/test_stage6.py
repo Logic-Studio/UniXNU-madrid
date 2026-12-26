@@ -968,6 +968,122 @@ class SystemOSFirst(unittest.TestCase):
             seq.finish(set())
 
 
+class EarlyPublication(unittest.TestCase):
+    """Exercise an early read even when QEMU happens to schedule the disk later."""
+    def pre_root(self, mode):
+        names = {k: live.MIN_VA + (i + 1) * 0x1000 for i, k in enumerate((
+            "madrid_qemu_storage_start", "IOFindBSDRoot", "panic", "unixnu_fileset_unmapped",
+            publication.PROPERTY, publication.REGISTER, publication.STATE,
+            publication.READY, publication.START, publication.FIRST,
+            "native_virtio_verified_devices", "native_virtio_verified_blocks",
+            "native_virtio_sectors", "native_virtio_mmio_physical", "native_virtio_first_sector_sha256"))}
+        events = ["madrid_qemu_storage_start"]
+        if mode == "early":
+            events.extend([publication.START, publication.FIRST])
+        events.append("panic" if mode == "panic" else "IOFindBSDRoot")
+        commands = []
+        regs = [0] * 33
+        regs[0], regs[1] = live.MIN_VA + 0x34, 32
+        select, caller = live.MIN_VA + 0x20000, live.MIN_VA + 0x30000
+        counters = {"verified_blocks": int(mode == "early"), "verified_devices": int(mode == "early"),
+                    "first_sector_sha256": 123, "sectors": media.WINDOWS["SystemOS"]["size"] // 512,
+                    "mmio_physical": 0xa000000 + 512 * 30}
+
+        def request(command):
+            commands.append(command)
+            if command == "vCont?":
+                return "vCont;c;s"
+            if command.startswith(("Z1,", "z1,")):
+                return "OK"
+            if command == "c":
+                key = events.pop(0)
+                regs[32] = names[key]
+                if key == publication.FIRST:
+                    regs[30] = caller + 4
+                return "T05thread:02;"
+            if command == "vCont;s:02":
+                regs[32] += 4
+                return "T05thread:02;"
+            self.assertEqual(command, "g")
+            return struct.pack("<33Q", *regs).hex()
+
+        def read(addr, width):
+            if addr == names[publication.STATE]:
+                return publication.GET_STATE
+            if width == 184:
+                return bytes(180) + bytes.fromhex("ff0f5fd6")
+            if addr in (names[publication.PROPERTY], names[publication.REGISTER]):
+                return bytes.fromhex("7f2303d5")
+            if regs[32] == names[publication.START]:
+                return bytes(width)
+            key, = [k for k in counters if names["native_virtio_" + k] == addr]
+            return counters[key].to_bytes(width, "little")
+
+        serial = dict(slot=30, events=[])
+        iterator = publication._walk(request, read, None, names, stage6.ORDERS["both"], set(), 0, serial)
+        with patch.object(live, "direct_call", side_effect=[select, caller]):
+            self.assertEqual(next(iterator), "T05thread:02;")
+        self.assertFalse(events)
+        return serial, commands, iterator, regs, names
+
+    def test_both_disk_orders_from_mu(self):
+        folder = media.ROOT / "evidence"
+        early = json.loads((folder / "pre-root.json").read_bytes())
+        original = json.loads((folder / "userland.json").read_bytes())
+        packed = json.loads((folder / "guest-userdata.json").read_bytes())
+        for key in ("source", "upstream", "build", "kernel", "qemu"):
+            self.assertEqual(early[key], original[key])
+        self.assertEqual(early["layout"], original["process_layout"]["sha256"])
+        self.assertEqual(early["firmware"], original["fw"])
+        self.assertEqual(early["data_ranges"], packed["repeat"]["control"]["ranges"])
+        old = early["interrupted"]
+        self.assertEqual(old["observer"], original["observer"])
+        self.assertEqual((old["exit_status"], old["observed_events"], old["root_ioctl_observed"]), (1, 0, False))
+        records = early["runs"]
+        self.assertEqual(len(records), 4)
+        self.assertEqual(len({old["chain"], *(run["chain"] for run in records)}), 5)
+        self.assertCountEqual([run["order"] for run in records], [["OS", "SystemOS"], ["SystemOS", "OS"]] * 2)
+        for run in records:
+            for key in ("chain", "uart", "console"):
+                self.assertRegex(run[key], "^[a-f0-9]{64}$")
+            self.assertEqual((run["lookup_count"], run["root_lookup_verified"]), (1, True))
+            self.assertEqual(run["at_lookup"], dict(events=0, devices=0, reads=0, start_seen=True))
+            self.assertEqual(run["driver_starts_observed"], [True, True])
+            self.assertEqual(run["checkpoints"], [["SystemOS", "first_read", 1], ["SystemOS", "ready", 82],
+                                                 ["OS", "start", 82], ["OS", "first_read", 83]])
+            self.assertEqual(run["reads"], {"SystemOS": 82, "OS": 199})
+            self.assertEqual((run["root_errno"], run["exit_status"], run["owner_trust"]), (80, 1, 0))
+            self.assertIsNone(run["ignition_errno"])
+            self.assertIs(run["pid1_observed"], False)
+            self.assertIs(run["launchd_observed"], False)
+
+    def test_both_sides_of_the_first_read(self):
+        for mode in ("early", "late"):
+            record, commands, iterator, regs, names = self.pre_root(mode)
+            self.assertEqual(regs[32], names["IOFindBSDRoot"])
+            self.assertEqual(record["at_lookup"]["events"], int(mode == "early"))
+            self.assertEqual(record["at_lookup"]["reads"], int(mode == "early"))
+            self.assertEqual(record["at_lookup"]["start_seen"], mode == "early")
+            self.assertEqual(commands.count("c"), 4 if mode == "early" else 2)
+            iterator.close()
+
+    def test_changed_lookup_registers_or_breakpoint_collision(self):
+        for change in (False, True):
+            _, commands, iterator, regs, names = self.pre_root("early")
+            if change:
+                regs[0] += 1
+            with self.assertRaisesRegex(ValueError, "root handoff"):
+                iterator.send(set() if change else {names[publication.START]})
+            self.assertEqual(commands.count("c"), 4)
+
+    def test_panic_before_lookup(self):
+        record, commands, iterator, regs, names = self.pre_root("panic")
+        self.assertEqual(regs[32], names["panic"])
+        self.assertNotIn("at_lookup", record)
+        self.assertEqual(commands.count("c"), 2)
+        iterator.close()
+
+
 class VolumePublication(unittest.TestCase):
     def setUp(self):
         self.fields = {i: {"UUID": media.WINDOWS[role]["uuid"], "BSD Name": f"disk{i}s1"}

@@ -109,6 +109,16 @@
 
 并发对照的 SystemOS 为 disk2s1。三组均读取 OS 199 次和 SystemOS 82 次，281 块全部验证通过，QMP 无写入和丢弃。三组实际根卷 ioctl 均返回 80，未到达 ignition_blob 或 launchd。调整发布次序未能改变恢复卷的原厂认证结果。仅接 OS 的对照在 SystemOS 等待超时后返回发布错误 2，未观察到 OS 驱动入口、已验证块或根认证调用。四次命令都退出 1。
 
+### 发布观测与根查找的先后关系
+
+首次同时启用进程采样与 SystemOS 优先发布时，主机在 IOFindBSDRoot 取得 PID 0 后因驱动顺序不符中止。当时无发布事件，也没有根认证结果。不能据此认定来宾选根失败，或推断首个块已读完。
+
+[UEFI 观测器](https://github.com/Logic-Studio/uefi-madrid/pull/14)完成提供方登记后，将运行控制交给 [Madrid 的发布观测器](../tools/volume_publication.py)。后者从存储入口开始记录两个驱动的 start 及首次读取，在真实的 IOFindBSDRoot 停点交回控制。主机重新核对 PC、寄存器和断点集合，复用同一次停点采集进程。遇到 panic 或未绑定调用时保留原有停机行为。此变更只涉及主机工具。
+
+复验使用 [构建 51971178845](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51971178845) 和含上述回调的 uefi-madrid。为下方 stage6.py 命令追加 `--systemos-first --observe-processes --observe-ranges`，分别配合 `--order both` 和 `--order reverse` 各运行两次，每次另设输出目录。
+
+[四次冷启动](../evidence/pre-root.json)均在 IOFindBSDRoot 前看到首个驱动入口，此时已校验的设备数与块数仍为零。每次只交接一次根查找。SystemOS 在第 82 次读后就绪，OS 在第 83 次读时首次出现。两卷共 281 个块的范围摘要与单盘对照相符。原始认证均返回 80，未见 PID 1、ignition_blob 返回或 launchd，命令退出码均为 1。首个块在根查找前读完的情况只由主机测试覆盖。
+
 ### 分区镜像在来宾内拆分
 
 [上游 Stage 6](https://unixnu.com/porting/bring-up#stage-6-storage-and-root)要求存储路径发布 OS、SystemOS 并由 XNU 匹配根卷。小米 17 Pro Max 参考项目当前仍使用 [iPhone12,1 24A437](https://github.com/melvincarroz/ios-hyper/blob/fe8b5d11508000c2bf35a5e314146ced9461028a/ios-hyper-build.sh#L91-L97)。Madrid 沿用 iPhone17,1 的 24A446 原始双卷，参考 sheng 的 [窗口范围](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/RootLayout.h#L160-L211)、[读地址换算](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/RootWindowRead.h#L3-L55)和[发布顺序](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/RootPublication.h#L9-L71)。QEMU 只模拟一份只读分区镜像。没有提供整盘 GPT、UFS 链路或 Data 卷。

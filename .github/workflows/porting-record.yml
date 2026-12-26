@@ -18,6 +18,7 @@ jobs:
       - run: python3 tools/test_stage5.py -v
       - run: python3 tools/test_stage6.py -v
       - run: python3 tools/test_platform_rpc.py
+      - run: python3 tools/qemu_storage/test_root_layout.py
   board:
     runs-on: ubuntu-latest
     steps:

@@ -172,6 +172,11 @@ def check(work):
         require(name in labels, "missing QEMU storage symbol " + name)
     for name in ("_native_virtio_read_checkpoint", "_madrid_qemu_systemos_checkpoint"):
         require(labels[name] in image.function_starts(), "invalid checkpoint " + name)
+    require({"_madrid_userdata_begin", "_madrid_userdata_publish_os", "_madrid_userdata_system",
+             "_madrid_userdata_header_verified", "_madrid_userdata_header_sha256",
+             "_madrid_userdata_capacity", "_madrid_userdata_offset",
+             "_madrid_userdata_requests", "_madrid_userdata_bytes"} <= labels.keys(),
+            "missing partition adapter or accounting")
     require(sha(path) == json.loads(path.with_suffix(".json").read_bytes())["native_sha256"],
             "native kernel identity changed")
     print("QEMU source storage symbols linked. No runtime result.")

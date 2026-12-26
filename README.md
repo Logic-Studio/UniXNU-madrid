@@ -4,6 +4,8 @@
 
 [PMGR 停机已解决](docs/stage5.md#进入存储阶段)，[AppleARMPlatform 的 IORPC 已绑定](docs/stage5.md#d93ap-的-driverkit-客户端)。严格预链接仍缺四处 Image4 接口。诊断集合遇到任一未绑定调用会停机。没有真机启动结论或可刷写镜像。
 
+[QEMU 用户态核验](docs/userland.md)目前优先跟踪 PID 1 和原始 `/sbin/launchd`。静态检查已定位 launchd 与 xpcproxy 的全部导入名称。正式启动链仍只见 PID 0，未发生 init 路径尝试。[独立 EL0 测试](docs/el0.md)仅验证处理器异常交接。
+
 ## 从这里开始
 
 - [硬件调查](docs/hardware.md) 与 [Android 只读采集](docs/runtime.md) 记录原机数据。[引导条件](docs/bring-up.md) 列出缺失的固件和内存交接证据。
@@ -18,6 +20,7 @@
 python3 tools/test_hardware.py -v
 python3 tools/test_stage5.py -v
 python3 tools/test_stage6.py -v
+python3 tools/test_userland.py -v
 python3 tools/test_platform_rpc.py
 python3 tools/check_board.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common
 python3 ../UniXNU/scripts/porting-record.py check --device . --base origin/main

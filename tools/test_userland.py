@@ -637,6 +637,67 @@ class InitExec(unittest.TestCase):
 
 
 class GuestEvidence(unittest.TestCase):
+    def test_d93ap_native_calls_in_two_builds(self):
+        runs = json.loads((EVIDENCE / "launchd-exec.json").read_bytes())
+        baseline = json.loads((EVIDENCE / "userland.json").read_bytes())
+        packed = json.loads((EVIDENCE / "guest-userdata.json").read_bytes())
+        early = json.loads((EVIDENCE / "pre-root.json").read_bytes())
+        expected = json.loads((EVIDENCE / "launchd-media.json").read_bytes())
+        self.assertEqual(runs["upstream"], baseline["upstream"])
+        self.assertEqual(runs["os_sha256"], expected["volumes"]["OS"])
+        self.assertEqual(runs["lib_closure"], hashlib.sha256((EVIDENCE / "launchd-closure.json").read_bytes()).hexdigest())
+        self.assertEqual(runs["import_names"], hashlib.sha256((EVIDENCE / "launchd-symbols.json").read_bytes()).hexdigest())
+        candidates = runs["candidate_files"]
+        self.assertEqual(set(candidates), set(launch.CANDIDATES))
+        self.assertEqual(candidates[launch.RELEASE]["sha256"], expected["launchd"]["sha256"])
+        self.assertEqual(candidates[launch.RELEASE]["mode"], "0o100755")
+        self.assertTrue(all(candidates[path] is None for path in launch.CANDIDATES[:-1]))
+        old, new = runs["original"], runs["joined"]
+        for name in ("source", "build", "kernel"):
+            self.assertEqual(old[name], baseline[name])
+        self.assertEqual(old["layout"], baseline["process_layout"]["sha256"])
+        self.assertEqual(old["reference"], hashlib.sha256((EVIDENCE / "userland.json").read_bytes()).hexdigest())
+        self.assertEqual(new["build"], 51977619912)
+        self.assertNotEqual(old["kernel"], new["kernel"])
+        self.assertNotEqual(old["layout"], new["layout"])
+        self.assertEqual(new["esp"]["boots"], 5)
+        self.assertEqual((new["esp"]["cpus"], new["esp"]["timer_irq"]), (8, 27))
+        self.assertEqual((new["esp"]["timer_interrupts"], new["esp"]["sched_tick"]), (17, 54))
+        for tag, artifact in new["artifacts"].items():
+            self.assertRegex(artifact["sha256"], "^[0-9a-f]{64}$", tag)
+            self.assertGreater(artifact["id"], 0)
+        self.assertTrue(new["esp"]["timer_17"] and new["esp"]["distinct_threads"])
+        self.assertEqual(new["objects"]["current"], packed["objects"]["current"])
+        self.assertEqual(new["objects"]["changed"], ["MadridQemuStorage.o", "NativeVirtioBlock.late.o"])
+        self.assertEqual(new["packed"], packed["single"]["image_after"])
+        self.assertEqual(new["container"], packed["single"]["container"])
+        self.assertEqual(new["data_ranges"], early["data_ranges"])
+        absent = runs["missing_systemos"]
+        self.assertEqual(absent["order"], ["OS"])
+        self.assertEqual(absent["driver"], dict(event="refused", slot=30, error=2, devices=0, reads=0))
+        self.assertEqual((absent["exit_status"], absent["init_exec"]["attempts"]), (1, []))
+        self.assertIs(absent["root_ioctl_seen"], False)
+        self.assertIsNone(absent["root_errno"])
+        self.assertIsNone(absent["launchd"])
+        cases = old["boots"] + new["boots"]
+        self.assertEqual([r["serial"] for r in cases], [True, False, True, True])
+        self.assertEqual([r["single_queue"] for r in cases], [False, False, True, False])
+        self.assertEqual(len({r["chain"] for r in cases}), 4)
+        tc = json.loads((EVIDENCE / "launchd-jobs.json").read_bytes())["integrity"]["trustcache"]
+        for case in cases:
+            self.assertTrue(case["os_mounted"])
+            self.assertEqual(case["live_cache"], dict(size=94884, sha256=tc))
+            expected = {"userdata": 282} if case["single_queue"] else {"OS": 199, "SystemOS": 82}
+            self.assertEqual(case["device_reads"], expected)
+            self.assertEqual((case["verified"], case["write_requests"], case["owner_trust"]), (281, 0, 0))
+            self.assertEqual((case["root_errno"], case["audit"], case["exit_status"]), (80, 80, 1))
+            self.assertEqual(case["init_exec"], dict(path_calls=[276, 348, 416, 512], exec_call=292, attempts=[]))
+            self.assertIsNone(case["ignition_errno"])
+            self.assertEqual(case["samples"], [[k, "kernel_task", 0, None] for k in ("IOFindBSDRoot", "root_audit", "panic")])
+            for key in ("pid1", "exec_confirmed", "launchd"):
+                self.assertIs(case[key], False)
+            self.assertFalse(launch.confirm(case["init_exec"], False))
+
     def test_native_build_and_startup_files(self):
         data = json.loads((EVIDENCE / "userland.json").read_bytes())
         files = json.loads((EVIDENCE / "launchd-jobs.json").read_bytes())

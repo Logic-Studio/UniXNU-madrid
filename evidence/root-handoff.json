@@ -1,0 +1,108 @@
+{
+  "source": "1b669e37e6efb211789040cc522622346fb2c84c",
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3",
+  "kernel": "c4b746d859206f4602ea2fd2924bd66c8613d8885daa1ae2b164c8462167b65b",
+  "strict": "ee1c020ca5a51ff75429fa4d6eab789a8451ffbe0d3e3d984ae7d9b0af6a8f6c",
+  "fw": {
+    "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+    "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+  },
+  "root_uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+  "isys": "58d6c2631e2003a5aa8fdeecc5b8e25f74e3c69be357166e5a5ccc4c85cbbdd5",
+  "sidecars": {
+    "TrustCache": {
+      "size": 94884,
+      "sha256": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c"
+    },
+    "RootPolicies": {
+      "size": 127026304,
+      "sha256": "2421f44f9314e5c2e501dc24a1d3b309b14ed581895f3b3133dfc70e35829451"
+    }
+  },
+  "ioctl": {
+    "command": "0x80046833",
+    "call": "0xfffffff00b06e0d4",
+    "continuation": "0xfffffff00b06e0d8",
+    "errno": 80
+  },
+  "scope": "Three QEMU cold boots of the same 16 KiB storage collection. No device or userland result.",
+  "runs": [
+    {
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "virtio": 31,
+      "root": "disk2s1",
+      "devices": 2,
+      "verified_blocks": 281,
+      "read_failures": 0,
+      "integrity_failures": 0,
+      "override": 0,
+      "adt": "83eed8f946724c4aecc5bcfc02909c3a180b0e948a2ae701aeba3de5988814a6",
+      "active_adt": "20b06e463252916dfc5f211152168815eb74fdb15d71d6a337a292a49753c27d",
+      "audit": [
+        80,
+        1,
+        16777220
+      ],
+      "events": [
+        "root_audit",
+        "panic"
+      ],
+      "chain": "1c12d7808b234bfce99aa9bbdf1831f2f7e61541b5729acb69874fc38a214351",
+      "console": "df79b3fba1853ab565ec1c7e1778a4fa602197759dbae2b13cf411f76a0e4c2d"
+    },
+    {
+      "order": [
+        "SystemOS",
+        "OS"
+      ],
+      "virtio": 30,
+      "root": "disk2s1",
+      "devices": 2,
+      "verified_blocks": 281,
+      "read_failures": 0,
+      "integrity_failures": 0,
+      "override": 0,
+      "adt": "24281b6a4b8e5a2c6760d03810f7ff0b5cc709d227df32e51645d65173f49b70",
+      "active_adt": "20b06e463252916dfc5f211152168815eb74fdb15d71d6a337a292a49753c27d",
+      "audit": [
+        80,
+        1,
+        16777220
+      ],
+      "events": [
+        "root_audit",
+        "panic"
+      ],
+      "chain": "f33d59932bde392c8595f9ac7f89f157e5d24d6411907e1567ab4c1bb75910da",
+      "console": "05913c6b2bb21882f46cede9afbb4154563d1fd2d941e7a95ddd6052f7d2e674"
+    },
+    {
+      "order": [
+        "OS"
+      ],
+      "virtio": 31,
+      "root": "disk1s1",
+      "devices": 1,
+      "verified_blocks": 199,
+      "read_failures": 0,
+      "integrity_failures": 0,
+      "override": 0,
+      "adt": "b01216f3179831b0f9cc706825b90aa23fc733b79f82f7e1ddc435c6a55021e8",
+      "active_adt": "20b06e463252916dfc5f211152168815eb74fdb15d71d6a337a292a49753c27d",
+      "audit": [
+        80,
+        1,
+        16777218
+      ],
+      "events": [
+        "root_audit",
+        "panic"
+      ],
+      "chain": "29037ce987e19772e2691ee5f34261c36c1acec1c45680cc3dde35b9cb7564d6",
+      "console": "b13dd2aea367af265adc8e130e464d4de518dbb9af0a6555bb7ed963346ebdab"
+    }
+  ]
+}

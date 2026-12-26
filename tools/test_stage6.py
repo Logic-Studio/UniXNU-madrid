@@ -258,6 +258,47 @@ class Container(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 cp.observed(console, volumes, name, blocks)
 
+    def test_recorded_active_checkpoints(self):
+        report = json.loads((media.ROOT / "evidence/active-checkpoints.json").read_bytes())
+        older, guest = report["offline"], report["guest"]
+        self.assertEqual((older["build"], guest["build"]), ("23F77", "24A446"))
+        self.assertNotIn("runs", older)
+        for image, ids in [(older, (465, 16)), (guest, (497, 15))]:
+            for name, xid in zip(("OS", "SystemOS"), ids, strict=True):
+                row = image["volumes"][name]
+                self.assertEqual(row["identities"], ["Erase", "Update"])
+                volume = row["apfs"]
+                active = volume["checkpoint"]
+                self.assertEqual((volume["xid"], active["xid"], max(active["candidates"])), (xid,) * 3)
+                self.assertEqual(active["nx_block"], active["descriptor_base"] + active["slot"])
+                self.assertEqual(active["map_block"], active["descriptor_base"] + active["mapping_slot"])
+                self.assertEqual(len(set(active["ephemeral"])), 5)
+                self.assertEqual((volume["sealed_flag"], volume["snapshots"]), (name == "SystemOS", 0))
+                if image is guest:
+                    self.assertEqual(volume["uuid"], media.WINDOWS[name]["uuid"])
+                    self.assertEqual(row["sha256"], media.WINDOWS[name]["sha256"])
+        previous = json.loads((media.ROOT / "evidence/launchd-exec.json").read_bytes())
+        baseline = report["baseline"]
+        for key in ("source", "kernel", "strict", "build"):
+            self.assertEqual(baseline[key], previous["joined"][key])
+        self.assertEqual(guest["data_ranges"], previous["joined"]["data_ranges"])
+        runs = guest["runs"]
+        self.assertEqual([r["slot_systemos"] for r in runs], [30, 31, 31])
+        self.assertEqual([r["single_queue"] for r in runs], [False, False, True])
+        self.assertEqual(len({r["chain"] for r in runs}), 3)
+        for item in runs:
+            self.assertEqual(item["verified"], 281)
+            self.assertEqual(sum(item["device_reads"].values()), 281 + item["single_queue"])
+            self.assertEqual((item["write_requests"], item["owner_trust"], item["root_errno"]), (0, 0, 80))
+            self.assertEqual((item["exit_status"], item["ignition_errno"]), (1, None))
+            self.assertFalse(item["pid1"] or item["exec_confirmed"] or item["launchd"])
+            for name in ("OS", "SystemOS"):
+                observed = item["observed"][name]
+                self.assertEqual((observed["metadata_blocks"], observed["missing"]), (11, []))
+                self.assertEqual(item["root"][:-2] in observed["search_disks"], name == "OS")
+        self.assertTrue(runs[2]["packed_unchanged"])
+        self.assertEqual(runs[2]["packed_sha256"], previous["joined"]["packed"])
+
     def test_use_object_map_instead_of_first_apsb(self):
         state = self.inspect()
         self.assertEqual(state["snapshots"], 0)

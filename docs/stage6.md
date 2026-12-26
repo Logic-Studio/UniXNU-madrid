@@ -2,6 +2,23 @@
 
 [UniXNU 的阶段验收](https://unixnu.com/porting/bring-up#stage-6-storage-and-root)要求内核能从系统卷启动 launchd。本页把存储链、原厂根认证、Image4 的 `ignition_blob` 返回和用户态入口分别记录。所有运行均在主机 QEMU 内，禁止将本页的内存窗口、VirtIO 地址或载荷用于手机。
 
+## 2026-12-27 核对 APFS 活动检查点
+
+[三次冷启动记录](../evidence/active-checkpoints.json)采用同一组 [51977619912 产物](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51977619912)。这是固定旧版本的对照，固件与内核使用 UniXNU `ef97191`，主机观察工具单独记录。对照目标是核实来宾实际读取的卷是否与主机选择的 APFS 事务一致。
+
+此前主机从块零的容器超级块直接读取对象映射。按 [Apple File System Reference 第 26 页](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf#page=26)，块零提供检查点区的位置，当前事务要在该区域内选择。[检查器](../tools/apfs_checkpoint.py)按最新事务核对超级块、映射表、临时对象、容器对象映射及卷超级块的关联和 Fletcher 校验。只支持这批只读输入的连续环形区、单映射块和单条目对象映射。已固定的输入出现损坏或不支持的布局即报告错误，不执行恢复。
+
+| 版本及来源 | OS 事务号与槽位 | SystemOS 事务号与槽位 | 观测范围 |
+| --- | --- | --- | --- |
+| iOS 26.5 · 23F77 | 465 @ 5 | 16 @ 9 | D93AP 离线读取。两份逻辑盘的 SHA-384 均匹配 Erase 和 Update |
+| iOS 27.0.1 · 24A446 | 497 @ 3 | 15 @ 7 | D93AP 主机核对及 QEMU 双卷选根 |
+
+四份原盘的块零与活动超级块都存在字节差异，事务号逐盘相同。两版的 OS 均未置 sealed 标志，SystemOS 均已置位，四卷快照计数均为零。只凭恢复介质结构不能判定安装后的签名状态，也不能据此确定认证失败的原因。
+
+在下方复验命令上加 `--observe-processes --systemos-first --observe-ranges`，分别使用默认顺序、`--order reverse` 和 `--guest-userdata`。单盘模式可另指定 `--userdata-cache-parent`。每次使用新目录。主机将同一磁盘的 `nx_mount` 搜索结果与稳定索引配对，再核对根挂载所属容器。独立以 QEMU 读取范围覆盖每个窗口的 11 个元数据块，单盘读取先扣除窗口偏移。结果在 `inputs.json` 的 `apfs.checkpoint` 和 `result.json` 的 `checkpoint_reads`。空的 `missing` 只说明读请求覆盖这些块。
+
+三次运行中 OS 和 SystemOS 各自的 11 个块均被读取，卷内读取范围摘要相同。双盘均读取 281 次。单盘增加一次 SHNGROOT 表头读取，打包文件前后摘要相同。三次均未写盘，原厂根认证返回 80，命令退出码为 1。没有观察到 `ignition_blob` 返回、PID 1 或 `launchd` 执行。这里验证了存储交接，Stage 6 仍未通过。
+
 ## 2026-12-26 运行结果
 
 **当前止于 EAUTH 80。** [本次采样](../evidence/qemu-storage.json)关联[固件](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51935112311)和[存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51938040297)。两端使用 UniXNU ef97191，内核为 XNU 12377.121.6，16 KiB，执行原厂 D93AP 组件。严格预链接仍缺四处 Image4 服务。本次只运行诊断集合，未命中未绑定报告点。

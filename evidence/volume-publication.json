@@ -1,0 +1,148 @@
+{
+  "source": "1b669e37e6efb211789040cc522622346fb2c84c",
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3",
+  "kernel": "c4b746d859206f4602ea2fd2924bd66c8613d8885daa1ae2b164c8462167b65b",
+  "strict": "ee1c020ca5a51ff75429fa4d6eab789a8451ffbe0d3e3d984ae7d9b0af6a8f6c",
+  "fw": {
+    "SILICIUM_UEFI.fd": "0276874265746ef0d8820eef95a22bdc9cf447026a53dd79d1a43db784bae3fd",
+    "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+  },
+  "root_uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+  "scope": "Read-only QEMU VirtIO media registration, root selection and state at the Apple authentication call. No SystemOS mount or physical device result.",
+  "runs": [
+    {
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "virtio": 31,
+      "publication": {
+        "volumes": {
+          "OS": {
+            "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+            "bsd": "disk2s1",
+            "state": 30,
+            "selected": true
+          },
+          "SystemOS": {
+            "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+            "bsd": "disk3s1",
+            "state": 30,
+            "selected": false
+          }
+        },
+        "bsd": "disk2s1",
+        "device": 16777220,
+        "flags": 0,
+        "at_selection": {
+          "OS": {
+            "bsd": "disk2s1",
+            "state": 30,
+            "registration_called": true,
+            "selected": true
+          },
+          "SystemOS": {
+            "bsd": null,
+            "state": 10,
+            "registration_called": true,
+            "selected": false
+          }
+        }
+      },
+      "mounted": "disk2s1",
+      "device": 16777220,
+      "verified_blocks": 281,
+      "owner_trust": 0,
+      "apple_root_errno": 80,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "a5c0c786af5ec11646eadeb21490ef41a2a626f8bc582037c0adff101e1c9ca4",
+      "console": "8aa79a4a8654d909062e11bd478570b3bc0c6b0caaa45777c5511ba219a8e1ac"
+    },
+    {
+      "order": [
+        "SystemOS",
+        "OS"
+      ],
+      "virtio": 30,
+      "publication": {
+        "volumes": {
+          "OS": {
+            "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+            "bsd": "disk3s1",
+            "state": 30,
+            "selected": true
+          },
+          "SystemOS": {
+            "uuid": "ECFE851C-29F1-40D4-86BD-13597F9A1EE8",
+            "bsd": "disk2s1",
+            "state": 30,
+            "selected": false
+          }
+        },
+        "bsd": "disk3s1",
+        "device": 16777221,
+        "flags": 0,
+        "at_selection": {
+          "SystemOS": {
+            "bsd": "disk2s1",
+            "state": 30,
+            "registration_called": true,
+            "selected": false
+          },
+          "OS": {
+            "bsd": "disk3s1",
+            "state": 30,
+            "registration_called": true,
+            "selected": true
+          }
+        }
+      },
+      "mounted": "disk3s1",
+      "device": 16777221,
+      "verified_blocks": 281,
+      "owner_trust": 0,
+      "apple_root_errno": 80,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "993ed801fe242482436ef712a5b89c8c06fc291ad422181e52ff84608dd255e8",
+      "console": "9b400189f20c2f3a1a91171e10c0a54d1244d5cd0816f089437b4fd911dc4d0f"
+    },
+    {
+      "order": [
+        "OS"
+      ],
+      "virtio": 31,
+      "publication": {
+        "volumes": {
+          "OS": {
+            "uuid": "C3A4D926-411E-4365-9855-1B66A5CE0263",
+            "bsd": "disk1s1",
+            "state": 30,
+            "selected": true
+          }
+        },
+        "bsd": "disk1s1",
+        "device": 16777218,
+        "flags": 0,
+        "at_selection": {
+          "OS": {
+            "bsd": "disk1s1",
+            "state": 30,
+            "registration_called": true,
+            "selected": true
+          }
+        }
+      },
+      "mounted": "disk1s1",
+      "device": 16777218,
+      "verified_blocks": 199,
+      "owner_trust": 0,
+      "apple_root_errno": 80,
+      "ignition_errno": null,
+      "launchd_observed": false,
+      "chain": "e4f9e262dece2f0eed8ecda00ecf7b1fd56e81e3086eb4fb6fdbefd8191b7d0c",
+      "console": "928151ae545617d5824b9dc701c8603219378b33faab2168a579f87541877dc6"
+    }
+  ]
+}

@@ -27,6 +27,20 @@
 
 复验时使用下方命令，另选全新输出目录并分别增加 `--order reverse` 和 `--order os`。三个结果都应按现场返回值判断。系统只读传输不能代替原厂卷认证。
 
+### 同一次冷启动中的卷发布与选根
+
+在复验命令的 `stage6.py` 后增加 `--observe-publication`。该选项仅对本次 8 核 QEMU 的 16 KiB DEVELOPMENT 内核做只读观察。对照 [IOKit 的根设备选择](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/bsddev/IOKitBSDInit.cpp#L895-L1001) 和 [IOMediaBSDClient 的媒体属性](https://github.com/apple-oss-distributions/IOStorageFamily/blob/7edb88fbae296fb7c8ce2f64e115e116e566d51c/IOMediaBSDClient.cpp#L595-L598)，[观察工具](../tools/volume_publication.py)按同一对象核对 UUID 与 BSD Name 两次属性写入成功、registerService 入口和 getState 状态。按栈指针和返回地址关联写入结果。每次只单步当前停下的虚拟 CPU，检查返回线程号。工具核对当前构建的函数指令布局，遇到变化就停止采样。
+
+[三次新冷启动](../evidence/volume-publication.json)按 IOFindBSDRoot 到 setRootMedia 的唯一直接调用采样服务对象、BSD 名称与设备号。到原厂根认证调用之前再读各服务的[状态位](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/IOKit/IOService.h#L75-L90)。随后核对已挂载的 OS 名称和根设备号。
+
+| 接入顺序 | 选中 OS | SystemOS 在选根时 | SystemOS 在根认证调用前 | 原厂返回 |
+| --- | --- | --- | --- | --- |
+| OS、SystemOS | disk2s1 | 0x0a，尚未观察到 BSD 名称 | disk3s1，0x1e | 80 |
+| SystemOS、OS | disk3s1 | disk2s1，0x1e | disk2s1，0x1e | 80 |
+| 仅 OS | disk1s1 | 未接入 | 未接入 | 80 |
+
+这两个时点的差别说明选根时其他服务可能还在匹配。0x1e 包含注册、匹配、首次发布、首次匹配四个位，未置失活位。两组双盘到认证前均已发布两个卷。盘号不固定，根 UUID 始终指向 OS。仅确认 D93OS 完成只读挂载。没有 SystemOS 完成 VFS 挂载的证据。模拟器使用两个独立的 VirtIO MMIO 端点，未验证手机上的 UFS、userdata 分区方案或写入路径。
+
 ### 历史集合对照
 
 单独使用 4a9aab7 时期的存储内核验证传输行为。相同的 FAT32 载荷分别连接双盘、逆序双盘、仅 OS，均在挂载后返回 80。另保留相同内核和随机种子，仅将 chosen 下的 229 字节恢复封装改为 208 字节原始载荷，两次均验证 281 个块并返回 80。以上排除了仅靠盘序、盘数或封装变化解决该故障的假设。当前主结果始终来自新构建及 208 字节载荷。

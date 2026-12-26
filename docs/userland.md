@@ -46,6 +46,24 @@ python3 tools/test_userland.py -v
 
 launchd 与 xpcproxy 都经 libobjc.A.dylib 弱引用 /usr/lib/libobjc-env.dylib。52 个程序共有 19 个未定位的库名。报告保留每条未定位引用的最短来源路径，在 OS、SystemOS 和 AppOS 上逐一查找原始绝对路径也未命中。此检查未重建运行时挂载覆盖关系，未校验符号绑定、版本协商或库初始化结果。弱引用缺项没有被归为启动失败原因。
 
+### 指定库能否提供导入名称
+
+在 launchd_jobs.py 原命令末尾追加 `--symbols` 可复验[导入名称报告](../evidence/launchd-symbols.json)。该模式重做直接依赖和递归检查，要求两份报告都与已提交证据一致。无需同时传入 `--transitive`。
+
+[只读检查器](../tools/launchd_symbols.py)按照 [dyld 的普通导入格式](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/include/mach-o/fixup-chains.h#L299-L321)读取程序声明的名称、库序号和逐符号弱引用标记，保留各映像原始加载命令的顺序。核对 SystemOS 的共享 LINKEDIT 只读映射与每个导出表的文件范围。4,696 个缓存库和独立的 libramrod.dylib 各提供一张导出表。缓存中的 dyld 单独核对自身身份。
+
+普通正序号从 1 开始，只在指定库中查名。按照 [Apple 的导出查询规则](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOLoaded.cpp#L272-L316)跟随整库重导出或具名重导出。具名重导出的新名称为空时沿用原名。表中按首个库采用的方式计数，后续重命名不另计一次。无关库的同名导出不计入结果。
+
+| 程序 | 导入记录 | 指定库直接提供 | 整库重导出 | 具名重导出 | 普通序号未定位 | 特殊序号 |
+|---|---:|---:|---:|---:|---:|---:|
+| /sbin/launchd | 705 | 103 | 598 | 4 | 0 | 0 |
+| /usr/libexec/xpcproxy | 196 | 0 | 196 | 0 | 0 | 0 |
+| 含上述两项的 52 个程序 | 42,424 | 34,930 | 7,149 | 290 | 11 | 44 |
+
+按普通序号导入且库和符号均未标为弱引用的 40,144 条记录全部命中。11 项未命中同时具有两种弱引用标记，涉及 liblinkguard、TapToRadarKit、SecureConfigDB。另 44 条使用 [序号 -3 的动态弱查找](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/dyld/Loader.cpp#L2914-L2938)，取决于实际加载的映像和顺序，单列为运行时未决项。
+
+本次仅核对名称可达性。检查器不遍历或改写运行时指针，不执行加载或重定位。名称相同不证明 ABI 兼容、动态绑定成功或已有用户进程运行。
+
 ## 从内核查找到 PID 1
 
 [构建 51971178845](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51971178845) 复用本次 16 KiB DEVELOPMENT arm64e 内核的 BSD 编译记录。只向临时目标文件导出结构宽度和字段偏移，文件从未链接。启动时核对 `process-layout.json` 的构建清单、原生内核摘要、KC 输入、页大小和字段边界。本次 `proc` 长 1976 字节，`proc_ro` 长 96 字节。代码不预置这些偏移。

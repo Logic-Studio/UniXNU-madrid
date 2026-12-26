@@ -15,6 +15,7 @@ from zipfile import ZipFile
 import apfs_imports
 from collection import IMAGE4_IMPORTS, validate_report
 from qemu_storage import policy
+import root_handoff as live
 import root_media as media
 import root_trace as trace
 import stage5
@@ -267,7 +268,114 @@ class Authentication(unittest.TestCase):
                 trace.assess({**self.info, **fields})
 
 
+class LiveGuest(unittest.TestCase):
+    def setUp(self):
+        self.vnode = live.MIN_VA + 0x200000
+        self.context = live.MIN_VA + 0x100
+        self.regs = [0] * 33
+        self.regs[:5] = [self.vnode, 0x80046833, 0, 0, self.context]
+        self.regs[31:] = [live.MIN_VA + 0x8000, live.MIN_VA + 0x5000]
+
+    def test_zero_and_refusal_are_distinct(self):
+        state = live.entry(self.regs, self.vnode, self.context)
+        self.regs[32] += 4
+        for errno in (0, 80):
+            self.regs[0] = errno
+            result = live.returned(self.regs, self.vnode, state)
+            self.assertEqual(result["errno"], errno)
+
+    def test_wrong_command_vnode_data_flags_and_context(self):
+        for reg in [0, 1, 2, 3, 4, 31]:
+            regs = self.regs.copy()
+            regs[reg] ^= 1
+            with self.subTest(reg=reg), self.assertRaises(ValueError):
+                live.entry(regs, self.vnode, self.context)
+
+    def test_wrong_continuation(self):
+        state = live.entry(self.regs, self.vnode, self.context)
+        self.regs[0] = 80
+        with self.assertRaises(ValueError):
+            live.returned(self.regs, self.vnode, state)
+        self.regs[32] += 4
+        with self.assertRaises(ValueError):
+            live.returned(self.regs, self.vnode + 8, state)
+        self.regs[31] += 16
+        with self.assertRaises(ValueError):
+            live.returned(self.regs, self.vnode, state)
+
+    def test_no_aliasing_or_unowned_read(self):
+        spans = []
+        live.reserve(spans, 0x1000, 0x1000, 0x1000, 0x5000)
+        live.reserve(spans, 0x2000, 0x1800, 0x1000, 0x5000)
+        for address, length in ((0, 1), (0x3800, 0), (0x3000, 0x500), (0x3800, 0x1801)):
+            with self.assertRaises(ValueError):
+                live.reserve(spans, address, length, 0x1000, 0x5000)
+
+    def test_full_sidecar_digest_and_short_read(self):
+        data = b"A" * 2048 + b"B" * 2048 + b"C"
+        def read(offset, length):
+            self.assertLessEqual(length, 2048)
+            return data[offset:offset+length]
+        self.assertEqual(live.digest(read, 0, len(data)), hashlib.sha256(data).hexdigest())
+        with self.assertRaises(ValueError):
+            live.digest(read, 0, len(data) + 1)
+
+    def test_only_expected_adt_changes(self):
+        chosen = live.CHOSEN
+        memory = chosen + "/memory-map"
+        original = {chosen: {"random-seed": b"x" * 256, "system-volume-auth-blob": b"a" * 208},
+                    memory: {"TrustCache": bytes(16), "RootPolicies": bytes(16)}}
+        guest = copy.deepcopy(original)
+        guest[chosen]["random-seed"] = bytes(256)
+        maps = {"TrustCache": (0x2000, 40), "RootPolicies": (0x3000, 64)}
+        for name, value in maps.items():
+            guest[memory][name] = struct.pack("<QQ", *value)
+        self.assertEqual(live.reconcile(original, guest, maps), hashlib.sha256(b"a" * 208).hexdigest())
+        for node, key in [(chosen, "random-seed"), (chosen, "system-volume-auth-blob"), (memory, "RootPolicies")]:
+            bad = copy.deepcopy(guest)
+            bad[node][key] = b"y" + bad[node][key][1:]
+            with self.assertRaises(ValueError):
+                live.reconcile(original, bad, maps)
+
+    def test_contradictory_reports(self):
+        media_record = {"forwarded": {"sha256": "payload"}}
+        state = dict(live_inputs={"isys_payload": "payload"}, root_ioctl={"errno": 80},
+                     apple_root_errno=80, audit=[80, 1, 27])
+        live.confirm(state, media_record)
+        for fields in (dict(root_ioctl={"errno": 0}), dict(apple_root_errno=0),
+                       dict(audit=[0, 1, 27]), dict(live_inputs={"isys_payload": "other"})):
+            with self.assertRaises(ValueError):
+                live.confirm({**state, **fields}, media_record)
+
+
 class PublishedTrace(unittest.TestCase):
+    def test_three_live_handoffs_share_the_collection_and_result(self):
+        evidence = media.ROOT / "evidence"
+        build = json.loads((evidence / "qemu-storage.json").read_bytes())
+        proof = json.loads((evidence / "root-handoff.json").read_bytes())
+        self.assertEqual(proof["kernel"], build["prelink"]["candidate"])
+        self.assertEqual(proof["source"], build["device_build"])
+        self.assertEqual(proof["isys"], build["media"]["forwarded"]["sha256"])
+        self.assertEqual(proof["strict"], build["prelink"]["strict_report"])
+        self.assertEqual(proof["fw"], build["mu"]["firmware"]["sha256"])
+        self.assertEqual(proof["root_uuid"], media.WINDOWS["OS"]["uuid"])
+        for name, suffix in live.SIDECARS.items():
+            filename = "EFI/UniXNU/Payloads/kernel.macho." + suffix
+            self.assertEqual(proof["sidecars"][name]["sha256"], build["mu"]["stage"][filename])
+        ioctl = proof["ioctl"]
+        self.assertEqual(int(ioctl["command"], 16), live.ROOTAUTH)
+        self.assertEqual(int(ioctl["continuation"], 16) - int(ioctl["call"], 16), 4)
+        self.assertEqual(ioctl["errno"], 80)
+        self.assertCountEqual([tuple(row["order"]) for row in proof["runs"]], stage6.ORDERS.values())
+        self.assertEqual(len({row["chain"] for row in proof["runs"]}), 3)
+        for row in proof["runs"]:
+            self.assertEqual(row["virtio"], 31 - row["order"].index("OS"))
+            self.assertEqual(row["devices"], len(row["order"]))
+            self.assertGreater(row["verified_blocks"], 0)
+            self.assertEqual((row["read_failures"], row["integrity_failures"], row["override"]), (0, 0, 0))
+            self.assertEqual(row["audit"][:2], [ioctl["errno"], 1])
+            self.assertEqual(row["events"], ["root_audit", "panic"])
+
     def test_evidence_is_consistent_with_a_refused_boot(self):
         # Check only the consistency of the checked-in record. Reproducing it
         # requires the real IPSW, both raw volumes and the QEMU run.

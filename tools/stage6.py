@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from collection import IMAGE4_IMPORTS, check_storage, storage_build
 from extract import check
 from qemu_storage import policy
+import root_handoff
 import root_media
 import root_trace
 import stage5
@@ -109,6 +110,8 @@ def main():
     xnu_chain.run(a, adapter, info, cmd, kernel, root_trace.inspect_root(a.out))
     check(all(sha(a.out / "stage" / key) == val for key, val in info["stage"].items()),
           "payload changed during boot")
+    check(sha(a.out / "inputs.json") == info["inputs"], "verified media report changed")
+    root_handoff.confirm(info, json.loads((a.out / "inputs.json").read_bytes()))
     result = root_trace.assess(info)
     status = info["security_log"]
     check(status["model"] and status["vm"] and not status["pmgr_panic"]

@@ -17,13 +17,23 @@
 
 系统日志另见 /chosen/asmb 初始化失败、12 项 nonce 槽读取错误 2，以及只读介质上的 magazine 写入错误 30。本次没有重现旧双匹配实验的初始化错误 7。这些现象与缺少默认快照均不能单独证明 EAUTH 的原因。后续需要适用的真实 Image4 V2 服务及具备官方安装交接依据的启动卷，分别复验严格绑定与原生认证。
 
+### XNU 实际接收的数据与原始返回
+
+[第二轮现场观测](../evidence/root-handoff.json)用同一个新内核做三次独立冷启动。每次都重建虚拟机输入，随机种子不跨运行复用。两组双盘分别从 VirtIO 31 和 30 选根，各验证 281 块。OS 单盘从 31 选根，验证 199 块。每次均挂载同一 OS UUID，选根和挂载设备号在该次运行内相等。BSD 盘号随枚举顺序变化，不跨运行固定。
+
+[只读探针](../tools/root_handoff.py)在 IOFindBSDRoot 核对启动参数里的设备树地址、长度和 [SecureDTInit 设置的 DTRootNode、DTSize、DTEnd](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/pexpert/gen/device_tree.c#L236-L245)。逐项比较启动前后设备树，唯一允许的变化是已消耗的 256 字节随机种子清零，以及TrustCache 和 RootPolicies 的内存映射。检查各区域在 512 MiB 窗口内且互不重叠，再按最多 2048 字节一组读完 94884 字节信任缓存和 127026304 字节只读策略。两者的 SHA-256 均与源文件一致，活动树内的原始 208 字节载荷与 IPSW 对应内容一致。不保存随机种子或访存原文。
+
+探针从当前内核的函数边界定位 [bsd_init](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L947-L951) 到 [VNOP_IOCTL](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/vnode_if.h#L529) 的唯一直接调用。按 [fsctl.h](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/fsctl.h#L498) 和 [ioccom.h](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/ioccom.h#L84-L96) 核对命令 0x80046833。检查根 vnode、空数据、零标志与 vfs_context0。在下一条指令比对栈指针、根 vnode 和 W0。三次 W0 都为 80，与稍后的审计参数及全局值一致。错误已经出现在原生文件系统调用返回时。该结果排除了审计代码将零改记为 80，未确定 APFS 内部拒绝的唯一原因。
+
+复验时使用下方命令，另选全新输出目录并分别增加 `--order reverse` 和 `--order os`。三个结果都应按现场返回值判断。系统只读传输不能代替原厂卷认证。
+
 ### 历史集合对照
 
 单独使用 4a9aab7 时期的存储内核验证传输行为。相同的 FAT32 载荷分别连接双盘、逆序双盘、仅 OS，均在挂载后返回 80。另保留相同内核和随机种子，仅将 chosen 下的 229 字节恢复封装改为 208 字节原始载荷，两次均验证 281 个块并返回 80。以上排除了仅靠盘序、盘数或封装变化解决该故障的假设。当前主结果始终来自新构建及 208 字节载荷。
 
 ## 依据与范围
 
-1. 先按[小米 17 Pro Max 的取证顺序](roadmap.md#参考顺序)核对板型与固件。popsicle 的[构建输入](https://github.com/melvincarroz/ios-hyper/blob/30dead26c8b277d6cc65e01b749cef6d58bd6b08/ios-hyper-build.sh#L94-L96)是 iPhone12,1 的 24A437。Madrid 继续使用 iPhone17,1 的 D93AP 24A446。静态 D93AP 树提供 `iPhone17,1` 和 `D93`，其 chosen 下的板号为零占位。启动树的板号 12 取自两个正常安装身份的 ApBoardID。虚拟机兼容串、GIC、时钟、中断、内存和 MMIO 由 [QEMU virt](https://unixnu.com/reference/qemu) 提供。
+1. 先按[小米 17 Pro Max 的取证顺序](roadmap.md#参考顺序)核对板型与固件。popsicle 的[构建输入](https://github.com/melvincarroz/ios-hyper/blob/30d6f72aa83790ac41a1b8dccc9be12de233af64/ios-hyper-build.sh#L94-L96)是 iPhone12,1 的 24A437。Madrid 继续使用 iPhone17,1 的 D93AP 24A446。静态 D93AP 树提供 `iPhone17,1` 和 `D93`，其 chosen 下的板号为零占位。启动树的板号 12 取自两个正常安装身份的 ApBoardID。虚拟机兼容串、GIC、时钟、中断、内存和 MMIO 由 [QEMU virt](https://unixnu.com/reference/qemu) 提供。
 2. 再对照 [sheng 历史启动记录](https://github.com/UniXNU/UniXNU-sheng/blob/5f4c6cc02a9e8c7616d0d56ffba5e57ffb1ca1ae/reports/ipados27-startup-repair-2026-11-02.md#L7-L35)和[只读策略装载器](https://github.com/UniXNU/UniXNU-sheng/blob/5f4c6cc02a9e8c7616d0d56ffba5e57ffb1ca1ae/package/SourceRootPolicies.cpp)。仅使用已核对内容摘要的装载器。该板[正式配置](https://github.com/UniXNU/UniXNU-sheng/blob/v1.0.0/configs/sheng_ipados27_defconfig#L14-L15)采用自己的信任规则。Madrid 的根认证结论只取 Apple 原始返回值。保持 `XNU_OWNER_ROOT_AUDIT=1` 和 `XNU_OWNER_ROOT_TRUST=0`。
 3. [本板运行配置](../tools/qemu_storage/build.py)在仓库外复制一份 madrid_defconfig，按[上游 arm64e 源码存储方案](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/build-sheng-source-storage.py)推迟类注册。上游 [VirtioMmioBlock](https://unixnu.com/drivers/virtio-mmio-block) 与 SoftwareAES 复用内核实际编译参数。核对 190 个方法槽、25 个重写方法、原版 IOCryptoAcceleratorFamily 和 IOStorageFamily 的类布局。只对 QEMU virt、DEVELOPMENT 或 DEBUG 内核、显式开启的两项参数启动驱动。UFS 没有接入。仅读取两份签名策略声明的窗口，驱动启动、已验证设备数、读取、错误和算法自测分别取证。
 4. [Mu 的同次开机验证](https://github.com/Logic-Studio/uefi-madrid/blob/caa5b8769e6a4463c8ccd80f672d825676923289/tools/xnu_chain.py)检查 SEC、DXE、两路 GOP、菜单、DarwinBoot、EL1、内核控制台、三个接口注册和信任缓存初始化，抵达 IOFindBSDRoot 后由[存储探针](../tools/root_trace.py)接续。启动菜单与 DarwinBoot 已在固件卷中，FAT32 不重复加载 EFI 驱动。两个 raw 后端和底层文件都设为只读。启动树从同一台 virt 的 FDT 生成，OS 通过 IOMedia UUID 选根。
@@ -49,6 +59,10 @@
 2. [存储导入检查](../tools/apfs_imports.py)复核 Madrid 归档 c147e8f 的存储识别方法。对照同版本手机和平板原厂指针槽、邻居、函数边界、被调函数、原生导出与 RELEASE 参考。APFS 同步时钟的两处引用需要直接指向对象。看门狗需要回调指针的地址。拒绝多一级间接访问以及不兼容的锁辅助函数。
 3. 重新计算全部映射并比较保留扩展中的指针。对九个位置逐项确认属性和新目标，同时核对两个读写锁入口，拒绝更改其他已保留的导入。比对原厂 IOStorageFamily 的五条、APFS 的七条及 AppleImage4 的一条匹配规则。[上游 24A446 profile](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/profiles/os/ipados-27.0.1-24A446/profile.toml)显式指定 AppleImage4。Image4 保留为依赖，V2 接口仍须实际注册。
 4. D93AP 和 J820AP 的四个 Image4 指针均位于 __DATA_CONST 的偏移 0x3140 至 0x3158。上游 [xuanyuan 的审计](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/docs/devices/xuanyuan.md#L371-L376)指出同版本的四个 J820AP 入口需要 TXM。[主线 KPI](https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/patches/xnu-12377/darwin26-kpi.patch#L438-L458)可登记 V2 接口。当前 BCM2837 构建未提供兼容监控服务。即使一次运行未调用报告点，严格预链接仍然失败。
+
+## 公开上游核查
+
+截至 2026-12-26，优先核对的 popsicle 和 sheng 之外，相同 D93AP 版本的 [shennong PR 102 实际记录](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/37fad16328809f6ea2efd2335ac495514e3418b/porting.toml#L7-L24)仍有四处 Image4 V2 缺项。[XnuPrelink 的近期改动](https://github.com/UniXNU/XnuPrelink/commit/0ac4483f0ae82dda136c6fb831e43ddeb7924c30)增加 V57AP 符号资料。[DarwinBoot 输入清单](https://github.com/UniXNU/DarwinBoot/blob/28bf7aead2e1aa5db8433c58db5d3c9bad8bc71d/DarwinBootPkg/Driver/DarwinBoot.c#L1072-L1157)没有独立的原厂安装卷个性化交接入口。[上游问题 423](https://github.com/UniXNU/UniXNU/issues/423)也报告挂根认证错误 80，设备不同，不能据此归为同一根因。所查公开资料尚未提供兼容的真实服务或同版原生根认证成功记录。
 
 ## 复验
 

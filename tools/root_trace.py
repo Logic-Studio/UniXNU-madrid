@@ -3,6 +3,7 @@ import re
 import struct
 
 from extract import check
+import root_handoff
 from root_media import WINDOWS
 
 FIELDS = dict.fromkeys(("madrid_qemu_aes_phase", "madrid_qemu_aes_error", "native_aes_registered",
@@ -104,21 +105,34 @@ def inspect_root(out):
     def probe(request, info, image, s):
         names = s.symbols(image)
         read = memory_reader(request)
+        info["live_inputs"] = root_handoff.installed(read, names, info["handoff"], image)
+        call = root_handoff.callsite(image, names)
+        pending = None
         breaks = {names[key]: key for key in ("panic", "unixnu_fileset_unmapped")}
-        for address, marker in ((names["native_owner_root_checkpoint"], "root_audit"),
+        for address, marker in ((call, "ioctl_call"), (call + 4, "ioctl_return"),
+                                (names["native_owner_root_checkpoint"], "root_audit"),
                                 (names["load_init_program"], "load_init_program"),
                                 (ignition(image), "ignition_blob")):
-            check(request(f"Z1,{address:x},4") == "OK", "watch " + marker)
+            check(address not in breaks and request(f"Z1,{address:x},4") == "OK", "watch " + marker)
             breaks[address] = marker
         info["storage_events"] = []
         info.update(apple_root_errno=None, ignition_errno=None, launchd_observed=None)
-        for _ in range(6):
+        for _ in range(8):
             status = request("c")
             check(status.startswith("T05"), "unplanned stop " + status[:20])
             regs = struct.unpack_from("<33Q", bytes.fromhex(request("g")))
             pc = regs[32]
             check(pc in breaks, "stop outside the expected trace")
             reason = breaks.pop(pc)
+            if reason in ("ioctl_call", "ioctl_return"):
+                vnode, = struct.unpack("<Q", read(names["rootvnode"], 8))
+                if reason == "ioctl_call":
+                    pending = root_handoff.entry(regs, vnode, names["vfs_context0"])
+                else:
+                    info["root_ioctl"] = root_handoff.returned(regs, vnode, pending)
+                    pending = None
+                check(request(f"z1,{pc:x},4") == "OK", "remove " + reason)
+                continue
             info["storage_events"].append(dict(pc=hex(pc), event=reason))
             info["counts"] = {k: int.from_bytes(read(names[k], n), "little") for k, n in FIELDS.items()}
             data = console(read, names)
@@ -148,6 +162,8 @@ def inspect_root(out):
             if reason == "root_audit":
                 info["audit"] = [v & 0xffffffff for v in regs[:3]]
                 info["apple_root_errno"] = audit(info["counts"], info["audit"])
+                check("root_ioctl" in info and pending is None and
+                      info["root_ioctl"]["errno"] == info["apple_root_errno"], "missing or inconsistent return")
             if reason == "ignition_blob":
                 ret = regs[30]
                 stack = regs[31]

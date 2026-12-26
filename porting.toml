@@ -103,8 +103,8 @@ configuration = ["按上游成员名绑定 KernelCache、DeviceTree 和两份信
 procedure = ["核对归档、卷名配对、每项 SHA-256 与清单 SHA-384"]
 findings = ["旧分支默认组在挂载后报 EAUTH 80，双匹配组在选根前报 magazine 7。新分支只验收到平台与调度，未附加系统卷"]
 completion = ["严格预链接无未绑定接口，根卷认证、ignition_blob 返回与 launchd 启动分别有证据"]
-limits = ["本轮未挂载系统卷或启用 UFS，仍有四处 Image4 和一处 AppleARMPlatform 报告点"]
-next_action = ["下一阶段先核对 PMGR 服务、双卷身份、缺失的接口与独立运行日志"]
+limits = ["本轮未挂载系统卷或启用 UFS，AppleARMPlatform 已绑定，剩余四处 Image4 报告点"]
+next_action = ["查证 Image4 服务提供者，并分别核对双卷身份、原生认证和用户态"]
 
 [[area]]
 id = "display"
@@ -188,7 +188,7 @@ next_action = ["整理温度监控和被动保护要求"]
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py"]
+paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json"]
 inputs = ["两份固定 OTA 前缀，madrid_defconfig 和同一提交的内核、符号参考及 EFI 组件"]
 configuration = ["OTA 仅离线还原 11 个分区。QEMU ESP 独立组装原厂 D93AP 依赖与本地 16 KiB 内核"]
 procedure = ["校验操作及最终分区摘要并解码镜像头。核对独立的设备、主框架、组件提交和三个归档，严格模式报告与 QEMU 诊断逐项对照"]
@@ -203,6 +203,13 @@ reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51762265
 revision = "3f070a94aae62e228eb11efdd8e2e02e70f46057"
 command = "./unixnu build package"
 result = "Ubuntu 构建菜单及 DarwinBoot，macOS 构建 DEVELOPMENT 内核和 RELEASE-LTO 参考。原厂集合仅在本地使用"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/d93-platform-rpc.json"
+revision = "1d3f3b1065a6ca2c4482bc27788a83d41fbafe66"
+command = "python3 tools/test_platform_rpc.py"
+result = "主机编译实际客户端并验证调度、返回值与错误。D93AP 重新组装后客户端目标和指针属性正确，严格报告仅余四处 Image4 导入。诊断集合的八核 QEMU 测试通过，未接系统盘。"
 
 [[area]]
 id = "diagnostics"

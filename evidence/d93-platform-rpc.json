@@ -1,0 +1,98 @@
+{
+  "component_run": 51931528649,
+  "build": "1d3f3b1065a6ca2c4482bc27788a83d41fbafe66",
+  "upstream": "ccd2dc1b4e25d518e007812f39ce375164c8cebe",
+  "xnu_prelink": "0ac4483f0ae82dda136c6fb831e43ddeb7924c30",
+  "stock": {
+    "D93AP": {
+      "sha256": "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+      "target": "0xfffffff00b2ab224"
+    },
+    "J820AP": {
+      "sha256": "38e6d9fa5f789b8228f4617ef4c6d2a3fd8ab564abdc9b62920f1db53fc1780a",
+      "target": "0xfffffe000b433e68"
+    }
+  },
+  "native": "1deb4e961ec577c6fc07a33d5de9d10d35d2e7443975682dbf2df05952b01654",
+  "reference": "8ac580c67392421451ae40c4ecba7704051345cd14e7a65755775881047ebb76",
+  "candidate": "cbe1105eba989b97b50e079e14b42211067be1bba6ead1b5e31ec539fbdf71b2",
+  "site": {
+    "owner": "com.apple.driver.AppleARMPlatform",
+    "offset": "0x18b18",
+    "segment": "__DATA_CONST",
+    "message": "0xbf66f4287c60ef85",
+    "method": "CallPlatformFunction",
+    "symbol": "_madrid_platform_rpc",
+    "address": "0xfffffff007f0c090",
+    "fixup": [
+      "0xfffffff00b346414",
+      1,
+      0,
+      0,
+      1
+    ]
+  },
+  "strict": {
+    "complete": false,
+    "missing": {
+      "com.apple.security.Image4": {
+        "0xfffffff00b11beac": 1,
+        "0xfffffff00b11bf24": 1,
+        "0xfffffff00b11bf90": 1,
+        "0xfffffff00b11bfb0": 1
+      }
+    },
+    "sha256": "0fcc49b135071eadcb2b2b9a1008500b2c170a83c05aa27e250b9690395fde84"
+  },
+  "qemu": {
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "providers": [
+      "img4_interface_register",
+      "image4_v2_interface_register",
+      "amfi_interface_register",
+      "trust_cache_runtime_init"
+    ],
+    "qemu_stage5": true,
+    "timer_17": true,
+    "switch": {
+      "symbol": "machine_switch_context",
+      "after": "rtclock_intr",
+      "hit": 1,
+      "argument_registers": [
+        "x0",
+        "x2"
+      ],
+      "readable_bytes": 16,
+      "pc": "0xfffffff00ad7c13c"
+    },
+    "root_lookup_pc": "0xfffffff00b35bfec",
+    "traces": {
+      "arm_init-0": {
+        "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+        "gdb-stop.json": "5be0579f6113cfbed060ace3b52406ac332cda24abb8feaf9d57fa8b57dabbd3"
+      },
+      "IOFindBSDRoot-0": {
+        "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+        "gdb-stop.json": "f74fd201e4a0eafd0e7f155817e42758860b4f117ceff2b59ad1836499dfac1e"
+      },
+      "rtclock_intr-8": {
+        "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+        "gdb-stop.json": "00703c89cfd287a1a85677943e2493ff886c3ffa99a34094b02fb47753ccf7b7"
+      },
+      "machine_switch_context-0": {
+        "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+        "gdb-stop.json": "dc58dd6fc9e6dab10b8448876fbca68018d9f666550475255ce07a8b8e7c81e3"
+      },
+      "rtclock_intr-16": {
+        "gdb-uart.log": "da5023ae8726c306b609b79798995e4cc6c6b3c3684183351b6495341eb2ddef",
+        "gdb-stop.json": "397489a204241cfd2f61508dfdc78dbc2ecf144d7de4104ca9439642240d517b"
+      }
+    }
+  },
+  "scope": {
+    "disks": 0,
+    "runtime_client_invocation_tested": false,
+    "apple_root_authenticated": false,
+    "physical_device": false
+  }
+}

@@ -687,6 +687,36 @@ class PackedUserdata(unittest.TestCase):
                     self.assertIn("--userdata-cache-parent requires", err.getvalue())
                     self.assertFalse(output.exists())
 
+    def test_real_input_cache_matches_first_single_queue_boot(self):
+        folder = media.ROOT / "evidence"
+        previous = (folder / "launchd-exec.json").read_bytes()
+        baseline = json.loads(previous)
+        replay = json.loads((folder / "userdata-cache.json").read_bytes())
+        self.assertEqual(replay["baseline"], hashlib.sha256(previous).hexdigest())
+        self.assertEqual(replay["upstream"], baseline["upstream"])
+        new = baseline["joined"]
+        for tag in ("build", "kernel", "packed"):
+            self.assertEqual(replay[tag], new[tag])
+        self.assertTrue(replay["packed_unchanged"])
+        self.assertEqual(replay["ranges"], new["data_ranges"])
+        self.assertEqual(replay["raw_bytes"], sum(spec["size"] for spec in media.WINDOWS.values()))
+        self.assertEqual(replay["image_bytes"], packed.layout(media.WINDOWS)[0])
+        self.assertEqual(replay["cache"], dict(methods={"OS": "hardlink", "SystemOS": "hardlink"},
+                                               copied_bytes=0, shared_volume=False,
+                                               temporary_bytes=replay["image_bytes"]))
+        self.assertTrue(replay["after"]["removed"])
+        sources = replay["after"]["sources"]
+        self.assertEqual(set(sources), set(packed.ORDER))
+        for name, spec in media.WINDOWS.items():
+            self.assertEqual(sources[name], dict(same_file=True, same_mtime=True, same_nlink=True,
+                                                 size=spec["size"], sha256=spec["sha256"]))
+        orig, actual = new["boots"][0], replay["boot"]
+        self.assertNotEqual(actual["chain"], orig["chain"])
+        for key in ("order", "serial", "single_queue", "live_cache", "os_mounted", "device_reads", "verified",
+                    "write_requests", "audit", "root_errno", "owner_trust", "ignition_errno", "samples", "pid1",
+                    "init_exec", "exec_confirmed", "launchd", "exit_status"):
+            self.assertEqual(actual[key], orig[key], key)
+
     def test_rejects_wrong_bounds_even_with_updated_header_digest(self):
         self.assertEqual([e["offset"] for e in self.entries], [1 << 20, 2 << 20])
         for index in [0, 8, 12, 16, 24, 56, 64, 72, 76, 80, 112, 152, 184, 280, 4063]:

@@ -1,0 +1,120 @@
+{
+  "after": {
+    "removed": true,
+    "sources": {
+      "OS": {
+        "same_file": true,
+        "same_mtime": true,
+        "same_nlink": true,
+        "sha256": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+        "size": 10236198912
+      },
+      "SystemOS": {
+        "same_file": true,
+        "same_mtime": true,
+        "same_nlink": true,
+        "sha256": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b",
+        "size": 6023020544
+      }
+    }
+  },
+  "baseline": "a99a8497c40724abbf97fa98a56518d5da9fdf5bef0da0a00f602ed84becf895",
+  "boot": {
+    "audit": 80,
+    "chain": "e66e9065e38f005252292aefc5939f1b4c0b5df73ad19a07c5b6743253f5f771",
+    "console": "65be1aa6484b5490f46ba7f60e8f2c21d71e48b1fc0e8ca04d1eecfa02b910f1",
+    "device_reads": {
+      "userdata": 282
+    },
+    "driver_at_lookup": {
+      "devices": 0,
+      "events": 0,
+      "reads": 0,
+      "start_seen": false
+    },
+    "esp_volume": "91ae4b3ec99770aa087159deb7cbc4a810f2fe0779c00a836c0d10e6b2951919",
+    "exec_confirmed": false,
+    "exit_status": 1,
+    "ignition_errno": null,
+    "init_exec": {
+      "attempts": [],
+      "exec_call": 292,
+      "path_calls": [
+        276,
+        348,
+        416,
+        512
+      ]
+    },
+    "launchd": false,
+    "live_cache": {
+      "sha256": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+      "size": 94884
+    },
+    "order": [
+      "OS",
+      "SystemOS"
+    ],
+    "os_mounted": true,
+    "owner_trust": 0,
+    "pid1": false,
+    "root_errno": 80,
+    "samples": [
+      [
+        "IOFindBSDRoot",
+        "kernel_task",
+        0,
+        null
+      ],
+      [
+        "root_audit",
+        "kernel_task",
+        0,
+        null
+      ],
+      [
+        "panic",
+        "kernel_task",
+        0,
+        null
+      ]
+    ],
+    "serial": true,
+    "single_queue": true,
+    "uart": "87e4331f2b88b3ac7a1aea6645360b53106cee39c745afe2db44f2f136726421",
+    "verified": 281,
+    "write_requests": 0
+  },
+  "build": 51977619912,
+  "cache": {
+    "copied_bytes": 0,
+    "methods": {
+      "OS": "hardlink",
+      "SystemOS": "hardlink"
+    },
+    "shared_volume": false,
+    "temporary_bytes": 16260268032
+  },
+  "image_bytes": 16260268032,
+  "inputs": "79e454f884703313963d98185f56f67ef1fea59599bfc6314d80d1290157c3f2",
+  "kernel": "6ca25a8f466a28cb1082936ccdc7de9c31913d9f108092878f9e8b64618ab8fa",
+  "observer": "c8dc42c411fd82c7fdd51de64a216bb810bde362",
+  "packed": "2e0c4484c6132f398ba476d5fb562717711b8737b5ad104e41d96d6c4ae4719f",
+  "packed_unchanged": true,
+  "ranges": {
+    "OS": {
+      "byte_count": 815104,
+      "ranges_sha256": "01e945a278822f757f8d7d8b25e51e0d2de52066c3d8ecd6bbb8c5016ee9a27e",
+      "reads": 199,
+      "unique_ranges": 98
+    },
+    "SystemOS": {
+      "byte_count": 335872,
+      "ranges_sha256": "1ed7b76db96f0e691b1fbf99bda4de321e684b492c19d43c06e94330e5c244a4",
+      "reads": 82,
+      "unique_ranges": 70
+    }
+  },
+  "raw_bytes": 16259219456,
+  "upstream": "ef97191f9624513d043f72de91f778d8e3f4f3d3"
+}

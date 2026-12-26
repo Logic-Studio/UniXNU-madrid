@@ -556,6 +556,74 @@ class VirtioQueues(unittest.TestCase):
             queues.session(conn, io.BytesIO(b" " * (1 << 20)), info)
 
 
+    def test_whole_file_and_guest_header_read(self):
+        order = stage6.ORDERS["both"]
+        report = json.loads((media.ROOT / "evidence/packed-userdata.json").read_bytes())["container"]
+        guest = dict(header_verified=1, manifest_sha256=report["manifest_sha256"], capacity=report["image_bytes"],
+                     windows=[dict(name=w["name"], offset=w["offset"], reads=2, bytes=8192)
+                              for w in report["windows"]])
+        counts = dict(native_virtio_read_requests=5, native_virtio_verified_blocks=4)
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "one,container"
+            image.write_bytes(b"test")
+            bundle = (image, report)
+            with self.assertRaises(ValueError):
+                transport.guest_block(bundle)
+            opts = transport.guest_block((image, dict(report, image_bytes=4)))
+            self.assertEqual((opts.count("-blockdev"), opts.count("-device")), (1, 1))
+            raw = json.loads(opts[opts.index("-blockdev") + 1])
+            self.assertTrue(raw["read-only"] and raw["file"]["read-only"])
+            self.assertTrue({"size", "offset"}.isdisjoint(raw))
+            self.assertEqual(raw["node-name"], "d93-userdata")
+            for key in ("x-query-virtio", "query-block"):
+                self.data[key].pop()
+            self.data["query-blockstats"].pop(0)
+            block = self.data["query-block"][0]["inserted"]
+            block.update(file=str(image), image={"virtual-size": report["image_bytes"]})
+            block["node-name"] = self.data["query-blockstats"][0]["node-name"] = raw["node-name"]
+
+            def capture():
+                return queues.capture(self.query, order, counts, bundle, guest)
+
+            self.assertEqual(capture()["userdata"]["bytes_read"], 5 * 4096)
+            block["file"] = "json:" + json.dumps(raw)
+            self.assertEqual(capture()["userdata"]["reads"], 5)
+            for target, key, value in [
+                (guest, "header_verified", 0), (guest, "manifest_sha256", "other"), (guest, "capacity", 9),
+                (guest["windows"][0], "offset", 0), (guest["windows"][1], "reads", 0),
+                (guest["windows"][0], "bytes", 8193), (guest["windows"][1], "name", "OS"),
+                (counts, "native_virtio_verified_blocks", 5), (counts, "native_virtio_read_requests", 4),
+                (block, "node-name", "d93-os"), (block, "file", tmp),
+                (block, "file", "json:" + json.dumps(dict(raw, offset=1 << 20))),
+                (block, "file", "json:" + json.dumps(dict(raw, size=8192)))]:
+                with self.subTest(key=key), patch.dict(target, {key: value}), self.assertRaises(ValueError):
+                    capture()
+            # Requests may span several verified blocks, but may not include
+            # unaccounted bytes even when the QEMU request count agrees.
+            guest["windows"][1]["bytes"] += 4096
+            counts["native_virtio_verified_blocks"] += 1
+            with self.assertRaises(ValueError):
+                capture()
+            self.stats["rd_bytes"] += 4096
+            self.assertEqual(capture()["userdata"]["bytes_read"], 6 * 4096)
+
+    def test_window_counters_are_read_at_native_widths(self):
+        observed = [1, b"H" * 32, 1 << 34, 1 << 20, 82, 82 * 4096, 10 << 30, 199, 199 * 4096]
+        names = {f"madrid_userdata_{key}": base for key, base in
+                 zip(("header_verified", "header_sha256", "capacity", "offset", "requests", "bytes"),
+                     (8, 64, 128, 144, 176, 208), strict=True)}
+        cells = dict(zip((8, 64, 128, 144, 176, 208, 152, 184, 216), observed, strict=True))
+
+        def read(address, width):
+            self.assertEqual(width, {8: 4, 64: 32}.get(address, 8))
+            value = cells[address]
+            return value if isinstance(value, bytes) else value.to_bytes(width, "little")
+
+        fields = trace.container_record(read, names)
+        self.assertEqual(fields["manifest_sha256"], (b"H" * 32).hex())
+        self.assertEqual(fields["windows"][1], dict(name="SystemOS", offset=10 << 30, reads=199, bytes=199 * 4096))
+
+
 class SystemOSFirst(unittest.TestCase):
     def setUp(self):
         self.system, self.media, self.os = [live.MIN_VA + offset for offset in (512, 1024, 1536)]
@@ -579,6 +647,27 @@ class SystemOSFirst(unittest.TestCase):
                       sectors=media.WINDOWS[role]["size"] // 512 + int(wrong_sector))
         self.seq.hit(event, (obj, slot, error), self.fields, self.registered, lambda obj: self.status,
                      lambda name, width: values[name])
+
+    def test_one_transport_has_distinct_windows(self):
+        order = stage6.ORDERS["both"]
+        self.assertEqual(stage6.boot_args(order, True, True),
+                         stage6.BOOT_ARGS + " madrid-qemu-sys=31 madrid-qemu-img=1")
+        for key, first in (("os", True), ("reverse", True), ("both", False)):
+            with self.assertRaises(ValueError):
+                stage6.boot_args(stage6.ORDERS[key], first, True)
+        self.slot = 31
+        self.record = dict(events=[], slot=31, single_device=True)
+        self.seq = publication.Sequence(order, self.record)
+        self.hit(publication.START, self.system, 0, 0)
+        self.hit(publication.FIRST, self.system, 1, 1)
+        self.hit(publication.READY, self.media, 1, 82)
+        with self.assertRaises(ValueError):
+            self.hit(publication.START, self.system, 1, 82)
+        self.hit(publication.START, self.os, 1, 82)
+        with self.assertRaises(ValueError):
+            self.hit(publication.FIRST, self.os, 2, 83, 30)
+        self.hit(publication.FIRST, self.os, 2, 83)
+        self.seq.finish(self.registered)
 
     def test_both_slots_and_exact_menu(self):
         for key, slot in (("both", 30), ("reverse", 31)):

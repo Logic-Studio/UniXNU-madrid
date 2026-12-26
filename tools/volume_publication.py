@@ -96,7 +96,9 @@ class Sequence:
     sequence = (FIRST, READY, START, FIRST)
 
     def __init__(self, order, record):
-        self.slot = systemos_slot(order)
+        self.single = record.get("single_device", False)
+        check(not self.single or tuple(order) == ("OS", "SystemOS"), "wrong partition order")
+        self.slot = 31 if self.single else systemos_slot(order)
         self.events = record["events"]
         self.blocks = []
         self.initial = None
@@ -123,7 +125,7 @@ class Sequence:
         check(position < len(self.sequence) and reason == self.sequence[position], "wrong driver order")
         system = position < 2
         role = "SystemOS" if system else "OS"
-        expected = self.slot if system else 61 - self.slot
+        expected = self.slot if system or self.single else 61 - self.slot
         check(obj >= root_handoff.MIN_VA, "missing service")
         if reason == START:
             check(obj not in self.blocks and devices == len(self.blocks), "premature or repeated block start")

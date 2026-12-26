@@ -23,7 +23,7 @@ def labels(values):
     return {item.split(":", 1)[0] for item in values}
 
 
-def measure(status, queue, counters):
+def measure(status, queue, counters, expected_bytes=None):
     """One modern read-only device with a single split queue, sampled at rest."""
     check(status["name"] == "virtio-blk" and status["device-id"] == 2 and status["num-vqs"] == 1 and
           status["started"] and not status["broken"] and not status["disabled"], "block device not ready")
@@ -35,7 +35,8 @@ def measure(status, queue, counters):
           queue["vring-num"] == 8 and queue["inuse"] == 0, "not an idle eight-entry queue")
     reads = counters["rd_operations"]
     check(0 < reads < 65536 and queue["last-avail-idx"] == queue["used-idx"] == reads and
-          counters["rd_bytes"] == reads * 4096 and counters["rd_merged"] == 0,
+          counters["rd_bytes"] == (reads * 4096 if expected_bytes is None else expected_bytes)
+          and counters["rd_merged"] == 0,
           "queue and backend read accounting disagree")
     for op in ("rd", "wr", "unmap", "zone_append"):
         check(counters["failed_" + op + "_operations"] == counters["invalid_" + op + "_operations"] == 0,
@@ -48,14 +49,46 @@ def measure(status, queue, counters):
                 discards=counters["unmap_operations"], version_1=True, read_only=True)
 
 
-def capture(query, order, counts, packed=None):
+def check_container(filename, packed, guest, counts):
+    """Tie one whole-file QMP node to XNU's parsed offsets and verified reads."""
+    if filename.startswith("json:"):
+        props = json.loads(filename[5:])
+        if props["driver"] == "raw":
+            check(not props.get("offset", 0) and props.get("size", packed[1]["image_bytes"]) ==
+                  packed[1]["image_bytes"], "unexpected host slice")
+            props = props["file"]
+        check(props["driver"] == "file", "unexpected QEMU protocol")
+        filename = props["filename"]
+    image, report = packed
+    check(Path(filename).resolve(strict=True) == image.resolve(strict=True), "wrong backing file")
+    check(guest["header_verified"] == 1 and guest["manifest_sha256"] == report["manifest_sha256"] and
+          guest["capacity"] == report["image_bytes"], "guest did not read the expected header")
+    check([row["name"] for row in report["windows"]] == ["OS", "SystemOS"], "different window order")
+    requests, total = 1, 4096  # the header has its own independently pinned digest
+    check(len(guest["windows"]) == 2, "wrong guest window count")
+    for expected, window in zip(report["windows"], guest["windows"], strict=True):
+        check(window["offset"] == expected["offset"] and window["name"] == expected["name"] and
+              window["reads"] > 0 and window["reads"] * 4096 <= window["bytes"] <= window["reads"] * 65536 and
+              window["bytes"] % 4096 == 0, "inconsistent window statistics")
+        requests += window["reads"]
+        total += window["bytes"]
+    check(requests == counts["native_virtio_read_requests"] and
+          total == (counts["native_virtio_verified_blocks"] + 1) * 4096, "unexpected unverified reads")
+    return total
+
+
+def capture(query, order, counts, packed=None, guest=None):
     vm = query("query-status")
     check(not vm["running"] and vm["status"] == "debug", "guest must be stopped by the debugger")
     devices = unique(query("x-query-virtio"), "path")
     disks = unique(query("query-block"), "qdev")
     stats = unique(query("query-blockstats"), "qdev")
-    check(set(devices) == set(disks) == set(stats) and len(disks) == len(order), "different block devices")
+    check(set(devices) == set(disks) == set(stats), "different block devices")
     roles = {"d93-" + role.lower(): role for role in order}
+    if guest is not None:
+        check(packed and tuple(order) == ("OS", "SystemOS"), "missing packed input")
+        roles = {"d93-userdata": "userdata"}
+    check(len(disks) == len(roles), "different block devices")
     result = {}
     for path, row in disks.items():
         block = row["inserted"]
@@ -63,15 +96,18 @@ def capture(query, order, counts, packed=None):
         check(node in roles and node == stats[path]["node-name"] and block["drv"] == "raw" and block["ro"],
               "wrong disk or writable backend")
         role = roles.pop(node)
-        check(block["image"]["virtual-size"] == WINDOWS[role]["size"] and devices[path]["name"] == "virtio-blk",
+        size = packed[1]["image_bytes"] if guest is not None else WINDOWS[role]["size"]
+        check(block["image"]["virtual-size"] == size and devices[path]["name"] == "virtio-blk",
               "wrong image size or device type")
         status = query("x-query-virtio-status", path=path)
         queue = query("x-query-virtio-queue-status", path=path, queue=0)
-        result[role] = measure(status, queue, stats[path]["stats"])
-        if packed:
+        total = check_container(block["file"], packed, guest, counts) if guest is not None else None
+        result[role] = measure(status, queue, stats[path]["stats"], total)
+        if packed and guest is None:
             result[role]["offset"] = check_slice(block["file"], packed, role)
     check(not roles and sum(row["reads"] for row in result.values()) ==
-          counts["native_virtio_read_requests"] == counts["native_virtio_verified_blocks"],
+          counts["native_virtio_read_requests"] and (guest is not None or
+          counts["native_virtio_read_requests"] == counts["native_virtio_verified_blocks"]),
           "QEMU and XNU report different totals")
     return result
 
@@ -110,7 +146,9 @@ def session(conn, replies, info, packed=None):
     release = ".".join(str(version[k]) for k in ("major", "minor", "micro"))
     check(info["qemu"].startswith("QEMU emulator version " + release + " "), "QMP executable mismatch")
     query("qmp_capabilities")
-    return capture(query, info["order"], info["counts"], packed)
+    single = info.get("serial", {}).get("single_device", False)
+    check(single == ("container" in info), "missing or unexpected guest counters")
+    return capture(query, info["order"], info["counts"], packed, info.get("container"))
 
 
 @contextmanager

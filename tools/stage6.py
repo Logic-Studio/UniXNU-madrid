@@ -116,6 +116,9 @@ def prepare(a, resources):
     if a.observe_processes:
         import process_trace
         info["process_layout"] = process_trace.layout(a.kernel, meta)
+    if a.observe_mounts:
+        import process_trace
+        info["mount_layout"] = process_trace.layout(a.kernel, meta, mounts=True)
     return info, cmd, payloads / "kernel.macho", packed
 
 
@@ -127,6 +130,8 @@ def main():
     cli.add_argument("--order", choices=ORDERS, default="both")
     cli.add_argument("--observe-processes", action="store_true",
                      help="inspect BSD bootstrap using the matching native kernel's process-layout.json")
+    cli.add_argument("--observe-mounts", action="store_true",
+                     help="observe VFS_ROOT and both mount lists with the matching mount-layout.json")
     cli.add_argument("--observe-publication", action="store_true",
                      help="trace IOKit volume registration and selection before mounting root")
     cli.add_argument("--observe-queues", action="store_true",
@@ -142,6 +147,8 @@ def main():
     cli.add_argument("--guest-userdata", action="store_true",
                      help="attach one complete SHNGROOT file and require guest window publication")
     a = cli.parse_args()
+    if a.observe_mounts:
+        a.observe_publication = True
     if a.guest_userdata:
         if a.order != "both" or a.packed_userdata:
             cli.error("--guest-userdata requires two windows without host slicing or reordering")
@@ -186,6 +193,9 @@ def main():
     if a.systemos_first:
         check_sectors(info["serial"], media)
     result = root_trace.assess(info)
+    if a.observe_mounts:
+        import root_vfs
+        result["vfs_mount_counts"] = root_vfs.confirm(info)
     if a.observe_ranges:
         result["read_ranges"] = ranges
     if packed:

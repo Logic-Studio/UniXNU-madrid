@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import struct
 import unittest
+from unittest.mock import patch
 
 import launchd_integrity as integrity
 import launchd_jobs as jobs
@@ -14,6 +15,7 @@ import launchd_exec as launch
 import launchd_symbols as sym
 import process_layout as layout
 import process_trace as trace
+import root_vfs as vfs
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
 
@@ -382,6 +384,151 @@ class MountLayout(unittest.TestCase):
             struct.pack_into("<I", data, 4 * index, value)
             with self.assertRaises(ValueError):
                 layout.decode(data, layout.MOUNT_FIELDS, layout.MOUNT_HEADER, 1024)
+
+
+class MountTrace(unittest.TestCase):
+    def setUp(self):
+        self.new_mount()
+
+    def new_mount(self):
+        self.data = bytearray(0x8000)
+        self.base = vfs.MIN_VA + 0x100000
+        self.head = self.base + 0x1000
+        self.slot = self.base + 0x6000
+        self.node = self.base + 0x5000
+        self.call = self.base + 0x7100
+        self.fields = synthetic_mount_layout()
+        keys = ("mountlist", "nummounts", "rootdev", "rootvp", "rootvnode", "vfs_context0", "bsd_init")
+        self.names = {name: self.base + i * 32 for i, name in enumerate(keys)}
+        self.names["bsd_init"] = self.call - 2008
+        self.info = dict(mount_layout=dict(fields=self.fields), audit=[80, 1, 81], publication=dict(
+            bsd="disk1s1", device=81, volumes={"OS": {"bsd": "disk1s1"}, "SystemOS": {"bsd": "disk3s1"}}))
+        with patch.object(vfs, "direct_call", return_value=self.call):
+            self.observer = vfs.Observer(None, self.names, self.read, self.info)
+        self.write(self.names["rootvp"], self.node + 0x800)
+        self.write(self.names["rootvnode"], self.node)
+        self.write(self.names["rootdev"], 81, 4)
+        self.write(self.names["nummounts"], 1, 4)
+        self.write(self.names["mountlist"], self.head)
+        self.write(self.names["mountlist"] + 8, self.head)
+        self.item("mnt_list.tqe_prev", self.names["mountlist"])
+        self.item("mnt_flag", 0x4001)
+        self.item("mnt_vfsstat.f_fstypename", b"apfs")
+        self.item("mnt_vfsstat.f_mntonname", b"/")
+        self.item("mnt_vfsstat.f_mntfromname", b"root_device")
+        self.item("mnt_devvp", self.node + 0x800)
+        for key, value in (("v_flag", 1), ("v_type", 2), ("v_id", 22)):
+            offset, width = self.fields["vnode"][key]
+            self.write(self.node + offset, value, width)
+
+    def write(self, address, value, width=8):
+        start = address - self.base
+        if type(value) is int:
+            value = value.to_bytes(width, "little")
+        self.data[start:start + width] = value.ljust(width, b"\0")
+
+    def item(self, name, value, extra=0):
+        position, size = self.fields["mount"][name]
+        self.write(self.head + extra + position, value, size)
+
+    def read(self, address, size):
+        self.assertTrue(0 <= address - self.base <= len(self.data) - size and size <= 64)
+        return self.data[address - self.base:address - self.base + size]
+
+    def start(self):
+        words = [0] * 33
+        words[:3] = self.head, self.slot, self.names["vfs_context0"]
+        words[31:] = self.slot - 128, self.call
+        self.observer.visit(words)
+        self.write(self.slot, self.node)
+        words[0], words[32] = 0, self.call + 4
+        return words
+
+    def observe(self):
+        self.observer.visit(self.start())
+        for event in ("ioctl_call", "ioctl_return"):
+            self.observer.snapshot(event, self.node)
+        return vfs.confirm(self.info)
+
+    def test_same_vnode_and_device_for_original_rejection(self):
+        self.assertEqual(self.observe(), [1, 1])
+        data = self.info["vfs_root"]
+        self.assertTrue(data["same_root"] and data["same_summary"])
+        self.assertEqual(data["samples"][0]["entries"][0]["source"], "root_device")
+        self.assertNotIn(str(self.node), json.dumps(data))
+        self.info["audit"][2] = 0
+        with self.assertRaises(ValueError):
+            vfs.confirm(self.info)
+
+    def test_reject_mismatched_sample(self):
+        self.observe()
+        for key, value in (("count", 0), ("directory_root", False), ("device_vnode_matched", False),
+                           ("vnode_id", 101), ("event", "ioctl_call")):
+            data = deepcopy(self.info)
+            data["vfs_root"]["samples"][1][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                vfs.confirm(data)
+
+    def test_second_mount_and_unrelated_strings(self):
+        self.item("mnt_list.tqe_next", self.head + 4096)
+        self.item("mnt_list.tqe_prev", self.head, 4096)
+        self.item("mnt_vfsstat.f_fstypename", b"apfs", 4096)
+        self.item("mnt_vfsstat.f_mntfromname", b"/dev/disk3s1", 4096)
+        self.item("mnt_vfsstat.f_mntonname", b"/unrelated-name", 4096)
+        self.write(self.names["nummounts"], 2, 4)
+        self.write(self.names["mountlist"] + 8, self.head + 4096)
+        self.assertEqual(self.observe(), [2, 2])
+        self.assertNotIn("unrelated-name", json.dumps(self.info))
+        self.assertEqual(self.info["vfs_root"]["samples"][0]["entries"][1]["source"], "/dev/disk3s1")
+
+    def test_reject_corrupt_queue_or_wrong_root(self):
+        for key, value in (("mnt_list.tqe_prev", 0), ("mnt_list.tqe_next", self.head),
+                           ("mnt_flag", 1), ("mnt_flag", 0x4000), ("mnt_devvp", 0),
+                           ("mnt_vfsstat.f_mntfromname", b"/dev/disk3s1"),
+                           ("mnt_vfsstat.f_mntonname", b"/dev"), ("mnt_vfsstat.f_fstypename", b"devfs")):
+            with self.subTest(field=key, value=value), self.assertRaises(ValueError):
+                self.new_mount()
+                self.item(key, value)
+                self.observe()
+
+    def test_reject_invalid_call_and_tail(self):
+        regs = [0] * 33
+        regs[:3] = self.head, self.slot, self.names["vfs_context0"]
+        regs[31:] = self.slot - 128, self.call
+        for index, value in ((0, self.head + 8), (1, regs[31] - 8), (1, regs[31] + 16384),
+                             (1, self.slot + 1), (2, 0), (31, regs[31] + 8)):
+            bad = regs.copy()
+            bad[index] = value
+            with self.subTest(register=index, value=value), self.assertRaises(ValueError):
+                self.observer.visit(bad)
+        self.write(self.names["mountlist"] + 8, self.head + 8)
+        with self.assertRaisesRegex(ValueError, "tail"):
+            self.observe()
+
+    def test_bad_stack_or_output_cannot_be_paired(self):
+        for register, value in ((0, 2), (31, self.slot), (32, self.call + 8)):
+            with self.subTest(register=register), self.assertRaises(ValueError):
+                self.new_mount()
+                regs = self.start()
+                regs[register] = value
+                self.observer.visit(regs)
+        self.new_mount()
+        self.observer.visit(self.start())
+        with self.assertRaises(ValueError):
+            self.observer.snapshot("ioctl_call", self.node + 8)
+
+    def test_bounds_and_recycled_vnode(self):
+        for key, value in (("nummounts", 33), ("nummounts", 0), ("rootdev", 82), ("rootvnode", self.node + 8)):
+            self.new_mount()
+            self.write(self.names[key], value)
+            with self.assertRaises(ValueError):
+                self.observe()
+        self.new_mount()
+        self.observer.visit(self.start())
+        self.observer.snapshot("ioctl_call", self.node)
+        self.write(self.node + self.fields["vnode"]["v_id"][0], 99, 4)
+        with self.assertRaisesRegex(ValueError, "recycled"):
+            self.observer.snapshot("ioctl_return", self.node)
 
 
 class Process(unittest.TestCase):

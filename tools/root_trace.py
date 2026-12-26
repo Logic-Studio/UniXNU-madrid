@@ -130,6 +130,11 @@ def inspect_root(out, observe_publication=False, early=None):
         read = memory_reader(request)
         info["live_inputs"] = root_handoff.installed(read, names, info["handoff"], image)
         call = root_handoff.callsite(image, names)
+        vfs = None
+        if "mount_layout" in info:
+            import root_vfs
+            check(observe_publication, "mount observation requires IOKit publication")
+            vfs = root_vfs.Observer(image, names, read, info)
         pending = None
         breaks = {names[key]: key for key in ("panic", "unixnu_fileset_unmapped")}
         for address, marker in ((call, "ioctl_call"), (call + 4, "ioctl_return"),
@@ -159,10 +164,10 @@ def inspect_root(out, observe_publication=False, early=None):
         extra = launchd_exec.MAX_STOPS if program else 0
         for index in range(14 + len(process_trace.LOOKUPS) + extra):
             if index == 0 and early is not None:
-                info["publication"] = early.finish(breaks, call)
+                info["publication"] = early.finish(breaks, call, vfs)
             elif index == 0 and observe_publication:
                 info["publication"] = volume_publication.trace(request, read, image, names, info["order"],
-                                                               breaks, call)
+                                                               breaks, call, vfs)
             else:
                 status = request("c")
                 check(status.startswith("T05"), "unplanned stop " + status[:20])
@@ -178,6 +183,8 @@ def inspect_root(out, observe_publication=False, early=None):
                 else:
                     info["root_ioctl"] = root_handoff.returned(regs, vnode, pending)
                     pending = None
+                if vfs:
+                    vfs.snapshot(reason, vnode)
                 check(request(f"z1,{pc:x},4") == "OK", "remove " + reason)
                 continue
             if reason in launchd_exec.STOPS:

@@ -91,6 +91,25 @@
                         <&{/reserved-memory/dsm-partition-1-region@83500000}>,
                         <&{/reserved-memory/dsm-partition-2-region@88680000}>;
         status = "disabled";
+
+        glink-edge {
+            qcom,remote-pid = <1>;
+            label = "modem";
+            qcom,glink-label = "mpss";
+            transport = "smem";
+            mboxes = <&ipcc 2 0>;
+            mbox-names = "mpss_smem";
+            interrupt-parent = <&ipcc>;
+            interrupts = <2 0 1>;
+            status = "disabled";
+
+            qcom,modem_qrtr {
+                qcom,glink-channels = "IPCRTR";
+                qcom,low-latency;
+                qcom,intents = <2048 5 8192 3 17408 2>;
+                status = "disabled";
+            };
+        };
     };
 
     // Shared ADSP/SLPI memory alone does not identify QSH sensors or their SUIDs.
@@ -108,5 +127,26 @@
         memory-region = <&{/reserved-memory/adspslpi-region@a1400000}>,
                         <&{/reserved-memory/q6-adsp-dtb-region@a1380000}>;
         status = "disabled";
+
+        glink-edge {
+            qcom,remote-pid = <2>;
+            label = "adsp";
+            qcom,glink-label = "lpass";
+            transport = "smem";
+            mboxes = <&ipcc 3 0>;
+            mbox-names = "adsp_smem";
+            interrupt-parent = <&ipcc>;
+            interrupts = <3 0 1>;
+            status = "disabled";
+
+            qcom,adsp_qrtr {
+                qcom,glink-channels = "IPCRTR";
+                qcom,ch-sched-rt;
+                qcom,net-id = <2>;
+                qcom,intents = <2048 5 8192 3 17408 2>;
+                qcom,no-wake-svc = <400>;
+                status = "disabled";
+            };
+        };
     };
 };

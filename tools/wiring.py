@@ -293,7 +293,7 @@ def endpoints(tree):
     ipcc = node("/soc/mailbox@1106000", "qcom,ipcc")
     props(ipcc, interrupts=[2, 310, 4])
     props(pdc, **{"qcom,pdc-ranges": [0, 256, 196]})
-    smp2p = []
+    smp2p, qrtr = [], []
     for addr, subsystem, banks in [(0x4000000, "modem", ["mpss-region@89e00000", "q6-mpss-dtb-region@98400000",
                                                         "linux,cma", "dsm-partition-1-region@83500000",
                                                         "dsm-partition-2-region@88680000"]),
@@ -310,6 +310,29 @@ def endpoints(tree):
                                                 "qcom,remote-pid": [client-1]})
         providers(smp, "mboxes", (ipcc, client, 2))
         providers(smp, "interrupt-parent", (ipcc,))
+        edge_path = f"/soc/remoteproc@{addr:x}/glink-edge"
+        edge = nodes[edge_path]
+        endpoint = nodes[edge_path + f"/qcom,{subsystem}_qrtr"]
+        adsp = subsystem == "adsp"
+        require(not proc.enabled() and not edge.enabled() and not endpoint.enabled(), "inactive GLINK")
+        props(edge, interrupts=[client, 0, 1], **{"qcom,remote-pid": [client-1]})
+        providers(edge, "mboxes", (ipcc, client, 0))
+        providers(edge, "interrupt-parent", (ipcc,))
+        require(edge.strings("transport") == ["smem"] and edge.strings("label") == [subsystem] and
+                edge.strings("qcom,glink-label") == [("lpass" if adsp else "mpss")] and
+                edge.strings("mbox-names") == [("adsp_smem" if adsp else "mpss_smem")] and
+                endpoint.strings("qcom,glink-channels") == ["IPCRTR"], "GLINK transport")
+        pool = endpoint.cells("qcom,intents")
+        require(pool == [2048, 5, 8192, 3, 17408, 2] and
+                endpoint.properties.get("qcom,ch-sched-rt") == (b"" if adsp else None) and
+                endpoint.properties.get("qcom,low-latency") == (None if adsp else b""), "IPCRTR intents")
+        net, svc = "qcom,net-id", "qcom,no-wake-svc"
+        if adsp:
+            props(endpoint, **{net: [2], svc: [400]})
+        else:
+            require(net not in endpoint.properties and svc not in endpoint.properties, "modem QRTR routing")
+        qrtr.append([edge.scalar("qcom,remote-pid"), *edge.cells("interrupts")[:2], pool[0],
+                     endpoint.scalar(net) if adsp else 0, endpoint.scalar(svc) if adsp else 0])
         providers(proc, "clocks", (rpmh, 0))
         providers(proc, "qcom,smem-states", (nodes[path + "/master-kernel"], 0))
         incoming = nodes[path + "/slave-kernel"]
@@ -325,7 +348,7 @@ def endpoints(tree):
                                                    "stop-ack", "shutdown-ack"], "PAS interrupts")
     return {"panels": panels, "timings": timings, "dsi_modes": dsi_modes, "dsi_phy": dsi_phy,
             "sde_holes": sde_holes,
-            "audio": audio, "cameras": cameras, "video": video, "smp2p": smp2p}
+            "audio": audio, "cameras": cameras, "video": video, "smp2p": smp2p, "qrtr": qrtr}
 
 
 def file_record(record):
@@ -433,4 +456,15 @@ def header(tree):
     expected = dict(zip(types, [[19, 0]]*3 + [[16, 1]]*2, strict=True))
     require(firmware["ssc"]["default_attributes"] == expected, "Madrid SUID attributes")
     wiring += "#define MADRID_SSC_TYPES { " + ", ".join(map(json.dumps, types)) + " }\n"
+    devices = firmware["ssc"]["devices"]
+    def hub_source(label):
+        d = devices[label]
+        return [d["bus_instance"], d["bus_type"], d["slave_config"], d.get("i3c_address", 0), d["dri_irq_num"]]
+    motion = hub_source("icm4x6xx_0")
+    compass = hub_source("qmc630x_0")
+    front = hub_source("tcs3760_0")
+    rear = hub_source("tcs3760_sec_back_0")
+    require(motion == [1, 3, 0x68, 10, 80] and compass == [6, 0, 0x0c, 0, 226] and
+            front == [5, 0, 0x39, 0, 11] and rear == [3, 0, 0x39, 0, 224], "SSC source inventory")
+    wiring += f"#define MADRID_SSC_SOURCES {table([motion, motion, compass, front, front])}\n"
     return wiring + "#define MADRID_GOODIX_FILES { " + ", ".join(records) + " }\n"

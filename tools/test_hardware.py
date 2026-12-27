@@ -379,6 +379,11 @@ class Hardware(unittest.TestCase):
             ("/smp2p-adsp", "interrupts", [2, 2, 1]),
             ("/smp2p-modem", "qcom,smem", [428, 435]),
             ("/smp2p-adsp/slave-kernel", "#interrupt-cells", [1]),
+            ("/soc/remoteproc@7000000/glink-edge", "interrupts", [3, 2, 1]),
+            ("/soc/remoteproc@4000000/glink-edge", "qcom,remote-pid", [2]),
+            ("/soc/remoteproc@4000000/glink-edge/qcom,modem_qrtr", "qcom,net-id", [2]),
+            ("/soc/remoteproc@7000000/glink-edge/qcom,adsp_qrtr", "qcom,no-wake-svc", [401]),
+            ("/soc/remoteproc@7000000/glink-edge/qcom,adsp_qrtr", "qcom,intents", [2048, 5]),
             ("/camera-flash-2", "leds", [0]),
             ("/display-primary", "qcom,mdss-dsc-slice-width", [596]),
             ("/display-primary", "xiaomi,mode-indices", [4, 3, 2, 1, 5]),
@@ -679,6 +684,29 @@ class Packaging(unittest.TestCase):
                              steps+["ASSERT"], steps+["FAIL"], steps[:2] + steps[3:]):
                 with self.assertRaises(ValueError):
                     replay(messages)
+
+    def test_diskless_handoff_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in verify_efi.RAMDISKS:
+                path = folder / f"qemu-{name}.clean.log"
+                trace = ["DarwinBoot.efi (config): started", "DarwinBootValidation.efi (config): started",
+                         "TGran16 0 [NOT supported]", *verify_efi.milestones(name)]
+                def replay(messages):
+                    path.write_text("\n".join(messages), encoding="utf8")
+                    return verify_efi.recorded_case(folder, name)
+                case = replay(trace)
+                self.assertTrue(case["read_only"])
+                self.assertEqual(case["block_bytes"] * case["blocks"], 16 << 20)
+                self.assertEqual((case["boundary_lba"] + 1) * case["block_bytes"], case["chunk_bytes"])
+                for index in range(3, 7):
+                    with self.assertRaises(ValueError):
+                        replay(trace[:index] + trace[index+1:])
+                other = next(k for k in verify_efi.RAMDISKS if k != name)
+                for bad in (trace + [f"MADRID-RAMDISK {other} PASS"],
+                            trace[:3] + verify_efi.milestones(other), trace + ["MADRID-RAMDISK FAIL"]):
+                    with self.assertRaises(ValueError):
+                        replay(bad)
 
     def test_runtime_signing_pages(self):
         request = {"target": "ios27", "gpu_backend": "native", "page_size": 16384}

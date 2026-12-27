@@ -169,6 +169,20 @@ def compare(board, stock, overlay):
                 match(kind, nodes["/smp2p-" + remote + "/" + name],
                       raw["/soc/qcom,smp2p-" + remote + "/" + name], "qcom,entry-name")
             links(kind, target, source, "mboxes", 3)
+            left, right = [[n for n in proc.children if n.name == "glink-edge"] for proc in (dst, src)]
+            require(len(left) == len(right) == 1, "GLINK edge")
+            a, b = left[0], right[0]
+            match(kind, a, b, "qcom,remote-pid label qcom,glink-label transport mbox-names interrupts")
+            links(kind, a, b, "mboxes", 3)
+            links(kind, a, b, "interrupt-parent", 1)
+            channel = f"qcom,{remote}_qrtr"
+            endpoint, reference = ([n for n in edge.children if n.name == channel] for edge in (a, b))
+            require(len(endpoint) == len(reference) == 1, "QRTR endpoint")
+            keys = ("qcom,ch-sched-rt qcom,net-id qcom,no-wake-svc" if remote == "adsp"
+                    else "qcom,low-latency")
+            match(kind, endpoint[0], reference[0], "qcom,glink-channels qcom,intents " + keys)
+            for key in ("qcom,ch-sched-rt", "qcom,net-id", "qcom,no-wake-svc", "qcom,low-latency"):
+                require(endpoint[0].properties.get(key) == reference[0].properties.get(key), "QRTR flags")
             for proc, handles, pair in ((dst, local, target), (src, original, source)):
                 irqs = proc.cells("interrupts-extended")
                 offset = 1 + handles[irqs[0]].scalar("#interrupt-cells")

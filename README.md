@@ -69,7 +69,7 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
-从同一源码版本的五份 Actions 产物解压到不同目录，再执行下列命令。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放五组串口记录以及检查两份传输报告。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
+从同一源码版本的五份 Actions 产物解压到不同目录，再执行下列命令。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放七组串口记录以及检查两份传输报告。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
 
 ```sh
 python3 tools/verify_outputs.py --x86 ../private/madrid-hardware \
@@ -119,13 +119,14 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 
 ### 独立交接程序
 
-测试使用实际的 RELEASE `UniXNU.efi`、`DarwinBoot.efi` 和同批编译的验证驱动。虚拟机只使用一个 CPU 核心和只读 ESP。仅在临时目录生成合成的 AArch64 测试程序、测试 ADT 和测试信任数据。QEMU 不接入手机和外部磁盘，不执行 iOS 内核。
+测试使用实际的 RELEASE `UniXNU.efi`、`DarwinBoot.efi` 和同批编译的验证驱动。虚拟机使用一个 CPU 核心，启动源为只读 ESP 或内存中的只读 FAT。仅在临时目录生成合成的 AArch64 测试程序、测试 ADT 和测试信任数据。QEMU 不接入手机和外部磁盘，不执行 iOS 内核。
 
 上游验证驱动检查 33 个异常请求和 8 组错误视频参数。成功交接后，独立程序检查 EL1、启动参数、16 KiB 对齐和通过 RAM 盘传输的 Madrid DTB，再执行同一套可移植驱动测试。通过时写入 `out/uefi-test.json` 和每种配置的串口日志。
 
 - 无显示和普通 GOP 由 Cortex-A72 运行。此 CPU 不支持 16 KiB 页。
 - `mmu16k` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
 - CI 另用一份临时构建的 [ArmVirtQemu 固件](https://github.com/tianocore/edk2/tree/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg)，向 [ramfb](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/OvmfPkg/QemuRamfbDxe/QemuRamfb.c) 追加两种分辨率。测试选择器调用 GOP 切换模式后运行同一份应用，核对菜单截图、行跨度和交接结果。可按 [工作流](.github/workflows/uefi.yml) 构建测试固件并为 `bash tools/build.sh qemu` 指定 `MADRID_QEMU_FIRMWARE`。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
+- `mailbox` 和 `chosen` 只使用 2 GiB 虚拟内存和测试固件。临时 ArmVirt 固件在 PEI 阶段创建模拟交接信息，由 [UniXNURamDiskDxe](https://github.com/UniXNU/UniXNU/tree/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/package/UniXNUPkg/Driver/UniXNURamDiskDxe) 读取 `UNXNFAT1`。一个用嵌入式邮箱，一个用 FDT 的 `/chosen`。两者都不挂虚拟磁盘。16 MiB 测试卷上的 [VolumeProbe](tests/qemu/VolumeProbe.c) 校验块设备、只读标志、跨 1 MiB 边界的两个扇区及越界错误，再从同卷启动 UniXNU。此处的内存地址只对虚拟机有效，不能移用到手机。
 
 上游的 `WindowSize.h` 和 `Test/window-size.c` 将内存窗口上限定为 16 GiB。随附生成器仍把 8 GiB 加 2 MiB 当作超限输入。本测试按当前上限生成 16 GiB 加 2 MiB 的越界样本，并保留原值作为格式正确但虚拟机没有足够内存的样本。两种错误必须由原始验证驱动分别判定。未修改加载器和验证驱动。
 
@@ -204,7 +205,13 @@ python3 tools/test_drivers.py --hid
 
 `MadridSensors` 使用锁定的 QcomQshSensors 管理器和 SSC 协议。未提供经过校准的三组坐标轴映射时只发现服务并读取属性。经上层明确提供映射后才能进入数据模式。加速计、陀螺仪、磁力计、环境光和接近传感器的默认选择来自本次 OTA 的注册表。光感和接近传感器要求按变化上报。前后 TCS3760 的集线器总线分别为 5 和 3，地址均为 `0x39`，不能凭地址分配 SUID。
 
-主机测试使用模拟的 QMI 对端完成发现、属性查询、接近订阅、近远事件、退订和重启。旧连接的数据、重复时间戳和不完整消息会被拒绝。尚未接入 Art 实机 ADSP 路由器，未发布 HID 服务。
+板级 [QRTR 适配](drivers/MadridQrtr.c) 对应本机 OTA 的两条 SMEM GLINK 通道。ADSP 使用 IPCC 客户端 3 的信号 0，网络编号 2，`qcom,no-wake-svc` 包含服务 400。基带使用客户端 2 的信号 0。两者与 SMP2P 的信号 2 分开，传感器路径只接受 ADSP。路由提供方需分配查询及五类传感器所用的六个本地端口，并提供节点编号和服务代次。节点编号不能从处理器编号或网络编号推算。
+
+参考 Linux 的 [QRTR 帧格式](https://github.com/torvalds/linux/blob/v6.18/net/qrtr/af_qrtr.c#L29-L74) 和 [控制消息定义](https://github.com/torvalds/linux/blob/v6.18/include/uapi/linux/qrtr.h)。接收路径支持版本字节 1 和不带扩展头的 3，只接收直连服务的公告、下线、对端退出和已匹配的 QMI 响应与通知。发送路径将 QcomQshSensors 的普通请求编码为带 4 字节填充的 v1 帧。传输、流控确认和电源管理仍由 GLINK 提供方承担。
+
+主机测试使用模拟对端完成发现、属性查询、接近订阅、近远事件、退订和重启。旧连接的数据、重复时间戳、错误端口和不完整消息会被拒绝。尚未接入 Art 实机 ADSP 路由器，未发布传感器 HID 服务。
+
+[MadridSensorHid](drivers/MadridSensorHid.c) 连接固定版本的 `SensorsHid` 描述符和事件转换函数。提供方须先核对传感器的物理接线与当前 SUID。对于光感和接近服务，仅接受前置 TCS3760 的总线 5、地址 `0x39` 和中断 11，拒绝背面同地址的总线 3 和中断 224。绑定在服务重启后失效，同一时间戳的事件只消费一次。运动量保留 16.16 定点值。接近时输出掩码 `0x40`，远离时清零。
 
 ## 离线复核固件
 

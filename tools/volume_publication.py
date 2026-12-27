@@ -307,7 +307,7 @@ def _walk(request, read, image, names, order, reserved, ioctl, serial, vfs=None,
         if vfs and pc in vfs.sites:
             check(selection, "VFS stop before media selection")
             point(pc, "z")
-            vfs.visit(regs)
+            vfs.visit(regs, cpu)
             continue
         if pc == ioctl:
             check(selection and not pending, "incomplete root selection or unfinished media property calls")

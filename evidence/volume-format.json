@@ -1,0 +1,349 @@
+{
+  "baseline": {
+    "artifacts": {
+      "kernel": 17945031642,
+      "package": 17943868772,
+      "reference": 17945352656
+    },
+    "firmware": {
+      "darwinboot": "e27fa7b0708023282b7bc9850e2b913efe96b51c",
+      "sha256": {
+        "SILICIUM_UEFI.fd": "31e53a4fcad3176ab9708457a589d1f51ab35652a304820a98ca62f1ac17e974",
+        "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+      },
+      "uefi": "4519eb68cc3ca68a30b2aa8efcfa27805f903230",
+      "unixnu": "988d8affbe863b62a4101cef5164b8acfd1e555e"
+    },
+    "firmware_id": 17941385024,
+    "kernel_collection": "35ff4dd13962f9e42a9435b32fd9dac4537ce7bdfe9027abd8c842d0a83bb68f",
+    "native": "e709457cff9f83eef300e29571d0a2f6b80973d8b3dd251b659fc92169108f0a",
+    "package": {
+      "DarwinBoot.efi": "244b9e4f723f6ed39da6ec5fefb3a2db2cde6294ce2bdef228b5649010271dce",
+      "UniXNU.efi": "bf0c1ecc5a3fcfe860e662645943a08a1acc3386da9f95622dc25a9ac5e77829"
+    },
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "reference": "d07cb3aaf0d33271a9ff190c4ace479919f82d50a634db0b4095b85f6bfe93f6",
+    "source": "66bf3df0fb421bea1cbcd915f835a51c9f32fc98",
+    "stage5": {
+      "after_smp": [
+        {
+          "hits": 9,
+          "online": 8,
+          "ticks": 42
+        },
+        {
+          "hits": 17,
+          "online": 8,
+          "ticks": 78
+        }
+      ],
+      "cores": 8,
+      "distinct_threads": true,
+      "esp_boots": 7,
+      "ppi": 27,
+      "report": "1b7a67e6cda0891b7ea53d3fda11c141fc39890125b9f18783d800d10b2d89ba",
+      "timer_17": true
+    },
+    "strict": "e09a68056c1995228ce07149ec33fc24efda0dcdeb483a88645bc7c533258efa",
+    "unbound": 4,
+    "upstream": "988d8affbe863b62a4101cef5164b8acfd1e555e",
+    "workflow": 52030241472
+  },
+  "current": {
+    "artifacts": {
+      "kernel": 17949813305,
+      "package": 17948742746,
+      "reference": 17950906306
+    },
+    "firmware": {
+      "darwinboot": "e27fa7b0708023282b7bc9850e2b913efe96b51c",
+      "sha256": {
+        "SILICIUM_UEFI.fd": "31e53a4fcad3176ab9708457a589d1f51ab35652a304820a98ca62f1ac17e974",
+        "madrid-xnu.dtb": "ccc774f9da74686749bf623ba74517064cf75999420340e2843aa64963d38106"
+      },
+      "uefi": "4519eb68cc3ca68a30b2aa8efcfa27805f903230",
+      "unixnu": "988d8affbe863b62a4101cef5164b8acfd1e555e"
+    },
+    "firmware_id": 17941385024,
+    "kernel_collection": "ed77c2985739a2e4c50dbd28b2e9336abce4356b89a2c8b5ec80be5907433754",
+    "native": "4053fbb5d8ec53a29a4d5721127f36a5435229a04bb6dafbd539a8c9521bef4b",
+    "package": {
+      "DarwinBoot.efi": "244b9e4f723f6ed39da6ec5fefb3a2db2cde6294ce2bdef228b5649010271dce",
+      "UniXNU.efi": "bf0c1ecc5a3fcfe860e662645943a08a1acc3386da9f95622dc25a9ac5e77829"
+    },
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "reference": "794de806371b408e1a66483b18f3459ee9b52d1bc235d3ffa3f00628db51d085",
+    "source": "264a9b7522c3800ddab60538da247fb8de4e58f3",
+    "stage5": {
+      "after_smp": [
+        {
+          "hits": 9,
+          "online": 8,
+          "ticks": 50
+        },
+        {
+          "hits": 17,
+          "online": 8,
+          "ticks": 82
+        }
+      ],
+      "cores": 8,
+      "distinct_threads": true,
+      "esp_boots": 7,
+      "ppi": 27,
+      "report": "acfac4c5937dafffd434e70e1b06e46d7c50d4f70c43e717080e0feeb7be865d",
+      "timer_17": true
+    },
+    "strict": "844ba8fcd0b3dd7054af46b506f96c8b5aa35fa276956c02f80661f2df65b4f2",
+    "unbound": 4,
+    "upstream": "988d8affbe863b62a4101cef5164b8acfd1e555e",
+    "workflow": 52042992421
+  },
+  "layout_sha256": "64cff046086f61d87c699657f8b0a8ee0c6901cafe63a386bc0c9929bde4083b",
+  "legacy": {
+    "bsd": "disk3s1",
+    "bsd_completed": 100,
+    "build": "66bf3df0fb421bea1cbcd915f835a51c9f32fc98",
+    "chain": "9c4db1befb3b4cc41ae5f0bdd92a4943eb40a5812bb07029e23793fc189bdf97",
+    "console": "bc2eebe93aa8afdf2b8f5b8ffcb7f6b233e8a4aeb18f13a2dd627c70f1a5788a",
+    "errno": 80,
+    "guest_userdata": false,
+    "ignition_errno": null,
+    "init_attempts": 0,
+    "iokit_copies": 279,
+    "launchd": false,
+    "order": [
+      "OS",
+      "SystemOS"
+    ],
+    "pid1": false,
+    "reads": 281,
+    "result": "889d9ba6232fc1da21cf4f6d488a7f796fb0b8ac70dffbb45788f5687620a325",
+    "snapshots": [
+      false,
+      false
+    ],
+    "status": 1,
+    "strict": "e09a68056c1995228ce07149ec33fc24efda0dcdeb483a88645bc7c533258efa",
+    "verified": 281,
+    "vfs_root": 0,
+    "volume_mounts": [
+      1,
+      1
+    ],
+    "writes": 0
+  },
+  "os": "D93AP 24A446",
+  "owner_root_trust": false,
+  "restore": {
+    "23F77": {
+      "OS": {
+        "apsb": 65539,
+        "features": "0x12",
+        "group": "00000000-0000-0000-0000-000000000000",
+        "incompatible_features": "0x8",
+        "role": "0x1",
+        "root_to_xid": 0,
+        "sealed_flag": false,
+        "sha256": "556ec69cdd5a0d5bb1f18c0045f24f3e94d6eb38be04710c144ddacdeb5ce25b",
+        "snap_meta_ext_oid": 0,
+        "snapshots": 0,
+        "system_inode_space": true,
+        "xid": 465
+      },
+      "SystemOS": {
+        "apsb": 103047,
+        "features": "0x2",
+        "group": "00000000-0000-0000-0000-000000000000",
+        "incompatible_features": "0x28",
+        "role": "0x0",
+        "root_to_xid": 0,
+        "sealed_flag": true,
+        "sha256": "48fd64c9214ecd4d081a3b1bb1ba6329192def58912f7c1becc7f8449414c6db",
+        "snap_meta_ext_oid": 0,
+        "snapshots": 0,
+        "system_inode_space": false,
+        "xid": 16
+      }
+    },
+    "24A446": {
+      "OS": {
+        "apsb": 65536,
+        "features": "0x12",
+        "group": "00000000-0000-0000-0000-000000000000",
+        "incompatible_features": "0x8",
+        "role": "0x1",
+        "root_to_xid": 0,
+        "sealed_flag": false,
+        "sha256": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+        "snap_meta_ext_oid": 0,
+        "snapshots": 0,
+        "system_inode_space": true,
+        "xid": 497
+      },
+      "SystemOS": {
+        "apsb": 98195,
+        "features": "0x2",
+        "group": "00000000-0000-0000-0000-000000000000",
+        "incompatible_features": "0x28",
+        "role": "0x0",
+        "root_to_xid": 0,
+        "sealed_flag": true,
+        "sha256": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b",
+        "snap_meta_ext_oid": 0,
+        "snapshots": 0,
+        "system_inode_space": false,
+        "xid": 15
+      }
+    }
+  },
+  "runs": {
+    "ordered": {
+      "bsd": "disk3s1",
+      "bsd_completed": 100,
+      "build": "264a9b7522c3800ddab60538da247fb8de4e58f3",
+      "chain": "137fe2df149cdeef3f9b581b8682535573e9d1814f5a583ba40a99d3fe8c234d",
+      "console": "dff02de29d9db6c911b13fc2d3fdce69dd9c9b913690cdf1f70954925f80119a",
+      "errno": 80,
+      "format": {
+        "errno": 0,
+        "sealed": false,
+        "supported": true,
+        "valid": 50331648,
+        "value": 0,
+        "volume_group": false
+      },
+      "guest_userdata": false,
+      "ignition_errno": null,
+      "init_attempts": 0,
+      "iokit_copies": 279,
+      "launchd": false,
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "pid1": false,
+      "reads": 281,
+      "result": "c9d0fa021808c5c5dae9f3db7b8d26031cf5fc34d47bfb74fb46ce22171e0bba",
+      "site": 1008,
+      "snapshots": [
+        false,
+        false
+      ],
+      "status": 1,
+      "strict": "844ba8fcd0b3dd7054af46b506f96c8b5aa35fa276956c02f80661f2df65b4f2",
+      "verified": 281,
+      "vfs_root": 0,
+      "volume_mounts": [
+        1,
+        1
+      ],
+      "writes": 0
+    },
+    "packed": {
+      "bsd": "disk3s1",
+      "bsd_completed": 100,
+      "build": "264a9b7522c3800ddab60538da247fb8de4e58f3",
+      "chain": "ba27c34d5fde0cb5850b2ac9bd51ef9a8a049a3ecdfcf9ea086ae5c4a286ab4c",
+      "console": "b3599a1a551929cfcf5f2fe9e20b3ae1fa22434faa28e345727b16d7cdbc53ad",
+      "errno": 80,
+      "format": {
+        "errno": 0,
+        "sealed": false,
+        "supported": true,
+        "valid": 50331648,
+        "value": 0,
+        "volume_group": false
+      },
+      "guest_userdata": true,
+      "ignition_errno": null,
+      "init_attempts": 0,
+      "iokit_copies": 279,
+      "launchd": false,
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "packed_sha256": "2e0c4484c6132f398ba476d5fb562717711b8737b5ad104e41d96d6c4ae4719f",
+      "pid1": false,
+      "reads": 282,
+      "result": "91181abd316f316a6fd5e7f7930c6149d6a33b35518cfdcde89a6f27729577ae",
+      "site": 1008,
+      "snapshots": [
+        false,
+        false
+      ],
+      "status": 1,
+      "strict": "844ba8fcd0b3dd7054af46b506f96c8b5aa35fa276956c02f80661f2df65b4f2",
+      "verified": 281,
+      "vfs_root": 0,
+      "volume_mounts": [
+        1,
+        1
+      ],
+      "writes": 0
+    },
+    "reverse": {
+      "bsd": "disk3s1",
+      "bsd_completed": 100,
+      "build": "264a9b7522c3800ddab60538da247fb8de4e58f3",
+      "chain": "8ecbf7d44f70b603c3e8d35a191d82ec9d8efd1f3b33ec030c67820c442625b8",
+      "console": "f1b425fdfa4d9cc7d20fd41a97e8200cd6079a9e2d8d2164ce68ae0f135ecc18",
+      "errno": 80,
+      "format": {
+        "errno": 0,
+        "sealed": false,
+        "supported": true,
+        "valid": 50331648,
+        "value": 0,
+        "volume_group": false
+      },
+      "guest_userdata": false,
+      "ignition_errno": null,
+      "init_attempts": 0,
+      "iokit_copies": 279,
+      "launchd": false,
+      "order": [
+        "SystemOS",
+        "OS"
+      ],
+      "pid1": false,
+      "reads": 281,
+      "result": "c1792c5569b55279c8f2d2dc57131044792b518303b17e9bb061d7640555b2ea",
+      "site": 1008,
+      "snapshots": [
+        false,
+        false
+      ],
+      "status": 1,
+      "strict": "844ba8fcd0b3dd7054af46b506f96c8b5aa35fa276956c02f80661f2df65b4f2",
+      "verified": 281,
+      "vfs_root": 0,
+      "volume_mounts": [
+        1,
+        1
+      ],
+      "writes": 0
+    }
+  },
+  "vfs_attr": {
+    "f_active": [
+      8,
+      8
+    ],
+    "f_capabilities.capabilities[0]": [
+      120,
+      4
+    ],
+    "f_capabilities.valid[0]": [
+      136,
+      4
+    ],
+    "f_supported": [
+      0,
+      8
+    ],
+    "size": 304
+  },
+  "vfs_source": "75ffa35def63c2f3a4d815dce2c147717f90e5ca6518a1970058c380aa192738"
+}

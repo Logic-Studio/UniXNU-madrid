@@ -181,6 +181,20 @@ result = "主分支 51977619912 重建后复验五次 ESP 和两次 Mu。单盘�
 
 [[area.evidence]]
 kind = "host"
+reference = "evidence/volume-format.json"
+revision = "264a9b7522c3800ddab60538da247fb8de4e58f3"
+command = "python3 tools/stage6.py --observe-mounts --observe-processes --observe-buffers --observe-publication --observe-queues"
+result = "24A446 通过七轮 ESP 冷启动。三次 Mu 启动中根卷能力有效掩码为 0x03000000，两位均清零，未见卷组、封印或快照挂载。VFS_ROOT 成功，原厂根认证 80。未见 ignition_blob 返回或 PID 1。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/stage6.md"
+revision = "66bf3df0fb421bea1cbcd915f835a51c9f32fc98"
+command = "python3 tools/test_userland.py -v"
+result = "对照 23F77 和 24A446 的四个 APFS 活动卷头。旧版 24A446 QEMU 存储构建在根认证前后两次采样均无快照标志，根认证返回 80。主机测试覆盖同轮编译布局、能力有效位、跨 CPU 或栈返回及旧布局兼容性。"
+
+[[area.evidence]]
+kind = "host"
 reference = "evidence/vfs-root.json"
 revision = "582ed5dae96983aaa9637255857f3e1d6544b4cf"
 command = "python3 tools/test_userland.py -v"
@@ -393,7 +407,7 @@ result = "23F77 同构建的原生内核与 RELEASE 在隔离的 XnuPrelink 上�
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json", "tools/launchd_exec.py", "evidence/launchd-exec.json", "evidence/launchd-pair-23F77.json", "evidence/launchd-pair-24A446.json"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json", "tools/launchd_exec.py", "evidence/launchd-exec.json", "evidence/launchd-pair-23F77.json", "evidence/launchd-pair-24A446.json", "tools/restore_format.py", "evidence/volume-format.json"]
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属", "运行 test_stage5.py，验证同一提交下更换配置、内核或仅一端缺少配对记录时拒绝组装"]
@@ -415,6 +429,20 @@ reference = "evidence/restore-variants.json"
 revision = "ebcb4d319080b8eb63c0a14f1353763af5de7e25"
 command = "python3 tools/check_inputs.py --os ios-26.5-23F77 --upstream ../UniXNU --ipsw ../iPhone17,1_26.5_23F77_Restore.ipsw"
 result = "23F77 本地整包、4 个启动成员及 2 个压缩卷文件的 SHA-256 均与独立配置一致。核对两条正常安装身份与逻辑盘 SHA-384，排除同名 Erase 行为的恢复环境。仅主机验收。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/volume-format.json"
+revision = "264a9b7522c3800ddab60538da247fb8de4e58f3"
+command = "python3 tools/stage6.py --observe-mounts --observe-processes --observe-buffers --observe-publication --observe-queues"
+result = "在同轮内核的 vfs_subr.c 取得挂载和属性布局。三次 24A446 根卷格式观测一致，能力均有效且未置位。两版原始双卷的主机复验见 docs/stage6.md。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/stage6.md"
+revision = "66bf3df0fb421bea1cbcd915f835a51c9f32fc98"
+command = "python3 tools/test_userland.py -v"
+result = "对照 23F77 和 24A446 的四个 APFS 活动卷头。旧版 24A446 QEMU 存储构建在根认证前后两次采样均无快照标志，根认证返回 80。主机测试覆盖同轮编译布局、能力有效位、跨 CPU 或栈返回及旧布局兼容性。"
 
 [[area.evidence]]
 kind = "host"

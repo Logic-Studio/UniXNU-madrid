@@ -416,6 +416,25 @@ def synthetic_mount_layout():
 
 
 class MountLayout(unittest.TestCase):
+    def test_format_layout_is_measured_and_bound_to_the_build(self):
+        text = layout.translation_unit(Path("vfs_subr.c"), layout.VFS_FIELDS, layout.VFS_HEADER)
+        self.assertIn("struct vfs_attr, f_capabilities.valid[0]", text)
+        self.assertIn("VOL_CAP_FMT_VOL_GROUPS", text)
+        raw = bytearray(mount_layout_data())
+        struct.pack_into("<I", raw, 4, 2)
+        raw.extend(struct.pack("<9I", 320, 0, 8, 8, 8, 120, 4, 136, 4))
+        fields = layout.decode(raw, layout.VFS_FIELDS, layout.VFS_HEADER, 1024)
+        manifest = dict(kernel="a" * 64, source="b" * 64, record="c" * 64, fields=fields, page_bytes=16384)
+        trace.validate(manifest, manifest["kernel"], mounts=True)
+        with self.assertRaises(ValueError):
+            layout.decode(raw, layout.MOUNT_FIELDS, layout.MOUNT_HEADER, 1024)
+        for field, change in (("f_supported", [4, 8]), ("f_active", [16, 8]),
+                              ("f_capabilities.valid[0]", [132, 4]), ("size", 16385)):
+            bad = deepcopy(manifest)
+            bad["fields"]["vfs_attr"][field] = change
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                trace.validate(bad, manifest["kernel"], mounts=True)
+
     def test_contains_only_required_mount_and_vnode_data(self):
         source = layout.translation_unit(Path("vfs_subr.c"), layout.MOUNT_FIELDS, layout.MOUNT_HEADER)
         self.assertIn("struct mount, mnt_list.tqe_prev", source)
@@ -517,9 +536,92 @@ class MountTrace(unittest.TestCase):
         self.assertTrue(data["same_root"] and data["same_summary"])
         self.assertEqual(data["samples"][0]["entries"][0]["source"], "root_device")
         self.assertNotIn(str(self.node), json.dumps(data))
+        self.assertIs(data["samples"][0]["entries"][0]["snapshot"], False)
+        self.assertNotIn("format", data)
         self.info["audit"][2] = 0
         with self.assertRaises(ValueError):
             vfs.confirm(self.info)
+
+    def query_regs(self):
+        self.fields["vfs_attr"] = {"size": 320, "f_supported": [0, 8], "f_active": [8, 8],
+                                   "f_capabilities.capabilities[0]": [120, 4], "f_capabilities.valid[0]": [136, 4]}
+        call = self.call + 64
+        self.names["vfs_mountroot"] = call - 1008
+        with patch.object(vfs, "direct_call", side_effect=[self.call, call]):
+            self.observer = vfs.Observer(None, self.names, self.read, self.info)
+        self.attr_slot = self.slot + 0x400
+        regs = [0] * 33
+        regs[:3] = self.head, self.attr_slot, self.names["vfs_context0"]
+        regs[31:] = self.attr_slot - 128, call
+        self.write(self.attr_slot + 8, vfs.F_CAPABILITIES)
+        return regs
+
+    def query_return(self):
+        regs = self.query_regs()
+        self.observer.visit(regs, "3")
+        self.write(self.attr_slot, vfs.F_CAPABILITIES)
+        self.write(self.attr_slot + 120, vfs.SEALED, 4)
+        self.write(self.attr_slot + 136, vfs.SEALED | vfs.VOL_GROUPS, 4)
+        regs[0], regs[1], regs[32] = 0, 0, regs[32] + 4
+        return regs
+
+    def test_saved_output_and_snapshot(self):
+        result = self.query_return()
+        self.observer.visit(result, "3")
+        self.item("mnt_flag", 0x4001 | vfs.MNT_SNAPSHOT)
+        self.assertEqual(self.observe(), [1, 1])
+        data = self.info["vfs_root"]
+        self.assertIs(data["format"]["volume_group"], False)
+        self.assertIs(data["format"]["sealed"], True)
+        self.assertTrue(all(sample["entries"][0]["snapshot"] for sample in data["samples"]))
+        self.assertNotIn(str(self.attr_slot), json.dumps(data))
+        for name, value in (("volume_group", True), ("sealed", 1), ("supported", False),
+                            ("value", None), ("valid", 0), ("errno", 2)):
+            bad = deepcopy(self.info)
+            bad["vfs_root"]["format"][name] = value
+            with self.subTest(field=name), self.assertRaises(ValueError):
+                vfs.confirm(bad)
+
+    def test_stale_or_unrequested_capabilities_stay_unknown(self):
+        keys = ("f_supported", "f_capabilities.valid[0]", "f_capabilities.capabilities[0]")
+        for error, values in ((5, ()), (0, (0,)), (0, (vfs.F_CAPABILITIES, 4))):
+            # Any speculative read of the next slot fails the test.
+            data = vfs.volume_format(error, dict(zip(keys, values)).__getitem__)
+            self.assertIsNone(data["volume_group"])
+            self.assertIsNone(data["sealed"])
+            vfs.check_format(data)
+        row = vfs.volume_format(0, dict(zip(keys, (vfs.F_CAPABILITIES, vfs.VOL_GROUPS, 0xffffffff))).__getitem__)
+        self.assertIs(row["volume_group"], True)
+        self.assertIsNone(row["sealed"])
+        self.assertEqual(row["value"], vfs.VOL_GROUPS)
+        vfs.check_format(row)
+
+    def test_wrong_query_site_arguments_or_caller(self):
+        for index, change in ((0, 8), (1, -136), (1, 16384), (2, 8), (31, 8), (32, 4)):
+            self.new_mount()
+            regs = self.query_regs()
+            regs[index] += change
+            with self.subTest(i=index), self.assertRaises(ValueError):
+                self.observer.visit(regs, "3")
+        for offset, bad in ((0, 1), (8, 0)):
+            self.new_mount()
+            regs = self.query_regs()
+            self.write(self.attr_slot + offset, bad)
+            with self.assertRaisesRegex(ValueError, "attribute request"):
+                self.observer.visit(regs, "3")
+        self.new_mount()
+        self.query_regs()
+        with self.assertRaisesRegex(ValueError, "volume query"):
+            self.start()
+
+    def test_reject_unpaired_attribute_return(self):
+        for cpu, delta, mount in (("4", 0, 0), ("3", 16, 0), ("3", 0, 8)):
+            self.new_mount()
+            regs = self.query_return()
+            regs[31] += delta
+            self.write(self.names["mountlist"], self.head + mount)
+            with self.subTest(cpu=cpu, stack=delta, mount=mount), self.assertRaisesRegex(ValueError, "unpaired"):
+                self.observer.visit(regs, cpu)
 
     def test_reject_mismatched_sample(self):
         self.observe()

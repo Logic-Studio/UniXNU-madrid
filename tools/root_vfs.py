@@ -5,6 +5,10 @@ from root_handoff import MIN_VA, direct_call
 MAX_MOUNTS = 32
 MNT_RDONLY = 0x1
 MNT_ROOTFS = 0x4000
+MNT_SNAPSHOT = 0x40000000
+F_CAPABILITIES = 1 << 14
+VOL_GROUPS = 0x01000000
+SEALED = 0x02000000
 VROOT = 1
 VDIR = 2
 
@@ -65,7 +69,8 @@ def mounts(read, names, layout, publication, first, vnode):
             offset, width = item["mnt_vfsstat." + key]
             return classify(field(read, current, offset, min(64, width)), choices)
 
-        row = dict(root=root, read_only=bool(flags & MNT_RDONLY), fs=text("f_fstypename", ("apfs", "devfs")),
+        row = dict(root=root, read_only=bool(flags & MNT_RDONLY), snapshot=bool(flags & MNT_SNAPSHOT),
+                   fs=text("f_fstypename", ("apfs", "devfs")),
                    target=text("f_mntonname", ("/", "/dev")), source=text("f_mntfromname", known))
         if root:
             check(row["fs"] == "apfs" and row["target"] == "/" and row["read_only"],
@@ -80,8 +85,40 @@ def mounts(read, names, layout, publication, first, vnode):
                 vnode_id=number(read, vnode, *node["v_id"]))
 
 
+def volume_format(error, attr):
+    """VFSATTR_INIT clears the masks only. Never use a stale capability slot."""
+    supported = valid = value = None
+    if not error:
+        supported = bool(attr("f_supported") & F_CAPABILITIES)
+        if supported:
+            valid = attr("f_capabilities.valid[0]") & (VOL_GROUPS | SEALED)
+            if valid:
+                value = attr("f_capabilities.capabilities[0]") & valid
+
+    def flag(bit):
+        return bool(value & bit) if valid and valid & bit else None
+
+    return dict(errno=error, supported=supported, valid=valid, value=value,
+                volume_group=flag(VOL_GROUPS), sealed=flag(SEALED))
+
+
+def check_format(fmt):
+    check(isinstance(fmt, dict) and set(fmt) == {"errno", "supported", "valid", "value", "volume_group", "sealed"}
+          and type(fmt["errno"]) is int and 0 <= fmt["errno"] <= 0xffffffff, "missing volume format")
+    for name in ("volume_group", "sealed", "supported"):
+        check(fmt[name] is None or type(fmt[name]) is bool, "invalid volume flag")
+    fields = {"f_supported": F_CAPABILITIES if fmt["supported"] else 0,
+              "f_capabilities.valid[0]": fmt["valid"], "f_capabilities.capabilities[0]": fmt["value"]}
+
+    def actual(key):
+        check(type(fields[key]) is int, "missing format mask")
+        return fields[key]
+
+    check(fmt == volume_format(fmt["errno"], actual), "inconsistent root volume attributes")
+
+
 class Observer:
-    """Match one call in the final kernel, without following authenticated vnode fields."""
+    """Observe only natural calls in the final kernel. Never follow signed vnode fields."""
 
     def __init__(self, image, names, read, info):
         self.names, self.read, self.info = names, read, info
@@ -89,12 +126,44 @@ class Observer:
         self.sites = (self.call, self.call + 4)
         self.frame = self.vnode = None
         self.result = info["vfs_root"] = dict(site=self.call - names["bsd_init"], samples=[])
+        self.attrs = info["mount_layout"]["fields"].get("vfs_attr")
+        self.attr_frame = self.mount = None
+        if self.attrs:
+            self.query = direct_call(image, names, "vfs_mountroot", "vfs_getattr")
+            self.sites += (self.query, self.query + 4)
+            check(len(set(self.sites)) == 4, "overlapping VFS sites")
+            self.result["query_site"] = self.query - names["vfs_mountroot"]
 
-    def visit(self, regs):
+    def query_visit(self, regs, cpu):
+        sp, pc = regs[31:33]
+        check(cpu and not self.frame and "format" not in self.result, "out-of-order volume query")
+        if pc == self.query:
+            mount, out, context = regs[:3]
+            check(self.attr_frame is None and pointer(mount) == number(self.read, self.names["mountlist"])
+                  and context == self.names["vfs_context0"] and out % 4 == 0
+                  and sp <= out <= sp + 16384 - self.attrs["size"], "unexpected root volume query")
+            check(number(self.read, out, *self.attrs["f_active"]) == F_CAPABILITIES and
+                  number(self.read, out, *self.attrs["f_supported"]) == 0, "unexpected attribute request")
+            self.attr_frame = (sp, cpu, out)
+            self.mount = mount
+            return
+        check(pc == self.query + 4 and self.attr_frame and self.attr_frame[:2] == (sp, cpu)
+              and self.mount == number(self.read, self.names["mountlist"]), "unpaired volume query")
+        out = self.attr_frame[2]  # x1 is caller-saved and can change on return.
+        self.result["format"] = volume_format(regs[0] & 0xffffffff,
+                                              lambda key: number(self.read, out, *self.attrs[key]))
+        self.attr_frame = None
+
+    def visit(self, regs, cpu=None):
         sp, pc = regs[31:33]
         check(pointer(sp) % 16 == 0 and not self.vnode, "wrong VFS_ROOT stack or duplicate return")
+        if self.attrs and pc in (self.query, self.query + 4):
+            self.query_visit(regs, cpu)
+            return
         if pc == self.call:
             first, out, context = regs[:3]
+            if self.attrs:
+                check("format" in self.result and self.mount == first, "missing or unrelated volume query")
             check(self.frame is None and pointer(first) == number(self.read, self.names["mountlist"])
                   and sp <= pointer(out) <= sp + 16384 - 8 and context == self.names["vfs_context0"]
                   and number(self.read, out) == 0, "wrong VFS_ROOT arguments")
@@ -128,6 +197,11 @@ def confirm(info):
           and all(s["device"] == info["publication"]["device"] == info["audit"][2] for s in samples)
           and samples[0]["vnode_id"] == samples[1]["vnode_id"], "unconfirmed VFS root handoff")
     before, after = ({k: v for k, v in row.items() if k != "event"} for row in samples)
+    extended = "vfs_attr" in info.get("mount_layout", {}).get("fields", {})
+    if extended or "query_site" in record or "format" in record:
+        check(extended and type(record.get("query_site")) is int and record["query_site"] > 0
+              and not record["query_site"] % 4, "missing VFS attribute observation")
+        check_format(record.get("format"))
     check(record.get("same_summary") is (before == after), "inconsistent VFS summary")
     for sample in samples:
         entries = sample["entries"]
@@ -135,6 +209,7 @@ def confirm(info):
               and sample["directory_root"] and sample["device_vnode_matched"]
               and [i for i, row in enumerate(entries) if row["root"]] == [0]
               and entries[0]["read_only"] and entries[0]["fs"] == "apfs" and entries[0]["target"] == "/"
+              and (not extended or type(entries[0].get("snapshot")) is bool)
               and root_source(entries[0]["source"], info["publication"]),
               "unconfirmed VFS mount summary")
     return [s["count"] for s in samples]

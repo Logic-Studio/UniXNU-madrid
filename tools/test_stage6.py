@@ -481,6 +481,7 @@ class Authentication(unittest.TestCase):
         self.assertFalse(state["apple_root_authenticated"])
         self.assertFalse(state["ignition_success"])
         self.assertFalse(state["load_init_program_observed"])
+        self.assertIsNone(state["dyld_entry_confirmed"])
 
     def test_bad_counters(self):
         for key in ("native_owner_root_trust_enabled", "native_owner_root_mount_device",
@@ -512,17 +513,22 @@ class InitObserver(unittest.TestCase):
         self.base = 0x100000000
         self.sp = 0x160000000
         self.proc = live.MIN_VA + 0x400
-        self.addrs = [live.MIN_VA + 16, live.MIN_VA + 32, 0x200000000,
+        self.caller = live.MIN_VA + 0x100
+        self.lr = self.caller
+        entry = 0x200000000 + 0x5a90
+        self.loader = dict(entry_offset=0x5a90, entry32_sha256=files.digest(bytes(range(32, 64))))
+        self.addrs = [live.MIN_VA + 16, live.MIN_VA + 32, entry, entry + 4,
                       self.base + 64, self.base + 68]
         self.names = dict(zip(init.STOPS[:2], self.addrs[:2]))
-        self.memory = {self.sp: struct.pack("<QQ", self.base, 1),
+        self.memory = {self.sp: struct.pack("<QQ", self.base, 1), entry: bytes(range(32, 64)),
                        self.base: bytes(range(32)), self.base + 64: bytes(range(16))}
         self.target = dict(entry_offset=64, header_sha256=files.digest(self.memory[self.base]),
                            entry_sha256=files.digest(self.memory[self.base + 64]))
         self.info = dict(apple_root_errno=0, launchd_observed=None)
         self.pending = {}
-        with patch.object(init, "identity", return_value=self.target):
-            self.observer = init.Observer(self.info, self.request, self.names, self.pending)
+        with patch.object(init, "identity", return_value=self.target), \
+                patch.object(init.dyld, "reference", return_value=self.loader):
+            self.observer = init.Observer(self.info, self.request, self.names, self.pending, self.caller)
 
     def request(self, command):
         if command.startswith("Z1,"):
@@ -530,6 +536,8 @@ class InitObserver(unittest.TestCase):
         self.assertTrue(command.startswith("m"))
         address, length = [int(i, 16) for i in command[1:].split(",")]
         data = self.memory[address]
+        if isinstance(data, str):
+            return data
         self.assertEqual(len(data), length)
         return data.hex()
 
@@ -538,20 +546,66 @@ class InitObserver(unittest.TestCase):
         if index:
             self.assertEqual(self.pending.pop(pc), init.STOPS[index])
         status = (5 if index < 2 else 0) if mode is None else mode
-        packet = struct.pack("<33QI", self.proc, self.addrs[2], *([0] * 29), self.sp, pc, status)
+        packet = struct.pack("<33QI", self.proc, self.addrs[2], *([0] * 28), self.lr, self.sp, pc, status)
         self.observer.observe(init.STOPS[index], packet, self.proc)
 
     def test_entry_is_not_completion(self):
-        for i in range(4):
+        for i in range(5):
             self.stop(i)
             self.assertIsNone(self.info["launchd_observed"])
-        self.stop(4)
+        self.stop(5)
         self.assertIs(self.info["launchd_observed"], True)
         self.assertFalse(self.pending)
-        for key, bad in (("levels", [0, 0, 5]), ("next_pc", self.addrs[3]),
+        record = self.info["init_trace"]
+        self.assertIs(init.confirm(record, self.target, self.loader), True)
+        for key, bad in (("levels", [0, 0, 0, 5]), ("next_pc", self.addrs[4]), ("dyld_next_pc", self.addrs[2]),
+                         ("entry_caller_matched", False), ("dyld_entry32_sha256", "0" * 64),
                          ("entry_sha256", "0" * 64), ("initproc_matched", False)):
-            with self.assertRaises(ValueError):
-                init.confirm({**self.info["init_trace"], key: bad}, self.target)
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                init.confirm({**record, key: bad}, self.target, self.loader)
+
+    def test_wrong_caller(self):
+        self.stop(0)
+        self.lr += 4
+        with self.assertRaisesRegex(ValueError, "entrypoint caller"):
+            self.stop(1)
+
+    def test_other_loader_offset(self):
+        self.stop(0)
+        self.addrs[2] = 0x200000000 + 0x30f0
+        with self.assertRaisesRegex(ValueError, "dyld offset"):
+            self.stop(1)
+
+    def test_dyld_next_is_el0(self):
+        for i in range(3):
+            self.stop(i)
+        with self.assertRaisesRegex(ValueError, "EL0"):
+            self.stop(3, mode=5)
+
+    def test_matching_prefix_wrong_second_half(self):
+        self.memory[self.addrs[2]] = bytes(range(32, 48)) + bytes(16)
+        for i in range(3):
+            self.stop(i)
+        with self.assertRaisesRegex(ValueError, "dyld entry bytes"):
+            self.stop(3)
+        self.assertFalse(self.pending)
+
+    def test_unreadable_loader_is_unknown(self):
+        self.memory[self.addrs[2]] = "E14"
+        for i in range(len(init.STOPS)):
+            self.stop(i)
+        self.assertIsNone(init.confirm(self.info["init_trace"], self.target, self.loader))
+        self.assertIs(self.info["launchd_observed"], True)
+        self.assertIsNone(self.info["init_trace"]["dyld_entry32_sha256"])
+
+    def test_malformed_read_is_no_memory_error(self):
+        for data in ("", "Ezz", "E140", "00" * 31, " " * 64):
+            self.memory[self.addrs[2]] = data
+            with self.assertRaisesRegex(ValueError, "unreadable"):
+                init.user_bytes(self.request, self.addrs[2], 32, optional=True)
+        self.memory[self.addrs[2]] = "E14"
+        with self.assertRaisesRegex(ValueError, "unreadable"):
+            init.user_bytes(self.request, self.addrs[2], 32)
 
     def test_refusal_cannot_start_observation(self):
         self.info["apple_root_errno"] = 80
@@ -566,11 +620,11 @@ class InitObserver(unittest.TestCase):
             self.stop(2, mode=5)
 
     def test_reject_unrelated_text(self):
-        self.memory[self.addrs[3]] = bytes(16)
-        for i in range(4):
+        self.memory[self.addrs[4]] = bytes(16)
+        for i in range(5):
             self.stop(i)
         with self.assertRaisesRegex(ValueError, "differs"):
-            self.stop(4)
+            self.stop(5)
         self.assertIsNone(self.info["launchd_observed"])
 
     def test_guest_pointers_are_bounded(self):
@@ -1911,7 +1965,11 @@ class PublishedTrace(unittest.TestCase):
         self.assertEqual(result["apple_root_errno"], 80)
         self.assertIsNone(result["ignition_errno"])
         self.assertIs(result["launchd_observed"], False)
-        for key, value in trace.assess({**run, **result}).items():
+        current = trace.assess({**run, **result})
+        # The archived refusal predates the additional EL0 stop.
+        self.assertNotIn("dyld_entry_confirmed", result)
+        self.assertIsNone(current.pop("dyld_entry_confirmed"))
+        for key, value in current.items():
             self.assertIs(result[key], value)
 
 

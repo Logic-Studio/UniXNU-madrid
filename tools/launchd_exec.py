@@ -70,6 +70,12 @@ class Observer:
         self.proc = proc
         self.arm(self.names[AT_PATH], "init_path")
 
+    def check_entrypoint(self):
+        rows = self.record["attempts"]
+        check(self.exec_frame is not None and rows and rows[-1]["path"] == RELEASE
+              and rows[-1]["exec_entered"] and rows[-1]["exec_errno"] is None,
+              "entrypoint outside release exec")
+
     def argv(self, regs):
         # The new thread can enter dyld before the original kernel thread leaves exec.
         rows = self.record["attempts"]

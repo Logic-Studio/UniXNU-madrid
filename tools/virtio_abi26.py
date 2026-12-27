@@ -32,10 +32,14 @@ def verify_headers(deps, cwd, directory, manifest):
     selected = {}
     for part in shlex.split(body):
         path = (cwd / part).resolve(strict=True)
-        if path.name in manifest and path.parent.name == "storage":
-            check(path == directory / path.name and path.name not in selected and sha(path) == manifest[path.name],
+        name = Path(part).name
+        # A second header can be selected from any include directory. Check
+        # both the spelling in the dependency list and the resolved target.
+        if name in manifest or path.name in manifest:
+            check(name == path.name and path == directory / name and name not in selected
+                  and sha(path) == manifest[name],
                   "mixed storage headers")
-            selected[path.name] = manifest[path.name]
+            selected[name] = manifest[name]
     check(NEEDED <= selected.keys(), "missing storage headers from the actual compile")
     return selected
 

@@ -22,6 +22,13 @@ next_action = ["真实后端接入前复核七个可选符号的提供者"]
 [[area.evidence]]
 kind = "host"
 reference = "tools/test_variants.py"
+revision = "033eef3b67f9d3530c36dcf74d97368670ba6f89"
+command = "python3 tools/test_variants.py StorageObjects -v"
+result = "第一次编译实际覆盖六份存储头文件。补充重复文件与不同父目录的负例，修复完整依赖列表中夹带另一份同名头文件时的漏检。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_variants.py"
 revision = "722aace42e8c6a13a20c7b094df89bbd8f9ae60c"
 command = "python3 tools/test_variants.py -v"
 result = "限定只有 23F77 原生内核任务在构建完成后编译两个临时对象，不修改现有组件选择、链接参数、启动菜单或同轮原生与 RELEASE 配对清单。"
@@ -360,6 +367,13 @@ findings = ["boot 内核体相同，vendor_boot DTB 偏移有差异。上游 sta
 completion = ["两版 OTA 输入可重复核验。KPI 缺口和报告点相符，未执行任何未实现调用"]
 limits = ["诊断集合含不可返回的报告点，不能用作系统发布或手机启动包"]
 next_action = ["真机打包需独立评估入口与内存边界"]
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_variants.py"
+revision = "033eef3b67f9d3530c36dcf74d97368670ba6f89"
+command = "python3 tools/test_variants.py StorageObjects -v"
+result = "第一次编译实际覆盖六份存储头文件。补充重复文件与不同父目录的负例，修复完整依赖列表中夹带另一份同名头文件时的漏检。"
 
 [[area.evidence]]
 kind = "host"

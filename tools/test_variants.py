@@ -261,6 +261,12 @@ class StorageObjects(unittest.TestCase):
             (mixed / names[0]).write_bytes(names[0].encode())
             with self.assertRaises(ValueError):
                 read(deps.replace(files[0], "other/" + files[0]))
+            duplicate = mixed.parent / names[0]
+            duplicate.write_bytes(b"another release")
+            # All expected originals are still present in both cases.
+            for extra in (duplicate, mixed / names[0]):
+                with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "mixed storage headers"):
+                    read(deps + " " + extra.relative_to(cwd).as_posix())
             (directory / names[0]).write_bytes(b"another release")
             with self.assertRaises(ValueError):
                 read(deps)

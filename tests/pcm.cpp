@@ -1,4 +1,5 @@
 #include "MadridPcm.h"
+#include "GlinkFixture.h"
 
 #define VERIFY(test) do { if (!(test)) return __LINE__; } while (0)
 
@@ -149,7 +150,14 @@ int madrid_pcm_test() {
         VERIFY(copy.failed == ((i >= 36 && i < 40) || i >= 52));
         done[i] ^= 1;
     }
-    VERIFY(complete() && !complete() && !calls);
+    {
+        uint8_t storage[512];
+        GlinkFixture q{};
+        VERIFY(q.arm(2, 14, storage, sizeof(storage)) && q.split(done, sizeof(done)));
+        VERIFY(!madrid_pcm_glink(&s, 14, &q.rx, 20) && !madrid_pcm_glink(&s, 15, &q.rx, 21));
+        VERIFY(madrid_pcm_glink(&s, 14, &q.rx, 21));
+        VERIFY(!madrid_pcm_glink(&s, 14, &q.rx, 21) && !complete() && !calls);
+    }
     io.speaker_volume = 50;
     VERIFY(stage() && packet[16] == 3 && !packet[25]);
     VERIFY(pool[1] == (int32_t)(959 * 2 * native_ioa2_volume_q15(50)));

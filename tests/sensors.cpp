@@ -1,5 +1,6 @@
 // Exercise the real QcomQshSensors manager with a deterministic QRTR peer.
 #include "MadridQrtr.h"
+#include "GlinkFixture.h"
 #include "MadridSensorHid.h"
 #define EXPECT(expr) do { if (!(expr)) return __LINE__; } while (0)
 
@@ -189,7 +190,18 @@ int madrid_sensors_test() {
     p.route.ports[1]--;
     EXPECT(!service(3));
     p.route.ports[1]++;
-    EXPECT(service(3) && !confirm && service(3));
+    {
+        static uint8_t storage[2048];
+        GlinkFixture q{};
+        EXPECT(q.arm(2, 3, storage, sizeof(storage)) && q.split(ctl, 52));
+        MadridModemService other{};
+        EXPECT(!madrid_modem_service(&q.rx, 21, 3, 7, 1, &other));
+        EXPECT(!madrid_qsh_glink(&hub, &p.route, 3, &q.rx, 22, &confirm) && !p.sent);
+        EXPECT(!madrid_qsh_glink(&hub, &p.route, 4, &q.rx, 21, &confirm) && !p.sent);
+        EXPECT(madrid_qsh_glink(&hub, &p.route, 3, &q.rx, 21, &confirm) && !confirm);
+        EXPECT(!madrid_qsh_glink(&hub, &p.route, 3, &q.rx, 21, &confirm));
+    }
+    EXPECT(service(3) && !confirm);
     EXPECT(p.sent == 1 && p.tx[0] && !answer(hub, 0, p.tx[0]+1));
     for (unsigned i = 0; i < 5; ++i) {
         EXPECT(core.conn[0].pending && core.conn[0].pending_tag == i);

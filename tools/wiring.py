@@ -306,7 +306,7 @@ def endpoints(tree):
     ipcc = node("/soc/mailbox@1106000", "qcom,ipcc")
     props(ipcc, interrupts=[2, 310, 4])
     props(pdc, **{"qcom,pdc-ranges": [0, 256, 196]})
-    smp2p, qrtr = [], []
+    smp2p, qrtr, glink = [], [], []
     for addr, subsystem, banks in [(0x4000000, "modem", ["mpss-region@89e00000", "q6-mpss-dtb-region@98400000",
                                                         "linux,cma", "dsm-partition-1-region@83500000",
                                                         "dsm-partition-2-region@88680000"]),
@@ -346,6 +346,15 @@ def endpoints(tree):
             require(net not in endpoint.properties and svc not in endpoint.properties, "modem QRTR routing")
         qrtr.append([edge.scalar("qcom,remote-pid"), *edge.cells("interrupts")[:2], pool[0],
                      endpoint.scalar(net) if adsp else 0, endpoint.scalar(svc) if adsp else 0])
+        services = [(1, pool)]  # IPCRTR
+        if adsp:
+            gpr = nodes[edge_path + "/gpr@2"]
+            require(gpr.strings("qcom,glink-channels") == ["adsp_apps"] and not gpr.enabled(),
+                    "inactive GLINK audio")
+            services.append((2, gpr.cells("qcom,intents")))
+        for service, intents in services:
+            for capacity, slots in zip(intents[::2], intents[1::2], strict=True):
+                glink.append([*qrtr[-1][:3], service, capacity, slots])
         providers(proc, "clocks", (rpmh, 0))
         providers(proc, "qcom,smem-states", (nodes[path + "/master-kernel"], 0))
         incoming = nodes[path + "/slave-kernel"]
@@ -361,7 +370,7 @@ def endpoints(tree):
                                                    "stop-ack", "shutdown-ack"], "PAS interrupts")
     return {"panels": panels, "timings": timings, "dsi_modes": dsi_modes, "dsi_phy": dsi_phy,
             "sde_holes": sde_holes,
-            "audio": audio, "cameras": cameras, "video": video, "smp2p": smp2p, "qrtr": qrtr}
+            "audio": audio, "cameras": cameras, "video": video, "smp2p": smp2p, "qrtr": qrtr, "glink": glink}
 
 
 def file_record(record):

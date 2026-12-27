@@ -197,6 +197,18 @@ python3 tools/test_drivers.py --hid
 
 主机测试检查未对齐输入、截断和重复条目、过期样本、收发方向颠倒及重启。提供方需要在链路重置时清空本地记录。该路径不发确认信号，不访问实际共享内存，不启动 PAS 或射频。
 
+### GLINK 接收
+
+[接收器](drivers/MadridGlink.c) 读取已有连接的私有快照。按 [SMEM 描述符布局](https://github.com/torvalds/linux/blob/v6.19/drivers/rpmsg/qcom_glink_smem.c#L251-L280) 使用条目 478 中的 RX 尾、头游标和条目 480 的实际容量。[原生 v1 数据帧](https://github.com/torvalds/linux/blob/v6.19/drivers/rpmsg/qcom_glink_native.c#L843-L950) 支持首段、续段和 8 字节对齐的回绕。驱动逐段核对远端通道、本地接收缓冲编号、剩余长度、链路代次和快照序号。只有成功接收后才能提交下一条记录的位置。
+
+| 处理器与通道 | 单个缓冲区字节数 × 数量 | 接收范围 |
+| --- | --- | --- |
+| MPSS `IPCRTR` | 2048 × 5，8192 × 3，17408 × 2 | 直连 QRTR 服务的上线和下线，仅读取元数据 |
+| ADSP `IPCRTR` | 2048 × 5，8192 × 3，17408 × 2 | QSH 服务 400 及指定端口的普通消息，上限 2048 字节 |
+| ADSP `adsp_apps` | 512 × 20 | 匹配已校准输出流的 GPR 完成通知 |
+
+数量来自本次 OTA，不能据此推断运行时分配的通道和缓冲编号。提供方还需完成通道协商、分配接收缓冲、同步共享内存和发送确认。链路重启后须废弃未完成的数据并更换代次。此路径不写 SMEM，不处理无接收缓冲的传输模式，不会启动远端处理器。
+
 ## Adreno 850 v2
 
 [GPU 接线](dts/madrid-adreno.dtsi) 连接 GPUCC、GX、GMU、GEM 到 MC 的互连、QFPROM 分组字段、共享同步区和 GPU SMMU。部分寄存器窗口是同一硬件的不同视图。QMP 时钟参数个数为零，原厂时钟数组末尾的额外零不代表第四个时钟。只描述 user、LPAC 和 GMU 的流 ID 0、1、5。双端口 TBU 声明 49 位 IOVA，三级 4 KiB 页表仅接受 32 至 39 位输入。设备树保持禁用。

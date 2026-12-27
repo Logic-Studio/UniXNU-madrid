@@ -33,7 +33,8 @@ def inputs(tree, qsh):
                DEVICE / "drivers/MadridVideo.c",
                DEVICE / "drivers/MadridAudio.c", DEVICE / "drivers/MadridPcm.c", DEVICE / "drivers/MadridHaptic.c",
                DEVICE / "drivers/MadridTouch.c", DEVICE / "drivers/MadridHid.c",
-               DEVICE / "drivers/MadridRemote.c", DEVICE / "drivers/MadridQrtr.c", DEVICE / "drivers/MadridSensorHid.c",
+               DEVICE / "drivers/MadridRemote.c", DEVICE / "drivers/MadridGlink.c", DEVICE / "drivers/MadridQrtr.c",
+               DEVICE / "drivers/MadridSensorHid.c",
                spi / "GeniSpi.c", smmu / "ArmSmmu4K.c", qsh / "SensorsPb.c", qsh / "SensorsSsc.c",
                qsh / "SensorsCore.c", qsh / "SensorsFixed.c", qsh / "SensorsOrient.c", qsh / "SensorsCompass.c",
                qsh / "SensorsHid.c"]

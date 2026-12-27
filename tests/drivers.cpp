@@ -62,6 +62,7 @@ int madrid_sensors_test();
 int madrid_touch_test();
 int madrid_scanout_test();
 int madrid_remote_test();
+int madrid_glink_test();
 int madrid_storage_test();
 int madrid_pcm_test();
 int madrid_adreno_test();
@@ -89,6 +90,8 @@ extern "C" int madrid_test() {
     if (scanout_failure) return 3000 + scanout_failure;
     const int remote_failure = madrid_remote_test();
     if (remote_failure) return 4000 + remote_failure;
+    const int glink_failure = madrid_glink_test();
+    if (glink_failure) return 12000 + glink_failure;
     const int sensor_failure = madrid_sensors_test();
     if (sensor_failure) return 1000 + sensor_failure;
     constexpr char identity[] = "V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975";

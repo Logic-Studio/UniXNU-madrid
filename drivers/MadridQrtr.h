@@ -22,6 +22,20 @@ struct MadridQshRoute {
 
 const struct MadridQrtrChannel *madrid_ipcrtr(unsigned processor, unsigned client, unsigned signal);
 
+struct MadridGlinkRx;
+struct MadridModemService {
+    uint32_t service, instance, node, port;
+    bool available;
+};
+
+// Observe direct MPSS QRTR announcements only. Never connect to a service,
+// relay to the SSC, transmit modem traffic or select a radio configuration.
+bool madrid_modem_service(struct MadridGlinkRx *rx, uint64_t epoch, uint64_t generation,
+                          uint32_t remote, uint32_t local, struct MadridModemService *out);
+bool madrid_qsh_glink(struct MadridSensors *hub, const struct MadridQshRoute *route,
+                      uint32_t generation, struct MadridGlinkRx *rx, uint64_t epoch,
+                      uint32_t *confirm_port);
+
 // An immutable inbound datagram from the selected ADSP channel. The serialized
 // provider tags captures with the discovery generation and owns GLINK/QRTR
 // flow control. A nonzero confirm_port identifies a requested receive ACK.

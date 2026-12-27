@@ -54,6 +54,9 @@ bool madrid_pcm_open(struct MadridPcm *stream, const struct NativeIOA2SharedStat
 // quiescent close. Never reuse a page before the matching completion.
 bool madrid_pcm_prepare(struct MadridPcm *stream, uint64_t generation, void *packet, size_t bytes);
 bool madrid_pcm_complete(struct MadridPcm *stream, uint64_t generation, const void *packet, size_t bytes);
+struct MadridGlinkRx;
+bool madrid_pcm_glink(struct MadridPcm *stream, uint64_t generation, struct MadridGlinkRx *rx,
+                      uint64_t link_epoch);
 // A write acknowledgement releases a buffer. Only an independently measured
 // hardware frame counter can advance the IOA2 clock.
 bool madrid_pcm_progress(struct MadridPcm *stream, uint64_t generation, uint64_t frames, uint64_t host);

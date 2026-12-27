@@ -762,6 +762,13 @@ class Hardware(unittest.TestCase):
             node.properties["reg"] = orig
         self.assertFalse(pending())
 
+    def test_glink_receive_intents(self):
+        rows = endpoints(read_tree(self.data, UPSTREAM))["glink"]
+        self.assertEqual(rows, [[p, p+1, 0, 1, size, count] for p in (1, 2)
+                                for size, count in ((2048, 5), (8192, 3), (17408, 2))] +
+                         [[2, 3, 0, 2, 512, 20]])
+        self.assertEqual(sum(r[5] for r in rows), 40)
+
     def test_cdsp_iova_without_physical_reservation(self):
         from unixnu.devicetree import FdtNode
         def add(parent, name, **properties):

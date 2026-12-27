@@ -1,4 +1,5 @@
 #include "MadridQrtr.h"
+#include "MadridGlink.h"
 #include "MadridWiring.inc"
 
 static const struct MadridQrtrChannel channels[] = MADRID_QRTR;
@@ -50,14 +51,16 @@ static bool routed(const struct MadridSensors *hub, const struct MadridQshRoute 
     return true;
 }
 
-bool madrid_qsh_datagram(struct MadridSensors *hub, const struct MadridQshRoute *r,
-                         uint32_t generation, const uint8_t *wire, size_t bytes,
-                         uint32_t *confirm_port)
+struct Datagram {
+    uint32_t type, from, source, dest, confirm, length;
+    const uint8_t *payload;
+};
+
+static bool decode(const uint8_t *wire, size_t bytes, uint32_t remote, uint32_t local,
+                   struct Datagram *packet)
 {
-    if (!confirm_port) return false;
-    *confirm_port = 0;
-    if (!routed(hub, r) || !generation || !wire || bytes < QR_SHORT ||
-        bytes > r->channel->minimum_intent || bytes % 4) return false;
+    if (!wire || bytes < QR_SHORT || bytes % 4 || local >= QR_CONTROL ||
+        remote >= QR_CONTROL || remote == local) return false;
     uint32_t type, from, source, to, dest, confirm, length, header;
     if (get32(wire) == 1 && bytes >= QR_HEADER) {
         header = QR_HEADER;
@@ -81,32 +84,74 @@ bool madrid_qsh_datagram(struct MadridSensors *hub, const struct MadridQshRoute 
         if (source == 0xfffe) source = QR_CONTROL;
         if (dest == 0xfffe) dest = QR_CONTROL;
     } else return false;
-    if (from != r->remote_node || to != r->local_node || confirm > 1 || !length ||
+    if (from != remote || to != local || confirm > 1 || !length ||
         length > bytes-header || ((length+3u) & ~3u) != bytes-header) return false;
-    const uint8_t *payload = wire+header;
-    if (type == QR_DATA) {
-        if (!data_port(source) || !data_port(dest)) return false;
+    *packet = (struct Datagram){type, from, source, dest, confirm, length, wire+header};
+    return true;
+}
+
+static bool control(const struct Datagram *d)
+{
+    return d->source == QR_CONTROL && (d->dest == QR_CONTROL || d->dest == 0xffff) &&
+           !d->confirm && d->length == 20 && d->type == get32(d->payload);
+}
+
+static bool advertisement(const struct Datagram *d)
+{
+    return control(d) && (d->type == QR_NEW || d->type == QR_DEL) &&
+           get32(d->payload+12) == d->from && data_port(get32(d->payload+16));
+}
+
+bool madrid_modem_service(struct MadridGlinkRx *rx, uint64_t epoch, uint64_t generation,
+                          uint32_t remote, uint32_t local, struct MadridModemService *out)
+{
+    if (!out) return false;
+    const uint8_t *wire = madrid_glink_take(rx, epoch, generation, 1, MADRID_IPCRTR);
+    struct Datagram d;
+    if (!wire || !decode(wire, rx->copied, remote, local, &d) || !advertisement(&d)) return false;
+    *out = (struct MadridModemService){get32(d.payload+4), get32(d.payload+8),
+                                      d.from, get32(d.payload+16), d.type == QR_NEW};
+    return true;
+}
+
+bool madrid_qsh_glink(struct MadridSensors *hub, const struct MadridQshRoute *r,
+                      uint32_t generation, struct MadridGlinkRx *rx, uint64_t epoch,
+                      uint32_t *confirm_port)
+{
+    if (!confirm_port) return false;
+    *confirm_port = 0;
+    if (!routed(hub, r) || !generation) return false;
+    const uint8_t *wire = madrid_glink_take(rx, epoch, generation, 2, MADRID_IPCRTR);
+    return wire && madrid_qsh_datagram(hub, r, generation, wire, rx->copied, confirm_port);
+}
+
+bool madrid_qsh_datagram(struct MadridSensors *hub, const struct MadridQshRoute *r,
+                         uint32_t generation, const uint8_t *wire, size_t bytes,
+                         uint32_t *confirm_port)
+{
+    if (!confirm_port) return false;
+    *confirm_port = 0;
+    if (!routed(hub, r) || !generation || bytes > r->channel->minimum_intent) return false;
+    struct Datagram d;
+    if (!decode(wire, bytes, r->remote_node, r->local_node, &d)) return false;
+    if (d.type == QR_DATA) {
+        if (!data_port(d.source) || !data_port(d.dest)) return false;
         unsigned conn = 0;
-        while (conn < MADRID_QSH_PORTS && r->ports[conn] != dest) ++conn;
+        while (conn < MADRID_QSH_PORTS && r->ports[conn] != d.dest) ++conn;
         if (conn == MADRID_QSH_PORTS ||
-            !madrid_sensors_receive(hub, conn, from, source, generation, payload, length))
+            !madrid_sensors_receive(hub, conn, d.from, d.source, generation, d.payload, d.length))
             return false;
-        if (confirm) *confirm_port = dest;
+        if (d.confirm) *confirm_port = d.dest;
         return true;
     }
-    if (source != QR_CONTROL || (dest != QR_CONTROL && dest != 0xffff) || confirm ||
-        length != 20 || type != get32(payload)) return false;
-    if (type == QR_BYE) {
+    if (d.type == QR_BYE && control(&d)) {
         const SnsCore *core = &hub->core;
-        return madrid_sensors_server(hub, SSC_QMI_SERVICE, false, from, core->port,
+        return madrid_sensors_server(hub, SSC_QMI_SERVICE, false, d.from, core->port,
                                      core->instance, generation);
     }
-    // Require a direct advertisement from the selected peer. Never discover
-    // bridged endpoints, infer a SUID, or handle services on the modem edge.
-    if ((type != QR_NEW && type != QR_DEL) || get32(payload+4) != SSC_QMI_SERVICE ||
-        get32(payload+12) != from || !data_port(get32(payload+16))) return false;
-    return madrid_sensors_server(hub, SSC_QMI_SERVICE, type == QR_NEW, from, get32(payload+16),
-                                 get32(payload+8), generation);
+    if (!advertisement(&d) || get32(d.payload+4) != SSC_QMI_SERVICE) return false;
+    return madrid_sensors_server(hub, SSC_QMI_SERVICE, d.type == QR_NEW, d.from,
+                                 get32(d.payload+16), get32(d.payload+8), generation);
 }
 
 size_t madrid_qsh_request(const struct MadridSensors *hub, const struct MadridQshRoute *r,

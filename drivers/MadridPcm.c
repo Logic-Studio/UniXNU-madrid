@@ -1,4 +1,5 @@
 #include "MadridPcm.h"
+#include "MadridGlink.h"
 #include "MadridWiring.inc"
 
 _Static_assert(MADRID_AUDIO_CHANNELS == MADRID_PCM_CHANNELS, "ODM speaker count");
@@ -41,6 +42,14 @@ static bool current(const struct MadridPcm *s, uint64_t generation)
            READ(io->speaker_anchor_host) == s->anchor && READ(io->speaker_running) == 1 &&
            !READ(io->receiver_running) && READ(io->wanted_route) == NATIVE_IOA2_ROUTE_SPEAKER &&
            READ(io->active_route) == NATIVE_IOA2_ROUTE_SPEAKER && READ(io->speaker_ring) == s->ring;
+}
+
+bool madrid_pcm_glink(struct MadridPcm *s, uint64_t generation, struct MadridGlinkRx *rx,
+                      uint64_t link_epoch)
+{
+    if (!current(s, generation)) return false;
+    const uint8_t *reply = madrid_glink_take(rx, link_epoch, generation, MADRID_ADSP, MADRID_ADSP_APPS);
+    return reply && madrid_pcm_complete(s, generation, reply, rx->copied);
 }
 
 static bool format(const struct MadridPcmGraph *g)

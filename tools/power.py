@@ -16,6 +16,7 @@ PINS = {TLMM: "tlmm", **{f"{SPMI}/pmh0110@{sid}/pinctrl@8800": f"pmh{sid}_pins" 
 CONSUMERS = {
     "/display-primary": "/soc/qcom,dsi-display-primary",
     "/display-secondary": "/soc/qcom,dsi-display-secondary",
+    "/soc/display-controller@9800000": "/soc/qcom,mdss_mdp@0",
     "/soc/phy@1d80000": "/soc/ufsphy_mem@1d80000",
     "/soc/ufshc@1d84000": "/soc/ufshc@1d84000",
     "/soc/remoteproc@4000000": "/soc/remoteproc-mss@04000000",
@@ -104,7 +105,7 @@ def graph(tree, stock=False):
             elif key.endswith(("-max-microamp", "-min-microvolt")):
                 supplies[key] = node.scalar(key)
         users[path] = supplies
-    require(len(rails) == 41 and sum(k.endswith("-supply") for u in users.values() for k in u) == 49,
+    require(len(rails) == 44 and sum(k.endswith("-supply") for u in users.values() for k in u) == 53,
             "Madrid regulator coverage")
     return rails, users
 
@@ -169,4 +170,4 @@ if __name__ == "__main__":
     if args.emit:
         TARGET.write_text(generated, encoding="utf8", newline="\n")
     require(TARGET.read_text("utf8") == generated, "supply graph drift")
-    print("15 consumers, 49 supply references, 41 regulators")
+    print("16 consumers, 53 supply references, 44 regulators")

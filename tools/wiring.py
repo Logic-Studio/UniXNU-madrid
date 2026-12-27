@@ -122,6 +122,20 @@ def endpoints(tree):
         h, *values = ufs.cells(key)
         require(ids[h] is nodes[target] and values == args, "UFS " + key)
 
+    mdp = node("/soc/display-controller@9800000", "qcom,sde-kms-hfi")
+    sde = node("/display-iommu", "qcom,smmu_sde_unsec")
+    limits = nodes["/display-iommu-reservations"]
+    links(mdp, "connectors", "/display-primary", "/display-secondary", "/display-iommu")
+    props(mdp, **{"qcom,sde-hw-version": [0xe0000000], "qcom,hw-fence-sw-version": [1],
+                  "qti,smmu-proxy-cb-id": [1]})
+    providers(sde, "iommus", (nodes["/soc/iommu@2e00000"], 0x400, 2))
+    links(sde, "memory-region", "/display-iommu-reservations")
+    require(not (mdp.enabled() or sde.enabled() or limits.enabled())
+            and sde.properties.get("dma-coherent") == b"", "SDE DMA")
+    providers(limits, "iommu-addresses", (sde, 0, 0, 0, 0x20000), (sde, 0, 0xf8c94000, 0, 0x2ac8000))
+    entries = limits.cells("iommu-addresses")
+    sde_holes = [[start, start + length] for start, length in zip(entries[2::5], entries[4::5])]
+
     panels, timings = [], []
     for i, (side, width, height, spi, chip, irq, reset) in enumerate((
             ("primary", 1208, 2624, 0x1a80000, 9926, 158, 66),
@@ -269,7 +283,8 @@ def endpoints(tree):
         providers(proc, "interrupts-extended", watchdog, *((incoming, bit, 0) for bit in (0, 2, 1, 3, 7)))
         require(proc.strings("interrupt-names") == ["wdog", "fatal", "handover", "ready",
                                                    "stop-ack", "shutdown-ack"], "PAS interrupts")
-    return {"panels": panels, "timings": timings, "audio": audio, "cameras": cameras, "video": video}
+    return {"panels": panels, "timings": timings, "sde_holes": sde_holes,
+            "audio": audio, "cameras": cameras, "video": video}
 
 
 def file_record(record):

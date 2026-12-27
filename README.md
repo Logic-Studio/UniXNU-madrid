@@ -78,6 +78,12 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 每个控制器独立维护触点状态。驱动要求现场校准的坐标范围与 IC 信息一致，核对八字节帧头与触点长度，拒绝重复 ID、错误校验和、越界坐标和过期时间戳。仅处理标准手指事件，最多十点。手掌事件会释放活动触点。主屏使用原方向，背屏需明确指定顺时针或逆时针。未实测小米扩展帧、硬件供电、中断应答或 HID 发布。模拟数据不能用于设置实机坐标或方向。
 
+## 双屏扫描输出
+
+板级接口使用上游 NativeMetal 纹理描述符和 NativeGOPWire 模式。内核提供方须保证页面归属、缓存一致性、纹理与生产者完成序号的对应关系，并在显示释放前保留缓冲区。检查通过后，`madrid_scanout_tables` 为一到两块屏幕生成未安装的只读 GPU 页表。像素格式限制为线性 BGRA8，映射长度为单帧向上对齐至 16 KiB。主机测试穷举两屏的 25 种刷新率组合，逐页核对 932 个 CPU 页对应的 3,728 个 4 KiB 叶项，以及映射前后的空页。
+
+原厂 SDE 非安全上下文通过 APPS SMMU 的 `<0x400 2>` 接口连接。显示侧需单独提供映射。`madrid_sde_validate` 校验纹理代次、长度和两路地址是否重叠。当前只接受 32 位地址窗口，排除 `[0, 0x20000)` 与 `[0xf8c94000, 0xfb75c000)`。这项检查无法确认两个 IOMMU 的物理页相同。显示控制器、其四路电源和 DMA 均保持未激活，尚未验证真机出图。
+
 ## 扬声器与触觉
 
 三颗功放共享 I²C 控制器 `0xa8c000`。本次 OTA 的 `tfa98xx.cnt` 使用 PM3 容器，设备顺序与 DTS 的地址顺序不同。扫描器按 [TFA 容器结构](https://github.com/Goodix-vas/tfa98xx/blob/9ae7cc60b4f5a8d4e4e68a65a813758ed669dc16/inc/tfa98xx_parameters.h#L616-L654) 核对大小、CRC、设备与配置表。下表是文件中诊断配置的名称，实际扬声器位置仍需实测。
@@ -111,10 +117,10 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 ## 固件与实机边界
 
 - [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/compare_stock.py out/madrid.dtb ../stock-new` 重做 overlay 并比对 35 条显示时序、硬件端点和保留区。也可单独运行 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check`。
-- `python3 tools/power.py ../stock-new` 重新推导 15 个用电端到 41 个稳压器的 49 条连接。加 `--emit` 可更新供电设备树。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息。生成器不发起电源请求。
+- `python3 tools/power.py ../stock-new` 重新推导 16 个用电端到 44 个稳压器的 53 条连接。加 `--emit` 可更新供电设备树。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息。生成器不发起电源请求。
 - `python3 tools/verify_ipsw.py --ipsw RESTORE.ipsw --kernelcache kernelcache.decompressed` 检查整包、两种安装身份、六个成员和原厂 fileset。加密 AEA 成员的摘要与解包后的卷摘要相互独立。
 - 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。三路闪光灯共享一个物理 LED，驱动仅仲裁占用。VIDC 校验非安全缓冲区，基带和 ADSP 分开解析 SMP2P 事件。功放、触觉、摄像头和传感器均未验证硬件启动。
-- CPU 使用 16 KiB 页。GPU 用 4 KiB 非活动三级页表验证四个叶项。板级接口校验 Adreno 850 v2 的芯片 ID、NativeMetal 线性 BGRA8 描述符、地址空间代次和双屏扫描尺寸。上游硬件后端依赖 Adreno 740，当前未启动该运行时或挂接 GPU 上下文。
+- CPU 使用 16 KiB 页，GPU 使用 4 KiB 三级页表。板级接口校验 Adreno 850 v2 的芯片 ID、NativeMetal 线性 BGRA8 描述符、地址空间代次和双屏扫描尺寸。上游硬件后端依赖 Adreno 740，当前未启动该运行时或挂接 GPU 上下文。
 - 仅 16 GB + 1 TB 型号使用 [参考布局](package/layout.toml)。离线执行 `python3 package/check.py --variant madrid-16gb-1tb --gpt DIR`。每个 LUN 提供 `lun0-primary.bin`、`lun0-backup.bin` 和对应的 `lun4-*.bin`。主副本从 LBA 1 开始，含头和紧随的分区表。备份含分区表和最后一扇区的头。检查只读文件，不自动写回板级配置。
 - `python3 package/check.py --boot boot.img --payload payload.json` 核对最终 ASCII 参数、v4 头和填充。可加 `--trailer FILE` 计入槽内尾部数据。完整镜像上限 100597760 字节，为 96 MiB 槽预留 64 KiB。缺少实机 DRAM 时，正式 ADT 生成应当停止。测试内存仅存在于临时目录。
 

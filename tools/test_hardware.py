@@ -324,6 +324,8 @@ class Hardware(unittest.TestCase):
             ("/soc/ufshc@1d84000", "interconnects", [0, 65]),
             ("/soc/phy@1d80000", "clocks", [0, 0]),
             ("/ufshc-dma-resv-region", "iommu-addresses", [0, 0, 0, 0, 16384]),
+            ("/display-iommu", "iommus", [0, 0x401, 0]),
+            ("/display-iommu-reservations", "iommu-addresses", [0, 0, 0, 0, 0x1000]),
             ("/ufshc-opp-table/opp-450000000", "opp-level", [2]),
             ("/soc/video-codec@2000000/context-stream", "iommus", [0, 5443, 0]),
             ("/smp2p-adsp", "interrupts", [2, 2, 1]),
@@ -341,7 +343,10 @@ class Hardware(unittest.TestCase):
         tree = read_tree(self.data, UPSTREAM)
         self.assertEqual(power.render(tree), power.TARGET.read_text("utf8"))
         rails, consumers = power.graph(tree)
-        self.assertEqual((len(rails), len(consumers)), (41, 15))
+        self.assertEqual((len(rails), len(consumers)), (44, 16))
+        self.assertEqual(consumers["/soc/display-controller@9800000"],
+                         {"cx-supply": "pmh0110_g_s5_level", "dcx-supply": "pmh0110_d_s7_level",
+                          "mx-supply": "pmh0110_i_s9_level", "mxc-supply": "pmh0110_d_s10_level"})
         ufs = consumers["/soc/ufshc@1d84000"]
         self.assertEqual(ufs["vccq-supply"], ufs["qcom,vccq-proxy-vote-supply"])
         self.assertEqual(rails[ufs["vcc-supply"]]["vin-supply"], "pmh0101_l17")

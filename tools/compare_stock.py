@@ -43,6 +43,11 @@ def compare(board, stock, overlay):
                     and l.cells("reg") == r.cells("reg") and a[i+1:i+width] == b[i+1:i+width], key)
             counts[group] += 1
 
+    def ranges(node, handles):
+        values = handles[node.scalar("memory-region")].cells("iommu-addresses")
+        require(values and len(values) % 5 == 0, "IOVA exclusions")
+        return [values[i+1:i+5] for i in range(0, len(values), 5) if handles[values[i]] is node]
+
     require(header(board) == (DEVICE / "drivers/MadridWiring.inc").read_text("utf8"), "stale header")
     require(render(stock) == (DEVICE / "dts/madrid-reserved.dtsi").read_text("utf8"), "stock reservations")
     supplies = power.graph(board)
@@ -50,6 +55,16 @@ def compare(board, stock, overlay):
     counts["regulators"] = len(supplies[0])
     match("board", board, stock, "qcom,msm-id")
     match("board", board, overlay, "qcom,board-id xiaomi,miboard-id")
+    mdp, vendor_mdp = nodes["/soc/display-controller@9800000"], raw["/soc/qcom,mdss_mdp@0"]
+    sde, vendor_sde = nodes["/display-iommu"], raw["/soc/qcom,smmu_sde_unsec_cb"]
+    match("sde", mdp, vendor_mdp, "reg reg-names compatible qcom,sde-hw-version "
+          "qcom,hw-fence-sw-version qti,smmu-proxy-cb-id")
+    match("sde", sde, vendor_sde, "compatible dma-coherent")
+    links("sde", sde, vendor_sde, "iommus", 3)
+    require(ranges(sde, local) == ranges(vendor_sde, original), "nonsecure SDE IOVA exclusions")
+    require([original[v] for v in vendor_mdp.cells("connectors")[:3]] == [
+        raw["/soc/qcom,dsi-display-primary"], raw["/soc/qcom,dsi-display-secondary"], vendor_sde],
+        "SDE connector order")
     group = "display"
     for side, chip, count in (("primary", 9926, 5), ("secondary", 9615, 1)):
         ds = nodes["/display-" + side]
@@ -123,9 +138,6 @@ def compare(board, stock, overlay):
                 other = one(src.children, cb.strings("compatible")[0])
                 links(kind, cb, other, "iommus", 3)
                 match(kind, cb, other, "qcom,iova-max-align-shift dma-coherent")
-                def ranges(node, handles):
-                    values = handles[node.scalar("memory-region")].cells("iommu-addresses")
-                    return [values[i+1:i+5] for i in range(0, len(values), 5) if handles[values[i]] is node]
                 require(ranges(cb, local) == ranges(other, original), "VIDC IOVA exclusions")
         else:
             match(kind, dst, src, "firmware-name interrupt-names qcom,smem-state-names")

@@ -1,3 +1,28 @@
+// Keep SDE on the APPS SMMU. The Adreno translation tables never feed DSI.
+// Only the two physical DSI links and the nonsecure SDE context are described.
+&mdp {
+    connectors = <&front_display &rear_display &sde_ns>;
+    qcom,sde-hw-version = <0xe0000000>;
+    qcom,hw-fence-sw-version = <1>;
+    qti,smmu-proxy-cb-id = <1>;
+};
+
+/ {
+    sde_iova: display-iommu-reservations {
+        iommu-addresses = <&sde_ns 0 0 0 0x20000>,
+                          <&sde_ns 0 0xf8c94000 0 0x2ac8000>;
+        status = "disabled";
+    };
+
+    sde_ns: display-iommu {
+        compatible = "qcom,smmu_sde_unsec";
+        memory-region = <&sde_iova>;
+        iommus = <&apps_smmu 0x400 2>;
+        dma-coherent;
+        status = "disabled";
+    };
+};
+
 // Timing fields shared by all Madrid variants and rates on each link.
 &front_display {
     qcom,mdss-dsi-lane-map = "lane_map_0123";

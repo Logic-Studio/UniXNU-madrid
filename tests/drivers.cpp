@@ -58,11 +58,14 @@ static bool receive(void *context, const char *key, uint32_t value) {
 
 int madrid_sensors_test();
 int madrid_touch_test();
+int madrid_scanout_test();
 extern "C" int madrid_no_monitor_test(void);
 extern "C" int madrid_test() {
     CHECK(madrid_no_monitor_test());
     const int touch_failure = madrid_touch_test();
     if (touch_failure) return 2000 + touch_failure;
+    const int scanout_failure = madrid_scanout_test();
+    if (scanout_failure) return 3000 + scanout_failure;
     const int sensor_failure = madrid_sensors_test();
     if (sensor_failure) return 1000 + sensor_failure;
     constexpr char identity[] = "V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975";

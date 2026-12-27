@@ -335,6 +335,32 @@
             qcom,init-voltage = <880000>;
         };
     };
+    rpmh-regulator-mxclvl {
+        compatible = "qcom,rpmh-arc-regulator";
+        qcom,resource-name = "mxc.lvl";
+        status = "disabled";
+        rail_pmh0110_d_s10_level: regulator-pmh0110-d-s10-level {
+            regulator-name = "pmh0110_d_s10_level";
+            status = "disabled";
+            regulator-min-microvolt = <16>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <384>;
+        };
+    };
+    rpmh-regulator-dcxlvl {
+        compatible = "qcom,rpmh-arc-regulator";
+        qcom,resource-name = "dcx.lvl";
+        status = "disabled";
+        rail_pmh0110_d_s7_level: regulator-pmh0110-d-s7-level {
+            regulator-name = "pmh0110_d_s7_level";
+            status = "disabled";
+            regulator-min-microvolt = <16>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <16>;
+        };
+    };
     rpmh-regulator-l3f-e0 {
         compatible = "qcom,rpmh-vrm-regulator";
         qcom,resource-name = "L3F_E0";
@@ -446,6 +472,19 @@
             regulator-max-microvolt = <65535>;
             qcom,set = <3>;
             qcom,init-voltage-level = <16>;
+        };
+    };
+    rpmh-regulator-mxlvl {
+        compatible = "qcom,rpmh-arc-regulator";
+        qcom,resource-name = "mx.lvl";
+        status = "disabled";
+        rail_pmh0110_i_s9_level: regulator-pmh0110-i-s9-level {
+            regulator-name = "pmh0110_i_s9_level";
+            status = "disabled";
+            regulator-min-microvolt = <16>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <384>;
         };
     };
 };
@@ -581,6 +620,13 @@
     sec-vci-supply = <&rail_display_panel_vci_madrid_sec>;
     sec-vddd-supply = <&rail_display_panel_vddd_madrid_sec>;
     sec-vddio-supply = <&rail_display_panel_vddio_madrid_sec>;
+};
+
+&{/soc/display-controller@9800000} {
+    cx-supply = <&rail_pmh0110_g_s5_level>;
+    dcx-supply = <&rail_pmh0110_d_s7_level>;
+    mx-supply = <&rail_pmh0110_i_s9_level>;
+    mxc-supply = <&rail_pmh0110_d_s10_level>;
 };
 
 &{/soc/i2c@1984000/camera@10} {

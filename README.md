@@ -30,12 +30,13 @@ Linux 的 EDK II 与 macOS 的 XNU 构建依赖、固定工具版本和输出白
 # Linux，使用匹配的 LLVM、LLD 和 EDK II 工具
 CLANG_BIN=/usr/lib/llvm-18/bin/ bash tools/build.sh package
 
-# macOS，使用 Xcode 26、iPhoneOS SDK、bison、unifdef 和 dtc
+# macOS，使用 Xcode 26、iPhoneOS SDK、bison、unifdef、dtc 和 mtools
 bash tools/build.sh native
 bash tools/build.sh reference
 bash tools/build.sh signing
 bash tools/build.sh inputs
 bash tools/build.sh audio
+bash tools/build.sh volume
 bash tools/build.sh prelink
 # 上一步产生 kernel.map.json 后，可单独核验三个接口的依赖
 bash tools/build.sh frameworks
@@ -50,6 +51,14 @@ bash tools/build.sh frameworks
 ```sh
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
+
+`volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。目录退出时清理，只保留 `volume.json` 报告。该测试不构造 Android 启动镜像。
+
+## 传感器
+
+`MadridSensors` 使用锁定的 QcomQshSensors 管理器和 SSC 协议。未提供经过校准的三组坐标轴映射时只发现服务并读取属性。经上层明确提供映射后才能进入数据模式。加速计、陀螺仪、磁力计、环境光和接近传感器的默认选择来自本次 OTA 的注册表。光感和接近传感器要求按变化上报。前后 TCS3760 的集线器总线分别为 5 和 3，地址均为 `0x39`，不能凭地址分配 SUID。
+
+主机测试使用模拟的 QMI 对端完成发现、属性查询、接近订阅、近远事件、退订和重启。旧连接的数据、重复时间戳和不完整消息会被拒绝。尚未接入 Art 实机 ADSP 路由器，未发布 HID 服务。
 
 ## 离线复核固件
 

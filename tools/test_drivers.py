@@ -11,7 +11,8 @@ from build_drivers import DEVICE, inputs, toolchain
 def run(tree, qsh, out):
     toolchain(qsh)
     include, sources = inputs(tree, qsh)
-    sources.extend([tree / "drivers/NativeIOA2Audio/src/NativeIOA2Core.c", DEVICE / "tests/drivers.cpp"])
+    sources.extend([tree / "drivers/NativeIOA2Audio/src/NativeIOA2Core.c", DEVICE / "tests/drivers.cpp",
+                    DEVICE / "tests/sensors.cpp"])
     win = sys.platform == "win32"
     flags = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-stack-protector"] if win else [
         "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
@@ -35,7 +36,7 @@ def run(tree, qsh, out):
         result = subprocess.run([exe]).returncode
     if result:
         raise SystemExit(f"driver test failed (tests/drivers.cpp line or process status {result})")
-    print("Madrid host tests passed: DSI, SPI, Goodix, CCI, IOAudio2, QSH and 4 KiB SMMU")
+    print("Madrid host tests passed: IOKit matching, DSI, SPI, Goodix, CCI, IOAudio2, QSH service and 4 KiB SMMU")
 
 
 if __name__ == "__main__":

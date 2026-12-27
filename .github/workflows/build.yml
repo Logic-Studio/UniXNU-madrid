@@ -99,6 +99,11 @@ jobs:
       - name: Match IOAudio2 bindings to the actual donor
         if: always() && steps.native.outcome == 'success' && steps.inputs.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh audio
+      - name: Test FAT and UEFI payload transport in temporary storage
+        if: always() && !cancelled() && steps.reference.outcome == 'success' && steps.inputs.outcome == 'success'
+        run: |
+          brew install mtools
+          bash UniXNU-madrid/tools/build.sh volume
       - name: Strict V57AP prelink
         id: prelink
         if: always() && steps.reference.outcome == 'success' && steps.inputs.outcome == 'success'

@@ -154,7 +154,7 @@ bool madrid_qsh_event(const SscSuid *expected, const SscSuid *sender, const SscE
     struct MadridSample next = { .ticks = event->timestamp };
     if (proximity) {
         SscProximityEvent e;
-        if (event->msg_id != SSC_MSG_PROXIMITY_EVENT ||
+        if ((event->msg_id != SSC_MSG_PROXIMITY_EVENT && event->msg_id != SSC_MSG_PROXIMITY_RECURRENT) ||
             ssc_parse_proximity_event(event->payload, event->length, &e) ||
             (e.type != SSC_PROXIMITY_NEAR && e.type != SSC_PROXIMITY_FAR) ||
             e.status < 1 || e.status > 3) return false;

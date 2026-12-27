@@ -76,6 +76,17 @@ report = {"binding": "ios27-24A446-v57ap", "assembly_sha256": sha256(assembly.re
 (directory / "audio-verification.json").write_text(json.dumps(report, indent=2) + "\n")
 PY
         ;;
+    volume)
+        unixnu fetch edk2
+        git -C "$device" diff --exit-code -- unixnu.lock
+        unixnu status --json > "$work/volume-status.json"
+        edk=("$PWD"/out/feeds/mu_basecore-*)
+        test "${#edk[@]}" = 1
+        test "$(git -C "${edk[0]}" rev-parse HEAD)" = cfb93724a06ff86ff5ba971413368a7809ee42a5
+        make -C "${edk[0]}/BaseTools/Source/C" TianoCompress PYTHON_COMMAND=python3
+        python3 "$device/tools/test_volume.py" "$work/volume-status.json" "$out" \
+            "$PWD/out/ipsw/24A446/trust.bundle" "${edk[0]}" --report "$out/volume.json"
+        ;;
     prelink)
         cache="$PWD/out/ipsw/24A446/kernelcache.decompressed"
         python3 "$device/tools/board_abi.py" "$cache" "$out" "$tree/build/madrid/abi"
@@ -106,5 +117,5 @@ PY
         python3 "$device/tools/runtime.py" --sign-new "$dir/probe.dylib" > "$out/signing.json"
         cat "$out/signing.json"
         ;;
-    *) echo 'Use package, native, reference, inputs, audio, prelink, frameworks or signing.' >&2; exit 2 ;;
+    *) echo 'Use package, native, reference, inputs, audio, volume, prelink, frameworks or signing.' >&2; exit 2 ;;
 esac

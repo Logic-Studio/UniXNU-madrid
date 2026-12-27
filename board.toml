@@ -19,7 +19,7 @@ include = [
 
 [device_tree]
 source = "device:dts/madrid.dts"
-include_dirs = ["soc:dts"]
+include_dirs = ["device:dts", "soc:dts"]
 
 [kernel]
 defconfig = "madrid_defconfig"

@@ -55,7 +55,10 @@ static bool receive(void *context, const char *key, uint32_t value) {
     }
 }
 
+int madrid_sensors_test();
 extern "C" int madrid_test() {
+    const int sensor_failure = madrid_sensors_test();
+    if (sensor_failure) return 1000 + sensor_failure;
     constexpr char identity[] = "V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975";
     CHECK(madrid_board_matches(identity, sizeof(identity)));
     CHECK(!madrid_board_matches(nullptr, sizeof(identity)));

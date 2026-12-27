@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import tomllib
+from types import SimpleNamespace
 import unittest
 import zlib
 
@@ -18,39 +19,14 @@ import verify_prelink
 import power
 import board_abi
 from build_drivers import service_command
+from adt import adt_nodes
 from wiring import compile_tree, endpoints, header, index, read_tree
 
 sys.path.insert(0, str(DEVICE))
 sys.path.insert(0, str(UPSTREAM / "scripts"))
 from package import check
-from unixnu.devicetree import generate
+from unixnu.devicetree import compile_hardware, generate
 from unixnu.util import Error
-
-
-def adt_nodes(blob):
-    nodes = {}
-    def parse(at, parent):
-        props, kids = struct.unpack_from("<II", blob, at)
-        at += 8
-        entries = {}
-        for _ in range(props):
-            key, size = struct.unpack_from("<32sI", blob, at)
-            key = key.rstrip(b"\0").decode()
-            if key in entries or at + 36 + size > len(blob):
-                raise ValueError("bad ADT property")
-            at += 36
-            entries[key] = blob[at:at + size]
-            at += (size + 3) & ~3
-        path = parent + "/" + entries["name"].rstrip(b"\0").decode()
-        if path in nodes:
-            raise ValueError("duplicate ADT path")
-        nodes[path] = entries
-        for _ in range(kids):
-            at = parse(at, path)
-        return at
-    if parse(0, "") != len(blob):
-        raise ValueError("trailing ADT data")
-    return nodes
 
 
 class Hardware(unittest.TestCase):
@@ -200,10 +176,27 @@ class Hardware(unittest.TestCase):
                                  ("THPC", 1, 16+thp["payload_bytes"]))
         self.assertEqual(sum(v["segment_count"] for v in report["pas"].values()), 86)
         files = [f for group in report["files"].values() for f in group.values()]
-        self.assertEqual(len(files), 33)
+        self.assertEqual(len(files), 42)
         for f in files + list(report["pas"].values()):
             self.assertGreater(f["bytes"], 0)
             self.assertEqual(len(bytes.fromhex(f["sha256"])), 32)
+
+    def test_ssc_registry(self):
+        inventory = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["ssc"]
+        self.assertFalse(inventory["runtime_verified"])
+        self.assertTrue(inventory["dynamic_ir_off"])
+        sensors = inventory["devices"]
+        self.assertEqual(len(sensors), 6)
+        self.assertEqual(sensors["icm4x6xx_0"]["hub_axes"], ["+y", "-x", "+z"])
+        self.assertEqual(sensors["qmc630x_0"]["hub_axes"], ["+x", "+y", "+z"])
+        for key, bus, irq in (("tcs3760_0", 5, 11), ("tcs3760_sec_back_0", 3, 224)):
+            entry = sensors[key]
+            self.assertEqual((entry["bus_instance"], entry["dri_irq_num"], entry["slave_config"]),
+                             (bus, irq, 0x39))
+        self.assertEqual(sensors["vl53lx_0"]["slave_config"], 0x29)
+        self.assertEqual(sensors["spl07_0"]["slave_config"], 0x76)
+        with self.assertRaisesRegex(ValueError, "index"):
+            firmware.sensor_registry({"json.lst": b"abc\nabc\n"})
 
     def test_native_metal_backend_and_contexts(self):
         catalog = tomllib.loads((UPSTREAM / "components.toml").read_text("utf8"))
@@ -288,6 +281,13 @@ class Hardware(unittest.TestCase):
         first.properties["qcom,smem-states"] = second.properties["qcom,smem-states"]
         with self.assertRaisesRegex(ValueError, "smem-states"):
             endpoints(tree)
+
+    def test_upstream_dtc(self):
+        roots = {"device": DEVICE, "soc": SOC}
+        ctx = SimpleNamespace(work=self.work, logs=self.work / "logs", device=DEVICE,
+                              board=self.board, profile_roots=roots)
+        self.assertEqual(self.board["device_tree"]["include_dirs"], ["device:dts", "soc:dts"])
+        self.assertEqual(compile_hardware(ctx).read_bytes(), self.data)
 
     def test_no_unverified_device_geometry(self):
         self.assertFalse({"first_lba", "last_lba", "lba_bytes", "data_gib", "skip_setup"} & self.board["userdata"].keys())

@@ -16,7 +16,8 @@ DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accep
            "madrid_smp2p_event", "madrid_qsh_event", "madrid_gpu_tables", "madrid_metal_scanout",
            "madrid_audio_publish",
            "native_ioa2_audio_publish_into", "geni_spi_read_info", "ArmSmmu4KBuild",
-           "ssc_parse_proximity_event", "ssc_parse_sensor_event")
+           "ssc_parse_proximity_event", "ssc_parse_sensor_event", "sns_core_init", "sns_core_receive",
+           "madrid_sensors_init", "madrid_sensors_server", "madrid_sensors_demand", "madrid_sensors_receive")
 COMMON = ("kernel_stack_mask", "kernel_stack_size", "unixnu_kernel_stack_shift",
           "arm64_platform_idle_enter_hook", "madrid_gpu_inflight")
 

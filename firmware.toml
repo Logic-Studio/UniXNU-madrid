@@ -33,6 +33,17 @@ firmware = ["adsp.mdt", "adsp_dtb.mdt"]
 
 # Presence and content digests are evidence only. No variant is selected for execution.
 [files]
+sensor_registry = [
+    "odm/etc/sensors/config/json.lst",
+    "odm/etc/sensors/config/hawi_default_sensors.json",
+    "odm/etc/sensors/config/sm8950_icm4x6xx_0.json",
+    "odm/etc/sensors/config/sm8950_qmc6309_0.json",
+    "odm/etc/sensors/config/sm8950_spl07_0.json",
+    "odm/etc/sensors/config/sm8950_tcs3760_als.json",
+    "odm/etc/sensors/config/sm8950_tcs3760_als_sec_back.json",
+    "odm/etc/sensors/config/sm8950_vl53lx_tof_0.json",
+    "odm/etc/sensors/config/oem_proximity.json",
+]
 audio = ["odm/firmware/tfa98xx.cnt"]
 haptic_candidates = [
     "odm/firmware/haptic_ram.bin", "odm/firmware/haptic_ram_0832_205.bin",

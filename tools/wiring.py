@@ -276,7 +276,8 @@ def header(tree):
     def table(rows):
         return "{ " + ", ".join("{ " + ", ".join(map(str, row)) + " }" for row in rows) + " }"
     wiring = "".join(f"#define MADRID_{name.upper()} {table(rows)}\n" for name, rows in endpoints(tree).items())
-    inventory = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["files"]
+    firmware = json.loads((DEVICE / "evidence/firmware.json").read_bytes())
+    inventory = firmware["files"]
     spec = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
     touch = {item["node"]: item for item in spec["endpoint"] if "configuration" in item}
     records = []
@@ -291,4 +292,8 @@ def header(tree):
             digest = bytes.fromhex(record["sha256"])
             require(len(digest) == 32 and 0 < record["bytes"] <= 1 << 20, "touch file digest")
             records.append("{ " + str(record["bytes"]) + ", { " + ", ".join(map(str, digest)) + " } }")
+    types = ["accel", "gyro", "mag", "ambient_light", "proximity"]
+    expected = dict(zip(types, [[19, 0]]*3 + [[16, 1]]*2, strict=True))
+    require(firmware["ssc"]["default_attributes"] == expected, "Madrid SUID attributes")
+    wiring += "#define MADRID_SSC_TYPES { " + ", ".join(map(json.dumps, types)) + " }\n"
     return wiring + "#define MADRID_GOODIX_FILES { " + ", ".join(records) + " }\n"

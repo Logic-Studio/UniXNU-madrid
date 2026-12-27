@@ -219,6 +219,40 @@ def uefi_maps(partition):
             "reference_only": windows, "usable_dram_verified": False}
 
 
+def sensor_registry(inputs):
+    """Read factory registry defaults only. These are hub-local buses, not AP GPIOs."""
+    index = inputs["json.lst"].decode("ascii").splitlines()
+    require(len(index) == len(set(index)) and (set(inputs) - {"json.lst"}) <= set(index),
+            "SSC registry index")
+    tables = {k: json.loads(v) for k, v in inputs.items() if k != "json.lst"}
+    require(all(v["config"]["platform_family"] == ["170"] for v in tables.values()),
+            "SSC platform family selector")
+    defaults = tables["hawi_default_sensors.json"]["default_sensors"]
+    selectors = {}
+    for name in ("accel", "gyro", "mag", "ambient_light", "proximity"):
+        attr = defaults["." + name][".attr_0"]
+        selectors[name] = [int(attr[key]["data"]) for key in ("id", "val")]
+    require(list(selectors.values()) == [[19, 0]]*3 + [[16, 1]]*2, "SSC default attributes")
+    physical = {}
+    for name, doc in tables.items():
+        for key, table in doc.items():
+            if not key.endswith("_platform"):
+                continue
+            cfg = table[".config"]
+            record = {k: int(cfg[k]["data"], 0) for k in
+                      ("bus_type", "bus_instance", "slave_config", "max_bus_speed_khz", "dri_irq_num",
+                       "i3c_address") if k in cfg}
+            if ".orient" in table:
+                record["hub_axes"] = [table[".orient"][axis]["data"] for axis in "xyz"]
+            sensor = key.removesuffix("_platform")
+            require(sensor not in physical, "duplicate SSC platform")
+            physical[sensor] = record
+    feature = tables["oem_proximity.json"]["oem_proximity"][".feature"]
+    require(feature["dynamic_ir_off_feature"]["data"] == "1", "proximity IR feature")
+    return {"family_selector": 170, "default_attributes": selectors, "devices": physical,
+            "dynamic_ir_off": True, "runtime_verified": False}
+
+
 def scan(ota, reader):
     inventory = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
     pinned = json.loads((DEVICE / inventory["reference"]["hash_manifest"]).read_bytes())
@@ -251,7 +285,7 @@ def scan(ota, reader):
                         "segment_index_sha256": sha256(json.dumps(chunks, sort_keys=True).encode()).hexdigest()}
         report["pas"] = split
         groups.update(inventory["files"])
-        matches = {}
+        matches, sensors = {}, {}
         for group, files in groups.items():
             matches[group] = {}
             for name in files:
@@ -264,8 +298,11 @@ def scan(ota, reader):
                     item.update(touch_header(data, *touch[name]))
                 elif group == "android_modules":
                     item.update(module_identity(data, inventory["module_markers"].get(Path(name).name)))
+                elif group == "sensor_registry":
+                    sensors[Path(name).name] = data
                 matches[group][name] = item
         report["files"] = matches
+        report["ssc"] = sensor_registry(sensors)
         return report
 
 

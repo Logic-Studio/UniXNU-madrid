@@ -160,6 +160,44 @@
         "sha256": "7606a7c34cec2ada7af40397c5de30f62ee26df5a4736d66306ac13fd4367edf"
       }
     },
+    "sensor_registry": {
+      "odm/etc/sensors/config/hawi_default_sensors.json": {
+        "bytes": 5833,
+        "sha256": "e0147d9207e2ba352410a37dc287f9abb4992dee9aa700752dd1a45c052434e1"
+      },
+      "odm/etc/sensors/config/json.lst": {
+        "bytes": 979,
+        "sha256": "2f168a192f1a31429f0abc0a7380a1254cee3e32ad8661e71afa9cf2ceb12221"
+      },
+      "odm/etc/sensors/config/oem_proximity.json": {
+        "bytes": 452,
+        "sha256": "f55306510374b6faf58723ac9518b78a23ba5e45e24b93b7ec1caa2bb3a3d66a"
+      },
+      "odm/etc/sensors/config/sm8950_icm4x6xx_0.json": {
+        "bytes": 8740,
+        "sha256": "788c92217ffd30e999e0f062dbe224d79e764fcaa214dd00c5879995eb27f569"
+      },
+      "odm/etc/sensors/config/sm8950_qmc6309_0.json": {
+        "bytes": 5086,
+        "sha256": "9c09ce3284548dd686fb94b0ae8454ea6c3f142d925ac3c8bf73aa70d3f79603"
+      },
+      "odm/etc/sensors/config/sm8950_spl07_0.json": {
+        "bytes": 3992,
+        "sha256": "2798c4914cea172f0606db03ae2931d3ce31ed9da2d57c64ae0d8339d5035540"
+      },
+      "odm/etc/sensors/config/sm8950_tcs3760_als.json": {
+        "bytes": 14145,
+        "sha256": "77142c4533c1d39606b1d1a8ce1e6746d371ec7d42bfbbf99c7d70fdfe63098a"
+      },
+      "odm/etc/sensors/config/sm8950_tcs3760_als_sec_back.json": {
+        "bytes": 12838,
+        "sha256": "4d46fc4c919884e2efe88737f38acc67e6b793a53eec396d7b9139d37bfd9b5c"
+      },
+      "odm/etc/sensors/config/sm8950_vl53lx_tof_0.json": {
+        "bytes": 7891,
+        "sha256": "1fe57ca5a0821631e611ed2eec15a8e097969c2f4f3956c0288c60a9ac9773d2"
+      }
+    },
     "video_candidates": {
       "odm/firmware/vpu33_4v.mbn": {
         "bytes": 2400968,
@@ -221,6 +259,88 @@
       "segment_index_sha256": "6167eae7430dea7f351ba896faa50a4fd01e28026986d3595f98cb1d018f8ef3",
       "sha256": "cdf66d1a6a01168d30c4b9c40d5c05e8e71b03ba2da67127f9772050389b7303"
     }
+  },
+  "ssc": {
+    "default_attributes": {
+      "accel": [
+        19,
+        0
+      ],
+      "ambient_light": [
+        16,
+        1
+      ],
+      "gyro": [
+        19,
+        0
+      ],
+      "mag": [
+        19,
+        0
+      ],
+      "proximity": [
+        16,
+        1
+      ]
+    },
+    "devices": {
+      "icm4x6xx_0": {
+        "bus_instance": 1,
+        "bus_type": 3,
+        "dri_irq_num": 80,
+        "hub_axes": [
+          "+y",
+          "-x",
+          "+z"
+        ],
+        "i3c_address": 10,
+        "max_bus_speed_khz": 12500,
+        "slave_config": 104
+      },
+      "qmc630x_0": {
+        "bus_instance": 6,
+        "bus_type": 0,
+        "dri_irq_num": 226,
+        "hub_axes": [
+          "+x",
+          "+y",
+          "+z"
+        ],
+        "max_bus_speed_khz": 400,
+        "slave_config": 12
+      },
+      "spl07_0": {
+        "bus_instance": 5,
+        "bus_type": 0,
+        "max_bus_speed_khz": 1000,
+        "slave_config": 118
+      },
+      "tcs3760_0": {
+        "bus_instance": 5,
+        "bus_type": 0,
+        "dri_irq_num": 11,
+        "max_bus_speed_khz": 1000,
+        "slave_config": 57
+      },
+      "tcs3760_sec_back_0": {
+        "bus_instance": 3,
+        "bus_type": 0,
+        "dri_irq_num": 224,
+        "max_bus_speed_khz": 1000,
+        "slave_config": 57
+      },
+      "vl53lx_0": {
+        "bus_instance": 3,
+        "bus_type": 0,
+        "dri_irq_num": 225,
+        "i3c_address": 24,
+        "max_bus_speed_khz": 1000,
+        "slave_config": 41
+      }
+    },
+    "dynamic_ir_off": true,
+    "family_selector": 170,
+    "runtime_verified": false
   },
   "uefi": {
     "base_regions": 29,

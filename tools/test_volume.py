@@ -1,0 +1,132 @@
+"""Temporary payload round-trip with a source-built development kernel and an isolated ADT fixture."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import tomllib
+from types import SimpleNamespace
+
+from adt import adt_nodes
+from check_board import DEVICE, PROFILE, UPSTREAM
+from wiring import require
+
+sys.path.insert(0, str(DEVICE))
+sys.path.insert(0, str(UPSTREAM / "scripts"))
+sys.path.insert(0, str(UPSTREAM / "kits/XnuPrelink"))
+from package import check
+from unixnu import payload, ramdisk
+from unixnu.config import parse_config
+from unixnu.devicetree import compile_hardware, generate
+from unixnu.util import Error, sha256_file
+from verify_kernel import audit
+
+
+def prepare(status, work, trust):
+    board = status["board"]
+    roots = {key: Path(val) for key, val in status["profiles"].items()}
+    config = Path(status["config_path"])
+    require(status["configured"] and status["schema_version"] == 2 and config.is_file()
+            and roots["device"].resolve() == DEVICE and board["os"]["name"] == PROFILE, "resolved Madrid profile")
+    require(board["payload"]["trust_cache_sha256"] == [sha256_file(trust)]
+            and board["payload"]["adt"]["unique_chip_id"] == "required", "payload inputs")
+    require(not {"first_lba", "last_lba", "data_gib", "skip_setup"} & board["userdata"].keys(),
+            "non-deployable test requires no userdata geometry")
+    args = SimpleNamespace(trust_cache=str(trust), unique_chip_id="1")
+    ctx = SimpleNamespace(work=work, device=DEVICE, tree=UPSTREAM, logs=work / "logs", args=args,
+                          config_path=config, config=parse_config(config.read_text("utf8")), board=board,
+                          profile_roots=roots, schema_version=2)
+    # Require the actual tree to fail closed before adding the impossible test-only DRAM bank.
+    try:
+        generate(compile_hardware(ctx), board, unique_chip_id="1", trust=True)
+    except Error as exc:
+        if "contiguous DRAM" not in str(exc):
+            raise
+    else:
+        raise ValueError("Review this test when a real memory handoff has been added")
+    overlay = work / "fixture.dts"
+    overlay.write_text('/include/ "madrid.dts"\n/ { memory@1000000000 { device_type = "memory"; '
+                       'reg = <0x10 0 0 0x10000000>; }; };\n', encoding="ascii")
+    board["device_tree"] = dict(source=str(overlay), include_dirs=["device:dts", "soc:dts"])
+    return ctx
+
+
+def contents(folder, report, kernel, trust):
+    files = {p.relative_to(folder).as_posix().lower(): p for p in folder.rglob("*") if p.is_file()}
+    base = "efi/unixnu/"
+    core = base + "payloads/kernel.macho"
+    require(set(files) == {base + "unixnu.toml", core, core + ".adt", core + ".trustcache"}, "FAT file inventory")
+    require(sha256_file(files[core]) == report["kernel_sha256"] == report["payload_kernel_sha256"]
+            == sha256_file(kernel), "unchanged DEVELOPMENT kernel")
+    require(sha256_file(files[core + ".trustcache"]) == report["trust_cache_sha256"] == sha256_file(trust),
+            "unchanged original V57AP modules")
+    menu = tomllib.loads(files[base + "unixnu.toml"].read_text("utf8"))
+    require(menu["boot"]["default"] == "xnu" and [e["id"] for e in menu["entry"]] == ["xnu", "reset", "shutdown"]
+            and not menu["kits"]["autoload"], "boot menu")
+    item = menu["entry"][0]
+    require(item["type"] == "xnu" and item["path"] == "Payloads/kernel.macho" and "initrd" not in item
+            and item["args"] == report["kernel_args"] == "-v", "boot entry")
+    dt = files[core + ".adt"].read_bytes()
+    require(sha256(dt).hexdigest() == report["adt_sha256"], "ADT digest")
+    nodes = adt_nodes(dt)
+    chosen = nodes["/device-tree/chosen"]
+    require(chosen["dram-base"] == struct.pack("<Q", 1 << 36) and chosen["dram-size"] == struct.pack("<Q", 1 << 28)
+            and nodes["/device-tree/chosen/memory-map"]["TrustCache"] == bytes(16)
+            and nodes["/device-tree"]["compatible"].split(b"\0") ==
+            [b"V57AP", b"iPhone18,3", b"AppleARM", b"xiaomi,madrid", b"qcom,art", b"qcom,sm8975", b""],
+            "test ADT handoff")
+    return {"file_count": len(files), "kernel_bytes": kernel.stat().st_size, "adt_bytes": len(dt),
+            "trust_bytes": trust.stat().st_size, "command_bytes": check.command_size(item["args"]),
+            "command_limit": check.COMMAND_LIMIT}
+
+
+def run(ctx, kernel, trust, edk):
+    scratch = ctx.work
+    image = payload.build(ctx, kernel=kernel)
+    report = json.loads(payload.paths(ctx)[2].read_bytes())
+    require(not (report["skip_setup"] or report["data_ramdisk_sha256"] or report["gpu_addon_sha256"]
+                 or report["panic_screen"] or report["hardware_tested"]), "unexpected payload option")
+    packed, restored = scratch / "packed", scratch / "decoded.fat"
+    ramdisk.encode(image, packed, edk)
+    require(ramdisk.packed(packed), "UNXNFAT1")
+    ramdisk.decode(packed, restored, edk)
+    require(sha256_file(restored) == sha256_file(image) == report["payload_sha256"], "UEFI FAT round trip")
+    output = scratch / "files"
+    output.mkdir()
+    subprocess.run(["mcopy", "-s", "-i", restored, "::/EFI", output], check=True)
+    result = contents(output, report, kernel, trust)
+    payload_cost = (packed.stat().st_size + 4095) & ~4095
+    # Only this component is measured. The final gzip stream includes real firmware and a DTB.
+    require(payload_cost + 4096 < ctx.board["bootimg"]["max_image_bytes"], "component size")
+    return dict(result, scope="temporary native kernel transport test", test_geometry=True,
+                kernel_sha256=report["kernel_sha256"], trust_cache_sha256=report["trust_cache_sha256"],
+                payload_bytes=report["payload_bytes"], uefi_chunks=report["payload_bytes"] // ramdisk.CHUNK,
+                encoded_bytes=packed.stat().st_size, encoded_padded_bytes=payload_cost,
+                boot_image_created=False, hardware_tested=False)
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("status", type=Path, help="unixnu status --json for a configured tree")
+    cli.add_argument("products", type=Path, help="source-built madrid-xnu directory")
+    cli.add_argument("trust", type=Path)
+    cli.add_argument("edk", type=Path, help="pinned mu_basecore tree with a built TianoCompress")
+    cli.add_argument("--report", type=Path, required=True)
+    args = cli.parse_args()
+    kernel = (args.products / "madrid.development.macho").resolve(strict=True)
+    recorded = json.loads((args.products / "kernels.json").read_bytes())["development"]
+    require(audit(kernel) == recorded, "source-built kernel report")
+    trust = args.trust.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="madrid-volume-") as scratch:
+        ctx = prepare(json.loads(args.status.read_bytes()), Path(scratch), trust)
+        result = run(ctx, kernel, trust, args.edk)
+    require(not Path(scratch).exists(), "test output retention")
+    args.report.write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
+    print(args.report.read_text("utf8"))
+
+
+if __name__ == "__main__":
+    main()

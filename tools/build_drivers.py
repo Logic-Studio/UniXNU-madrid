@@ -28,8 +28,9 @@ def inputs(tree, qsh):
     include = [DEVICE / "drivers", audio / "include", spi, smmu, tree / "drivers/GopFramebuffer", qsh,
                metal / "schema/include"]
     sources = [DEVICE / "drivers/Madrid.c", DEVICE / "drivers/MadridGoodix.c", DEVICE / "drivers/MadridPlatform.c",
-               DEVICE / "drivers/MadridDisplay.cpp",
-               spi / "GeniSpi.c", smmu / "ArmSmmu4K.c", qsh / "SensorsPb.c", qsh / "SensorsSsc.c"]
+               DEVICE / "drivers/MadridDisplay.cpp", DEVICE / "drivers/MadridSensors.c",
+               spi / "GeniSpi.c", smmu / "ArmSmmu4K.c", qsh / "SensorsPb.c", qsh / "SensorsSsc.c",
+               qsh / "SensorsCore.c", qsh / "SensorsFixed.c", qsh / "SensorsOrient.c", qsh / "SensorsCompass.c"]
     return include, sources
 
 

@@ -14,7 +14,7 @@ from check_board import DEVICE, PROFILE, SOC, UPSTREAM
 from relink import products_at
 from stage_ramdisk import DRIVER, stage
 from verify_prelink import LIBRARIES
-from verify_efi import CASES, inspect, recorded_case, release_driver
+from verify_efi import CASES, inspect, recorded_case, release_driver, snapshot_checks
 from wiring import compile_tree, require
 
 sys.path.insert(0, str(DEVICE))
@@ -83,6 +83,7 @@ def firmware(efi, dtb):
     require(hashes[DRIVER] == result["efi_sha256"][DRIVER], "release DXE digest")
     require(handoff == result["ramdisk"], "UEFI RAM disk stage or reserved ranges mismatch")
     return {"efi_sha256": hashes, "dtb_sha256": digest(dtb), "ramdisk": handoff,
+            "handoffs": snapshot_checks(checks, result["handoffs"]),
             "guest_checks": {case["mode"]: len(case["milestones"]) for case in checks}}
 
 

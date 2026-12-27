@@ -51,6 +51,11 @@ def adapt(source):
     source = source[:first] + PUBLISH + source[last:]
     includes = "#include <Protocol/Decompress.h>"
     source = source.replace(includes, includes + '\n#include "MadridPayload.h"')
+    # Only one UINT64 from one SEC entry HOB may identify the tree.
+    source = source.replace("GET_GUID_HOB_DATA_SIZE (Hob) < sizeof (UINT64)",
+                            "(GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (UINT64)) ||\n"
+                            "      (GetNextGuidHob (&mEntryArgHobGuid, GET_NEXT_HOB (Hob)) != NULL)")
+    source = source.replace("((Dtb & 3) != 0)", "((Dtb & 7) != 0)")
     # Check the entry argument before even consulting the platform FDT header.
     source = source.replace("(Dtb == 0)",
                             "(!MadridOutsideReserved (Dtb, 40)) || !MadridLiveRange (Dtb, 40, FALSE)")
@@ -60,6 +65,7 @@ def adapt(source):
       MadridLiveRange (Dtb, FdtTotalSize ((VOID *)(UINTN)Dtb), FALSE)) {
   """ + call + "\n  }")
     require(source.count("MadridOutsideReserved") == source.count("MadridLiveRange") == 2
+            and source.count("GetNextGuidHob (&mEntryArgHobGuid") == source.count("Dtb & 7") == 1
             and source.count("MadridPayload (") == 1
             and source.count('#include "MadridPayload.h"') == 1 and source.count(PUBLISH) == 1
             and not any(x in source.lower() for x in ("mailbox", "a70ff000", "314b44524e584e55", "unxnrdk1")),

@@ -4,6 +4,7 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/DevicePathLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/PrintLib.h>
 #include <Library/SerialPortLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/BlockIo.h>
@@ -63,6 +64,59 @@ CompareDriver (VOID)
   return Valid && (Found == 1);
 }
 
+// Retain a private snapshot in this disposable QEMU guest. The host can
+// read it via QMP after the EL1 guest has executed. Nothing on disk is writable.
+STATIC BOOLEAN
+CaptureHandoff (CONST VOID *Fdt, UINTN TreeBytes)
+{
+  CONST UINT8 *First = GetHobList ();
+  CONST EFI_HOB_GENERIC_HEADER *Header;
+  UINTN HobBytes = 0, MapBytes, MapKey, Stride, Total;
+  UINT32 Version, Crc;
+  UINT8 *Buffer, *Map;
+  UINT64 Info[6];
+  CHAR8 Line[96];
+
+  if (!First || !TreeBytes || (TreeBytes > SIZE_1MB) || (TreeBytes & 7)) {
+    return FALSE;
+  }
+  do {
+    Header = (CONST EFI_HOB_GENERIC_HEADER *)(First + HobBytes);
+    if ((Header->HobLength < sizeof (*Header)) || (Header->HobLength & 7) ||
+        (HobBytes + Header->HobLength > SIZE_1MB)) {
+      return FALSE;
+    }
+    HobBytes += Header->HobLength;
+  } while (Header->HobType != EFI_HOB_TYPE_END_OF_HOB_LIST);
+
+  Buffer = AllocateReservedPages (EFI_SIZE_TO_PAGES (SIZE_4MB));
+  if (Buffer == NULL) {
+    return FALSE;
+  }
+  CopyMem (Buffer + sizeof (Info), First, HobBytes);
+  CopyMem (Buffer + sizeof (Info) + HobBytes, Fdt, TreeBytes);
+  Map = Buffer + sizeof (Info) + HobBytes + TreeBytes;
+  MapBytes = SIZE_4MB - (UINTN)(Map - Buffer);
+  if (EFI_ERROR (gBS->GetMemoryMap (&MapBytes, (EFI_MEMORY_DESCRIPTOR *)Map,
+                                    &MapKey, &Stride, &Version))) {
+    return FALSE;
+  }
+  Info[0] = HobBytes;
+  Info[1] = TreeBytes;
+  Info[2] = MapBytes;
+  Info[3] = Stride;
+  Info[4] = Version;
+  Info[5] = (UINTN)Fdt;
+  CopyMem (Buffer, Info, sizeof (Info));
+  Total = (UINTN)(Map - Buffer) + MapBytes;
+  if (EFI_ERROR (gBS->CalculateCrc32 (Buffer, Total, &Crc))) {
+    return FALSE;
+  }
+  SerialPortWrite ((UINT8 *)Line, AsciiSPrint (Line, sizeof (Line),
+                   "MADRID-SNAPSHOT %016Lx %08x %08x\r\n", (UINT64)(UINTN)Buffer, (UINT32)Total, Crc));
+  return TRUE;
+}
+
 EFI_STATUS EFIAPI
 UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
 {
@@ -113,6 +167,8 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   CHECK (TreeBytes <= SIZE_16MB && MadridLiveRange (Tree, TreeBytes, FALSE));
   CHECK (MadridPayload (Payload.Start, Payload.End, Tree, TreeBytes));
   LOG ("MADRID-DXE live handoff accepted");
+  CHECK (CaptureHandoff ((CONST VOID *)(UINTN)Tree, TreeBytes));
+  LOG ("MADRID-RAMDISK PI list, FDT and memory map captured");
   CHECK (!MadridPayload (Payload.Start, Payload.End - 8, Tree, TreeBytes));
   CHECK (!MadridPayload (0x60001000, 0x60002000, Tree, TreeBytes));
   // Pure arithmetic. The legacy address is outside the VM's RAM.

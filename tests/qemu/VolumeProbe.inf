@@ -27,6 +27,7 @@
   BaseMemoryLib
   DevicePathLib
   MemoryAllocationLib
+  PrintLib
   SerialPortLib
 
 [Protocols]

@@ -150,6 +150,7 @@ def milestones(name):
         expected[:0] = ["MADRID-DXE Mu RELEASE PE32 byte comparison PASS",
                         "MADRID-RAMDISK PEI independent placement and replay checks PASS",
                         "MADRID-DXE live handoff accepted",
+                        "MADRID-RAMDISK PI list, FDT and memory map captured",
                         "MADRID-RAMDISK ownership, overlap and overflow PASS",
                         "MADRID-RAMDISK live EFI descriptor and reserved pages PASS",
                         "MADRID-RAMDISK FastRPC IOVA and physical reservations PASS",
@@ -172,6 +173,46 @@ def milestones(name):
     return expected + ["MADRID-QEMU portable drivers PASS"]
 
 
+def snapshot_record(serial):
+    records = re.findall(r"^MADRID-SNAPSHOT ([0-9a-fA-F]{16}) ([0-9a-fA-F]{8}) ([0-9a-fA-F]{8})\r?$",
+                         serial, re.MULTILINE)
+    require(len(records) == serial.count("MADRID-SNAPSHOT") == 1, "unique QEMU PI snapshot")
+    addr, size, crc = (int(value, 16) for value in records[0])
+    require(addr % 4096 == 0 and 0x40000000 <= addr <= 0xa0000000 - (4 << 20)
+            and 192 <= size <= 4 << 20 and not size % 8, "QEMU PI snapshot bounds")
+    return addr, size, crc
+
+
+def snapshot_checks(cases, captures):
+    """Check the private QMP readback summaries against both guest serial logs."""
+    require(set(captures) == set(RAMDISKS), "diskless capture set")
+    for name in RAMDISKS:
+        case, = [c for c in cases if c["mode"] == name]
+        report = captures[name]
+        require(report["scope"] == "ArmVirt" and report["hardware_tested"] is False
+                and report["loadable"] is False and report["cells_bits"] == int(name[-2:])
+                and report["reserved_pages"] == (report["packed_bytes"] + 4095) // 4096
+                and 48 <= report["packed_bytes"] < 16 << 20 and report["resolved_requests"] == 12
+                and report["logical_bytes"] == (16 << 20) and report["chunks"] == 16
+                and report["version"] == 1 and 40 <= report["stride"] <= 4096 and report["stride"] % 8 == 0
+                and report["descriptors"] >= 3 and report["hobs"] >= 5
+                and 8*report["hobs"] + 48 <= report["hob_bytes"] <= 1 << 20
+                and 40 <= report["fdt_bytes"] <= 1 << 20 and report["fdt_bytes"] % 8 == 0
+                and report["hob_bytes"] + report["fdt_bytes"] + 48 +
+                report["stride"] * report["descriptors"] == case["snapshot_bytes"]
+                and report["snapshot_crc32"] == case["snapshot_crc32"], "PI snapshot dimensions or checksum")
+        hashes = report["sha256"]
+        placement = struct.pack("<QQ", 0x60000000, 0x60000000 + report["packed_bytes"])
+        require(set(hashes) == {"fdt", "hobs", "map", "placement", "packed"}
+                and hashes["placement"] == hashlib.sha256(placement).hexdigest()
+                and all(re.fullmatch("[0-9a-f]{64}", v) for v in hashes.values()), "PI snapshot digests")
+    a, b = (captures[k] for k in RAMDISKS)
+    require(a["packed_bytes"] == b["packed_bytes"] and a["sha256"]["fdt"] != b["sha256"]["fdt"]
+            and all(a["sha256"][k] == b["sha256"][k] for k in ("placement", "packed")),
+            "inconsistent QEMU packed volumes")
+    return captures
+
+
 def recorded_case(directory, name):
     expected = milestones(name)
     source = directory / f"qemu-{name.lower()}.clean.log"
@@ -185,6 +226,7 @@ def recorded_case(directory, name):
             and serial.count("MADRID-QEMU 16KiB translation start") == int(translated)
             and serial.count("control without 16KiB translation") == int(not translated), "mixed MMU results")
     require(serial.count("MADRID-DXE live handoff accepted") == int(name in RAMDISKS), "DXE acceptance")
+    require(serial.count("MADRID-SNAPSHOT") == int(name in RAMDISKS), "unexpected PI snapshot")
     drivers = re.findall(r"^MADRID-DXE Mu RELEASE SHA256 ([0-9a-f]{64})\r?$", serial, re.MULTILINE)
     require(len(drivers) == int(name in RAMDISKS) and serial.count("MADRID-DXE ") == 3*len(drivers),
             "unique firmware volume binary comparison")
@@ -223,7 +265,9 @@ def recorded_case(directory, name):
         case.update(virtual_media=True, logical_units=[0, 4], block_bytes=4096, read_page_bytes=16384,
                     tail_bytes=12288, slot_count=6)
     if name in RAMDISKS:
+        _, size, crc = snapshot_record(serial)
         case.update(read_only=True, block_bytes=512, blocks=32768, chunk_bytes=1 << 20,
+                    snapshot_bytes=size, snapshot_crc32=crc,
                     boundary_lba=2047, boundary_blocks=2, initrd_cell_bits=int(name[-2:]),
                     vm_ram_mib=1536, explicit_ownership=True, live_efi_map=True, fdt_reservations=True,
                     resolved_dynamic_requests=12, driver_sha256=drivers[0],

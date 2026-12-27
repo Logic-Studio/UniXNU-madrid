@@ -287,6 +287,26 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 
 `possible_descriptor_starts` 仅表示几何上能容纳窗口的起点数。若 DRAM 分多段、动态申请未全部解析，或任何一项缺少完整覆盖它的单一 EFI 保留内存描述符，`eligible_descriptor_starts` 为零并返回失败。即使有候选，仍需检查实际 AllocatePages 结果和退出固件服务前的所有权。程序不填写物理地址或生成启动参数。
 
+### 复核同一轮固件交接
+
+[handoff.py](tools/handoff.py) 只读取已保存的本地文件。将以下输入放在同一私有目录，使用调用者独立取得的值。采集文件可能含有地址、设备标识和随机数据，不应提交到仓库。
+
+| 文件 | 来源与格式 |
+| --- | --- |
+| `hobs.bin` | [PI v9](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdePkg/Include/Pi/PiHob.h) 从 PHIT 开始，至末尾 8 字节 END 记录结束的完整列表。保留原始字段，不根据副本地址修正指针 |
+| `boot-fixed.dtb`、`GetMemoryMap.bin` | 同一次交接的完整设备树和原始描述符数组，含实际 DDR 与 12 个已解析的动态区间 |
+| `placement.bin`、`payload.packed` | 加载器独立保存的两个小端 UINT64，分别为起点和末字节之后的地址。压缩卷必须覆盖这段区间的全部字节 |
+| `lun0-primary.bin`、`lun0-backup.bin`、`lun4-primary.bin`、`lun4-backup.bin`、`media.json` | 下文的两套主备 GPT 和独立介质容量 |
+
+```sh
+python3 tools/handoff.py ../private/capture --variant madrid-16gb-1tb \
+    --kernel ../private/check/kernel.macho --stride "$DESCRIPTOR_SIZE" --version "$DESCRIPTOR_VERSION"
+```
+
+程序检查两个 GUID 的唯一性、分配与页边界、FDT、EFI 描述符、压缩分块索引、GPT 和 Mach-O 的内存需求。文件一致性无法证明采集来源或内核实际获分配，也不验证卷内容或执行资格。输出不会改动 `board.toml`。
+
+两项 ArmVirt 无盘测试还会在同一次虚拟启动中保留 PI 列表、FDT 和 EFI 内存图的副本。EL1 测试程序到达终点后，主机用 [QMP pmemsave](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html#command-pmemsave) 回读副本和整个测试卷，核对 CRC、逐字节比较原卷，随后按上述规则独立解析。虚拟机专用入口只接受指定的虚拟 DRAM。原始副本不进入产物，`uefi-test.json` 的 `handoffs` 保存两次检查的字节数、记录数与摘要。
+
 ## 无线与蓝牙资源
 
 [板级接线](dts/madrid-wireless.dtsi) 保留原厂 FIG WLAN、WCN8850 蓝牙、PCIe RC0、两条 32 MHz SPI 控制链、APPS SMMU、MSI、MHI 和 PMH0104 第 9 号外设的 GPIO 关系。这里的 `smmu_iova_ipa` 只描述 IOVA。检查会将它与普通无线缓冲区分开。无线和蓝牙共享六个供电资源，`pmh0104_c_s3` 的两个消费者都记录了 1.328 至 1.400 V，而供电器只允许至 1.372 V。[交叉检查](tools/wireless.py) 保留原始数据，计算共同范围 1.328 至 1.372 V，不发起供电操作。

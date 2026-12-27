@@ -21,6 +21,7 @@ import verify_prelink
 import verify_outputs
 import verify_efi
 import memory
+import handoff
 import reservations
 import stage_ramdisk
 from storage_fixture import synthetic_gpt, synthetic_luns, regions
@@ -699,6 +700,9 @@ class Hardware(unittest.TestCase):
         source = (module / "UniXNURamDiskDxe.c").read_text("utf8")
         self.assertLess(source.index("MadridPayload ("), source.index("mRamBase = (UINT8 *)(UINTN)Start"))
         self.assertLess(source.index("MadridLiveRange (Dtb, 40"), source.index("FdtCheckHeader ("))
+        self.assertLess(source.index("GetNextGuidHob (&mEntryArgHobGuid"), source.index("Dtb = ReadUnaligned64"))
+        self.assertIn("GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (UINT64)", source)
+        self.assertIn("Dtb & 7", source)
         code = (module / "MadridPayload.h").read_text("utf8")
         last = code[code.index("MadridPayload (UINT64"):]
         self.assertLess(last.index("MadridTreeRange ("), last.index("MadridPacked ("))
@@ -850,7 +854,7 @@ class Hardware(unittest.TestCase):
             self.assertEqual(memory.fdt_reservations(dtb.read_bytes()), [(0x63fff000, 0x64000000)])
             self.assertEqual(paths["/chosen"].properties, dict(props, **{"rng-seed": bytes.fromhex("1a0d0a000aff")}))
 
-    def test_live_reservation_map(self):
+    def reservation_fixture(self):
         board = read_tree(self.data, UPSTREAM)
         src = """/dts-v1/;
         / { #address-cells = <2>; #size-cells = <2>;
@@ -872,6 +876,10 @@ class Hardware(unittest.TestCase):
             return compile_tree(dts, SOC, self.work / "leases.dtb")
         def row(start, pages, kind=0, attr=8):
             return struct.pack("<I4xQQQQ8x", kind, start, 0, pages, attr)
+        return board, src, blob, row
+
+    def test_live_reservation_map(self):
+        board, src, blob, row = self.reservation_fixture()
         conventional = row(0x40000000, 0x12000, 7)
         tree = blob(src)
         def audit(extra, data=tree):
@@ -890,6 +898,156 @@ class Hardware(unittest.TestCase):
             audit(covered, blob(src.replace("/dts-v1/;", "/dts-v1/; /memreserve/ 0x64000000 0x1000;")))
         multi = src.replace("0 0x60000000", "0 0x60000000 1 0 0 0x10000000")
         self.assertEqual(audit(covered, blob(multi))["eligible_descriptor_starts"], 0)
+
+    @staticmethod
+    def pi_records(base, size, address):
+        placement = struct.pack("<QQ", base, base + size)
+        owner = struct.pack("<HHI16s", 4, 40, 0, handoff.OWNER) + placement
+        entry = struct.pack("<HHI16sQ", 4, 32, 0, handoff.ENTRY, address)
+        alloc = struct.pack("<HHI16xQQII", 2, 48, 0, base, (size+4095) & -4096, 0, 0)
+
+        def assemble(records):
+            end = 0x40010000 + 56 + len(records)
+            return (struct.pack("<HHIIIQQQQQ", 1, 56, 0, 9, 0, 0x40700000, 0x40000000,
+                                0x40600000, end+8, end) + records + struct.pack("<HHI", 0xffff, 8, 0))
+        return owner, entry, alloc, assemble
+
+    def test_pi_list(self):
+        owner, entry, alloc, assemble = self.pi_records(0x160000000, 4097, 0x59000000)
+        items = owner + alloc + entry
+        good = assemble(items)
+        self.assertEqual(handoff.hob_list(good), (0x59000000, 0x160000000, 0x160001001, 0x160002000, 5))
+        unrelated = struct.pack("<HHI16s8x", 4, 32, 0, b"U"*16)
+        self.assertEqual(handoff.hob_list(assemble(unrelated + items))[-1], 6)
+        for record in (owner, entry, alloc):
+            for bad in (items.replace(record, b""), items+record, record+items):
+                with self.assertRaises(ValueError):
+                    handoff.hob_list(assemble(bad))
+        for i in (0, 2, 4, 8, 16, 40, 48, 56, 58, 60, 64, 80, 98, 120, 128, 136, 138, 144, 146, 148, 160, 168, 176, 178, 180):
+            bad = bytearray(good)
+            bad[i] ^= 1
+            with self.subTest(offset=i), self.assertRaises(ValueError):
+                handoff.hob_list(bad)
+        for i in range(len(good)):
+            with self.subTest(bytes=i), self.assertRaises(ValueError):
+                handoff.hob_list(good[:i])
+        for bad in (good + bytes(8), assemble(items + bytes(8)), assemble(items + good[-8:]),
+                    assemble(items + struct.pack("<HHI", 3, 0, 0))):
+            with self.assertRaises(ValueError):
+                handoff.hob_list(bad)
+
+    def test_full_handoff_files(self):
+        board, src, blob, row = self.reservation_fixture()
+        base, address = 0x60000000, 0x59000000
+        volume = struct.pack("<8sQIIIIII8s", b"UNXNFAT1", 512, 1 << 20, 1, 32, 9, 1, 512, b"x")
+        self.assertEqual(handoff.packed_table(volume.ljust(4096, b"\0")), (512, 1))
+        owner, entry, alloc, assemble = self.pi_records(base, len(volume), address)
+        hobs = assemble(entry + alloc + owner)
+        placement = owner[-16:]
+        efi = row(0x40000000, 0x12000, 7) + row(address, 16, 4) + row(base, 1) + row(0x64000000, 0x1c000)
+        chosen = "chosen { linux,initrd-start = <0 0x60000000>; linux,initrd-end = <0 0x60000030>; };"
+        fdt = blob(src + "\n/ { " + chosen + " };")
+        def check_files(**changes):
+            values = dict(board=board, fdt=fdt, hobs=hobs, efi=efi, stride=48,
+                          version=1, placement=placement, payload=volume)
+            return handoff.audit(**(values | changes))
+        for width in (4, 8):
+            cells = chosen.replace("<0 0x", "<0x") if width == 4 else chosen
+            result = check_files(fdt=blob(src + "\n/ { " + cells + " };"))
+            self.assertEqual((result["cells_bits"], result["resolved_requests"], result["reserved_pages"]),
+                             (8 * width, 12, 1))
+        changed = src + "\n/ { " + chosen.replace("60000030", "60000031") + " };"
+        for bad in (dict(stride=40), dict(version=2), dict(placement=bytes(16)), dict(hobs=hobs[:-8]),
+                    dict(payload=volume[:-1]), dict(payload=volume[:-1]+b"1"), dict(efi=efi[:-48]),
+                    dict(efi=efi.replace(row(base, 1), row(base, 1, 7))), dict(fdt=blob(changed)),
+                    dict(efi=efi.replace(row(address, 16, 4), row(address, 16, 4, 0x2000)))):
+            with self.subTest(fields=list(bad)), self.assertRaises(ValueError):
+                check_files(**bad)
+        evidence = self.work / "boot-evidence"
+        evidence.mkdir()
+        media = {}
+        for lun, (last, a, b) in synthetic_luns().items():
+            media[f"lun{lun}"] = dict(last_block=last, block_bytes=4096)
+            (evidence / f"lun{lun}-primary.bin").write_bytes(a)
+            (evidence / f"lun{lun}-backup.bin").write_bytes(b)
+        for name, data in (("boot-fixed.dtb", fdt), ("GetMemoryMap.bin", efi), ("hobs.bin", hobs),
+                           ("placement.bin", placement), ("payload.packed", volume)):
+            (evidence / name).write_bytes(data)
+        media_file = evidence / "media.json"
+        media_file.write_text(json.dumps(media), encoding="ascii")
+        # Minimal arm64e layout fixture, with no executable content.
+        seg = struct.pack("<II16sQQQQiiII", 0x19, 72, b"__TEXT", memory.BASE, 16384, 0, 16384, 5, 5, 0, 0)
+        image = struct.pack("<8I", 0xfeedfacf, 0x100000c, 2, 2, 1, len(seg), 0, 0) + seg
+        kernel = evidence / "layout.macho"
+        kernel.write_bytes(image.ljust(16384, b"\0"))
+        report = handoff.target(board, evidence, 48, 1, kernel)
+        self.assertTrue(report["storage"]["media_checked"] and report["storage"]["gpt_checked"])
+        self.assertFalse(report["loadable"] or report["hardware_tested"] or report["runtime_qualified"])
+        self.assertEqual(report["memory"]["eligible_descriptor_starts"], 1)
+        media["lun0"]["last_block"] -= 1
+        media_file.write_text(json.dumps(media), encoding="ascii")
+        with self.assertRaisesRegex(ValueError, "inconsistent media geometry"):
+            handoff.target(board, evidence, 48, 1, kernel)
+
+    def test_qmp_readback(self):
+        functions = runpy.run_path(str(DEVICE / "tests/qemu/run.py"))
+        board = read_tree(self.data, UPSTREAM)
+        dts, dtb = self.work / "readback.dts", self.work / "readback.dtb"
+        dts.write_text("""/dts-v1/;
+        / { #address-cells = <2>; #size-cells = <2>; compatible = "linux,dummy-virt";
+            memory@40000000 { device_type = "memory"; reg = <0 0x40000000 0 0x60000000>; };
+            chosen {};
+        };
+        """, encoding="utf8")
+        base, tree, dest = 0x60000000, 0x59000000, 0x90000000
+        prefix = struct.pack("<8sQII", b"UNXNFAT1", 16 << 20, 1 << 20, 16)
+        table = b"".join(struct.pack("<II", 152+16*i, 9) for i in range(16))
+        payload = prefix + table + struct.pack("<II8s", 1, 1 << 20, b"y") * 16
+        owner, entry, alloc, assemble = self.pi_records(base, len(payload), tree)
+        hobs = assemble(alloc + owner + entry)
+        efi = b"".join(struct.pack("<I4xQQQQ8x", kind, addr, 0, pages, 8)
+                       for kind, addr, pages in [(0, base, 1), (4, tree, 16), (0, 0x64000000, 0x1c000)])
+        memory_data = {base: payload}
+        class Monitor:
+            @staticmethod
+            def command(name, *, val, size, filename):
+                if name != "pmemsave" or len(memory_data[val]) != size:
+                    return {"error": "unexpected range"}
+                Path(filename).write_bytes(memory_data[val])
+                return {"return": {}}
+
+        reports, cases = {}, []
+        for mode in verify_efi.RAMDISKS:
+            compile_tree(dts, SOC, dtb)
+            width = int(mode[-2:]) // 8
+            props = {"linux,initrd-start": base.to_bytes(width, "big"),
+                     "linux,initrd-end": (base + len(payload)).to_bytes(width, "big"),
+                     "madrid,crc32": bytes(4)}
+            functions["reserve_fixture"](dtb, board, props)
+            fdt = bytearray(dtb.read_bytes().ljust(16384, b"\0"))
+            struct.pack_into(">I", fdt, 4, len(fdt))
+            raw = struct.pack("<6Q", len(hobs), len(fdt), len(efi), 48, 1, tree) + hobs + fdt + efi
+            crc = zlib.crc32(raw)
+            serial = f"MADRID-SNAPSHOT {dest:016x} {len(raw):08x} {crc:08X}\n"
+
+            def capture():
+                with tempfile.TemporaryDirectory(dir=self.work) as tmp:
+                    return functions["readback"](Monitor(), serial, Path(tmp), board, owner[-16:], payload)
+            memory_data[dest] = raw
+            reports[mode] = capture()
+            cases.append(dict(mode=mode, snapshot_bytes=len(raw), snapshot_crc32=crc))
+            memory_data[dest] = raw[:-1] + b"1"
+            with self.assertRaisesRegex(ValueError, "snapshot CRC32"):
+                capture()
+            memory_data[dest] = raw
+            memory_data[base] = payload[:-1] + b"1"
+            with self.assertRaisesRegex(ValueError, "guest changed"):
+                capture()
+            memory_data[base] = payload
+        self.assertEqual(verify_efi.snapshot_checks(cases, reports), reports)
+        reports["chosen32"]["sha256"]["packed"] = "a"*64
+        with self.assertRaisesRegex(ValueError, "inconsistent QEMU"):
+            verify_efi.snapshot_checks(cases, reports)
 
     def test_memory_capture(self):
         # Fixture outside every physical range in the board DTS. Keep it in the temporary test tree.
@@ -1196,6 +1354,7 @@ class Packaging(unittest.TestCase):
                 trace = ["DarwinBoot.efi (config): started", "DarwinBootValidation.efi (config): started",
                          granule, *verify_efi.milestones(name)]
                 trace.insert(4, "MADRID-DXE Mu RELEASE SHA256 " + "ab"*32)
+                trace.insert(7, "MADRID-SNAPSHOT 000000009f000000 00006000 C3456789")
                 def replay(messages):
                     path.write_text("\n".join(messages), encoding="utf8")
                     return verify_efi.recorded_case(folder, name)
@@ -1210,12 +1369,15 @@ class Packaging(unittest.TestCase):
                 self.assertEqual(case["driver_sha256"], "ab"*32)
                 self.assertEqual(case["pei_placement"], "QEMU fw_cfg")
                 self.assertTrue(case["pei_allocation_and_replay"])
+                self.assertEqual((case["snapshot_bytes"], case["snapshot_crc32"]), (24576, 0xc3456789))
                 self.assertEqual(case["cpu_translation_bytes"], 16384 if name == "chosen64" else None)
                 for index in range(3, len(trace)):
                     with self.assertRaises(ValueError):
                         replay(trace[:index] + trace[index+1:])
                 other = next(k for k in verify_efi.RAMDISKS if k != name)
-                for bad in (trace + [f"MADRID-RAMDISK {other} PASS"], trace + [trace[4]],
+                for bad in (trace + [f"MADRID-RAMDISK {other} PASS"], trace + [trace[4]], trace + [trace[7]],
+                            trace[:7] + [trace[7].replace("9f000000", "9ffff000")] + trace[8:],
+                            trace[:7] + [trace[7].replace("00006000", "00400008")] + trace[8:],
                             trace[:4] + [trace[4][:-1]] + trace[5:],
                             trace[:3] + verify_efi.milestones(other), trace + ["MADRID-RAMDISK FAIL"]):
                     with self.assertRaises(ValueError):

@@ -22,7 +22,7 @@ from adt import adt_nodes
 from build_drivers import inputs
 from test_drivers import compile_tests
 from verify_efi import CASES, PANELS, RAMDISKS, TRANSLATED, inspect, milestones, recorded_case
-from verify_efi import release_driver
+from verify_efi import release_driver, snapshot_checks, snapshot_record
 from stage_ramdisk import DRIVER
 from wiring import DEVICE, index, read_tree, require
 
@@ -165,13 +165,45 @@ def translated_guest(esp, log, target):
     observe(cmd, log, target, runner)
 
 
-def observe(cmd, log, target, runner, *, qmp_path=None):
+def readback(monitor, serial, work, board, placement, packed):
+    """Copy only the known synthetic QEMU test data into this VM's temporary workspace."""
+    from handoff import audit, hob_list
+
+    def read(name, addr, size):
+        dest = work / name
+        require(not dest.exists(), "QMP output already exists")
+        reply = monitor.command("pmemsave", val=addr, size=size, filename=str(dest))
+        require("return" in reply and dest.is_file() and dest.stat().st_size == size, "QMP capture")
+        return dest.read_bytes()
+
+    addr, size, crc = snapshot_record(serial)
+    raw = read("handoff.bin", addr, size)
+    require(zlib.crc32(raw) == crc, "snapshot CRC32 mismatch")
+    nh, nf, nm, stride, version, tree = struct.unpack_from("<6Q", raw)
+    require(64 <= nh <= 1 << 20 and 40 <= nf <= 1 << 20 and 48 + nh + nf + nm == size, "PI extent")
+    hobs, fdt, efi = raw[48:48+nh], raw[48+nh:48+nh+nf], raw[48+nh+nf:]
+    require(hob_list(hobs)[0] == tree, "FDT address in PI list")
+    # Address and length come from the test loader, never from guest input.
+    require(48 <= len(packed) < 16 << 20, "QEMU volume extent")
+    payload = read("volume.bin", 0x60000000, len(packed))
+    require(payload == packed, "guest changed the compressed volume")
+    report = audit(board, fdt, hobs, efi, stride, version, placement, payload, armvirt=True)
+    report.update(snapshot_crc32=crc, hob_bytes=nh, fdt_bytes=nf)
+    print(f"Read back {report['hobs']} HOBs, {report['descriptors']} EFI entries, "
+          f"{nf} FDT bytes, {len(payload)} volume bytes, {report['chunks']} chunks")
+    return report
+
+
+def observe(cmd, log, target, runner, *, qmp_path=None, snapshot=None):
     log.unlink(missing_ok=True)
-    if qmp_path:
+    graphics = qmp_path and snapshot is None
+    evidence = None
+    if graphics:
         menu = log.with_suffix(".png")
         final = log.with_name(log.stem + "-scanout.png")
         menu.unlink(missing_ok=True)
         final.unlink(missing_ok=True)
+    if qmp_path:
         cmd += ["-qmp", f"unix:{qmp_path},server=on,wait=off"]
     deadline = time.monotonic() + 75
     with subprocess.Popen(cmd) as vm, ExitStack() as cleanup:
@@ -190,12 +222,15 @@ def observe(cmd, log, target, runner, *, qmp_path=None):
             while time.monotonic() < deadline and vm.poll() is None:
                 if log.is_file():
                     text = log.read_text("utf8", errors="replace")
-                    if qmp_path and "UNIXNU: menu: shown" in text and not menu.exists():
+                    if graphics and "UNIXNU: menu: shown" in text and not menu.exists():
                         require("exiting boot services" not in text, "missed the EFI menu")
                         capture(menu)
-                    if qmp_path and target in text:
+                    if graphics and target in text:
                         require(menu.exists(), "no firmware frame")
                         capture(final)
+                    if snapshot and target in text:
+                        with tempfile.TemporaryDirectory(dir=qmp_path.parent) as tmp:
+                            evidence = readback(monitor, text, Path(tmp), *snapshot)
                     if target in text or "FAIL" in text or "ASSERT" in text:
                         break
                 time.sleep(0.2)
@@ -212,6 +247,8 @@ def observe(cmd, log, target, runner, *, qmp_path=None):
         print(clean[-5500:], file=sys.stderr)
         raise RuntimeError(f"{log.stem} did not complete")
     print("\n".join(s for s in clean.splitlines() if "TGran16" in s or "MADRID-" in s))
+    require(not snapshot or evidence is not None, "missing QMP snapshot")
+    return evidence
 
 
 def ufs_guest(esp, output, firmware):
@@ -343,6 +380,7 @@ def packed_guests(esp, output, firmware, board):
     start = 0x60000000
     placement = work / "placement.bin"
     placement.write_bytes(struct.pack("<QQ", start, start + size))
+    captures = {}
     command = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
                "-smp", "1", "-m", "1536",
                "-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_EFI.fd'}",
@@ -362,9 +400,11 @@ def packed_guests(esp, output, firmware, board):
                  "madrid,crc32": zlib.crc32(pair).to_bytes(4, "big")}
         reserve_fixture(dtb, board, props)
         log = output / f"qemu-{name}.log"
-        observe([*command, "-dtb", str(dtb), "-serial", f"file:{log}"], log, milestones(name)[-1], runner)
+        captures[name] = observe([*command, "-dtb", str(dtb), "-serial", f"file:{log}"],
+                                 log, milestones(name)[-1], runner, qmp_path=work / (name+".sock"),
+                                 snapshot=(board, placement.read_bytes(), packed.read_bytes()))
         results.append(recorded_case(output, name))
-    return results
+    return results, snapshot_checks(results, captures)
 
 
 def exercise(esp, output, name, panels=None):
@@ -432,13 +472,15 @@ def main():
             if args.panels:
                 cases += [exercise(esp, args.efi, mode, args.panels) for mode in PANELS]
                 cases.append(ufs_guest(esp, args.efi, args.panels))
-                cases += packed_guests(esp, args.efi, args.panels, read_tree(dtb, UPSTREAM))
+                diskless, handoffs = packed_guests(esp, args.efi, args.panels, read_tree(dtb, UPSTREAM))
+                cases += diskless
             report = {"machine": "QEMU virt", "efi_sha256": identities,
                       "guest_sha256": hashlib.sha256(image).hexdigest(), "guest_bytes": len(image),
                       "dtb_sha256": hashlib.sha256(dtb).hexdigest(), "dtb_bytes": len(dtb),
                       "cases": cases, "xnu_executed": False, "hardware_tested": False,
                       "boot_image_created": False}
             if args.panels:
+                report["handoffs"] = handoffs
                 report["ramdisk"] = json.loads((args.panels / "handoff.json").read_bytes())
                 release = release_driver((args.efi / DRIVER).read_bytes(), cases)
                 require(release == report["ramdisk"]["release"], "firmware volume release mismatch")

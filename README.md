@@ -34,6 +34,8 @@ bash tools/build.sh qemu
 
 # macOS，使用 Xcode 26、iPhoneOS SDK、bison、unifdef、dtc 和 mtools
 bash tools/build.sh native
+# 可选，仅为 QEMU 独立链接一次，要求 Xcode 提供 ld-classic
+bash tools/build.sh standalone
 bash tools/build.sh reference
 bash tools/build.sh signing
 bash tools/build.sh inputs
@@ -83,6 +85,12 @@ python3 tools/platform_rpc.py ../private/v57ap.decompressed ../private/mac17j.de
 Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU 对无监控器平台的错误处理](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)。四个接口只会返回参数错误或监控器失败。配置未知或启用了监控器时会阻止编译。主机测试核对来源和实际返回值。即使全部符号完成绑定，产物仍仅供离线检查，不代表策略装载成功、系统通过认证或能在手机上运行。
 
 ## QEMU 交接测试
+
+完整预链接的输入 `madrid.development.macho` 带有 `LC_DYLD_CHAINED_FIXUPS`，不可直接当作独立内核使用。对本轮源码二进制做的 QEMU 诊断记录到 `arm_init`，随后在 `static_if_init+0x40` 发生数据访问异常。该文件的 `__TEXT,__thread_starts` 大小为零。不要把这个输入文件或未获运行资格的 fileset 作为可启动镜像。
+
+`standalone` 复用本次 DEVELOPMENT 编译，选择上游的独立链接模式。仅此调用使用 `XNU_KERNEL_CHAINED_FIXUPS=0`，保留 16 KiB 页与现有签名检查。它要求生成非空的线程重定位表，单独存放 `madrid.qemu.macho` 和 `standalone.json`，并核对原始文件保持一致。CI 将这一组文件存入 `madrid-standalone`。该文件不参与 V57AP 预链接和 FAT 测试。
+
+### 独立交接程序
 
 测试使用实际的 RELEASE `UniXNU.efi`、`DarwinBoot.efi` 和同批编译的验证驱动。虚拟机只使用一个 CPU 核心和只读 ESP。仅在临时目录生成合成的 AArch64 测试程序、测试 ADT 和测试信任数据。QEMU 不接入手机和外部磁盘，不执行 iOS 内核。
 

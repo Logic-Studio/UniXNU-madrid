@@ -54,6 +54,19 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos clang --version
           bash UniXNU-madrid/tools/build.sh native
+      - name: Link the separate QEMU-only arm64e executable
+        id: standalone
+        run: bash UniXNU-madrid/tools/build.sh standalone
+      - name: Retain the standalone test executable and layout
+        if: steps.standalone.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-standalone
+          path: |
+            UniXNU-madrid/out/madrid.qemu.macho
+            UniXNU-madrid/out/standalone.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Compile RELEASE LTO reference
         id: reference
         if: always() && steps.native.outcome == 'success'

@@ -52,6 +52,9 @@ case "$1" in
         cp "$tree/build/madrid/"{libMadrid.a,objects.json} "$out/"
         cp "$tree/build/native-ioa2-audio/manifest.json" "$out/ioaudio2.json"
         ;;
+    standalone)
+        python3 "$device/tools/standalone.py"
+        ;;
     reference)
         export XNU_ARM64_16K_PAGES=1 XNU_NATIVE_CS_HASH_CACHE=0 UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0
         python3 scripts/build-fileset-release-reference.py --tree "$tree" --lto
@@ -133,5 +136,5 @@ PY
         python3 "$device/tools/runtime.py" --sign-new "$dir/probe.dylib" > "$out/signing.json"
         cat "$out/signing.json"
         ;;
-    *) echo 'Use package, qemu, native, reference, inputs, audio, volume, prelink, fileset-volume, frameworks or signing.' >&2; exit 2 ;;
+    *) echo 'Use package, qemu, native, standalone, reference, inputs, audio, volume, prelink, fileset-volume, frameworks or signing.' >&2; exit 2 ;;
 esac

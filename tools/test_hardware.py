@@ -18,6 +18,8 @@ import stock
 import runtime
 import firmware
 import verify_prelink
+import fileset_budget
+import hid_target
 import verify_outputs
 import verify_efi
 import memory
@@ -123,6 +125,37 @@ class Hardware(unittest.TestCase):
         for invalid in (args[:-2], args + ["-o", "bad"], args + [source], [s for s in args if s != "-c"]):
             with self.assertRaisesRegex(ValueError, "compile recipe"):
                 recipe(invalid)
+        copied = service_command(dict(file=source, arguments=args + ["-MMD", "-MP", "-MF", "old.d",
+                                 "-MT", "old.o", "-MJ", "old.json"]), self.work, dest, hid_target.SOURCE)
+        self.assertIn(str(hid_target.SOURCE), copied)
+        self.assertFalse(set(copied) & {"-MMD", "-MP", "-MF", "old.d", "-MT", "old.o", "-MJ", "old.json"})
+
+    def test_digitizer_object(self):
+        names = b"\0"
+        entries = bytearray()
+        for defined, symbols in ((True, hid_target.ENTRY | {hid_target.VTABLE}),
+                                 (False, hid_target.BRIDGE | {"__ZN11IOHIDDevice5startEP9IOService"})):
+            for symbol in sorted(symbols):
+                entries += struct.pack("<IBBHQ", len(names), 15 if defined else 1, int(defined), 0, 0)
+                names += symbol.encode() + b"\0"
+        raw = (struct.pack("<14I", 0xfeedfacf, 0x100000c, 2, 1, 3, 120, 0, 0, 0x32, 24, 2, 27 << 16, 0, 0) +
+               struct.pack("<II64x", 0x19, 72) +
+               struct.pack("<6I", 2, 24, 152, len(entries)//16, 152 + len(entries), len(names)) + entries + names)
+        kernel = SimpleNamespace(symbols=lambda: {0: hid_target.BRIDGE})
+        headers = {p: "a"*64 for p in (hid_target.PUBLIC, hid_target.GENERATED, "TargetConditionals.h")}
+        report = hid_target.describe(raw, kernel, headers)
+        audit = hid_target.audit(raw, kernel, report)
+        self.assertEqual((audit["bridge"], audit["missing_in_development"], audit["linked"]), (6, 1, False))
+        for key in ("abi_qualified", "linked", "hardware_tested"):
+            with self.assertRaises(ValueError):
+                hid_target.audit(raw, kernel, {**report, key: True})
+        for bad in (raw[:-1], raw[0:152] + bytes(4) + raw[156:], raw.replace(b"_madrid_hid", b"_madrid_bad"),
+                    raw.replace(b"11IOHIDDevice", b"11otherDevice")):
+            with self.assertRaises(ValueError):
+                hid_target.audit(bad, kernel, report)
+        for symbols in (hid_target.BRIDGE | hid_target.ENTRY, set(), set(report["imports"])):
+            with self.assertRaises(ValueError):
+                hid_target.describe(raw, SimpleNamespace(symbols=lambda: {0: symbols}), headers)
 
     def test_no_monitor_contract(self):
         upstream = UPSTREAM / "profiles/os" / platform_rpc.REFERENCE / "patches/xnu-12377/macos-darwin26-kpi.patch"
@@ -182,6 +215,54 @@ class Hardware(unittest.TestCase):
                 board_abi.unique(table, symbol)
         with self.assertRaisesRegex(ValueError, "V57AP donor"):
             board_abi.reviewed(b"unrelated", self.work)
+
+    def test_fileset_clearance(self):
+        page = 16384
+        roots = {"__PRELINK_TEXT": (0, 5*page), "__DATA_CONST": (5*page, 12*page),
+                 "__TEXT_EXEC": (12*page, 17*page), "__DATA": (20*page, 25*page)}
+        kernel = {"__TEXT": (0, 3*page), "__DATA_CONST": (5*page, 7*page),
+                  "__LASTDATA_CONST": (7*page, 8*page), "__TEXT_EXEC": (13*page, 16*page),
+                  "__KLD": (16*page, 17*page), "__DATA": (20*page, 23*page)}
+        retained = {"__TEXT_EXEC": (12*page, 13*page), "__DATA_CONST": (10*page-1, 11*page),
+                    "__DATA": (24*page, 25*page)}
+        result = fileset_budget.measure(roots, kernel, [retained])
+        self.assertEqual([r["whole_pages"] for r in result["groups"].values()], [2, 1, 3, 1])
+        self.assertEqual(result["groups"]["__DATA_CONST"]["remaining_bytes"], 2*page-1)
+        adjacent = dict(roots, __DATA=(17*page, 25*page))
+        self.assertEqual(fileset_budget.measure(adjacent, kernel, [retained])
+                         ["groups"]["__TEXT_EXEC"]["remaining_bytes"], 0)
+        for outer, inner, extra in (
+                (dict(roots, __DATA=(16*page, 25*page)), kernel, retained),
+                (dict(roots, __SPARE=(18*page, 19*page)), kernel, retained),
+                (roots, dict(kernel, __KLD=(16*page+1, 17*page)), retained),
+                (roots, dict(kernel, __TEXT=(0, 6*page)), retained),
+                (roots, kernel, dict(retained, __DATA=(23*page-1, 24*page)))):
+            with self.assertRaises(ValueError):
+                fileset_budget.measure(outer, inner, [extra])
+        s = dict(name="__DATA", va=2*page, size=3*page, fileoff=page, filesize=page)
+        self.assertEqual(fileset_budget.extents([s], page, 2*page, aligned=True),
+                         {"__DATA": (2*page, 5*page)})
+        for entries in ([s, s], [dict(s, filesize=page+1)], [dict(s, size=page+1)], [dict(s, fileoff=0)]):
+            with self.assertRaises(ValueError):
+                fileset_budget.extents(entries, page, 2*page, aligned=True)
+
+    def test_object_storage(self):
+        # One byte of file storage and more than a page of zero-fill storage.
+        def object_bytes(zerofill, count=2, kind=1):
+            header = struct.pack("<8I", 0xfeedfacf, 0x100000c, 2, kind, 1, 232, 0, 0)
+            cmd = struct.pack("<II56xII", 0x19, 232, count, 0)
+            text = struct.pack("<16s16sQQI28x", b"__text", b"__TEXT", 0, 1, 264)
+            data = struct.pack("<16s16sQQI12xI12x", b"__bss", b"__DATA", 8, 16392, 0, zerofill)
+            return header + cmd + text + data + b"x"
+        raw = object_bytes(1)
+        result = fileset_budget.object_usage(raw)
+        self.assertEqual(result, dict(text_bytes=1, data_bytes=16392, zerofill_bytes=16392))
+        both = fileset_budget.object_totals({"A.o": result, "B.o": result})
+        self.assertEqual(both["data_by_object"], {"A.o": 16392, "B.o": 16392})
+        self.assertEqual(both["data_bytes"], 32784)
+        for bad in (raw[:-1], object_bytes(0), object_bytes(1, 3), object_bytes(1, kind=2), raw[:31]):
+            with self.assertRaises(ValueError):
+                fileset_budget.object_usage(bad)
 
     def test_fileset_report(self):
         inputs = {"kernelcache_sha256": self.board["kernel"]["prelink"]["kernelcache_sha256"]}

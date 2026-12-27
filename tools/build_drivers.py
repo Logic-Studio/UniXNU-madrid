@@ -81,7 +81,7 @@ def check_object_data(name, raw):
     return sha256(raw).hexdigest()
 
 
-def service_command(record, tree, destination):
+def service_command(record, tree, destination, source=DEVICE / "drivers/MadridBoard.cpp"):
     """Compile IOKit against the same generated headers and target as the XNU platform expert."""
     args = iter(record["arguments"])
     command = []
@@ -89,11 +89,15 @@ def service_command(record, tree, destination):
     for arg in args:
         if arg == record["file"]:
             sources += 1
-            command.append(str(DEVICE / "drivers/MadridBoard.cpp"))
+            command.append(str(source))
         elif arg == "-o":
             next(args)
             outputs += 1
             command += ["-o", str(destination)]
+        elif arg in ("-MF", "-MT", "-MQ", "-MJ"):
+            next(args)
+        elif arg in ("-MD", "-MMD", "-MP"):
+            continue
         elif arg == "-Xclang":
             option = next(args)
             if not option.startswith("-W"):

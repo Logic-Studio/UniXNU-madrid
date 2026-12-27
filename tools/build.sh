@@ -74,6 +74,12 @@ case "$1" in
     standalone)
         python3 "$device/tools/standalone.py"
         ;;
+    digitizer)
+        fetch_locked IOHIDFamily
+        hid=("$PWD"/out/feeds/IOHIDFamily-*)
+        test "${#hid[@]}" = 1
+        python3 "$device/tools/hid_target.py" --tree "$tree" --family "${hid[0]}" --out "$out"
+        ;;
     reference)
         export XNU_ARM64_16K_PAGES=1 XNU_NATIVE_CS_HASH_CACHE=0 UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0
         python3 scripts/build-fileset-release-reference.py --tree "$tree" --lto

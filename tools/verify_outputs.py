@@ -10,6 +10,8 @@ import tempfile
 import tomllib
 
 import build_drivers
+import fileset_budget
+import hid_target
 from check_board import DEVICE, PROFILE, SOC, UPSTREAM
 from relink import products_at
 from stage_ramdisk import DRIVER, stage
@@ -47,10 +49,14 @@ def archive(directory, standalone):
     members = subprocess.check_output([ar, "t", library], text=True).splitlines()
     require(len(members) == len(expected) and set(members) == set(summary["objects"]) == expected,
             "extra, duplicate or missing archive members")
+    board_objects = {}
     for obj in members:
         raw = subprocess.check_output([ar, "p", library, obj])
         require(build_drivers.check_object_data(obj, raw) == summary["objects"][obj], obj)
-    return {"file": name, "arm64e_objects": len(members), "sha256": summary["sha256"]}
+        if obj.startswith("Madrid"):
+            board_objects[obj] = fileset_budget.object_usage(raw)
+    return {"file": name, "arm64e_objects": len(members), "sha256": summary["sha256"],
+            "madrid_sections": fileset_budget.object_totals(board_objects)}
 
 
 def linux(x86, arm):
@@ -136,6 +142,7 @@ def mapping(data, native, reference, fileset):
 
 
 def kernels(directory, linked=None):
+    from kc_image import Image
     development, release = products_at(directory)
     native, reference = digest(development), digest(release)
     donor, probe = report(directory, "donor"), report(directory, "signing")
@@ -149,6 +156,9 @@ def kernels(directory, linked=None):
             and bindings["identical_to_compiled_input"] is True and audio["triple"] == build_drivers.TRIPLE
             and audio["component"] == "NativeIOA2Audio", "IOAudio2 verification")
     data = report(directory, "prelink")
+    image = Image(development.read_bytes())
+    layout = fileset_budget.validate(data["layout"], image)
+    hid = hid_target.audit((directory / "MadridDigitizer.o").read_bytes(), image, report(directory, "digitizer"))
     for name, result in (("prelink", data), ("frameworks", report(directory, "frameworks"))):
         mapping(result, native, reference, name == "prelink")
         if linked:
@@ -159,12 +169,14 @@ def kernels(directory, linked=None):
         candidate = linked / "kernel.macho"
         require(candidate.stat().st_size == data["bytes"] and digest(candidate) == data["sha256"],
                 "private fileset mismatch")
+        require(fileset_budget.collection(Image(candidate.read_bytes())) == layout,
+                "private fileset layout mismatch")
     verify_volume(report(directory, "volume"), development.stat().st_size, native, False)
     padded = verify_volume(report(directory, "fileset-volume"), data["bytes"], data["sha256"], True)
     return {"archive": archive(directory, False), "development": native, "release": reference,
             "v4_data_only": report(directory, "fileset-volume")["v4_transport"],
             "offline_fileset": data["sha256"], "fileset_bytes": data["bytes"],
-            "collection": data["collection"],
+            "collection": data["collection"], "layout": layout, "digitizer": hid,
             "independent_relink_compared": linked is not None, "test_fat_padded_bytes": padded,
             "boot_limit": check.BOARD["bootimg"]["max_image_bytes"]}
 

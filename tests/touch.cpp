@@ -324,6 +324,81 @@ int test_hid() {
 }
 
 #ifndef MADRID_QEMU
+#include "DigitizerFixture.h"
+
+static int digitizer_test() {
+    using namespace hidtest;
+    IOService providers[2];
+    Model m[2]{};
+    geni_spi bus[2]{};
+    MadridIrqProfile g[2] = {irq_model(1, MADRID_NATIVE, m[0], bus[0]), irq_model(2, MADRID_CCW, m[1], bus[1])};
+    auto open = [&](unsigned n) { return madrid_digitizer_open(&providers[n], &g[n], &bus[n]); };
+    providers[0].inactive = true;
+    EXPECT(!open(0) && !m[0].transfers);
+    providers[0].inactive = false;
+    g[0].exclusive = false;
+    EXPECT(!open(0) && !m[0].transfers);
+    g[0].exclusive = true;
+    const Failure faults[] = {Init, Property, Attach, Start, Allocate};
+    for (auto fault : faults) {
+        fail = fault;
+        EXPECT(!open(0) && !used[0] && !bufferHeld && !invalid);
+    }
+    EXPECT(starts == 2 && attaches == 2 && detaches == 2 && releases == 6);
+    fail = None;
+    auto *front = open(0);
+    auto *rear = open(1);
+    EXPECT(front && rear && front != rear && starts == 4);
+    EXPECT(front->newLocationIDNumber()->value == g[0].controller &&
+           rear->newLocationIDNumber()->value == g[1].controller);
+    EXPECT(front->newProductString()->text[10] == '9' && rear->newProductString()->text[10] == '6');
+    EXPECT(front->newReportDescriptor(nullptr) == kIOReturnBadArgument);
+    IOBufferMemoryDescriptor output{};
+    output.size = 1;
+    EXPECT(front->getReport(&output, kIOHIDReportTypeFeature, 2) == kIOReturnBadArgument);
+    output.size = 62;
+    EXPECT(front->getReport(&output, kIOHIDReportTypeInput, 2) == kIOReturnUnsupported);
+    EXPECT(front->getReport(&output, kIOHIDReportTypeFeature, 1) == kIOReturnUnsupported);
+    output.shortWrite = true;
+    EXPECT(front->getReport(&output, kIOHIDReportTypeFeature, 2) == kIOReturnIOError);
+    output.shortWrite = false;
+    EXPECT(!front->getReport(&output, kIOHIDReportTypeFeature, 0x102) && output.size == 2 &&
+           output.data[0] == 2 && output.data[1] == 10);
+    const uint64_t stamp = (1ULL << 42) + 101;
+    for (auto &model : m) {
+        finger(model.frame+8, 6, 3, 9);
+        event(model, 1);
+    }
+    unsigned before = m[0].transfers;
+    EXPECT(madrid_digitizer_irq(front, 18, stamp) == MADRID_IRQ_REJECTED && m[0].transfers == before);
+    fail = Allocate;
+    EXPECT(madrid_digitizer_irq(front, 19, stamp) == MADRID_IRQ_BACKPRESSURE);
+    fail = Deliver;
+    EXPECT(madrid_digitizer_retry(front, 19) == MADRID_IRQ_BACKPRESSURE && !bufferHeld);
+    fail = None;
+    EXPECT(madrid_digitizer_irq(rear, 19, stamp) == MADRID_IRQ_HANDLED);
+    EXPECT(rear->frame[2] == 6 && rear->frame[3] == 9 && rear->frame[5] + 256*rear->frame[6] == 972);
+    EXPECT(!front->delivered && madrid_digitizer_retry(front, 19) == MADRID_IRQ_HANDLED);
+    EXPECT(front->stamp == stamp && front->frame[2] == 6 && front->frame[3] == 3 && front->frame[5] == 9);
+    EXPECT(!madrid_digitizer_close(&front, 18, stamp+1) && !madrid_digitizer_close(&front, 19, stamp));
+    fail = Deliver;
+    EXPECT(!madrid_digitizer_close(&front, 19, stamp+1) && front && !bufferHeld && !terminations);
+    fail = Terminate;
+    EXPECT(!madrid_digitizer_close(&front, 19, stamp+1) && front && terminations == 1);
+    EXPECT(front->delivered == 2 && !front->frame[1] && front->frame[2] == 6 && front->stamp == stamp+1);
+    EXPECT(madrid_digitizer_irq(front, 19, stamp+2) == MADRID_IRQ_REJECTED);
+    fail = None;
+    EXPECT(madrid_digitizer_close(&front, 19, stamp+2) && !front && terminations == 2);
+    EXPECT(m[0].transfers == before+2 && m[0].acknowledgements == 1);
+    EXPECT(madrid_digitizer_retry(front, 19) == MADRID_IRQ_REJECTED);
+    rear->inactive = true;
+    EXPECT(madrid_digitizer_irq(rear, 19, stamp+1) == MADRID_IRQ_REJECTED);
+    EXPECT(madrid_digitizer_close(&rear, 19, stamp+1) && !rear && terminations == 2);
+    EXPECT(!madrid_digitizer_close(&rear, 19, stamp+2) && releases == 8);
+    EXPECT(m[1].transfers == 4 && m[1].acknowledgements == 1 && !invalid && !bufferHeld && !used[0] && !used[1]);
+    return 0;
+}
+
 /* Two validated contacts at opposite corners, then both released. Export
  * synthetic samples only for the host-side independent descriptor parser. */
 extern "C" size_t madrid_hid_fixture(unsigned connector, uint8_t *out, size_t capacity) {
@@ -357,6 +432,9 @@ extern "C" size_t madrid_hid_fixture(unsigned connector, uint8_t *out, size_t ca
 #endif
 
 int madrid_touch_test() {
+#ifndef MADRID_QEMU
+    if (int failure = digitizer_test()) return failure;
+#endif
     if (int failure = test_hid()) return failure;
     if (int failure = test_irq(1)) return failure;
     if (int failure = test_irq(2)) return failure;

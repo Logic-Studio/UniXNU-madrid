@@ -47,6 +47,7 @@ bash tools/build.sh qemu
 bash tools/build.sh native
 # 可选，仅为 QEMU 独立链接一次，要求 Xcode 提供 ld-classic
 bash tools/build.sh standalone
+bash tools/build.sh digitizer
 bash tools/build.sh reference
 bash tools/build.sh signing
 bash tools/build.sh inputs
@@ -84,6 +85,12 @@ python3 tools/verify_outputs.py --x86 ../private/madrid-hardware \
 `fileset-volume` 在严格预链接通过后，核验完整集合的来源、依赖、长度与摘要，再执行相同的打包和读回。两轮均在解压前检查 UNXNFAT1 的所有分块、长度、偏移和填充。临时目录退出时清理，分别保留 `volume.json` 与 `fileset-volume.json`。报告中的压缩体积只涵盖 FAT 部分，未计入 BootShim、UEFI 固件或 Android 头部。两项测试都不会构造启动镜像。
 
 两次测试还使用真实压缩载荷和未加入虚拟 DRAM 的板级 DTB 在临时目录试验 [Android v4 数据布局](https://source.android.com/docs/core/architecture/bootloader/boot-image-header)。内核段只包含 gzip 封装的分块表和追加的 DTB，不含 BootShim 或 FD。上游读回程序和独立解析器均须逐字节还原。正式检查还要求存在 [ARM64 头](https://docs.kernel.org/arch/arm64/booting.html)及准确的 `image_size`，必须拒绝这份测试数据。报告中 `v4_transport.padded_bytes` 只代表临时容器的长度。
+
+### 文件集空间复核
+
+[段布局检查](tools/fileset_budget.py)重新解析严格预链接输出。先检查 10 个外层映射，再检查内核及 28 个扩展的 120 个独立区间。共享链接表不参与独占区间判定。内核段按 16 KiB 对齐，映射必须能从文件偏移还原。报告 `prelink.json` 的 `layout.groups` 分别记录 `__TEXT`、`__DATA_CONST` 连同 `__LASTDATA_CONST`、`__TEXT_EXEC` 连同 `__KLD`、`__DATA` 的长度、余量及可容纳的完整页数。代码的增长边界为下一处数据映射，其他组以最早的保留段或所在映射的结尾为限。
+
+`verification.json` 中的 `madrid_sections` 另计板级归档输入对象的代码与可写数据字节，包含零填充和按对象分列的数据占用。归档统计不能直接代替链接后的空间检查。本地用 `--linked` 传入私有文件集时再次读取其布局，逐项比对报告和原始 DEVELOPMENT 内核段大小。
 
 ## 平台接口核验
 
@@ -148,6 +155,10 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 只构建测试程序时可运行 `python3 tests/qemu/run.py --dtb out/madrid.dtb`。独立程序依赖 QEMU virt 的串口和内存布局，不进入正式镜像。
 
 ## 双屏触控
+
+[MadridDigitizer](drivers/MadridDigitizer.cpp) 使用锁定版本的 [IOHIDDevice 接口](https://github.com/apple-oss-distributions/IOHIDFamily/blob/e31e90a24c27ad6cbe981650d12a1a4124065b03/IOHIDFamily/IOHIDDevice.h)。每屏一个实例，位置由 SPI 控制器区分。探测成功后固定该屏的描述符和最大触点报告。工作队列使用 `mach_absolute_time()` 时间戳，通过 `handleReportWithTime` 交付 62 字节输入。拒收时保留原时间戳。正常关闭先发送抬手，终止请求被拒绝时再次关闭不会重复发送。提供方已移除时释放本地引用，停止提交。主机测试独立模拟 IOKit 生命周期，测试替身只供主机测试翻译单元使用。
+
+macOS 上，`digitizer` 复用 XNU 生成的编译参数，并使用锁定的 IOHIDFamily 头文件和 SDK 的 HIDDriverKit 声明。[检查程序](tools/hid_target.py)核对目标版本、头文件来源、虚表、四个入口和六个已进入内核的板级接口，输出 `MadridDigitizer.o` 及 `digitizer.json`。缺少的符号列在 `missing_in_development`。对象保持独立，未启用服务匹配，仍需核对 V57AP 二进制接口、引脚、供电、实机中断和背屏校准。
 
 主屏用 GT9926，背屏用 GT9615。固件校验包含对应 PID、VID、厂商校验和与文件 SHA-256。主机测试经过 QcomGeniSpi 的 FIFO 传输代码，在模拟寄存器上读取版本、IC 信息与多点事件。实现参照 [Goodix 适配指南](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/docs/Porting_Guide.md)、[SPI 封装](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_spi.c#L61-L86) 和 [事件定义](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_hw.c#L1152-L1170)。
 

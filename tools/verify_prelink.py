@@ -7,6 +7,7 @@ import sys
 import tomllib
 
 from check_board import DEVICE, PROFILE, UPSTREAM
+import fileset_budget
 from wiring import require
 
 # An independent ABI test. These are the three framework imports used by the
@@ -119,8 +120,10 @@ def check(cache, products, report, libraries):
             output = report.with_suffix(".macho").read_bytes()
             require(len(output) == record["candidate_bytes"] and sha256(output).hexdigest() == record["candidate_sha256"]
                     and Image(output).kind == 12, "candidate hash or format")
-            result["collection"] = collection_info(Image(data), Image(output), roots, closure,
+            candidate = Image(output)
+            result["collection"] = collection_info(Image(data), candidate, roots, closure,
                                                    record["personalities_dropped"])
+            result["layout"] = fileset_budget.validate(fileset_budget.collection(candidate), Image(native))
             result.update(candidate_written=True, bytes=len(output), sha256=record["candidate_sha256"])
     return result
 

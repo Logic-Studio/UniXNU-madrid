@@ -67,6 +67,9 @@ jobs:
             UniXNU-madrid/out/standalone.json
           if-no-files-found: error
           retention-days: 14
+      - name: Compile both Goodix endpoints against the pinned IOHIDFamily source
+        if: always() && !cancelled() && steps.native.outcome == 'success'
+        run: bash UniXNU-madrid/tools/build.sh digitizer
       - name: Compile RELEASE LTO reference
         id: reference
         if: always() && steps.native.outcome == 'success'
@@ -106,6 +109,7 @@ jobs:
             UniXNU-madrid/out/madrid.development.macho
             UniXNU-madrid/out/madrid.release.noctf
             UniXNU-madrid/out/libMadrid.a
+            UniXNU-madrid/out/MadridDigitizer.o
             UniXNU-madrid/out/*.json
             UniXNU-madrid/out/prelinked.sha256
           if-no-files-found: warn

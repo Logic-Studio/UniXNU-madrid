@@ -53,6 +53,15 @@ def compile_tests(tree, qsh, out, flags):
     for source in sources:
         obj = out / (source.stem + ".o")
         dialect = ["-std=c++17", "-fno-exceptions", "-fno-rtti"] if source.suffix == ".cpp" else ["-std=c11"]
+        if source.name == "touch.cpp" and "-DMADRID_QEMU=1" not in flags:
+            # Isolate the host-only IOHIDDevice double from all target builds.
+            scratch = out / "hid-test"
+            for name in ("IOKit/hid/IOHIDDevice.h", "IOKit/IOBufferMemoryDescriptor.h",
+                         "libkern/c++/OSNumber.h", "libkern/c++/OSString.h"):
+                header = scratch / name
+                header.parent.mkdir(exist_ok=True, parents=True)
+                header.touch()
+            dialect.append(f"-I{scratch}")
         subprocess.run(["clang", "-O2", *flags, *dialect, "-Wall", "-Wextra", "-Werror",
                         *[f"-I{p}" for p in include], "-c", source, "-o", obj], check=True)
         objects.append(obj)
@@ -101,7 +110,7 @@ if len(sys.argv) > 2:
         verify(subprocess.check_output([*command, "--hid"]))
     else:
         subprocess.run(command, check=True)
-    print("Madrid host tests passed for PEI, IOKit, GPT, 16 KiB UFS reads, DSI, SPI, Goodix IRQ, HID, I2C, "
+    print("Madrid host tests passed for PEI, IOKit, GPT, 16 KiB UFS reads, DSI, SPI, Goodix IRQ, HID lifecycle, I2C, "
           "IOAudio2, Awinic envelopes, three-channel PCM, AudioReach GPR, QSH, QRTR, SMP2P, "
           "GLINK SMEM, Adreno 850 v2, GMU, camera ID reads, shared rails, VIDC, 4 KiB SMMU and monitor errors")
 

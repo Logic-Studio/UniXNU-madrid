@@ -26,15 +26,12 @@ def no_monitor_source(out):
     return source
 
 
-def run(tree, qsh, out):
+def compile_tests(tree, qsh, out, flags):
     toolchain(qsh)
     include, sources = inputs(tree, qsh)
     sources.extend([tree / "drivers/NativeIOA2Audio/src/NativeIOA2Core.c", DEVICE / "tests/drivers.cpp",
                     DEVICE / "tests/sensors.cpp", DEVICE / "tests/touch.cpp",
                     DEVICE / "tests/scanout.cpp", DEVICE / "tests/remote.cpp", no_monitor_source(out)])
-    win = sys.platform == "win32"
-    flags = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-stack-protector"] if win else [
-        "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
     objects = []
     for source in sources:
         obj = out / (source.stem + ".o")
@@ -42,6 +39,14 @@ def run(tree, qsh, out):
         subprocess.run(["clang", "-O2", *flags, *dialect, "-Wall", "-Wextra", "-Werror",
                         *[f"-I{p}" for p in include], "-c", source, "-o", obj], check=True)
         objects.append(obj)
+    return objects
+
+
+def run(tree, qsh, out):
+    win = sys.platform == "win32"
+    flags = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-stack-protector"] if win else [
+        "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
+    objects = compile_tests(tree, qsh, out, flags)
     if win:
         library = out / "drivers.dll"
         subprocess.run(["ld.lld.exe", "-flavor", "link", "/dll", "/noentry", "/nodefaultlib",

@@ -32,8 +32,16 @@ case "$1" in
         unixnu build package --target RELEASE -j 4
         export UNIXNU_EDK2="$tree/refer/edk2" CONF_PATH="$work/package/Build/Conf" TARGET=RELEASE
         bash "$tree/scripts/build-darwinboot.sh"
+        cp "$work/package/Build/Out/AARCH64-RELEASE/UniXNU.efi" "$out/"
         cp "$tree/build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi" "$out/"
+        python3 "$device/tools/verify_efi.py" --application "$out/UniXNU.efi"
         python3 "$device/tools/verify_efi.py" "$out/DarwinBoot.efi"
+        ;;
+    qemu)
+        export PATH="${CLANG_BIN:-/usr/lib/llvm-18/bin}:$PATH"
+        python3 "$device/tools/check_board.py" --dtb "$out/madrid.dtb"
+        python3 "$device/tests/qemu/run.py" --dtb "$out/madrid.dtb" --efi "$out" \
+            --validation "$tree/build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBootValidation.efi"
         ;;
     native)
         unixnu defconfig madrid_defconfig
@@ -125,5 +133,5 @@ PY
         python3 "$device/tools/runtime.py" --sign-new "$dir/probe.dylib" > "$out/signing.json"
         cat "$out/signing.json"
         ;;
-    *) echo 'Use package, native, reference, inputs, audio, volume, prelink, fileset-volume, frameworks or signing.' >&2; exit 2 ;;
+    *) echo 'Use package, qemu, native, reference, inputs, audio, volume, prelink, fileset-volume, frameworks or signing.' >&2; exit 2 ;;
 esac

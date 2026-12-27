@@ -7,7 +7,7 @@ import struct
 from wiring import require
 
 
-def inspect(data):
+def inspect(data, *, application=False):
     require(len(data) > 0x40 and data[:2] == b"MZ", "DOS header")
     start, = struct.unpack_from("<I", data, 60)
     require(start + 24 <= len(data) and data[start:start+4] == b"PE\0\0", "PE header")
@@ -19,7 +19,7 @@ def inspect(data):
     magic, = struct.unpack_from("<H", data, header)
     entry, = struct.unpack_from("<I", data, header + 16)
     subsystem, = struct.unpack_from("<H", data, header + 68)
-    require(magic == 0x20b and subsystem == 11 and entry, "EFI boot service driver")
+    require(magic == 0x20b and subsystem == (10 if application else 11) and entry, "EFI subsystem or entry")
     code = 0
     for i in range(count):
         at = sections + 40 * i
@@ -34,6 +34,7 @@ def inspect(data):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--application", action="store_true")
     cli.add_argument("driver", type=Path)
-    path = cli.parse_args().driver
-    print(inspect(path.read_bytes()), path.name)
+    args = cli.parse_args()
+    print(inspect(args.driver.read_bytes(), application=args.application), args.driver.name)

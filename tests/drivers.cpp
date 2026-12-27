@@ -8,7 +8,7 @@
 #include "native_metal/resource_contract.h"
 
 #define CHECK(expr) do { if (!(expr)) return __LINE__; } while (0)
-#ifdef _WIN32
+#if defined(_WIN32) || defined(MADRID_QEMU)
 extern "C" void *memset(void *p, int c, size_t n) {
     for (size_t i = 0; i < n; ++i) ((volatile unsigned char *)p)[i] = (unsigned char)c;
     return p;
@@ -339,7 +339,7 @@ extern "C" int madrid_test() {
     CHECK(pool[0] == 42 && !result.leaf_pages);
     return 0;
 }
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(MADRID_QEMU)
 #include <stdio.h>
 int main() {
     const int result = madrid_test();

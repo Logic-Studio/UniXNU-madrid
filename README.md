@@ -24,11 +24,13 @@ python3 tools/build_drivers.py --standalone --tree ../UniXNU --out out
 
 ## 完整构建分段
 
-Linux 的 EDK II 与 macOS 的 XNU 构建依赖、固定工具版本和输出白名单见 [构建工作流](.github/workflows/build.yml)。在独立的干净工作目录按平台执行。
+Linux 的 EDK II 与 macOS 的 XNU 构建依赖、固定工具版本和输出白名单分别见 [EFI 工作流](.github/workflows/uefi.yml) 和 [内核工作流](.github/workflows/build.yml)。在独立的干净工作目录按平台执行。
 
 ```sh
 # Linux，使用匹配的 LLVM、LLD 和 EDK II 工具
 CLANG_BIN=/usr/lib/llvm-18/bin/ bash tools/build.sh package
+# Linux，安装 qemu-system-arm 和 qemu-efi-aarch64 后运行
+bash tools/build.sh qemu
 
 # macOS，使用 Xcode 26、iPhoneOS SDK、bison、unifdef、dtc 和 mtools
 bash tools/build.sh native
@@ -71,6 +73,14 @@ python3 tools/platform_rpc.py ../private/v57ap.decompressed ../private/mac17j.de
 构建输入仍为 `iPhone18,3` 的 24A446。对照内核不参与链接。Image4 V2 的四个导入均检查入口、大小和完整摘要。两段代码逐字节一致，另两段各只消去一条尾跳转的地址操作数。对照结果及原始摘要保存在仓库中。
 
 Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU 对无监控器平台的错误处理](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)。四个接口只会返回参数错误或监控器失败。配置未知或启用了监控器时会阻止编译。主机测试核对来源和实际返回值。即使全部符号完成绑定，产物仍仅供离线检查，不代表策略装载成功、系统通过认证或能在手机上运行。
+
+## QEMU 交接测试
+
+测试使用实际的 RELEASE `UniXNU.efi`、`DarwinBoot.efi` 和同批编译的验证驱动。虚拟机为单核 Cortex-A72，使用只读 ESP。仅在临时目录生成合成的 AArch64 测试程序、测试 ADT 和测试信任数据。QEMU 不接入手机和外部磁盘，不执行 iOS 内核。
+
+虚拟机分别以无显示和 GOP 模式运行。上游验证驱动检查 33 个异常请求和 8 组错误视频参数。成功交接后，独立程序检查 EL1、启动参数、16 KiB 对齐和通过 RAM 盘传输的 Madrid DTB，再执行同一套可移植驱动测试。通过时写入 `out/uefi-test.json` 和两份串口日志。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
+
+只构建测试程序时可运行 `python3 tests/qemu/run.py --dtb out/madrid.dtb`。独立程序依赖 QEMU virt 的串口和内存布局，不进入正式镜像。
 
 ## 双屏触控
 

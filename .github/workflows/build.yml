@@ -5,46 +5,15 @@ on:
       - '**.md'
       - porting.toml
       - '.github/workflows/porting-record.yml'
+      - '.github/workflows/uefi.yml'
+      - 'tests/qemu/**'
+      - 'tools/verify_efi.py'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  efi:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      CLANG_BIN: /usr/lib/llvm-18/bin/
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: UniXNU-madrid
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: UniXNU/UniXNU
-          ref: 1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb
-          path: UniXNU
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install EDK II tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y clang-18 llvm-18 lld-18 uuid-dev nasm acpica-tools device-tree-compiler
-          python3 -m pip install antlr4-python3-runtime==4.13.2 regex
-      - name: Build EDK II package and DarwinBoot for AArch64
-        run: bash UniXNU-madrid/tools/build.sh package
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: madrid-darwinboot
-          path: UniXNU-madrid/out/DarwinBoot.efi
-          if-no-files-found: error
-          retention-days: 14
-
   kernel:
     # Both hosted pools provide Xcode 26.6. The target stays arm64e on either host.
     runs-on: macos-26-intel

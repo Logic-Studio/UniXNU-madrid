@@ -58,13 +58,15 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
-从同一源码版本的四份 Actions 产物解压到不同目录，再执行下列命令。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放五组串口记录以及检查两份传输报告。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
+从同一源码版本的五份 Actions 产物解压到不同目录，再执行下列命令。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放五组串口记录以及检查两份传输报告。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
 
 ```sh
 python3 tools/verify_outputs.py --x86 ../private/madrid-hardware \
     --arm ../private/madrid-hardware-arm64 --efi ../private/madrid-darwinboot \
-    --xnu ../private/madrid-xnu --linked ../private/check
+    --xnu ../private/madrid-xnu --standalone ../private/madrid-standalone --linked ../private/check
 ```
+
+独立内核的摘要会与同批次的原始 DEVELOPMENT 输入和清单交叉比对。预链接后会重新打开输出文件，检查 28 个扩展的内嵌 Mach-O、7 个只含接口元数据的条目、根组件保留的 24 条 IOKit 匹配规则以及 9 个依赖中移除的匹配声明。原始 AppleImage4 的匹配条件指向 `IOPlatformDevice` 的 `defaults`。该核查覆盖文件结构，无法确认运行时实际完成注册。
 
 `volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。
 
@@ -89,6 +91,18 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 完整预链接的输入 `madrid.development.macho` 带有 `LC_DYLD_CHAINED_FIXUPS`，不可直接当作独立内核使用。对本轮源码二进制做的 QEMU 诊断记录到 `arm_init`，随后在 `static_if_init+0x40` 发生数据访问异常。该文件的 `__TEXT,__thread_starts` 大小为零。不要把这个输入文件或未获运行资格的 fileset 作为可启动镜像。
 
 `standalone` 复用本次 DEVELOPMENT 编译，选择上游的独立链接模式。仅此调用使用 `XNU_KERNEL_CHAINED_FIXUPS=0`，保留 16 KiB 页与现有签名检查。它要求生成非空的线程重定位表，单独存放 `madrid.qemu.macho` 和 `standalone.json`，并核对原始文件保持一致。CI 将这一组文件存入 `madrid-standalone`。该文件不参与 V57AP 预链接和 FAT 测试。
+
+在安装了 Cortex-A710 仿真的 QEMU 上，可对独立源码内核进行启动观察。下面的命令使用 ArmVirtQemu 固件和空白变量模板的副本。虚拟机处于断网状态，只读 ESP 仅含本次编译的 EFI、源码内核、上游生成的虚拟机 ADT 和菜单。没有根卷或外部设备。测试只识别实际执行过的函数入口，并记录进入 `arm_init` 后的异常、停机位置和输入摘要。完整观察期结束、到达 `kernel_bootstrap` 且没有观测到 `panic` 或指令和访存异常时才返回成功。该条件只反映本次观测窗口内的早期执行。
+
+```sh
+python3 tests/qemu/native.py --standalone ../private/madrid-standalone \
+  --efi ../private/madrid-darwinboot --firmware ../private/edk2-aarch64-code.fd \
+  --variables ../private/edk2-aarch64-vars.fd --output ../private/qemu-xnu
+```
+
+QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/devel/tcg-icount.html)，避免主机翻译耗时被计入内核的延迟检查。该模式不能用于推算实机性能。测试 ADT 使用上游生成的 8192 字节空白 CHRP 数据和 `/options`。只对测试副本检查分区头、长度与校验和，不接触硬件 NVRAM。
+
+[源码构建 dc2b309](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52153193707) 的独立内核有 100 字节的线程重定位表。用 Cortex-A710、1,536 MiB RAM 和 768 MiB 交接窗口实测，先后执行到 `kernel_bootstrap_thread`、`PE_init_iokit`、`OSlibkernInit` 和 `trust_cache_runtime_init`。随后出现 `image4 interface not available`，停在 `halt_all_cpus`。该项运行测试失败，未进入 BSD 初始化。改变虚拟机时钟和提供标准 CHRP 均未改变 Image4 的要求。此试验只运行独立源码内核，未运行预链接集合。
 
 ### 独立交接程序
 
@@ -172,6 +186,12 @@ python3 tools/firmware.py OTA.zip --reader tools/erofs/target/debug/inspect_erof
 python3 tools/test_camera.py OTA.zip --reader tools/erofs/target/debug/inspect_erofs
 cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Cargo.toml -p native-metal-schema -p metal-plan --lib
 ```
+
+## 启动内存
+
+运行 `python3 tools/memory.py` 会按 [DarwinBoot 的连续窗口分配规则](https://github.com/UniXNU/DarwinBoot/blob/e27fa7b0708023282b7bc9850e2b913efe96b51c/DarwinBootPkg/Driver/DarwinBoot.c#L565-L601) 检查本地固件清单。加 `--kernel ../private/check/kernel.macho` 可量出实际 Mach-O 映射跨度。256 MiB 默认窗口还需扣除加载器的 32 MiB 余量、其他输入和对齐。原厂 UEFI 表的 `Kernel` 行是静态模板。若仅有这一段可用，按 32 MiB 对齐并加上 V57AP 内核的低位偏移，会短 25,182,208 字节，向后延伸还会覆盖 `TAGS`。
+
+离线复核同一次启动保存的文件时，除 `--kernel` 外提供 `--fdt boot-fixed.dtb --map GetMemoryMap.bin --stride SIZE --version VERSION`。后两个参数必须来自该次 [GetMemoryMap 调用](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)。工具检查实际 DDR 边界，合并相邻的普通可用页，排除运行时内存、[FDT 保留表](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html)、板级和实机的固定保留区。结果只给可能的起点数。动态分配、实际 AllocatePages 结果和退出固件服务前的所有权仍需另行验证。多段 DRAM 还需解决上游 ADT 的单范围限制。程序不填写物理地址或生成启动参数。
 
 ## 固件与实机边界
 

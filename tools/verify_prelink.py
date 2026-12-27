@@ -34,6 +34,59 @@ def summarize(record, expected, reference, closure):
             "per_component": counts, "runtime_qualified": False, "candidate_written": False}
 
 
+def collection_info(source, candidate, roots, closure, dropped):
+    """Independently verify the retained load commands and prelink metadata."""
+    from fileset_emit import dependency_closure, prelink_info
+    from kc_image import Image, LC_FILESET_ENTRY
+    mask = (1 << 64) - 1
+    def entries(image):
+        rows = prelink_info(image)[1]["_PrelinkInfoDictionary"]
+        by_name = {row["CFBundleIdentifier"]: row for row in rows}
+        require(len(by_name) == len(rows), "duplicate prelink identifier")
+        return by_name
+
+    original, linked = entries(source), entries(candidate)
+    executable = set(closure).intersection(source.entries)
+    metadata = set(closure) - executable
+    require(sorted(linked) == sorted(closure) and sorted(dependency_closure(candidate, roots)) == sorted(closure),
+            "actual prelink dependency set")
+    require(len(metadata) == 7 and all(n.startswith("com.apple.kpi.") for n in metadata)
+            and len(executable) == 28 and set(roots) <= executable, "unexpected codeless dependency")
+    count = sum(1 for cmd, _, _ in candidate.commands if cmd == LC_FILESET_ENTRY)
+    require(count == len(candidate.entries) and set(candidate.entries) == executable | {"com.apple.kernel"},
+            "duplicate, missing or unexpected fileset image")
+    slide = candidate.base - source.base
+    omitted, retained = [], 0
+    for name, (va, offset) in candidate.entries.items():
+        child = Image(candidate.data, offset)
+        require(child.kind == (2 if name == "com.apple.kernel" else 11) and child.base == va
+                and offset == candidate.offset(va) == child.segments[0]["fileoff"]
+                and child.segments[0]["name"] == "__TEXT", "invalid embedded Mach-O " + name)
+        if name == "com.apple.kernel":
+            continue
+        old_va, old_offset = source.entries[name]
+        row = linked[name]
+        require(va == old_va + slide and offset == old_offset
+                and va == (row["_PrelinkExecutableLoadAddr"] & mask) == (row["_PrelinkExecutableSourceAddr"] & mask),
+                "inconsistent fileset addresses " + name)
+        wanted = original[name].copy()
+        for field in ("_PrelinkExecutableLoadAddr", "_PrelinkExecutableSourceAddr", "_PrelinkKmodInfo"):
+            require(((row[field] - wanted[field]) & mask) == (slide & mask), "inconsistent slide " + name)
+            wanted[field] = row[field]
+        if name not in roots and wanted.pop("IOKitPersonalities", None):
+            omitted.append(name)
+        require(row == wanted, "changed retained metadata " + name)
+        retained += len(row.get("IOKitPersonalities", {}))
+    require(all(linked[name] == original[name] for name in metadata)
+            and sorted(omitted) == sorted(dropped), "KPI or personality mismatch")
+    apple = linked["com.apple.security.AppleImage4"]["IOKitPersonalities"]["AppleImage4"]
+    require(apple["IOClass"] == "AppleImage4" and apple["IONameMatch"] == "defaults"
+            and apple["IOProviderClass"] == "IOPlatformDevice", "expected Image4 provider match")
+    return {"retained_kexts": len(executable), "metadata_only": len(metadata),
+            "root_personalities": retained, "dependencies_without_matching": len(omitted),
+            "apple_image4_match": apple["IONameMatch"]}
+
+
 def check(cache, products, report, libraries):
     from fileset_emit import dependency_closure, emit_images
     from kc_image import Image
@@ -66,6 +119,8 @@ def check(cache, products, report, libraries):
             output = report.with_suffix(".macho").read_bytes()
             require(len(output) == record["candidate_bytes"] and sha256(output).hexdigest() == record["candidate_sha256"]
                     and Image(output).kind == 12, "candidate hash or format")
+            result["collection"] = collection_info(Image(data), Image(output), roots, closure,
+                                                   record["personalities_dropped"])
             result.update(candidate_written=True, bytes=len(output), sha256=record["candidate_sha256"])
     return result
 

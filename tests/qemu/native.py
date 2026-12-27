@@ -1,0 +1,262 @@
+"""Observe a source-only Madrid XNU in QEMU virt. Never accepts a fileset or a device disk."""
+import argparse
+from bisect import bisect_right
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from adt import adt_nodes, check_platform
+from check_board import UPSTREAM
+from standalone import verified_input
+from verify_efi import inspect
+from wiring import require
+
+WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_init_platform",
+         "_arm_vm_init", "_pmap_bootstrap", "_machine_startup", "_kernel_bootstrap", "_vm_mem_bootstrap",
+         "_kernel_bootstrap_thread", "_PE_init_iokit", "_bsd_init", "_IOKitBSDInit", "_panic",
+         "_OSlibkernInit", "_PE_current_console", "_PE_init_printf", "_IOLibInit", "_IOFindBSDRoot",
+         "_StartIOKitMatching", "_trust_cache_runtime_init", "_halt_all_cpus", "_panic_spin_forever",
+         "__ZN13ArmDTPlatform9configureEP9IOService", "__ZN6ArmCpu5startEP9IOService",
+         "__ZN11MadridBoard5probeEP9IOServicePi", "__ZN11MadridBoard5startEP9IOService",
+         "_sleh_invalid_stack", "_arm_vm_prot_finalize", "_PE_init_kprintf")
+RAM, OWNED = 1536, 768
+MACHINE = "virt-8.2,gic-version=3"
+COMMAND = "-v serial=3"
+ICOUNT = "shift=1,align=off,sleep=off"
+
+
+def prepare(temp, efi, image):
+    boot = temp / "esp/EFI/BOOT"
+    boot.mkdir(parents=True)
+    base = temp / "esp/EFI/UniXNU"
+    files = base / "Payloads"
+    files.mkdir(parents=True)
+    hashes = json.loads((efi / "uefi-test.json").read_bytes())["efi_sha256"]
+    for name, dest in (("UniXNU.efi", boot / "BOOTAA64.EFI"), ("DarwinBoot.efi", files / "DarwinBoot.efi")):
+        source = (efi / name).read_bytes()
+        require(inspect(source, application=name == "UniXNU.efi") == hashes[name], "EFI manifest")
+        dest.write_bytes(source)
+    (files / "kernel.macho").write_bytes(image.data)
+    tree = files / "kernel.macho.adt"
+    subprocess.run([sys.executable, UPSTREAM/"scripts/qemu-entry/make-dt.py", "--output", tree, "--armvirt",
+                    "--armcpu", "--qemu-vmm-present", "--nvram-proxy", "--dram-size", str(RAM << 20),
+                    "--owned-memory-size", str(OWNED << 20)], check=True)
+    raw = tree.read_bytes()
+    adt = adt_nodes(raw)
+    check_platform(adt)
+    chosen = adt["/device-tree/chosen"]
+    require(adt["/device-tree"]["model"] == b"qemu-entry-fixture\0" and
+            adt["/device-tree"]["compatible"] == b"linux,dummy-virt\0" and
+            adt["/device-tree/defaults"]["vmm-present"] == struct.pack("<I", 1) and
+            chosen["darwinboot-memory-size"] == struct.pack("<Q", OWNED << 20) and
+            chosen["dram-size"] == struct.pack("<Q", RAM << 20) and
+            set(adt["/device-tree/chosen/memory-map"]) == {"name"}, "unexpected virtual ADT")
+    (base / "unixnu.toml").write_text(f"""version = 1
+[boot]
+timeout = 1
+default = "kernel"
+[kits]
+autoload = false
+[[driver]]
+path = "Payloads/DarwinBoot.efi"
+[[entry]]
+id = "kernel"
+type = "xnu"
+title = "Madrid XNU test"
+path = "Payloads/kernel.macho"
+args = "{COMMAND}"
+""", encoding="utf8")
+    return {"adt_sha256": sha256(raw).hexdigest(), "efi_sha256": {n: hashes[n] for n in ("UniXNU.efi", "DarwinBoot.efi")}}
+
+
+def run_vm(temp, args, symbols):
+    log, trace = temp / "serial.log", temp / "tcg.log"
+    filters = ",".join(hex(a) + "+4" for a in symbols)
+    cmd = [args.qemu, "-M", MACHINE, "-accel", "tcg,thread=single", "-icount", ICOUNT, "-cpu", "cortex-a710",
+           "-m", str(RAM), "-smp", "1", "-display", "none", "-nic", "none", "-no-reboot",
+           "-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}"]
+    if args.variables:
+        shutil.copyfile(args.variables, temp / "variables.fd")
+        cmd += ["-drive", "if=pflash,format=raw,file=variables.fd"]
+    cmd += ["-drive", "if=none,id=esp,format=raw,readonly=on,file=fat:esp",
+            "-device", "virtio-blk-pci,drive=esp", "-serial", "file:serial.log",
+            "-monitor", "stdio", "-d", "exec,int,cpu,nochain", "-dfilter", filters, "-D", "tcg.log"]
+    with subprocess.Popen(cmd, cwd=temp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as vm:
+        deadline = time.monotonic() + args.timeout
+        reason = "deadline"
+        try:
+            while vm.poll() is None and time.monotonic() < deadline:
+                if (trace.is_file() and trace.stat().st_size > 16 << 20) or (
+                        log.is_file() and log.stat().st_size > 2 << 20):
+                    reason = "log limit"
+                    break
+                time.sleep(0.25)
+            if vm.poll() is None:
+                output, _ = vm.communicate(b"stop\ninfo registers\nquit\n", timeout=8)
+            else:
+                output, _ = vm.communicate()
+                reason = "VM exit"
+        finally:
+            if vm.poll() is None:
+                vm.kill()
+                vm.wait()
+    msg = output.decode("utf8", errors="replace")
+    if vm.returncode or not trace.is_file() or not log.is_file():
+        raise RuntimeError(msg[:600])
+    pc = re.search(r"\bPC=\s*([0-9a-f]+)", msg, re.I)
+    serial = log.read_text("utf8", errors="replace")
+    serial = re.sub(r"\x1b\[[0-9;?=]*[A-Za-z]|\x1b[()][A-Za-z0-9]", "", serial)
+    return serial, trace.read_text("utf8", errors="replace"), int(pc[1], 16) if pc else None, reason
+
+
+def checkpoints(image):
+    symbols = {n: a for a, names in image.symbols().items() for n in names}
+    watched = {symbols[n]: n for n in WATCH if n in symbols}
+    require(all(n in watched.values() for n in ("_arm_init", "_static_if_init", "_arm_vm_init",
+                                                "_kernel_bootstrap", "_panic")), "missing XNU checkpoints")
+    return watched
+
+
+def handoff(image, serial):
+    entry, = [struct.unpack_from("<Q", image.data, offset + 272)[0]
+              for cmd, offset, length in image.commands if cmd == 5 and length == 288]
+    pattern = r"DARWINBOOT: ARM64 va=0x(\w+) pa=0x(\w+) args=0x(\w+) entry=0x(\w+) owned=0x(\w+)"
+    row, = re.findall(pattern, serial)
+    va, pa, args, physical_entry, owned = (int(v, 16) for v in row)
+    require(va == image.base and physical_entry == pa + entry - va and owned == OWNED << 20
+            and 0x40000000 <= pa < physical_entry < args < pa+owned <= 0x40000000 + (RAM << 20)
+            and (va ^ pa) % (32 << 20) == 0 and args % 16384 == 0, "kernel entry")
+    words = struct.unpack_from("<4I", image.data, image.offset(entry))
+    tags = ["DARWINBOOT: loader v2 installed EL1", "UNIXNU: xnu: handing off 0 staged kext(s) to loader",
+            "DARWINBOOT: command line: " + COMMAND + "\n", "DARWINBOOT: inputs validated; exiting boot services",
+            "DARWINBOOT: hand-off to the kernel", "entry words " + " ".join(f"{w:08X}" for w in words),
+            "TGran16 1 [supported]"]
+    pos = 0
+    for tag in tags:
+        at = serial.find(tag, pos)
+        require(at >= pos and serial.count(tag) == 1, "XNU handoff: " + tag.strip())
+        pos = at + len(tag)
+    return {"base": hex(va), "entry": hex(entry), "physical_entry": hex(physical_entry),
+            "command": COMMAND, "owned_bytes": owned}
+
+
+def panic_site(image, fragment, address, locate):
+    # Use the registers recorded at the first executed _panic entry only.
+    # Retain the call site and a literal format from the source build.
+    # Never serialize arbitrary register or RAM contents.
+    row = fragment[:1500].split("\nTrace ", 1)[0]
+    values = {name: int(value, 16) for name, value in
+              re.findall(r"\b(PC|X0?0|X30)\s*=\s*([0-9a-fA-F]+)", row)}
+    if values.get("PC") != address:
+        return None
+    result = {}
+    lr = values.get("X30", 0)
+    if lr >= 4 and image.section(lr-4):
+        result["caller"] = locate(lr-4)
+    arg = values.get("X00", values.get("X0", 0))
+    sec = image.section(arg)
+    if sec and sec["segment"] == "__TEXT" and sec["name"] == "__cstring":
+        start = image.offset(arg)
+        length = min(512, sec["va"] + sec["size"] - arg)
+        value, end, _ = image.data[start:start+length].partition(b"\0")
+        if end and value:
+            result["format"] = value.decode("utf8", errors="replace")
+    return result or None
+
+
+def analyze(image, trace, pc):
+    watch = checkpoints(image)
+    symbols = image.symbols()
+    keys = sorted(symbols)
+
+    def locate(address):
+        result = {"pc": hex(address)}
+        idx = bisect_right(keys, address)-1
+        sec = image.section(address)
+        if idx >= 0 and sec and image.section(keys[idx]) == sec:
+            result.update(symbol=symbols[keys[idx]][0], offset=address-keys[idx])
+        return result
+
+    # QEMU also logs translation-block links. Only an execution record counts.
+    visits, failures = [], []
+    match = re.compile(r"^Trace \d+: [^\[]+\[[\da-fA-F]+/([\da-fA-F]+)/", re.M)
+    first, site = None, None
+    for event in match.finditer(trace):
+        addr = int(event[1], 16)
+        if addr not in watch:
+            continue
+        if watch[addr] == "_arm_init" and first is None:
+            first = event.start()
+        if first is None and watch[addr] not in ("_start_first_cpu", "_start_cpu"):
+            continue
+        if watch[addr] not in visits:
+            visits.append(watch[addr])
+            if watch[addr] == "_panic":
+                site = panic_site(image, trace[event.start():event.start()+1500], addr, locate)
+    if first is not None:
+        for block in trace[first:].split("Taking exception ")[1:]:
+            kind = block.splitlines()[0]
+            if not re.search(r"Abort|Undefined Instruction|Alignment|Breakpoint|Prefetch", kind, re.I):
+                continue
+            fields = dict(re.findall(r"\.\.\.with (ELR|FAR|ESR) (0x[\da-fA-F]+(?:/0x[\da-fA-F]+)?)", block))
+            if "ELR" in fields:
+                failures.append({"kind": kind, **fields, **locate(int(fields["ELR"], 16))})
+            if len(failures) == 8:
+                break
+    return {"executed": visits, "first_faults": failures, "stop": locate(pc) if pc else None,
+            "kernel_bootstrap_observed": first is not None and "_kernel_bootstrap" in visits,
+            "panic_observed": "_panic" in visits, "panic_site": site}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--standalone", required=True, type=Path, help="Extracted madrid-standalone")
+    parser.add_argument("--efi", required=True, type=Path, help="Extracted madrid-darwinboot")
+    parser.add_argument("--qemu", default="qemu-system-aarch64")
+    parser.add_argument("--firmware", type=Path, required=True, help="64 MiB AArch64 ArmVirtQemu pflash")
+    parser.add_argument("--variables", type=Path, help="Optional ArmVirtQemu variable store, copied before use")
+    parser.add_argument("--output", type=Path, required=True, help="New evidence directory")
+    parser.add_argument("--timeout", type=int, default=45)
+    args = parser.parse_args()
+    require(5 <= args.timeout <= 120, "timeout range")
+    for path in (args.firmware, args.variables):
+        if path:
+            require(path.is_file() and path.stat().st_size == 64 << 20 and "," not in str(path.resolve()),
+                    "use a regular ArmVirtQemu firmware file")
+    args.qemu = shutil.which(args.qemu)
+    require(args.qemu is not None, "qemu-system-aarch64")
+    image, kernel_info = verified_input(args.standalone)
+    args.output.mkdir(parents=True, exist_ok=False)
+    with tempfile.TemporaryDirectory(prefix="madrid-tcg-") as tmp:
+        inputs = prepare(Path(tmp), args.efi, image)
+        serial, trace, pc, reason = run_vm(Path(tmp), args, checkpoints(image))
+    raw = serial.encode("utf8")
+    (args.output / "serial.log").write_bytes(raw)
+    # Do not export HMP registers, host translation addresses, firmware variables or the guest random seed.
+    result = {"kernel_sha256": kernel_info["sha256"], **inputs, "serial_sha256": sha256(raw).hexdigest(),
+              "production_sha256": kernel_info["fileset_input_sha256"],
+              "firmware_sha256": sha256(args.firmware.read_bytes()).hexdigest(),
+              "qemu": subprocess.check_output([args.qemu, "--version"], text=True).splitlines()[0],
+              "machine": MACHINE, "cpu": "cortex-a710", "icount": ICOUNT,
+              "deadline_seconds": args.timeout, "end": reason,
+              "handoff": handoff(image, serial), **analyze(image, trace, pc),
+              "hardware_tested": False, "root_volume_supplied": False, "runtime_qualified": False}
+    text = json.dumps(result, indent=2) + "\n"
+    (args.output / "native.json").write_text(text, encoding="utf8")
+    print(text)
+    require(result["kernel_bootstrap_observed"], "stopped before confirmed kernel_bootstrap")
+    require(not result["panic_observed"] and not result["first_faults"], "XNU fault in this diagnostic")
+    require(reason == "deadline" and pc is not None, "incomplete observation window")
+
+
+if __name__ == "__main__":
+    main()

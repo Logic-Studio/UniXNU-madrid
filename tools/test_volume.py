@@ -10,7 +10,7 @@ import tempfile
 import tomllib
 from types import SimpleNamespace
 
-from adt import adt_nodes
+from adt import adt_nodes, check_platform
 from check_board import DEVICE, PROFILE, UPSTREAM
 from wiring import require
 
@@ -72,6 +72,7 @@ def contents(folder, report, kernel, trust):
     dt = files[core + ".adt"].read_bytes()
     require(sha256(dt).hexdigest() == report["adt_sha256"], "ADT digest")
     nodes = adt_nodes(dt)
+    check_platform(nodes)
     chosen = nodes["/device-tree/chosen"]
     require(chosen["dram-base"] == struct.pack("<Q", 1 << 36) and chosen["dram-size"] == struct.pack("<Q", 1 << 28)
             and nodes["/device-tree/chosen/memory-map"]["TrustCache"] == bytes(16)

@@ -1,0 +1,231 @@
+"""Read-only audit of the contiguous Madrid DarwinBoot window. Never produces an address assignment."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import tomllib
+
+from check_board import DEVICE, SOC, UPSTREAM
+from wiring import compile_tree, index, read_tree, require
+
+sys.path.insert(0, str(UPSTREAM / "scripts"))
+sys.path.insert(0, str(UPSTREAM / "kits/XnuPrelink"))
+from unixnu.devicetree import registers
+
+# DarwinBootPkg/Driver/DarwinBoot.c, contiguous AllocateWindow path only.
+BASE = 0xfffffff007004000
+BLOCK, DEFAULT = 32 << 20, 256 << 20
+EFI_PAGE, CPU_PAGE = 4096, 16384
+LIMIT = (1 << 64) - 1
+RUNTIME = 1 << 63
+
+
+def bounds(base, length):
+    require(0 <= base < base + length <= LIMIT, "empty or overflowing physical range")
+    return base, base + length
+
+
+def candidate(start, kernel_va):
+    require(0 <= kernel_va <= LIMIT and kernel_va % CPU_PAGE == 0, "Mach-O base alignment")
+    return ((start + BLOCK - 1) & -BLOCK) + (kernel_va & (BLOCK - 1))
+
+
+def descriptors(raw, stride, version):
+    """AArch64 EFI_MEMORY_DESCRIPTOR v1. DescriptorSize can exceed sizeof the fixed prefix."""
+    require(version == 1 and 40 <= stride <= 4096 and stride % 8 == 0
+            and 0 < len(raw) <= stride * 65536 and len(raw) % stride == 0, "UEFI map dimensions")
+    rows = []
+    for offset in range(0, len(raw), stride):
+        kind, base, _, pages, attributes = struct.unpack_from("<I4xQQQQ", raw, offset)
+        require(base % EFI_PAGE == 0, "UEFI page alignment")
+        lo, hi = bounds(base, pages * EFI_PAGE)
+        rows.append((lo, hi, kind == 7 and not (attributes & RUNTIME)))
+    rows.sort()
+    require(all(a[1] <= b[0] for a, b in zip(rows, rows[1:])), "overlapping UEFI descriptors")
+    return rows
+
+
+def fdt_reservations(data):
+    """The FDT memory reservation block is independent of /reserved-memory."""
+    require(len(data) >= 40, "FDT header")
+    magic, total, structure, strings, offset, version = struct.unpack_from(">6I", data)
+    require(magic == 0xd00dfeed and version == 17 and total == len(data)
+            and 40 <= offset < min(structure, strings) <= total and not (offset & 7), "FDT reserve block")
+    out = []
+    while offset + 16 <= min(structure, strings):
+        base, size = struct.unpack_from(">QQ", data, offset)
+        if not base and not size:
+            return out
+        out.append(bounds(base, size))
+        offset += 16
+    raise ValueError("unterminated FDT memory reservations")
+
+
+def reserved(tree):
+    parent, = [n for n in tree.children if n.name == "reserved-memory"]
+    require(parent.cells("#address-cells") == [2] and parent.cells("#size-cells") == [2]
+            and parent.properties.get("ranges") == b"", "unsupported reservation format")
+    fixed, dynamic = [], set()
+    for child in parent.children:
+        if not child.enabled():
+            continue
+        if "reg" in child.properties:
+            values = registers(child)
+            require(values, "empty physical reservation")
+            fixed.extend(bounds(base, size) for base, size in values)
+        elif "size" in child.properties:
+            size = child.cells("size")
+            require(len(size) == 2 and any(size), "dynamic reservation size")
+            dynamic.add(child.name.replace("_", "-").partition("@")[0])
+        else:
+            require(child.name == "fastrpc_far_region", "unknown reservation without bounds")
+    return fixed, dynamic
+
+
+def hardware(data, board):
+    protected = fdt_reservations(data)
+    tree = read_tree(data, UPSTREAM)
+    nodes, _ = index(tree)
+    require(tree.cells("#address-cells") == tree.cells("#size-cells") == [2]
+            and tree.cells("qcom,msm-id") == [0x2c3, 0x20000]
+            and "qcom,art" in tree.strings("compatible"), "SM8975 Art v2")
+    for prop in ("qcom,board-id", "xiaomi,miboard-id"):
+        if prop in tree.properties and any(tree.cells(prop)):
+            require(tree.cells(prop) == board.cells(prop), prop)
+    for model, fw in (("goodix,gt9926", "goodix9926_firmware_madrid"),
+                      ("goodix,gt9615", "goodix_firmware_madrid_csot")):
+        matches = [n for n in nodes.values() if model in n.strings("compatible")]
+        require(len(matches) == 1 and matches[0].strings("goodix,firmware-name") == [fw], "Madrid endpoint")
+    banks = []
+    for node in tree.children:
+        if node.enabled() and node.properties.get("device_type") == b"memory\0":
+            ranges = registers(node)
+            require(ranges and all(length > 0 for _, length in ranges), "placeholder DRAM bank")
+            banks.extend(bounds(base, size) for base, size in ranges)
+    banks.sort()
+    require(banks and all(a[1] <= b[0] for a, b in zip(banks, banks[1:])), "missing or overlapping DRAM")
+    fixed, dynamic = reserved(tree)
+    baseline, _ = reserved(board)
+    # A reservation in either source excludes the region, even if omitted in the other.
+    return banks, sorted(set(protected + fixed + baseline)), sorted(dynamic)
+
+
+def windows(rows, banks, fixed, kernel_va, window):
+    """Count plausible descriptor starts. Allocation order and post-allocation state remain unknown."""
+    require(DEFAULT <= window <= 16 << 30 and not (window % (2 << 20)), "unsupported DarwinBoot window")
+    high, last_lo = 0, None
+    candidates = set()
+    for lo, hi, conventional in reversed(rows):
+        if not conventional:
+            last_lo = None
+            continue
+        if hi != last_lo:
+            high = hi
+        last_lo = lo
+        start = candidate(lo, kernel_va)
+        end = start + window
+        if end > high or not any(b <= start and end <= e for b, e in banks):
+            continue
+        if not any(start < e and end > b for b, e in fixed):
+            candidates.add(start)
+    return len(candidates)
+
+
+def read_blob(path, limit):
+    require(path.is_file() and 0 < path.stat().st_size <= limit, "input size")
+    return path.read_bytes()
+
+
+def measure_kernel(path, window):
+    from kc_image import Image
+    raw = read_blob(path, 512 << 20)
+    magic, cpu, subtype, kind = struct.unpack_from("<4I", raw)
+    require((magic, cpu, subtype & 0xffffff) == (0xfeedfacf, 0x100000c, 2) and kind in (2, 12),
+            "expected arm64e Mach-O")
+    image = Image(raw)
+    live = [s for s in image.segments if s["size"]]
+    require(live and image.base == min(s["va"] for s in live) == BASE
+            and all(s["va"] % CPU_PAGE == 0 and s["fileoff"] + s["filesize"] <= len(raw)
+                    for s in live), "kernel window segments")
+    span = max(s["va"] + s["size"] for s in live) - image.base
+    require(span <= window - BLOCK, "kernel alone exceeds DarwinBoot limit")
+    return {"sha256": sha256(raw).hexdigest(), "file_bytes": len(raw), "mapped_span": span,
+            "remaining_before_other_inputs": window - BLOCK - span, "kind": kind}
+
+
+def reference(board, kernel_va, window):
+    # This is a static UEFI template in the OTA. Do not pass any region to
+    # windows() or treat it as an EfiConventionalMemory descriptor.
+    record = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["uefi"]
+    require(record["usable_dram_verified"] is False, "expected UEFI reference")
+    entries = {name: bounds(int(row["base"], 16), row["bytes"])
+               for name, row in record["reference_only"].items()}
+    fixed, dynamic = reserved(board)
+    require(entries["SMEM"] in fixed and entries["Display_Reserved"] in fixed, "shared reservations")
+    lo, hi = entries["Kernel"]
+    start = candidate(lo, kernel_va)
+    end = start + window
+    others = [name for name, (a, b) in entries.items() if name != "Kernel" and a < end and b > start]
+    return {"fixed_reservations": len(fixed), "dynamic_requests": len(dynamic),
+            "template_kernel_bytes": hi-lo, "alignment_cost_bytes": start-lo,
+            "shortfall_if_isolated": max(0, end-hi), "would_overlap": sorted(others)}
+
+
+def configured_window():
+    # Stay on AllocateWindow. AllocateSpan has different exclusions and head requirements.
+    from unixnu.devicetree import memory_size
+    board = tomllib.loads((DEVICE / "board.toml").read_text("utf8"))
+    profile = DEVICE / "os-profiles" / board["board"]["os_profile"] / "profile.toml"
+    os = tomllib.loads(profile.read_text("utf8"))
+    options = {**os["payload"].get("adt", {}), **board["payload"]["adt"]}
+    require(not options.get("owned_memory_excluded_ranges") and "owned_memory_floor" not in options,
+            "span allocation outside this audit")
+    value = memory_size(options)
+    return struct.unpack("<Q", value[0][1])[0] if value else DEFAULT
+
+
+def capture(board, fdt, efi, stride, version, window):
+    banks, fixed, dynamic = hardware(fdt, board)
+    rows = descriptors(efi, stride, version)
+    count = windows(rows, banks, fixed, BASE, window)
+    return {"fdt_sha256": sha256(fdt).hexdigest(), "map_sha256": sha256(efi).hexdigest(),
+            "descriptor_version": version, "descriptor_stride": stride, "descriptors": len(rows),
+            "dram_banks": len(banks), "contiguous_adt_geometry": len(banks) == 1,
+            "fixed_exclusions": len(fixed), "unresolved_dynamic_requests": dynamic,
+            "possible_descriptor_starts": count}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kernel", type=Path, help="Source XNU or private strict fileset for span measurement")
+    parser.add_argument("--fdt", type=Path, help="Boot-fixed Madrid FDT with real memory nodes")
+    parser.add_argument("--map", type=Path, help="Raw GetMemoryMap descriptor array, same boot as --fdt")
+    parser.add_argument("--stride", type=int, help="Returned DescriptorSize, in bytes")
+    parser.add_argument("--version", type=int, help="Returned DescriptorVersion")
+    args = parser.parse_args()
+    fields = [args.fdt, args.map, args.stride, args.version]
+    live = any(x is not None for x in fields)
+    if live and (None in fields or not args.kernel):
+        parser.error("supply --kernel, --fdt, --map, --stride and --version together for a capture")
+    window = configured_window()
+    with tempfile.TemporaryDirectory() as tmp:
+        data = compile_tree(DEVICE / "dts/madrid.dts", SOC, Path(tmp) / "madrid.dtb")
+    board = read_tree(data, UPSTREAM)
+    out = {"kernel_va": hex(BASE), "window_bytes": window, "alignment": BLOCK,
+           "reference_only": reference(board, BASE, window), "kernel": None, "capture": None,
+           "allocation_verified": False, "hardware_tested": False}
+    if args.kernel:
+        out["kernel"] = measure_kernel(args.kernel, window)
+    if live:
+        out["capture"] = capture(board, read_blob(args.fdt, 16 << 20), read_blob(args.map, 32 << 20),
+                                 args.stride, args.version, window)
+    print(json.dumps(out, indent=2))
+    if live and not out["capture"]["possible_descriptor_starts"]:
+        sys.exit("No possible contiguous window in the supplied capture")
+
+
+if __name__ == "__main__":
+    main()

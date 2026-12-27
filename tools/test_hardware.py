@@ -18,11 +18,12 @@ import firmware
 import verify_prelink
 import verify_outputs
 import verify_efi
+import memory
 import power
 import board_abi
 import platform_rpc
 from build_drivers import service_command
-from adt import adt_nodes
+from adt import adt_nodes, check_platform
 from wiring import camera_modules, compile_tree, endpoints, header, index, read_tree
 
 sys.path.insert(0, str(DEVICE))
@@ -420,6 +421,63 @@ class Hardware(unittest.TestCase):
         self.assertEqual(self.board["device_tree"]["include_dirs"], ["device:dts", "soc:dts"])
         self.assertEqual(compile_hardware(ctx).read_bytes(), self.data)
 
+    def test_darwinboot_reference(self):
+        board = read_tree(self.data, UPSTREAM)
+        self.assertEqual(memory.configured_window(), 256 << 20)
+        ref = memory.reference(board, memory.BASE, memory.DEFAULT)
+        self.assertEqual((ref["fixed_reservations"], ref["dynamic_requests"]), (64, 12))
+        self.assertEqual(ref["template_kernel_bytes"], memory.DEFAULT)
+        self.assertEqual(ref["shortfall_if_isolated"], (24 << 20) + 16384)
+        self.assertEqual(ref["would_overlap"], ["TAGS"])
+        with self.assertRaisesRegex(ValueError, "missing or overlapping DRAM"):
+            memory.hardware(self.data, board)
+
+    def test_memory_capture(self):
+        # Fixture outside every physical range in the board DTS. Keep it in the temporary test tree.
+        board = read_tree(self.data, UPSTREAM)
+        dts = self.work / "capture.dts"
+        dtb = self.work / "capture.dtb"
+        src = (DEVICE / "dts/madrid.dts").read_text("utf8")
+        src += '\n/ { memory@1000000000 { device_type = "memory"; reg = <0x10 0 0 0x20000000>; }; };\n'
+        base = 1 << 36
+        # Contiguous 128 MiB + 160 MiB available descriptors in reverse order.
+        def row(start, pages, kind=7, attr=8):
+            return struct.pack("<I4xQQQQ8x", kind, start, 0, pages, attr)
+        def report(source, data):
+            dts.write_text(source, encoding="utf8")
+            return memory.capture(board, compile_tree(dts, SOC, dtb), data, 48, 1, memory.DEFAULT)
+        first, second = row(base, 0x8000), row(base + (128 << 20), 0xa000)
+        good = report(src, second + first)
+        self.assertEqual((good["dram_banks"], good["fixed_exclusions"],
+                          len(good["unresolved_dynamic_requests"]), good["possible_descriptor_starts"]),
+                         (1, 64, 12, 1))
+        with_reserve = src.replace("/dts-v1/;", "/dts-v1/;\n/memreserve/ 0x1002000000 0x4000;")
+        self.assertEqual(report(with_reserve, first + second)["possible_descriptor_starts"], 0)
+        with self.assertRaisesRegex(ValueError, "placeholder DRAM"):
+            report(src.replace("0x10 0 0 0x20000000", "0x10 0 0 0"), first + second)
+        with self.assertRaisesRegex(ValueError, "Madrid endpoint"):
+            report(src.replace("goodix9926_firmware_madrid", "unrelated"), first + second)
+        start = memory.candidate(base, memory.BASE)
+        length = (start + memory.DEFAULT - base) // 4096
+        def count(data, protected=()):
+            rows = memory.descriptors(data, 48, 1)
+            return memory.windows(rows, [(base, base + (512 << 20))], protected, memory.BASE, memory.DEFAULT)
+        self.assertEqual(count(row(base, length)), 1)
+        self.assertEqual(count(row(base, length - 1)), 0)
+        self.assertEqual(count(row(base, length), [(base, start)]), 1)
+        self.assertEqual(count(row(base, length), [(start, start+1)]), 0)
+        for data in (first, second, row(base, 0x7fff) + second, row(base, 0x8000, 4) + second,
+                     row(base, 0x8000, 7, memory.RUNTIME) + second):
+            self.assertEqual(count(data), 0)
+        for data in (first + first, second[:-1], row(base, 0), row(base+1, 1), row(2**64-4096, 2)):
+            with self.assertRaises(ValueError):
+                count(data)
+        for stride, version in ((32, 1), (48, 2), (0, 1), (41, 1)):
+            with self.assertRaises(ValueError):
+                memory.descriptors(first, stride, version)
+        with self.assertRaisesRegex(ValueError, "unterminated"):
+            memory.fdt_reservations(self.data[:40] + struct.pack(">QQ", base, 1) + self.data[56:])
+
     def test_no_unverified_device_geometry(self):
         self.assertFalse({"first_lba", "last_lba", "lba_bytes", "data_gib", "skip_setup"} & self.board["userdata"].keys())
         self.assertNotIn("userdata", check.BOARD)
@@ -435,6 +493,19 @@ class Hardware(unittest.TestCase):
         with self.assertRaisesRegex(Error, "unique-chip-id"):
             generate(dtb, self.board)
         nodes = adt_nodes(generate(dtb, self.board, unique_chip_id="1", trust=True))
+        check_platform(nodes)
+        for name in ("cpus", "arm-io", "defaults", "options"):
+            with self.assertRaises(KeyError):
+                check_platform({k: v for k, v in nodes.items() if k != "/device-tree/" + name})
+        chosen = nodes["/device-tree/chosen"]
+        for offset in (0, 16, 32, 2096, 4096):
+            bad = bytearray(chosen["nvram-proxy-data"])
+            bad[offset] ^= 1
+            if offset > 16:
+                struct.pack_into("<I", bad, 16, zlib.adler32(bad[20:]))
+            corrupted = {**chosen, "nvram-proxy-data": bad}
+            with self.assertRaisesRegex(ValueError, "volatile NVRAM"):
+                check_platform({**nodes, "/device-tree/chosen": corrupted})
         root, chosen = nodes["/device-tree"], nodes["/device-tree/chosen"]
         self.assertEqual(root["model"], b"iPhone18,3\0")
         self.assertEqual(root["compatible"], b"V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975\0")
@@ -494,6 +565,40 @@ class Packaging(unittest.TestCase):
                                uefi_chunks=191, encoded_padded_bytes=40968, encoded_bytes=40967).items():
             with self.subTest(field=key), self.assertRaises(ValueError):
                 validate(data | {key: value})
+
+    def test_xnu_trace_checkpoints(self):
+        import runpy
+        native = runpy.run_path(str(DEVICE / "tests/qemu/native.py"))
+        watch = {0x1100: ["_arm_init"], 0x1200: ["_kernel_bootstrap"], 0x1300: ["_panic"],
+                 0x1400: ["_static_if_init"], 0x1500: ["_arm_vm_init"]}
+        image = SimpleNamespace(symbols=lambda: watch, section=lambda a: "__text" if a < 0x1600 else None)
+        def sample(*addrs):
+            return "".join(f"Trace 0: 00000001 [00000000/{a:016x}/00000000/00000000]\n" for a in addrs)
+        def result(log):
+            return native["analyze"](image, log, 0x1440)
+        fault = ("Taking exception 4 [Data Abort] on CPU 0\n...with ESR 0x25/0x96000006\n"
+                 "...with FAR 0x1000\n...with ELR 0x1440\n")
+        tail = "Linking TBs 00001100 index 0 -> 00001200\n"
+        early = result(sample(0x1200) + fault + sample(0x1100) + tail + fault)
+        self.assertEqual(early["executed"], ["_arm_init"])
+        self.assertFalse(early["kernel_bootstrap_observed"])
+        self.assertEqual(len(early["first_faults"]), 1)
+        self.assertEqual(early["first_faults"][0]["symbol"], "_static_if_init")
+        self.assertEqual(early["stop"]["offset"], 64)
+        self.assertFalse(result(sample(0x1200))["kernel_bootstrap_observed"])
+        later = result(sample(0x1100, 0x1400, 0x1400, 0x1500, 0x1200, 0x1300))
+        self.assertEqual(len(later["executed"]), 5)
+        self.assertTrue(later["kernel_bootstrap_observed"] and later["panic_observed"])
+
+        image.data = b"diagnostic %s\0hidden\0"
+        image.offset = lambda pc: pc - 0x1000
+        image.section = lambda pc: ({"segment": "__TEXT", "name": "__cstring", "va": 0x1000, "size": 14}
+                                    if 0x1000 <= pc < 0x100e else None)
+        fragment = "PC=1300 X00=1000 X30=1008\n"
+        site = native["panic_site"]
+        self.assertEqual(site(image, fragment, 0x1300, hex), {"caller": "0x1004", "format": "diagnostic %s"})
+        self.assertIsNone(site(image, fragment, 0x1100, hex))
+        self.assertIsNone(site(image, "PC=1300 X00=100e X30=2000\n" + "Trace " + fragment, 0x1300, hex))
 
     def test_guest_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:

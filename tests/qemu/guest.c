@@ -62,7 +62,7 @@ void madrid_qemu_test(const uint8_t *args)
     const uint64_t limit = load64(args+32), tree_va = load64(args+0x60);
     const uint32_t length = (uint32_t)load64(args+0x68);
     CHECK((uint32_t)load64(args) == 0x20002 && equal(args+0x6c, "madrid.qemu=1"));
-    CHECK(va == UINT64_C(0xfffffff007004000) && ((va ^ pa) & 0x1fffff) == 0);
+    CHECK(va == UINT64_C(0xfffffff007004000) && ((va ^ pa) & 0x1ffffff) == 0);
     CHECK(size == 0x10000000 && load64(args+0x478) == size && limit > pa && limit-pa <= size);
     CHECK((uint64_t)args >= pa && (uint64_t)args < limit && !((uint64_t)args & 0x3fff));
     CHECK(tree_va >= va && tree_va-va < limit-pa && !(tree_va & 0x3fff));

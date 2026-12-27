@@ -72,6 +72,7 @@ jobs:
           python3 tools/test_hardware.py -v
           mkdir -p out
           python3 tools/check_board.py --dtb out/madrid.dtb
+          python3 tools/memory.py
           python3 package/check.py
       - name: Validate porting coverage against the previous tree
         working-directory: UniXNU-madrid

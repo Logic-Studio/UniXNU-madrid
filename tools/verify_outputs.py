@@ -115,6 +115,9 @@ def mapping(data, native, reference, fileset):
         require(data["loadable"] is False and data["monitor_available"] is False
                 and data["bytes"] > 0 and data["bytes"] % 16384 == 0
                 and re.fullmatch("[0-9a-f]{64}", data["sha256"]), "fileset scope")
+        require(data["collection"] == {"retained_kexts": 28, "metadata_only": 7, "root_personalities": 24,
+                                      "dependencies_without_matching": 9, "apple_image4_match": "defaults"},
+                "fileset membership")
 
 
 def kernels(directory, linked=None):
@@ -145,6 +148,7 @@ def kernels(directory, linked=None):
     padded = verify_volume(report(directory, "fileset-volume"), data["bytes"], data["sha256"], True)
     return {"archive": archive(directory, False), "development": native, "release": reference,
             "offline_fileset": data["sha256"], "fileset_bytes": data["bytes"],
+            "collection": data["collection"],
             "independent_relink_compared": linked is not None, "test_fat_padded_bytes": padded,
             "boot_limit": check.BOARD["bootimg"]["max_image_bytes"]}
 
@@ -154,11 +158,17 @@ def main():
     for flag in ("x86", "arm", "efi", "xnu"):
         cli.add_argument("--" + flag, type=Path, required=True, help="Extracted artifact directory")
     cli.add_argument("--linked", type=Path, help="Private independent output of tools/relink.py")
+    cli.add_argument("--standalone", type=Path, help="madrid-standalone from the same XNU build")
     args = cli.parse_args()
     summary = {"profile": PROFILE, "portable": linux(args.x86, args.arm),
                "firmware": firmware(args.efi, args.x86 / "madrid.dtb"),
                "kernels": kernels(args.xnu, args.linked), "boot_image_created": False,
                "hardware_tested": False, "runtime_qualified": False}
+    summary["standalone"] = None
+    if args.standalone:
+        from standalone import verified_input
+        _, info = verified_input(args.standalone, args.xnu)
+        summary["standalone"] = {k: info[k] for k in ("sha256", "thread_starts_bytes", "fileset_input_sha256")}
     print(json.dumps(summary, indent=2))
 
 

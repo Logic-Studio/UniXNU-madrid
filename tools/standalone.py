@@ -35,6 +35,26 @@ def layout(data, standalone):
     return starts["size"]
 
 
+def verified_input(directory, production=None):
+    from kc_image import Image
+    path = directory / "madrid.qemu.macho"
+    require(path.is_file() and not path.is_symlink(), "standalone XNU required")
+    data = path.read_bytes()
+    size = layout(data, True)
+    info = json.loads((directory / "standalone.json").read_bytes())
+    require(info["thread_starts_bytes"] == size and info["kernelcache_kexts_added"] is False and
+            info["hardware_tested"] is False and info["runtime_qualified"] is False and
+            all(info[k] == v for k, v in audit(path).items()), "standalone XNU evidence")
+    require(len(info["fileset_input_sha256"]) == 64, "production digest")
+    if production:
+        native = (production / "madrid.development.macho").read_bytes()
+        layout(native, False)
+        require(sha256(native).hexdigest() == info["fileset_input_sha256"] and
+                json.loads((production / "standalone.json").read_bytes()) == info,
+                "standalone does not match this XNU build")
+    return Image(data), info
+
+
 def main():
     require(sys.platform == "darwin", "standalone link requires Xcode")
     ctx = Context(cli.parser().parse_args(["status", "-D", str(DEVICE)]))

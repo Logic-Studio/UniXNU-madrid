@@ -1,5 +1,30 @@
 """Read a UniXNU-generated ADT for offline checks. Never load raw device memory."""
 import struct
+import zlib
+
+
+def check_platform(nodes):
+    """Check ArmDTPlatform prerequisites in a newly generated volatile ADT."""
+    for key in ("cpus", "arm-io", "defaults", "options"):
+        if nodes["/device-tree/" + key]["name"] != key.encode("ascii") + b"\0":
+            raise ValueError("invalid platform node " + key)
+    chosen = nodes["/device-tree/chosen"]
+    for key, value in (("bank-size", 8192), ("bank-count", 1), ("current-bank", 0)):
+        if chosen["nvram-" + key] != struct.pack("<I", value):
+            raise ValueError("volatile NVRAM " + key)
+    bank = chosen["nvram-proxy-data"]
+    if len(bank) != 8192 or bank[16:20] != struct.pack("<I", zlib.adler32(bank[20:])):
+        raise ValueError("volatile NVRAM checksum")
+    for at, name, length in ((0, b"nvram", 32), (32, b"common", 2064), (2096, b"free", 6096)):
+        header = bank[at:at+16]
+        raw = struct.pack("<BBH12s", 0x70, 0, length // 16, name)
+        checksum = sum(raw)
+        while checksum > 255:
+            checksum = (checksum & 255) + (checksum >> 8)
+        if header != raw[:1] + bytes([checksum]) + raw[2:]:
+            raise ValueError("volatile NVRAM partition header")
+        if any(bank[at+(20 if not at else 16):at+length]):
+            raise ValueError("expected empty volatile NVRAM bank")
 
 
 def adt_nodes(blob):

@@ -99,7 +99,40 @@
     "audio": {
       "odm/firmware/tfa98xx.cnt": {
         "bytes": 2526,
-        "sha256": "dce57ce7925d84a3cc244e9bba196948608c9a01518afb9b3850e6014180c202"
+        "crc32": "befe9790",
+        "devices": [
+          {
+            "address": 52,
+            "diagnostic": "left",
+            "diagnostic_index": 2,
+            "name": "P",
+            "profile_count": 10,
+            "slot": 0
+          },
+          {
+            "address": 54,
+            "diagnostic": "right",
+            "diagnostic_index": 3,
+            "name": "Q",
+            "profile_count": 10,
+            "slot": 1
+          },
+          {
+            "address": 53,
+            "diagnostic": "bottom",
+            "diagnostic_index": 5,
+            "name": "T",
+            "profile_count": 10,
+            "slot": 2
+          }
+        ],
+        "format": "PM3_01",
+        "sha256": "dce57ce7925d84a3cc244e9bba196948608c9a01518afb9b3850e6014180c202",
+        "shared_profiles": {
+          "stereo": 0,
+          "stereo-f": 8
+        },
+        "unique_profiles": 14
       }
     },
     "camera_candidates": {
@@ -152,12 +185,39 @@
         "sha256": "145ad125481ae059a32d04eef8bef4393ba38f2a11f9ab9115b0e157cf8e5005"
       },
       "odm/firmware/haptic_ram.bin": {
+        "base": 2048,
         "bytes": 3099,
-        "sha256": "902554f0bd40bbd4944123cf29889df1509c7058440c0189026a2177741a48b8"
+        "checksum": "300a",
+        "header_byte": 1,
+        "selected": false,
+        "sha256": "902554f0bd40bbd4944123cf29889df1509c7058440c0189026a2177741a48b8",
+        "waveform_bytes": [
+          344,
+          200,
+          449,
+          279,
+          239,
+          279,
+          200,
+          271,
+          375,
+          230,
+          184
+        ]
       },
       "odm/firmware/haptic_ram_0832_205.bin": {
+        "base": 2048,
         "bytes": 1600,
-        "sha256": "7606a7c34cec2ada7af40397c5de30f62ee26df5a4736d66306ac13fd4367edf"
+        "checksum": "0726",
+        "header_byte": 133,
+        "selected": false,
+        "sha256": "7606a7c34cec2ada7af40397c5de30f62ee26df5a4736d66306ac13fd4367edf",
+        "waveform_bytes": [
+          585,
+          468,
+          409,
+          117
+        ]
       }
     },
     "sensor_registry": {

@@ -116,10 +116,10 @@ const struct MadridAudioNode *madrid_audio_node(unsigned index)
     return index < sizeof(audio) / sizeof(*audio) ? &audio[index] : NULL;
 }
 
-bool madrid_audio_config(struct NativeIOA2Config *cfg, unsigned ready_amplifiers,
+bool madrid_audio_config(struct NativeIOA2Config *cfg, const struct MadridTfaStatus *amps, size_t count,
                          const struct NativeIOA2ActuatorOps *motor)
 {
-    if (!cfg || ready_amplifiers != 0x7) return false;
+    if (!cfg || !madrid_tfa_ready(amps, count)) return false;
     if (motor && (!motor->start || !motor->enqueue_sample || !motor->cancel)) return false;
     native_ioa2_config_init_defaults(cfg);
     cfg->manufacturer = "Xiaomi";
@@ -132,12 +132,12 @@ bool madrid_audio_config(struct NativeIOA2Config *cfg, unsigned ready_amplifiers
 }
 
 /* The PCM backend owns both the long-lived state and actuator operations. No auto-start. */
-int madrid_audio_publish(struct NativeIOA2SharedState *state, unsigned ready_amplifiers,
+int madrid_audio_publish(struct NativeIOA2SharedState *state, const struct MadridTfaStatus *amps, size_t count,
                          const struct NativeIOA2ActuatorOps *motor,
                          void (*route)(void *, uint32_t, bool), void *context)
 {
     struct NativeIOA2Config cfg;
-    if (!state || !route || !madrid_audio_config(&cfg, ready_amplifiers, motor)) return -1;
+    if (!state || !route || !madrid_audio_config(&cfg, amps, count, motor)) return -1;
     cfg.on_endpoint_active = route;
     cfg.on_endpoint_active_ctx = context;
     return native_ioa2_audio_publish_into(&cfg, state);

@@ -259,6 +259,42 @@ class Hardware(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "GPU SMMU"):
             endpoints(tree)
 
+    def test_audio_container_map(self):
+        inventory = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["files"]
+        amp = inventory["audio"]["odm/firmware/tfa98xx.cnt"]
+        self.assertEqual(amp["unique_profiles"], 14)
+        self.assertEqual([(d["slot"], d["address"], d["diagnostic"]) for d in amp["devices"]],
+                         [(0, 0x34, "left"), (1, 0x36, "right"), (2, 0x35, "bottom")])
+        self.assertEqual(amp["shared_profiles"], {"stereo": 0, "stereo-f": 8})
+        sample = bytearray(74)
+        sample[:6] = b"PM3_01"
+        struct.pack_into("<I", sample, 6, len(sample))
+        struct.pack_into("<HHH", sample, 40, 3, 14, 0)
+        sample[58:62] = b"\xa5\xa5\xa5\x06"
+        with self.assertRaisesRegex(ValueError, "size or CRC"):
+            firmware.amplifier_container(sample)
+        for bad, message in ((0xffffff, "descriptor range"), (62, "device identity"),
+                             (0x0100003e, "descriptor type")):
+            struct.pack_into("<I", sample, 46, bad)
+            struct.pack_into("<I", sample, 10, zlib.crc32(sample[14:]))
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, message):
+                firmware.amplifier_container(sample)
+
+    def test_aw_ram_directory(self):
+        ram = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["files"]["haptic_candidates"]
+        for file, count in [("haptic_ram.bin", 11), ("haptic_ram_0832_205.bin", 4)]:
+            record = ram["odm/firmware/" + file]
+            self.assertEqual(len(record["waveform_bytes"]), count)
+            self.assertFalse(record["selected"])
+        def checked(blob):
+            return struct.pack(">H", sum(blob) & 0xffff) + blob
+        sample = bytes.fromhex("0800 01 0809 0809 080a 080c 01 02 03 04")
+        self.assertEqual(firmware.haptic_ram(checked(sample))["waveform_bytes"], [1, 3])
+        for bad in (bytes(2)+sample, checked(sample[:-1]), checked(sample + b"\0"),
+                    checked(sample[:4]+b"\x0a"+sample[5:]), checked(sample[:8]+b"\x09"+sample[9:])):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Awinic"):
+                firmware.haptic_ram(bad)
+
     def test_touch_file_envelopes(self):
         fw = struct.pack("<II6sH", 8, 0, b"BERLIN", 0)
         self.assertEqual(firmware.touch_header(fw, "firmware", "BERLIN")["payload_bytes"], 8)

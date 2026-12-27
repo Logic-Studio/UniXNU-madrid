@@ -272,10 +272,17 @@ def endpoints(tree):
     return {"panels": panels, "timings": timings, "audio": audio, "cameras": cameras, "video": video}
 
 
+def file_record(record):
+    digest = bytes.fromhex(record["sha256"])
+    require(len(digest) == 32 and 0 < record["bytes"] <= 1 << 20, "firmware file digest")
+    return "{ " + str(record["bytes"]) + ", { " + ", ".join(map(str, digest)) + " } }"
+
+
 def header(tree):
     def table(rows):
         return "{ " + ", ".join("{ " + ", ".join(map(str, row)) + " }" for row in rows) + " }"
-    wiring = "".join(f"#define MADRID_{name.upper()} {table(rows)}\n" for name, rows in endpoints(tree).items())
+    resolved = endpoints(tree)
+    wiring = "".join(f"#define MADRID_{name.upper()} {table(rows)}\n" for name, rows in resolved.items())
     firmware = json.loads((DEVICE / "evidence/firmware.json").read_bytes())
     inventory = firmware["files"]
     spec = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
@@ -289,9 +296,30 @@ def header(tree):
             record = files["odm/firmware/" + key]
             if not i:
                 require(record["family"] == group["family"] == family, "firmware family")
-            digest = bytes.fromhex(record["sha256"])
-            require(len(digest) == 32 and 0 < record["bytes"] <= 1 << 20, "touch file digest")
-            records.append("{ " + str(record["bytes"]) + ", { " + ", ".join(map(str, digest)) + " } }")
+            records.append(file_record(record))
+    # The PM3 devices are in container order. Route by address, never by DT order.
+    amp = inventory["audio"]["odm/firmware/tfa98xx.cnt"]
+    devices = amp["devices"]
+    require(amp["format"] == "PM3_01" and amp["unique_profiles"] == 14
+            and amp["shared_profiles"] == {"stereo": 0, "stereo-f": 8}, "TFA playback profiles")
+    require([d["slot"] for d in devices] == [0, 1, 2] and sorted(d["address"] for d in devices) ==
+            [row[1] for row in resolved["audio"][:3]], "TFA container to I2C address map")
+    roles = ["left", "right", "bottom"]
+    rows = []
+    for d in devices:
+        require(d["profile_count"] == 10 and d["diagnostic"] in roles and
+                d["diagnostic_index"] in (2, 3, 5), "TFA diagnostic profile")
+        rows.append([d["address"], d["slot"], roles.index(d["diagnostic"]), d["diagnostic_index"]])
+    wiring += f"#define MADRID_TFA_ROUTES {table(rows)}\n"
+    audio_files = [amp]
+    for file in ("haptic_ram.bin", "haptic_ram_0832_205.bin"):
+        ram = inventory["haptic_candidates"]["odm/firmware/" + file]
+        count = len(ram["waveform_bytes"])
+        require(ram["selected"] is False and ram["base"] == 0x800 and 0 < count <= 127
+                and all(v > 0 for v in ram["waveform_bytes"])
+                and sum(ram["waveform_bytes"]) + 5 + 4*count == ram["bytes"], "Awinic RAM index")
+        audio_files.append(ram)
+    wiring += "#define MADRID_AUDIO_FILES { " + ", ".join(file_record(r) for r in audio_files) + " }\n"
     types = ["accel", "gyro", "mag", "ambient_light", "proximity"]
     expected = dict(zip(types, [[19, 0]]*3 + [[16, 1]]*2, strict=True))
     require(firmware["ssc"]["default_attributes"] == expected, "Madrid SUID attributes")

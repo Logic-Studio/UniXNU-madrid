@@ -68,6 +68,20 @@ python3 tools/platform_rpc.py ../private/v57ap.decompressed ../private/mac17j.de
 
 Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU 对无监控器平台的错误处理](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)。四个接口只会返回参数错误或监控器失败。配置未知或启用了监控器时会阻止编译。主机测试核对来源和实际返回值。即使全部符号完成绑定，产物仍仅供离线检查，不代表策略装载成功、系统通过认证或能在手机上运行。
 
+## 扬声器与触觉
+
+三颗功放共享 I²C 控制器 `0xa8c000`。本次 OTA 的 `tfa98xx.cnt` 使用 PM3 容器，设备顺序与 DTS 的地址顺序不同。扫描器按 [TFA 容器结构](https://github.com/Goodix-vas/tfa98xx/blob/9ae7cc60b4f5a8d4e4e68a65a813758ed669dc16/inc/tfa98xx_parameters.h#L616-L654) 核对大小、CRC、设备与配置表。下表是文件中诊断配置的名称，实际扬声器位置仍需实测。
+
+| I²C 地址 | 容器索引 | 诊断配置 | 诊断索引 |
+| --- | --- | --- | --- |
+| `0x34` | 0 | left | 2 |
+| `0x36` | 1 | right | 3 |
+| `0x35` | 2 | bottom | 5 |
+
+板级驱动要求三个地址分别确认就绪、容器索引匹配，并选择同一播放配置 `stereo` 或 `stereo-f`，才能发布 NativeIOA2Audio 扬声器。实际的固件装载、校准和 PCM 路由仍需硬件提供方完成。
+
+触觉控制器位于 `0x890000` 上的 `0x5a`。根据 [AW8693XS RAM 格式](https://github.com/NothingOSS/android_kernel_msm-6.6_nothing_sm8735/blob/031e8669eb198d93e69532b01af973a1c2a82710/drivers/misc/haptic_hv/aw8693xs.c#L1621-L1631) 和 [目录计数方式](https://github.com/NothingOSS/android_kernel_msm-6.6_nothing_sm8735/blob/031e8669eb198d93e69532b01af973a1c2a82710/drivers/misc/haptic_hv/haptic_hv.c#L530-L535)，两份候选的 RAM 基址均为 `0x800`，分别包含 11 段和 4 段波形。内核可以核对原始文件摘要、校验和及每一段地址。未选择默认马达、传输固件或声明 AHS 就绪。
+
 ## 传感器
 
 `MadridSensors` 使用锁定的 QcomQshSensors 管理器和 SSC 协议。未提供经过校准的三组坐标轴映射时只发现服务并读取属性。经上层明确提供映射后才能进入数据模式。加速计、陀螺仪、磁力计、环境光和接近传感器的默认选择来自本次 OTA 的注册表。光感和接近传感器要求按变化上报。前后 TCS3760 的集线器总线分别为 5 和 3，地址均为 `0x39`，不能凭地址分配 SUID。

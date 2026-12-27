@@ -9,6 +9,7 @@ import re
 import struct
 import subprocess
 import tomllib
+import zlib
 
 from check_board import UPSTREAM
 from stock import fdt, fields, metadata, one, operation
@@ -219,6 +220,75 @@ def uefi_maps(partition):
             "reference_only": windows, "usable_dram_verified": False}
 
 
+def amplifier_container(blob):
+    """Read the Madrid PM3 device lists and their shared profile references."""
+    require(62 <= len(blob) <= 1 << 20 and blob[:6] == b"PM3_01", "TFA container format")
+    size, crc = struct.unpack_from("<II", blob, 6)
+    require(size == len(blob) and zlib.crc32(blob[14:]) == crc, "TFA size or CRC")
+    require(struct.unpack_from("<HHH", blob, 40) == (3, 14, 0), "TFA device/profile count")
+    require(blob[58:62] == b"\xa5\xa5\xa5\x06", "TFA index terminator")
+
+    def descriptor(offset, kind, minimum):
+        require(0 <= offset <= size-4 and blob[offset+3] == kind, "TFA descriptor type")
+        value = int.from_bytes(blob[offset:offset+3], "little")
+        require(62 <= value <= size-minimum, "TFA descriptor range")
+        return value
+
+    def name(offset):
+        start = descriptor(offset, 3, 2)
+        end = blob.find(b"\0", start, start+64)
+        require(end > start and re.fullmatch(rb"[A-Za-z0-9._-]+", blob[start:end]), "TFA string")
+        return blob[start:end].decode("ascii")
+
+    seen, profiles, devices = set(), set(), []
+    for slot in range(3):
+        dev = descriptor(46+4*slot, 0, 12)
+        count, bus, address, function = struct.unpack_from("<BBBB", blob, dev)
+        require(bus == function == 0 and address in (0x34, 0x35, 0x36) and address not in seen,
+                "TFA device identity")
+        seen.add(address)
+        begin = dev+12
+        require(count and begin+count*4 <= size, "TFA device length")
+        sequence = []
+        for field in range(begin, begin+count*4, 4):
+            if blob[field+3] != 1:
+                continue
+            profile = descriptor(field, 1, 8)
+            length, group, tag = struct.unpack_from("<BBH", blob, profile)
+            require(length and profile+4+length*4 <= size and tag == 0x1234 and group == 0,
+                    "TFA profile list")
+            profiles.add(profile)
+            sequence.append(name(profile+4))
+        require(len(sequence) == 10 and sequence[0] == "stereo" and sequence[8] == "stereo-f",
+                "TFA shared profiles")
+        role, = [s for s in sequence if s in ("left", "right", "bottom")]
+        devices.append({"slot": slot, "address": address, "name": name(dev+8), "diagnostic": role,
+                        "diagnostic_index": sequence.index(role), "profile_count": len(sequence)})
+    require(len(profiles) == 14 and len({d["diagnostic"] for d in devices}) == 3, "TFA profile coverage")
+    return {"format": "PM3_01", "crc32": f"{crc:08x}", "devices": devices,
+            "shared_profiles": {"stereo": 0, "stereo-f": 8}, "unique_profiles": len(profiles)}
+
+
+def haptic_ram(blob):
+    """Decode the two bounded, big-endian RAM directories in the Madrid OTA."""
+    require(9 <= len(blob) <= 65536, "Awinic size")
+    checksum, base, version, first = struct.unpack_from(">HHBH", blob)
+    require(checksum == sum(blob[2:]) & 0xffff, "Awinic checksum")
+    require(base == 0x800 and first > base+1 and not (first-base-1) % 4, "Awinic RAM base")
+    count = (first-base-1)//4
+    limit = base+len(blob)-4
+    require(count <= 127 and first < limit <= 0x10000, "Awinic directory range")
+    offset, waves = first, []
+    for i in range(count):
+        start, end = struct.unpack_from(">HH", blob, 5+4*i)
+        require(offset == start <= end < limit, "Awinic waveform range")
+        waves.append(end-start+1)
+        offset = end+1
+    require(offset == limit, "Awinic trailing data")
+    return {"base": base, "header_byte": version, "checksum": f"{checksum:04x}",
+            "waveform_bytes": waves, "selected": False}
+
+
 def sensor_registry(inputs):
     """Read factory registry defaults only. These are hub-local buses, not AP GPIOs."""
     index = inputs["json.lst"].decode("ascii").splitlines()
@@ -296,6 +366,10 @@ def scan(ota, reader):
                 item = fingerprint(data)
                 if name in touch:
                     item.update(touch_header(data, *touch[name]))
+                elif group == "audio":
+                    item.update(amplifier_container(data))
+                elif group == "haptic_candidates" and Path(name).name.startswith("haptic_ram"):
+                    item.update(haptic_ram(data))
                 elif group == "android_modules":
                     item.update(module_identity(data, inventory["module_markers"].get(Path(name).name)))
                 elif group == "sensor_registry":

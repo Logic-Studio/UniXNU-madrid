@@ -22,6 +22,19 @@ struct MadridAudioNode {
     uint32_t i2c;
     uint16_t address, reset, irq, speaker_switch;
 };
+enum MadridAudioFile { MADRID_TFA_PM3, MADRID_AW_RAM, MADRID_AW_RAM_0832_205 };
+enum MadridTfaDiagnostic { MADRID_TFA_LEFT, MADRID_TFA_RIGHT, MADRID_TFA_BOTTOM };
+struct MadridTfaRoute {
+    uint8_t address, slot, diagnostic, diagnostic_index;
+};
+struct MadridTfaStatus {
+    uint32_t i2c;
+    uint8_t address, slot, profile;
+    bool ready;
+};
+struct MadridWaveform {
+    uint16_t ram_address, file_offset, length;
+};
 struct MadridDsiTiming {
     uint32_t id_hi, id_lo, lanes, te, clock_hz, transfer_us;
     uint16_t slice_w, slice_h, slices, component_bits, compressed_bpp, source_bpp;
@@ -68,9 +81,14 @@ bool madrid_flash_release(uint64_t token);
 bool madrid_video_buffer(unsigned type, unsigned sid, uint64_t iova, uint64_t length);
 enum MadridRemoteEvent madrid_smp2p_event(unsigned processor, unsigned client, unsigned signal, unsigned bit);
 const struct MadridAudioNode *madrid_audio_node(unsigned index);
-bool madrid_audio_config(struct NativeIOA2Config *cfg, unsigned ready_amplifiers,
+const struct MadridTfaRoute *madrid_tfa_route(uint32_t i2c, unsigned address);
+bool madrid_tfa_ready(const struct MadridTfaStatus *amps, size_t count);
+bool madrid_audio_identity(unsigned type, size_t bytes, const uint8_t digest[32]);
+bool madrid_audio_check(unsigned type, const void *data, size_t bytes);
+bool madrid_aw_waveform(const void *data, size_t bytes, unsigned wave, struct MadridWaveform *out);
+bool madrid_audio_config(struct NativeIOA2Config *cfg, const struct MadridTfaStatus *amps, size_t count,
                          const struct NativeIOA2ActuatorOps *motor);
-int madrid_audio_publish(struct NativeIOA2SharedState *state, unsigned ready_amplifiers,
+int madrid_audio_publish(struct NativeIOA2SharedState *state, const struct MadridTfaStatus *amps, size_t count,
                          const struct NativeIOA2ActuatorOps *motor,
                          void (*route)(void *, uint32_t, bool), void *context);
 bool madrid_qsh_event(const SscSuid *expected, const SscSuid *sender, const SscEvent *event,

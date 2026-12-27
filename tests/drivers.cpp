@@ -1,6 +1,7 @@
 // Host-side exercise of the same codecs, table builder and board code linked in XNU.
 // No real register mappings, IOService publications, DMA, or firmware transfers.
 #include "Madrid.h"
+#include "MadridFirmware.h"
 #include "MadridPlatform.h"
 #include "MadridWiring.inc"
 #include "NativeGOPWire.h"
@@ -182,18 +183,76 @@ extern "C" int madrid_test() {
     CHECK(madrid_audio_node(0)->speaker_switch == 151 && madrid_audio_node(1)->speaker_switch == 184);
     CHECK(!madrid_audio_node(2)->speaker_switch);
     CHECK(madrid_audio_node(3)->address == 0x5a && !madrid_audio_node(4));
+    const MadridTfaRoute *bottom = madrid_tfa_route(0xa8c000, 0x35);
+    CHECK(bottom && bottom->slot == 2 && bottom->diagnostic == MADRID_TFA_BOTTOM && bottom->diagnostic_index == 5);
+    CHECK(madrid_tfa_route(0xa8c000, 0x34)->diagnostic == MADRID_TFA_LEFT);
+    CHECK(madrid_tfa_route(0xa8c000, 0x36)->diagnostic == MADRID_TFA_RIGHT);
+    CHECK(!madrid_tfa_route(0x890000, 0x35) && !madrid_tfa_route(0xa8c000, 0x5a));
+    MadridTfaStatus amps[3] = {
+        {0xa8c000, 0x36, 1, 0, true}, {0xa8c000, 0x34, 0, 0, true}, {0xa8c000, 0x35, 2, 0, true}
+    };
+    CHECK(madrid_tfa_ready(amps, 3) && !madrid_tfa_ready(nullptr, 3) && !madrid_tfa_ready(amps, 2));
+    for (unsigned i = 0; i < 3; ++i) {
+        const MadridTfaStatus saved = amps[i];
+        amps[i].ready = false;
+        CHECK(!madrid_tfa_ready(amps, 3));
+        amps[i] = amps[(i+1)%3];
+        CHECK(!madrid_tfa_ready(amps, 3));
+        amps[i] = saved;
+        amps[i].slot = (saved.slot+1)%3;
+        CHECK(!madrid_tfa_ready(amps, 3));
+        amps[i] = saved;
+    }
+    amps[0].profile = 8;
+    CHECK(!madrid_tfa_ready(amps, 3));
+    amps[1].profile = amps[2].profile = 8;
+    CHECK(madrid_tfa_ready(amps, 3));
+    amps[0].profile = amps[1].profile = amps[2].profile = 4;
+    CHECK(!madrid_tfa_ready(amps, 3));
+    amps[0].profile = amps[1].profile = amps[2].profile = 0;
+    const MadridFile audioFiles[] = MADRID_AUDIO_FILES;
+    for (unsigned i = 0; i < 3; ++i) {
+        auto file = audioFiles[i];
+        CHECK(madrid_audio_identity(i, file.bytes, file.digest));
+        CHECK(!madrid_audio_identity((i+1)%3, file.bytes, file.digest));
+        CHECK(!madrid_audio_identity(i, file.bytes-1, file.digest));
+        file.digest[3] ^= 1;
+        CHECK(!madrid_audio_identity(i, file.bytes, file.digest));
+    }
+    uint8_t ram[] = {0, 0, 8, 0, 1, 8, 9, 8, 9, 8, 10, 8, 12, 1, 2, 3, 4};
+    auto checksum = [&ram]() {
+        unsigned sum = 0;
+        for (unsigned j = 2; j < sizeof(ram); ++j) sum += ram[j];
+        ram[0] = (uint8_t)(sum >> 8);
+        ram[1] = (uint8_t)sum;
+    };
+    checksum();
+    MadridWaveform wave{};
+    CHECK(madrid_aw_waveform(ram, sizeof(ram), 1, &wave) && wave.length == 1 && wave.file_offset == 13);
+    CHECK(madrid_aw_waveform(ram, sizeof(ram), 2, &wave) && wave.ram_address == 0x80a && wave.length == 3);
+    CHECK(!madrid_aw_waveform(ram, sizeof(ram), 0, &wave));
+    CHECK(!madrid_aw_waveform(ram, sizeof(ram), 3, &wave));
+    for (unsigned i = 0; i < sizeof(ram); ++i) CHECK(!madrid_aw_waveform(ram, i, 1, &wave));
+    ram[0] ^= 1;
+    CHECK(!madrid_aw_waveform(ram, sizeof(ram), 1, &wave));
+    ram[10] = 9;
+    checksum();
+    CHECK(!madrid_aw_waveform(ram, sizeof(ram), 1, &wave) && wave.file_offset == 14);
+    ram[6] = 253;
+    checksum();
+    CHECK(!madrid_aw_waveform(ram, sizeof(ram), 1, &wave));
     NativeIOA2Config cfg{};
     NativeIOA2ActuatorOps motor{};
-    for (unsigned mask = 0; mask < 7; ++mask) CHECK(!madrid_audio_config(&cfg, mask, nullptr));
-    CHECK(madrid_audio_config(&cfg, 7, nullptr) && !cfg.enable_actuator && !cfg.publish_ahs_ready);
-    CHECK(!madrid_audio_config(&cfg, 7, &motor));
+    CHECK(!madrid_audio_config(&cfg, amps, 2, nullptr));
+    CHECK(madrid_audio_config(&cfg, amps, 3, nullptr) && !cfg.enable_actuator && !cfg.publish_ahs_ready);
+    CHECK(!madrid_audio_config(&cfg, amps, 3, &motor));
     motor.start = start;
     motor.enqueue_sample = enqueue;
     motor.cancel = cancel;
-    CHECK(madrid_audio_config(&cfg, 7, &motor) && cfg.enable_actuator && !cfg.publish_ahs_ready);
+    CHECK(madrid_audio_config(&cfg, amps, 3, &motor) && cfg.enable_actuator && !cfg.publish_ahs_ready);
     NativeIOA2SharedState shared{};
     uint32_t selected = 0;
-    CHECK(madrid_audio_publish(&shared, 7, &motor, route, &selected) == 0 && selected == NATIVE_IOA2_EP_SPEAKER);
+    CHECK(madrid_audio_publish(&shared, amps, 3, &motor, route, &selected) == 0 && selected == NATIVE_IOA2_EP_SPEAKER);
     SscSuid a{1,2}, b{1,3};
     MadridSample sample{};
     uint8_t near_event[] = {8,1,24,3};

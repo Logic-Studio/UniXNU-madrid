@@ -60,6 +60,11 @@ def summarize(report, result, written, expected, closure):
           and report["early_security_init"] == expected["init"] and report["closure"] == sorted(closure)
           and not report["runtime_qualified"] and not report["loadable"] and not report["stubbed"]
           and report["stub_symbol"] is None and not report.get("allow_missing"), "wrong strict prelink inputs")
+    # XnuPrelink reports a signed delta, but its missing keys are rebased uint64 addresses.
+    delta = expected["base"] - expected["origin"]
+    check(report["missing_address_space"] == "output collection"
+          and report["collection_base"] == hex(expected["base"]) and report["collection_slide"] == hex(delta),
+          "unexpected collection address space")
     missing = report["missing"]
     check(set(missing) <= set(closure) and all(row and all(type(n) is int and n > 0 for n in row.values())
                                               for row in missing.values()), "malformed prelink counts")
@@ -69,7 +74,8 @@ def summarize(report, result, written, expected, closure):
     owners = {k: {"targets": len(row), "uses": sum(row.values())} for k, row in missing.items()}
     return dict(closure=sorted(closure), owners=owners, targets=len(set().union(*missing.values())),
                 uses=sum(row["uses"] for row in owners.values()), mapping_complete=complete,
-                matcher=report["matcher_signature"], generated_stubs=0, retained_image=False)
+                matcher=report["matcher_signature"], generated_stubs=0, retained_image=False,
+                missing_address_space=report["missing_address_space"], different_base=delta != 0)
 
 
 def compare(args):
@@ -78,11 +84,12 @@ def compare(args):
     from fileset_emit import dependency_closure
     from kc_image import Image
     cache = Image(args.tablet.read_bytes())
-    check(cache.kind == 12 and Image((args.kernel / "kernel.macho").read_bytes()).fixups(), "fileset inputs required")
+    native = Image((args.kernel / "kernel.macho").read_bytes())
+    check(cache.kind == 12 and native.fixups(), "fileset inputs required")
     owner, address = spec["early_security_init"].split("=")
     expected = dict(inputs={"entry": "com.apple.kernel", "kernelcache_sha256": info["tablet"],
                             "native_sha256": info["native"]}, reference=info["reference"],
-                    init={owner: hex(int(address, 0))})
+                    init={owner: hex(int(address, 0))}, base=native.base, origin=cache.base)
     info.update(roots=roots, results={})
     with tempfile.TemporaryDirectory(prefix="madrid-23f84-") as tmp:
         folder = Path(tmp)

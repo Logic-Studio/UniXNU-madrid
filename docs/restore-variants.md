@@ -60,6 +60,23 @@ python3 tools/tablet_prelink.py --upstream "$UP" --kernel "$KERNEL" --tablet "$J
 
 检查在临时目录执行，保留依赖、计数和摘要。映射不完整会以状态 1 结束，其他错误不会生成比较报告。两个独立负例分别使用配对的手机内核和参考，以及平板内核搭配相同 Madrid 提交的手机 RELEASE 文件。前者未通过平台检查，后者因编译输入不匹配停止，均未开始预链接。
 
+### 两轮源码构建的严格结果
+
+[第一轮](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52051556503/job/160943569782)和[第二轮](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52052580414/job/160946871308)分别使用各自的 16 KiB arm64e 内核与 RELEASE-LTO 参考。两轮均有 103242 项链式修正，均通过原先停止的文件集头检查。配置与构建环境的本地对照中，启动提供方从 `prelinked` 改为 `source`，其余配置相同。工作流没有逐项归档全部工具链输入，不能据此保证逐字节复现。
+
+[第二轮脱敏报告](../evidence/23f84-prelink.json)只保留归档身份和汇总统计。两轮更换了设备提交、原生内核、参考文件和配对清单，其余字段一致。两组均以状态 1 拒绝输出。未生成内核集合，未在 J820AP 上验证根认证或用户进程。
+
+| 检查范围 | 起点 | 含依赖的标识数 | 未解析的唯一目标 | 未解析的引用 |
+| --- | ---: | ---: | ---: | ---: |
+| 官方平板配置 | 31 | 38 | 51 | 141 |
+| 存储对照 | 8 | 23 | 39 | 96 |
+
+存储对照中，IOStorageFamily 有 3 个目标、3 处引用，APFS 有 6 个目标、10 处引用。这里没有应用 D93AP 的人工核对结果。与 [23F77 的主机报告](../evidence/23f77-prelink.json)比较时应查看其 `before.storage`，并保留两者不同的原厂集合、内核和构建条件。
+
+[上游先把集合移到内核链接基址](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/fileset_emit.py#L715-L752)，再按输出地址统计未解析目标。本次两个基址不同。工具核对报告的地址空间、输出基址和有符号差值，摘要不保存实际地址。
+
+另作只读核对时，先将[普通接口清单](../evidence/23f77-imports.json)对应的 J820AP 目标换算到输出地址。IOStorageFamily 的三个数据槽分别对应 `IOSubMemoryDescriptor::redirect`、`OSString::metaClass` 和 `IOService::metaClass`。两轮均能用同轮符号和 J820AP 方法表或元类关系交叉核实。APFS 有两个数据槽指向相同的两个元类。另有两处与 `vnode_setmountedon` 候选重合，第二轮只读跟踪显示一处来自链式修正，另一处来自[分支处理](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/fileset_segmented.py#L154-L202)。缺少能够独立区分挂载标志设置与清除的同伴证据，保留为未确认项。这些观察未写入预链接映射，也未从原始计数中扣除。
+
 ## 可复验范围
 
 从设备仓库运行下列命令。默认只读本地仓库，自动检查不访问苹果服务器。

@@ -22,6 +22,54 @@ def phone():
 
 
 class TabletPrelink(unittest.TestCase):
+    def test_archived_summary_uses_the_tablet_collection(self):
+        import tablet_prelink as link
+        folder = v.ROOT / "evidence"
+        report = json.loads((folder / "23f84-prelink.json").read_bytes())
+        phone_report = json.loads((folder / "23f77-prelink.json").read_bytes())
+        metadata = json.loads((folder / "restore-dependencies.json").read_bytes())
+        tablet_row = metadata["results"]["J820AP-23F84"]
+        self.assertEqual(report["profile"], tablet.PROFILE)
+        self.assertEqual(report["profile"], tablet_row["comparison"])
+        self.assertEqual(report["tablet"], tablet_row["cache"])
+        self.assertEqual(report["tablet"], phone_report["comparison"])
+        self.assertNotEqual(report["tablet"], phone_report["phone"])
+        self.assertFalse(report["boot_verified"])
+        self.assertEqual(report["page_size"], 16384)
+        for key in ("prelink", "upstream"):
+            self.assertEqual(report[key], metadata[key])
+        self.assertRegex(report["source"], r"^[a-f0-9]{40}$")
+        for key in ("native", "pairing", "reference"):
+            self.assertRegex(report[key], r"^[a-f0-9]{64}$")
+            self.assertNotEqual(report[key], phone_report[key])
+        spec = dict(roots=report["roots"]["profile"], tool="kits/XnuPrelink/emit_prelink.py")
+        self.assertEqual(report["roots"], link.scopes(spec))
+        self.assertEqual(len(spec["roots"]), tablet_row["roots"])
+        self.assertEqual(len(report["results"]["profile"]["closure"]), tablet_row["closure"])
+
+    def test_archived_strict_failures_are_not_runtime_results(self):
+        report = json.loads((v.ROOT / "evidence/23f84-prelink.json").read_bytes())
+        scopes = report["results"]
+        self.assertEqual(set(scopes), {"profile", "storage"})
+        self.assertEqual(scopes["profile"]["matcher"], scopes["storage"]["matcher"])
+        self.assertLess(set(scopes["storage"]["closure"]), set(scopes["profile"]["closure"]))
+        for label, size, targets, uses in (("profile", 38, 51, 141), ("storage", 23, 39, 96)):
+            row = scopes[label]
+            self.assertEqual(len(set(row["closure"])), size)
+            self.assertTrue(set(report["roots"][label]) <= set(row["closure"]))
+            self.assertTrue(row["owners"].keys() <= set(row["closure"]))
+            self.assertEqual((row["targets"], row["uses"]), (targets, uses))
+            self.assertEqual(sum(r["uses"] for r in row["owners"].values()), uses)
+            self.assertEqual(row["missing_address_space"], "output collection")
+            self.assertTrue(row["different_base"])
+            self.assertFalse(row["retained_image"])
+            self.assertFalse(row["mapping_complete"])
+            self.assertEqual(row["generated_stubs"], 0)
+        storage = scopes["storage"]["owners"]
+        self.assertEqual(storage["com.apple.filesystems.apfs"], dict(targets=6, uses=10))
+        self.assertEqual(storage["com.apple.iokit.IOStorageFamily"], dict(targets=3, uses=3))
+        self.assertEqual(storage["com.apple.security.AppleImage4"], dict(targets=1, uses=1))
+
     def test_scope_and_source_ownership(self):
         import tablet_prelink as link
         prior = json.loads((v.ROOT / "evidence/23f77-prelink.json").read_bytes())
@@ -37,8 +85,10 @@ class TabletPrelink(unittest.TestCase):
 
     def test_refusal_is_separate_from_collection_and_runtime(self):
         import tablet_prelink as link
-        expected = dict(inputs={"entry": "com.apple.kernel"}, init={"first": "0x10"}, reference="ref")
+        expected = dict(inputs={"entry": "com.apple.kernel"}, init={"first": "0x10"}, reference="ref",
+                        base=16384, origin=32768)
         report = dict(format="MH_FILESET", closure=["a", "b"], inputs=expected["inputs"],
+                      collection_base="0x4000", collection_slide="-0x4000", missing_address_space="output collection",
                       stubbed={}, stub_symbol=None, reference_sha256="ref", matcher_signature="matcher",
                       page_size=16384, early_security_init=expected["init"], runtime_qualified=False,
                       loadable=False, missing={"a": {"1": 1, "2": 1}, "b": {"2": 5}},
@@ -49,9 +99,17 @@ class TabletPrelink(unittest.TestCase):
 
         failed = summarize(report)
         self.assertEqual((failed["targets"], failed["uses"]), (2, 7))
+        self.assertTrue(failed["different_base"])
+        self.assertEqual(failed["missing_address_space"], "output collection")
+        for origin in (0, expected["base"]):
+            alt = dict(report, collection_slide=hex(expected["base"] - origin))
+            row = link.summarize(alt, 1, False, dict(expected, origin=origin), {"a", "b"})
+            self.assertEqual(row["different_base"], origin != expected["base"])
         for key, value in (("stubbed", {"a": 1}), ("runtime_qualified", True), ("loadable", True),
                            ("page_size", 4096), ("allow_missing", True), ("early_security_init", {}),
                            ("inputs", {}), ("reference_sha256", "other"), ("closure", ["b"]),
+                           ("missing_address_space", "original collection"), ("collection_base", "0x8000"),
+                           ("collection_slide", "0x0"), ("collection_slide", "0xffffffffffffc000"),
                            ("mapping_complete", True), ("candidate_written", True),
                            ("missing", {"c": {"1": 1}}), ("missing", {"a": {"1": 0}})):
             with self.subTest(field=key), self.assertRaises(ValueError):

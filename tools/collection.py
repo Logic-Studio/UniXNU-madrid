@@ -102,6 +102,18 @@ def check_reference(kernel, reference):
     for name in ["device.txt", "upstream.txt", "modules.txt"]:
         check(sha(folder / name) == sums[name] == sha(kernel / name), "mixed reference inputs")
     check(sha(reference) == sums[reference.name], "wrong RELEASE file")
+    # Different OS profiles can share all three revisions. Bind new references
+    # to the actual native output and resolved configuration of their build.
+    pair = "native-inputs.sha256"
+    manifest = kernel / "SHA256SUMS"
+    native = {line[66:]: line[:64] for line in manifest.read_text().splitlines()} if manifest.is_file() else {}
+    if pair in sums or pair in native or (folder / pair).exists() or (kernel / pair).exists():
+        check(pair in sums and pair in native and (folder / pair).is_file() and (kernel / pair).is_file(),
+              "missing native and RELEASE pairing")
+        check(sha(folder / pair) == sums[pair] == native[pair] == sha(kernel / pair),
+              "mixed native and RELEASE builds")
+        expected = [f"{sha(kernel / name)}  {name}" for name in ("kernel.macho", "kernel.json", "status.json")]
+        check((kernel / pair).read_text().splitlines() == expected, "stale native and RELEASE pairing")
 
 
 def assemble(a):

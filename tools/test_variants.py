@@ -92,6 +92,19 @@ class Profile(unittest.TestCase):
         self.assertIn('WORK=$PWD/out/madrid/$MADRID_OS/madrid', workflow)
         self.assertIn('board["os"]["ios_version"]', workflow)
 
+    def test_compatibility_build_inputs(self):
+        workflows = v.ROOT / ".github/workflows"
+        caller = (workflows / "components-23f77.yml").read_text(encoding="utf8")
+        paths = {line.strip()[2:] for line in caller.splitlines() if line.strip().startswith("- ")}
+        self.assertLessEqual({".github/workflows/components.yml", "board.toml", "configs/madrid_defconfig",
+                              "feeds.toml", "unixnu.lock", "patches/xnu/**", f"os-profiles/{v.PHONES[1]}/**"},
+                             paths)
+        for name in ("components.yml", "qemu-storage.yml"):
+            with self.subTest(workflow=name):
+                text = (workflows / name).read_text(encoding="utf8")
+                self.assertIn("shasum -a 256 kernel.macho kernel.json status.json > native-inputs.sha256", text)
+                self.assertIn("modules.txt,native-inputs.sha256} ../reference/", text)
+
     def test_host_evidence(self):
         record = json.loads((v.ROOT / "evidence/restore-variants.json").read_bytes())
         self.assertEqual(record["scope"], "host")

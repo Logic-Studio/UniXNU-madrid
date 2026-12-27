@@ -159,7 +159,11 @@ jobs:
           cp build/DarwinBoot/DEBUG_CLANGPDB/AARCH64/DarwinBoot.efi ../results/
       - name: Record digests of newly built components
         working-directory: results
-        run: shasum -a 256 * > ../SHA256SUMS && mv ../SHA256SUMS .
+        run: |
+          if [[ -f kernel.macho ]]; then
+            shasum -a 256 kernel.macho kernel.json status.json > native-inputs.sha256
+          fi
+          shasum -a 256 * > ../SHA256SUMS && mv ../SHA256SUMS .
       - uses: actions/upload-artifact@v4
         with:
           name: madrid-${{ matrix.target }}
@@ -177,7 +181,7 @@ jobs:
           python3 scripts/build-fileset-release-reference.py --lto --tree "$WORK/tree"
           mkdir ../reference
           cp "$WORK/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf" ../reference/
-          cp ../results/{device.txt,upstream.txt,modules.txt} ../reference/
+          cp ../results/{device.txt,upstream.txt,modules.txt,native-inputs.sha256} ../reference/
           cd ../reference
           shasum -a 256 * > ../reference.sha256
           mv ../reference.sha256 SHA256SUMS

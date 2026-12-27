@@ -14,6 +14,7 @@ import zlib
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from check_board import UPSTREAM
+from adt import adt_nodes
 from test_drivers import compile_tests
 from verify_efi import inspect
 from wiring import DEVICE, require
@@ -78,6 +79,20 @@ def build(work, dtb):
     return image
 
 
+def memory_case(files, name, original, expected):
+    # Only edit the generated test ADT. Fail if an upstream revision changes it.
+    path = files / (name + ".macho.adt")
+    raw = path.read_bytes()
+    before, after = (struct.pack("<Q", x) for x in (original, expected))
+    prop = "darwinboot-memory-size"
+    nodes = adt_nodes(raw)
+    require(nodes["/device-tree/chosen"][prop] == before and raw.count(before) == 1, "window fixture")
+    changed = raw.replace(before, after)
+    nodes["/device-tree/chosen"][prop] = after
+    require(adt_nodes(changed) == nodes, "window fixture changed unrelated data")
+    path.write_bytes(changed)
+
+
 def prepare(work, binaries, validator, image, dtb):
     esp = work / "esp"
     base = esp / "EFI/UniXNU"
@@ -91,9 +106,13 @@ def prepare(work, binaries, validator, image, dtb):
     shutil.copyfile(app, boot / "BOOTAA64.EFI")
     shutil.copyfile(driver, files / "DarwinBoot.efi")
     shutil.copyfile(validator, files / "DarwinBootValidation.efi")
-    # Leave all upstream invalid-input controls intact. Use only the synthetic
-    # ADT and fixture trust data with the separate Madrid guest.
+    # The pinned loader accepts through 16 GiB, while its fixture generator
+    # still defines "large" as 8 GiB + 2 MiB. Use the actual negative boundary
+    # from Test/window-size.c. Neither the validator nor the loader is modified.
     subprocess.run([sys.executable, TEST/"make-fixtures.py", files, "--memory-size", "0x10000000"], check=True)
+    subprocess.run(["clang", "-Wall", "-Werror", TEST/"window-size.c", "-o", work/"window-test"], check=True)
+    subprocess.run([work/"window-test"], check=True)
+    memory_case(files, "large-memory-window", 0x200200000, 0x400200000)
     (files / "madrid-test.macho").write_bytes(image)
     for suffix in (".adt", ".trustcache"):
         shutil.copyfile(files / ("kernel.macho"+suffix), files / ("madrid-test.macho"+suffix))
@@ -122,6 +141,9 @@ initrd = "Payloads/board.packed"
 
 def exercise(esp, output, gop):
     name = "GOP" if gop else "headless"
+    # Exercise both valid-but-unavailable sizes on the 1 GiB virtual machine.
+    if gop:
+        memory_case(esp/"EFI/UniXNU/Payloads", "unavailable-memory-window", 0x40000000, 0x200200000)
     log = output / f"qemu-{name.lower()}.log"
     expected = [
         "DARWINBOOT: loader v2 installed EL1",
@@ -151,7 +173,9 @@ def exercise(esp, output, gop):
         idx = serial.find(marker, pos)
         require(idx >= pos, "out-of-order QEMU handoff: " + marker)
         pos = idx+len(marker)
-    return {"mode": name, "milestones": expected, "serial_sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+    return {"mode": name, "milestones": expected, "invalid_window": 0x400200000,
+            "unavailable_window": 0x200200000 if gop else 0x40000000,
+            "serial_sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
 
 
 def main():

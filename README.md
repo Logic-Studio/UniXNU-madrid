@@ -80,6 +80,8 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 虚拟机分别以无显示和 GOP 模式运行。上游验证驱动检查 33 个异常请求和 8 组错误视频参数。成功交接后，独立程序检查 EL1、启动参数、16 KiB 对齐和通过 RAM 盘传输的 Madrid DTB，再执行同一套可移植驱动测试。通过时写入 `out/uefi-test.json` 和两份串口日志。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
 
+上游的 `WindowSize.h` 和 `Test/window-size.c` 将内存窗口上限定为 16 GiB。随附生成器仍把 8 GiB 加 2 MiB 当作超限输入。本测试按当前上限生成 16 GiB 加 2 MiB 的越界样本，并保留原值作为格式正确但虚拟机没有足够内存的样本。两种错误必须由原始验证驱动分别判定。未修改加载器和验证驱动。
+
 只构建测试程序时可运行 `python3 tests/qemu/run.py --dtb out/madrid.dtb`。独立程序依赖 QEMU virt 的串口和内存布局，不进入正式镜像。
 
 ## 双屏触控

@@ -44,8 +44,10 @@ def index(tree):
 
 
 def endpoints(tree):
+    from speaker import graph as audio_graph
     from wireless import graph as wireless_graph
     wireless_graph(tree)
+    audio_graph(tree)
     nodes, ids = index(tree)
 
     def node(p, compatible):
@@ -445,6 +447,23 @@ def header(tree):
                 d["diagnostic_index"] in (2, 3, 5), "TFA diagnostic profile")
         rows.append([d["address"], d["slot"], roles.index(d["diagnostic"]), d["diagnostic_index"]])
     wiring += f"#define MADRID_TFA_ROUTES {table(rows)}\n"
+    speaker = firmware["speaker"]
+    specific = speaker["odm"]
+    require(speaker["playback"] == "stereo" and specific["backend"] == "QAIF-QAIF_AUD-RX-4"
+            and specific["format"] == "PAL_AUDIO_FMT_PCM_S32_LE" and specific["rate"] == 48000
+            and specific["channels"] == len(devices) and specific["protection_required"] is True
+            and not speaker["calibration_confirmed"] and not speaker["tdm_channel_order_confirmed"],
+            "ODM speaker route")
+    require([(x["path"], x["address"], x["diagnostic"], x["slot"]) for x in speaker["factory"]] ==
+            [("speaker-" + role, d["address"], d["diagnostic"], d["slot"])
+             for role, d in zip(("top", "bot", "back"), devices, strict=True)], "factory speaker positions")
+    wiring += f'#define MADRID_AUDIO_BACKEND "{specific["backend"]}"\n'
+    wiring += f'#define MADRID_AUDIO_RX {int(specific["backend"].rsplit("-", 1)[1])}u\n'
+    wiring += f'#define MADRID_AUDIO_CHANNELS {specific["channels"]}u\n'
+    wiring += f'#define MADRID_AUDIO_RATE {specific["rate"]}u\n'
+    from speaker import graph as audio_graph
+    audio = audio_graph(tree)
+    wiring += f'#define MADRID_AUDIO_IOVA_MIN {audio["ion/excluded"][3]:#x}u\n'
     audio_files = [amp]
     for file in ("haptic_ram.bin", "haptic_ram_0832_205.bin"):
         ram = inventory["haptic_candidates"]["odm/firmware/" + file]

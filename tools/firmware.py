@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from camera import sensor_module
+from speaker import policy
 from check_board import UPSTREAM
 from stock import fdt, fields, metadata, one, operation
 from wiring import DEVICE, read_tree, require
@@ -449,7 +450,7 @@ def scan(ota, reader):
         actual = {"odm/lib64/camera/" + p.decode("ascii") for p in configs
                   if p.startswith(b"com.qti.sensormodule.madrid_") and p.endswith(b".bin")}
         require(actual == set(groups["camera_modules"]) and len(actual) == 9, "Madrid sensor module set")
-        matches, sensors, video = {}, {}, {}
+        matches, sensors, video, audio = {}, {}, {}, {}
         for group, files in groups.items():
             matches[group] = {}
             for name in files:
@@ -462,6 +463,8 @@ def scan(ota, reader):
                     item.update(touch_header(data, *touch[name]))
                 elif group == "audio":
                     item.update(amplifier_container(data))
+                elif group == "audio_policy":
+                    audio[name] = data
                 elif group == "camera_modules":
                     item.update(sensor_module(data, Path(name).name))
                 elif group == "haptic_candidates" and Path(name).name.startswith("haptic_ram"):
@@ -475,6 +478,7 @@ def scan(ota, reader):
                 matches[group][name] = item
         report["files"] = matches
         report["ssc"] = sensor_registry(sensors)
+        report["speaker"] = policy(audio, matches["audio"]["odm/firmware/tfa98xx.cnt"])
         report["video"] = codec_limits(video)
         return report
 

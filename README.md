@@ -69,7 +69,7 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
-从同一源码版本的五份 Actions 产物解压到不同目录，再执行下列命令。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放七组串口记录以及检查两份传输报告。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
+从同一源码版本的五份 Actions 产物解压到不同目录，再执行下列命令。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放八组串口记录以及检查两份传输报告。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
 
 ```sh
 python3 tools/verify_outputs.py --x86 ../private/madrid-hardware \
@@ -200,15 +200,21 @@ python3 tools/test_drivers.py --hid
 
 ## 扬声器与触觉
 
-三颗功放共享 I²C 控制器 `0xa8c000`。本次 OTA 的 `tfa98xx.cnt` 使用 PM3 容器，设备顺序与 DTS 的地址顺序不同。扫描器按 [TFA 容器结构](https://github.com/Goodix-vas/tfa98xx/blob/9ae7cc60b4f5a8d4e4e68a65a813758ed669dc16/inc/tfa98xx_parameters.h#L616-L654) 核对大小、CRC、设备与配置表。下表是文件中诊断配置的名称，实际扬声器位置仍需实测。
+三颗功放共享 I²C 控制器 `0xa8c000`。本次 OTA 的 `tfa98xx.cnt` 使用 PM3 容器，设备顺序与 DTS 的地址顺序不同。扫描器按 [TFA 容器结构](https://github.com/Goodix-vas/tfa98xx/blob/9ae7cc60b4f5a8d4e4e68a65a813758ed669dc16/inc/tfa98xx_parameters.h#L616-L654) 核对大小、CRC、设备与配置表。[音频策略检查](tools/speaker.py) 将容器与本次 OTA 的 ODM 混音器及工厂测试路径交叉比对。工厂名称不能用作三路 PCM 或 TDM 时隙的排列顺序。
 
-| I²C 地址 | 容器索引 | 诊断配置 | 诊断索引 |
-| --- | --- | --- | --- |
-| `0x34` | 0 | left | 2 |
-| `0x36` | 1 | right | 3 |
-| `0x35` | 2 | bottom | 5 |
+| I²C 地址 | 容器索引 | 诊断配置 | 诊断索引 | ODM 工厂路径 |
+| --- | --- | --- | --- | --- |
+| `0x34` | 0 | left | 2 | speaker-top |
+| `0x36` | 1 | right | 3 | speaker-bot |
+| `0x35` | 2 | bottom | 5 | speaker-back |
 
 板级驱动要求三个地址分别确认就绪、容器索引匹配，并选择同一播放配置 `stereo` 或 `stereo-f`，才能发布 NativeIOA2Audio 扬声器。实际的固件装载、校准和 PCM 路由仍需硬件提供方完成。
+
+Madrid 的 `odm/etc/audio/sku_art/resourcemanager_art_mtp.xml` 指定 `QAIF-QAIF_AUD-RX-4`、48 kHz、三个 S32_LE 声道并要求扬声器保护。通用 vendor 配置使用 RX-1、双声道和 S24_LE。板级 [DTSI](dts/madrid-audio.dtsi) 保留两个 TDM 引脚组、时钟投票、ADSP 的 `adsp_apps`、音频 SMMU 流和低 384 MiB 的 IOVA 禁用区。LPASS 引脚组只记录本地编号，不推断寄存器长度。
+
+[内核 PCM 适配](drivers/MadridPcm.c) 仅接收已建立且有保护的 RX-4 播放图，要求明确确认 `stereo`、三颗功放、声道排列与校准矩阵。每次从 NativeIOA2 的 8192 帧立体声环形缓冲区读 480 帧，按实际音量和矩阵生成 5760 字节，输出到提供方保留的单独 16 KiB 页。代码检查读取前后的生产位置和端点代次，不能使用落后整个缓冲区以上的采样。
+
+数据包遵循 [GPR 消息头](https://github.com/torvalds/linux/blob/v6.18/include/linux/soc/qcom/apr.h)、[AudioReach V2 共享内存协议](https://github.com/torvalds/linux/blob/v6.18/sound/soc/qcom/qdsp6/audioreach.h)和[异步写入过程](https://github.com/torvalds/linux/blob/v6.18/sound/soc/qcom/qdsp6/q6apm.c)。客户端使用单调递增的令牌。完成消息必须匹配图代次、方向、端口、令牌、映射句柄和页地址。它只释放缓冲区，只有另外观测到的硬件帧数才会传给 IOA2 时钟。建立音频图、映射和传输由硬件提供方完成。主机和 QEMU 均使用合成音频与模拟回执。
 
 触觉控制器位于 `0x890000` 上的 `0x5a`。根据 [AW8693XS RAM 格式](https://github.com/NothingOSS/android_kernel_msm-6.6_nothing_sm8735/blob/031e8669eb198d93e69532b01af973a1c2a82710/drivers/misc/haptic_hv/aw8693xs.c#L1621-L1631) 和 [目录计数方式](https://github.com/NothingOSS/android_kernel_msm-6.6_nothing_sm8735/blob/031e8669eb198d93e69532b01af973a1c2a82710/drivers/misc/haptic_hv/haptic_hv.c#L530-L535)，两份候选的 RAM 基址均为 `0x800`，分别包含 11 段和 4 段波形。内核可以核对原始文件摘要、校验和及每一段地址。未选择默认马达、传输固件或声明 AHS 就绪。
 

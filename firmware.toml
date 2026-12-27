@@ -45,6 +45,11 @@ sensor_registry = [
     "odm/etc/sensors/config/oem_proximity.json",
 ]
 audio = ["odm/firmware/tfa98xx.cnt"]
+audio_policy = [
+    "odm/etc/audio/sku_art/resourcemanager_art_mtp.xml",
+    "vendor/etc/audio/sku_art/resourcemanager_art_mtp.xml",
+    "odm/etc/audio/sku_art/mixer_paths_art_mtp.xml", "odm/etc/audio-test-config",
+]
 haptic_candidates = [
     "odm/firmware/haptic_ram.bin", "odm/firmware/haptic_ram_0832_205.bin",
     "odm/firmware/aw_rtp_f0_config.txt", "odm/firmware/aw_rtp_f0_params.bin",

@@ -82,7 +82,7 @@ class Hardware(unittest.TestCase):
                     for path, row in files.items()}
         lines = (DEVICE / "proprietary-files.txt").read_text("ascii").splitlines()
         rows = [line.split(" | ") for line in lines if line and not line.startswith("#")]
-        self.assertEqual(len(rows), 76)
+        self.assertEqual(len(rows), 80)
         self.assertEqual({name: fields for name, *fields in rows}, expected)
 
     def test_v57ap_profile(self):
@@ -261,7 +261,7 @@ class Hardware(unittest.TestCase):
                                  ("THPC", 1, 16+thp["payload_bytes"]))
         self.assertEqual(sum(v["segment_count"] for v in report["pas"].values()), 86)
         files = [f for group in report["files"].values() for f in group.values()]
-        self.assertEqual(len(files), 60)
+        self.assertEqual(len(files), 64)
         for f in files + list(report["pas"].values()):
             self.assertGreater(f["bytes"], 0)
             self.assertEqual(len(bytes.fromhex(f["sha256"])), 32)
@@ -321,6 +321,38 @@ class Hardware(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "GPU SMMU"):
             endpoints(tree)
 
+    def test_art_speaker_policy(self):
+        import speaker
+        report = json.loads((DEVICE / "evidence/firmware.json").read_bytes())
+        amp = report["files"]["audio"]["odm/firmware/tfa98xx.cnt"]
+        real = report["speaker"]
+        def device(rx, count, width):
+            return f"""<resource_manager_info><out-device><id>PAL_DEVICE_OUT_SPEAKER</id>
+              <snd_device_name>speaker</snd_device_name><channels>{count}</channels>
+              <back_end_name>QAIF-QAIF_AUD-RX-{rx}</back_end_name>
+              <max_channels>{count}</max_channels><samplerate>48000</samplerate>
+              <speaker_protection_enabled>1</speaker_protection_enabled><bit_width>{width}</bit_width>
+              <supported_bit_format>PAL_AUDIO_FMT_PCM_S{width}_LE</supported_bit_format>
+              </out-device></resource_manager_info>""".encode()
+        mixer = '<mixer><ctl name="TFA Profile" value="Powerdown" />'
+        factory = ""
+        for label, command, profile in [("speaker", "spk", "stereo"), ("speaker-top", "top-spk", "left"),
+                                        ("speaker-bot", "bot-spk", "right"), ("speaker-back", "back-spk", "bottom")]:
+            mixer += f'<path name="{label}"><ctl name="TFA Profile" value="{profile}" /></path>'
+            factory += (f"#playback_{command}\n#playback_{command}_hp\nenable\nTFA Profile:{profile}\n\n"
+                        "disable\nTFA Profile:Powerdown\n\n")
+        odm = "odm/" + speaker.RESOURCE
+        mix = "odm/" + speaker.MIXER
+        sample = {odm: device(4, 3, 32), "vendor/" + speaker.RESOURCE: device(1, 2, 24),
+                  mix: (mixer + "</mixer>").encode(), speaker.FACTORY: factory.encode()}
+        self.assertEqual(speaker.policy(sample, amp), real)
+        for key, wrong in ((odm, device(1, 2, 24)), (odm, device(4, 3, 24)),
+                           (odm, sample[odm].replace(b"enabled>1", b"enabled>0")),
+                           (mix, sample[mix].replace(b"bottom", b"right")),
+                           (speaker.FACTORY, sample[speaker.FACTORY].replace(b"left", b"right"))):
+            with self.assertRaises(ValueError):
+                speaker.policy({**sample, key: wrong}, amp)
+
     def test_audio_container_map(self):
         inventory = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["files"]
         amp = inventory["audio"]["odm/firmware/tfa98xx.cnt"]
@@ -378,6 +410,10 @@ class Hardware(unittest.TestCase):
 
     def test_invalid_routing(self):
         for path, prop, cells in (
+            ("/spf-core-platform/sound", "qcom,tdm-audio-intf", [0]),
+            ("/spf-core-platform/audio-ion/audio-cnss-resv-region", "iommu-addresses", [0, 0, 0, 0, 3]),
+            ("/soc/remoteproc@7000000/glink-edge/gpr@2", "qcom,intents", [2048, 5]),
+            ("/soc/pinctrl@f000000/pri-ws-active/config", "drive-strength", [2]),
             ("/soc/spi@1a84000/touchscreen@0", "goodix,max-x", [596]),
             ("/soc/i2c@1984000/camera@10", "led-flash-src", [0]),
             ("/soc/gpu@3d00000", "qcom,chipid", [0x43050A01]),

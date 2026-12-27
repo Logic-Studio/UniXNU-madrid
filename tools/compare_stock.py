@@ -6,6 +6,7 @@ from pathlib import Path
 from check_board import UPSTREAM
 from reservations import render
 import power
+import speaker
 import wireless
 from stock import checked_merge
 from wiring import DEVICE, header, index, read_tree, require
@@ -50,6 +51,9 @@ def compare(board, stock, overlay):
         return [values[i+1:i+5] for i in range(0, len(values), 5) if handles[values[i]] is node]
 
     require(header(board) == (DEVICE / "drivers/MadridWiring.inc").read_text("utf8"), "stale header")
+    audio = speaker.graph(board)
+    require(audio == speaker.graph(stock, stock=True), "stock sound card, GPR, TDM, DMA or haptic metadata")
+    counts["audio_transport"] = len(audio)
     require(render(stock) == (DEVICE / "dts/madrid-reserved.dtsi").read_text("utf8"), "stock reservations")
     supplies = power.graph(board)
     require(supplies == power.graph(stock, stock=True), "regulators or supply links")

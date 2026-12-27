@@ -21,6 +21,10 @@ vendor_dlkm/lib/modules/spi_cnss_proto.ko | OS4.0.31.0.XEOCNXM | 3691591a38bc0e1
 vendor_dlkm/lib/modules/tfa98xx_dlkm.ko | OS4.0.31.0.XEOCNXM | 30173cd4b3b626ad2cd8e1d91ae5513e3bb51dc229b47f3b537b2023a632e953 | android_modules
 vendor_dlkm/lib/modules/xiaomi_touch.ko | OS4.0.31.0.XEOCNXM | 919bcfc60a28df9d993e255f4fff89562219ad436804c6edada36d4fb802b380 | android_modules
 odm/firmware/tfa98xx.cnt | OS4.0.31.0.XEOCNXM | dce57ce7925d84a3cc244e9bba196948608c9a01518afb9b3850e6014180c202 | audio
+odm/etc/audio-test-config | OS4.0.31.0.XEOCNXM | 16b69c0c388b5932e70d42ba25ddd0cedb946f2a537299b2d2881acd48b10d0a | audio_policy
+odm/etc/audio/sku_art/mixer_paths_art_mtp.xml | OS4.0.31.0.XEOCNXM | 934dae65b07d73522fd9c4c9839bff827115ec827d47444ec98367a5b608a956 | audio_policy
+odm/etc/audio/sku_art/resourcemanager_art_mtp.xml | OS4.0.31.0.XEOCNXM | e8842f02c75e9ad7ff3aa6ae66b7f1be293334f04a194e21bd289225ce9c60f7 | audio_policy
+vendor/etc/audio/sku_art/resourcemanager_art_mtp.xml | OS4.0.31.0.XEOCNXM | 53eaf782f3e9d45c301b0f2cd5c1da0b6c9bfe5311bb3c60f9a90a7f8e0e073c | audio_policy
 odm/firmware/CAMERA_ICP.mbn | OS4.0.31.0.XEOCNXM | d43c22a859356f19c9429bb4de2012733bc1153ed03466d880df15e7018a8bd6 | camera_candidates
 odm/firmware/CAMERA_ICP_1.mbn | OS4.0.31.0.XEOCNXM | 2709fd778f4789514f6331fb88875bbb40e98697ea4325185f45d592d6e7354c | camera_candidates
 vendor/firmware/CAMERA_ICP_1_970.mbn | OS4.0.31.0.XEOCNXM | 888856fe2cd1f2440003586671b23ad2237f5891b1d48515e57b50ce406e8146 | camera_candidates

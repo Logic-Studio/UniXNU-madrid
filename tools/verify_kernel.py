@@ -24,6 +24,8 @@ DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accep
            "madrid_smp2p_event", "madrid_smp2p_observe", "madrid_qsh_event", "madrid_gpu_tables", "madrid_metal_scanout",
            "madrid_scanout_tables", "madrid_sde_validate", "madrid_sde_tables", "madrid_fb_blit", "madrid_fb_present",
            "madrid_audio_publish", "madrid_audio_check", "madrid_tfa_route", "madrid_tfa_ready", "madrid_aw_waveform",
+           "madrid_pcm_open", "madrid_pcm_prepare", "madrid_pcm_complete", "madrid_pcm_progress", "madrid_pcm_close",
+           "native_ioa2_client_output_pos", "native_ioa2_volume_q15", "native_ioa2_on_output_dma",
            "native_ioa2_audio_publish_into", "geni_spi_read_info", "ArmSmmu4KBuild",
            "ssc_parse_proximity_event", "ssc_parse_sensor_event", "sns_core_init", "sns_core_receive",
            "madrid_ipcrtr", "madrid_qsh_datagram", "madrid_qsh_request",

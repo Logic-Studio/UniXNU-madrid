@@ -173,6 +173,24 @@
         "unique_profiles": 14
       }
     },
+    "audio_policy": {
+      "odm/etc/audio-test-config": {
+        "bytes": 3701,
+        "sha256": "16b69c0c388b5932e70d42ba25ddd0cedb946f2a537299b2d2881acd48b10d0a"
+      },
+      "odm/etc/audio/sku_art/mixer_paths_art_mtp.xml": {
+        "bytes": 49267,
+        "sha256": "934dae65b07d73522fd9c4c9839bff827115ec827d47444ec98367a5b608a956"
+      },
+      "odm/etc/audio/sku_art/resourcemanager_art_mtp.xml": {
+        "bytes": 132420,
+        "sha256": "e8842f02c75e9ad7ff3aa6ae66b7f1be293334f04a194e21bd289225ce9c60f7"
+      },
+      "vendor/etc/audio/sku_art/resourcemanager_art_mtp.xml": {
+        "bytes": 110931,
+        "sha256": "53eaf782f3e9d45c301b0f2cd5c1da0b6c9bfe5311bb3c60f9a90a7f8e0e073c"
+      }
+    },
     "camera_candidates": {
       "odm/firmware/CAMERA_ICP.mbn": {
         "bytes": 623752,
@@ -511,6 +529,45 @@
       "segment_count": 3,
       "segment_index_sha256": "6167eae7430dea7f351ba896faa50a4fd01e28026986d3595f98cb1d018f8ef3",
       "sha256": "cdf66d1a6a01168d30c4b9c40d5c05e8e71b03ba2da67127f9772050389b7303"
+    }
+  },
+  "speaker": {
+    "calibration_confirmed": false,
+    "factory": [
+      {
+        "address": 52,
+        "diagnostic": "left",
+        "path": "speaker-top",
+        "slot": 0
+      },
+      {
+        "address": 54,
+        "diagnostic": "right",
+        "path": "speaker-bot",
+        "slot": 1
+      },
+      {
+        "address": 53,
+        "diagnostic": "bottom",
+        "path": "speaker-back",
+        "slot": 2
+      }
+    ],
+    "odm": {
+      "backend": "QAIF-QAIF_AUD-RX-4",
+      "channels": 3,
+      "format": "PAL_AUDIO_FMT_PCM_S32_LE",
+      "protection_required": true,
+      "rate": 48000
+    },
+    "playback": "stereo",
+    "tdm_channel_order_confirmed": false,
+    "vendor": {
+      "backend": "QAIF-QAIF_AUD-RX-1",
+      "channels": 2,
+      "format": "PAL_AUDIO_FMT_PCM_S24_LE",
+      "protection_required": true,
+      "rate": 48000
     }
   },
   "ssc": {

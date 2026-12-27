@@ -1,0 +1,196 @@
+// Art audio transport and pin states. Do not use RX-4 as a TDM slot index.
+&{/soc/remoteproc@7000000/glink-edge} {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    gpr@2 {
+        compatible = "qcom,gpr";
+        #address-cells = <1>;
+        #size-cells = <0>;
+        reg = <2>;
+        qcom,glink-channels = "adsp_apps";
+        qcom,ch-sched-rt;
+        qcom,intents = <512 20>;
+        status = "disabled";
+        audio-pkt@17 {
+            compatible = "qcom,audio-pkt";
+            qcom,audiopkt-ch-name = "apr_audio_svc";
+            reg = <0x17>;
+            status = "disabled";
+        };
+    };
+};
+
+&tlmm {
+    pri_clk_active: pri-clk-active {
+        status = "disabled";
+        mux { status = "disabled"; pins = "gpio122"; function = "i2s0_sck"; };
+        config { status = "disabled"; pins = "gpio122"; drive-strength = <8>; bias-disable; };
+    };
+    pri_ws_active: pri-ws-active {
+        status = "disabled";
+        mux { status = "disabled"; pins = "gpio125"; function = "i2s0_ws"; };
+        config { status = "disabled"; pins = "gpio125"; drive-strength = <8>; bias-disable; };
+    };
+    pri_sd0_active: pri-sd0-active {
+        status = "disabled";
+        mux { status = "disabled"; pins = "gpio123"; function = "i2s0_data0"; };
+        config { status = "disabled"; pins = "gpio123"; drive-strength = <8>; bias-disable; };
+    };
+    pri_sd1_active: pri-sd1-active {
+        status = "disabled";
+        mux { status = "disabled"; pins = "gpio124"; function = "i2s0_data1"; };
+        config { status = "disabled"; pins = "gpio124"; drive-strength = <8>; bias-pull-down; };
+    };
+    pri_clk_sleep: pri-clk-sleep {
+        status = "disabled";
+        mux { status = "disabled"; pins = "gpio122"; function = "gpio"; };
+        config { status = "disabled"; pins = "gpio122"; drive-strength = <2>; bias-pull-down; input-enable; };
+    };
+    pri_ws_sleep: pri-ws-sleep {
+        status = "disabled";
+        mux { status = "disabled"; pins = "gpio125"; function = "gpio"; };
+        config { status = "disabled"; pins = "gpio125"; drive-strength = <2>; bias-pull-down; input-enable; };
+    };
+    pri_sd0_sleep: pri-sd0-sleep {
+        status = "disabled";
+        mux { status = "disabled"; pins = "gpio123"; function = "gpio"; };
+        config { status = "disabled"; pins = "gpio123"; drive-strength = <2>; bias-pull-down; input-enable; };
+    };
+    pri_sd1_sleep: pri-sd1-sleep {
+        status = "disabled";
+        mux { status = "disabled"; pins = "gpio124"; function = "gpio"; };
+        config { status = "disabled"; pins = "gpio124"; drive-strength = <2>; bias-pull-down; input-enable; };
+    };
+};
+
+// Keep addressless providers outside the SoC MMIO bus.
+/ {
+    lpass_audio: vote-lpass-audio-hw {
+        compatible = "qcom,audio-ref-clk";
+        #clock-cells = <1>;
+        qcom,codec-ext-clk-src = <11>;
+        status = "disabled";
+    };
+
+    spf-core-platform {
+        compatible = "qcom,spf-core-platform";
+        status = "disabled";
+
+        sound {
+            compatible = "qcom,art-asoc-snd";
+            qcom,model = "art-mtp-snd-card";
+            qcom,wcd-disabled = <1>;
+            qcom,mi2s-audio-intf = <0>;
+            qcom,tdm-audio-intf = <1>;
+            qcom,tdm-max-slots = <4>;
+            qcom,mi2s-tdm-is-hw-vote-needed = <1 1 1 1 1 1 1>;
+            qcom,tdm-clk-attribute = <4 4 4 4 4 4 4 4>;
+            qcom,audio-core-list = <0 1>;
+            qcom,pri-mi2s-gpios = <&pri_tdm>;
+            qcom,quat-mi2s-gpios = <&quat_tdm>;
+            qcom,wsa-max-devs = <0>;
+            swr-haptics-unsupported;
+            clocks = <&lpass_audio 0>;
+            clock-names = "lpass_audio_hw_vote";
+            status = "disabled";
+        };
+
+        audio_ion: audio-ion {
+            compatible = "qcom,msm-audio-ion";
+            dma-coherent;
+            qcom,smmu-enabled;
+            qcom,smmu-version = <2>;
+            qcom,smmu-sid-mask = <0 15>;
+            iommus = <&apps_smmu 0xc01 0x80>, <&apps_smmu 0xc41 0x20>;
+            memory-region = <&audio_exclusion>;
+            status = "disabled";
+            audio_exclusion: audio-cnss-resv-region {
+                status = "disabled";
+                // IOVA exclusion only. This is not a physical DMA pool.
+                iommu-addresses = <&audio_ion 0 0 0 0x18000000>;
+            };
+        };
+
+        pri_tdm: pri-tdm-pinctrl {
+            compatible = "qcom,msm-cdc-pinctrl";
+            #gpio-cells = <0>;
+            pinctrl-names = "aud_active", "aud_sleep";
+            pinctrl-0 = <&pri_clk_active &pri_ws_active &pri_sd0_active &pri_sd1_active>;
+            pinctrl-1 = <&pri_clk_sleep &pri_ws_sleep &pri_sd0_sleep &pri_sd1_sleep>;
+            status = "disabled";
+        };
+
+        quat_tdm: quat-tdm-pinctrl {
+            compatible = "qcom,msm-cdc-pinctrl";
+            #gpio-cells = <0>;
+            pinctrl-names = "aud_active", "aud_sleep";
+            pinctrl-0 = <&quat_sck_active &quat_ws_active &quat_data1_active>;
+            pinctrl-1 = <&quat_sck_sleep &quat_ws_sleep &quat_data1_sleep>;
+            qcom,lpi-gpios;
+            status = "disabled";
+        };
+
+        // The boot overlay has no trustworthy LPASS register span. Record
+        // the local pin numbers only, without inventing a register mapping.
+        lpi-pinctrl {
+            compatible = "qcom,lpi-pinctrl";
+            gpio-controller;
+            #gpio-cells = <2>;
+            qcom,gpios-count = <23>;
+            status = "disabled";
+
+            quat_sck_active: quat-sck-active {
+                status = "disabled";
+                mux { status = "disabled"; pins = "gpio0"; function = "func2"; };
+                config { status = "disabled"; pins = "gpio0"; drive-strength = <8>; bias-disable; output-high; };
+            };
+            quat_ws_active: quat-ws-active {
+                status = "disabled";
+                mux { status = "disabled"; pins = "gpio1"; function = "func2"; };
+                config { status = "disabled"; pins = "gpio1"; drive-strength = <8>; bias-disable; output-high; };
+            };
+            quat_data1_active: quat-data1-active {
+                status = "disabled";
+                mux { status = "disabled"; pins = "gpio3"; function = "func2"; };
+                config { status = "disabled"; pins = "gpio3"; drive-strength = <8>; bias-disable; output-high; };
+            };
+            quat_sck_sleep: quat-sck-sleep {
+                status = "disabled";
+                mux { status = "disabled"; pins = "gpio0"; function = "func2"; };
+                config { status = "disabled"; pins = "gpio0"; drive-strength = <2>; bias-pull-down; input-enable; };
+            };
+            quat_ws_sleep: quat-ws-sleep {
+                status = "disabled";
+                mux { status = "disabled"; pins = "gpio1"; function = "func2"; };
+                config { status = "disabled"; pins = "gpio1"; drive-strength = <2>; bias-pull-down; input-enable; };
+            };
+            quat_data1_sleep: quat-data1-sleep {
+                status = "disabled";
+                mux { status = "disabled"; pins = "gpio3"; function = "func2"; };
+                config { status = "disabled"; pins = "gpio3"; drive-strength = <2>; bias-pull-down; input-enable; };
+            };
+        };
+    };
+};
+
+// Metadata only, never used to infer a safe drive level or select a calibration.
+&{/soc/i2c@890000/haptics@5a} {
+    aw8693xs_gain_bypass = [01];
+    aw8693xs_uvlo_vol_default = [04];
+    aw8693xs_cont_drv1_lvl = [7f];
+    aw8693xs_cont_lra_vrms = <1800>;
+    aw8693xs_cont_drv1_time = [02];
+    aw8693xs_cont_drv2_time = [1e];
+    aw8693xs_cont_track_margin = [0f];
+    aw8693xs_cont_brk_gain = [08];
+    aw8693xs_cont_brk_time = [01];
+    aw8693xs_duration_time = [14 1e 3c];
+    aw8693xs_d2s_gain = [03];
+    aw8693xs_bemf_d2s_gain = [00];
+    aw8693xs_trig_config = [00 00 00 01 00 02 00 00 00 00 00 01 00 02 00 00 00 00 00 01 00 02 00 00];
+    aw8693xs_bst_vol_default = <8500>;
+    aw8693xs_fitting_coeff = <900>;
+    aw8693xs_is_enabled_track_en;
+    aw8693xs_is_enabled_low_power;
+    aw8693xs_is_enabled_vbat_pro;
+};

@@ -61,9 +61,12 @@ int madrid_touch_test();
 int madrid_scanout_test();
 int madrid_remote_test();
 int madrid_storage_test();
+int madrid_pcm_test();
 extern "C" int madrid_no_monitor_test(void);
 extern "C" int madrid_test() {
     CHECK(madrid_no_monitor_test());
+    const int pcm_failure = madrid_pcm_test();
+    if (pcm_failure) return 7000 + pcm_failure;
     const int storage_failure = madrid_storage_test();
     if (storage_failure) return storage_failure + 50000;
     const int touch_failure = madrid_touch_test();

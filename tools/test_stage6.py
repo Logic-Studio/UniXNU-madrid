@@ -1965,11 +1965,18 @@ class PublishedRootIO(unittest.TestCase):
         self.assertEqual(data["control"]["differing_fdt_properties"], ["kaslr-seed", "rng-seed"])
         runs = data["runs"]
         self.assertEqual(set(runs), {"initial", "final"})
-        self.assertEqual(len({row["chain"] for row in [data["control"], *runs.values()]}), 3)
+        observations = [data["control"], *runs.values()]
+        self.assertEqual(len({row["chain"] for row in observations}), 3)
+        for record in observations:
+            self.assertEqual(record["published"], ["OS", "SystemOS"])
+            self.assertEqual(record["mounts"], {
+                event: dict(count=1, role="OS", read_only=True, target="/")
+                for event in ("ioctl_call", "ioctl_return")
+            })
         for row in runs.values():
             for key in ("chain", "console", "result"):
                 self.assertRegex(row[key], "^[0-9a-f]{64}$")
-            self.assertEqual((row["status"], row["errno"], row["vfs_root"], row["volume_mounts"]), (1, 80, 0, [1, 1]))
+            self.assertEqual((row["status"], row["errno"], row["vfs_root"]), (1, 80, 0))
             self.assertEqual((row["init_attempts"], row["iokit_copies"], row["bsd_completed"], row["writes"]),
                              (0, 279, 100, 0))
             self.assertIsNone(row["ignition_errno"])

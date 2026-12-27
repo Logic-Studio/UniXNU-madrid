@@ -12,6 +12,24 @@
       "kaslr-seed",
       "rng-seed"
     ],
+    "mounts": {
+      "ioctl_call": {
+        "count": 1,
+        "read_only": true,
+        "role": "OS",
+        "target": "/"
+      },
+      "ioctl_return": {
+        "count": 1,
+        "read_only": true,
+        "role": "OS",
+        "target": "/"
+      }
+    },
+    "published": [
+      "OS",
+      "SystemOS"
+    ],
     "result": "daa56bd74f71845592158f21a1c320170d3a1e8a0ed5ec98441d9f5bd564122a",
     "root_errno": 80,
     "source": "74611125dcc58d0aefa8bd6b1c92a384dac1d48a"
@@ -140,7 +158,25 @@
       "init_attempts": 0,
       "iokit_copies": 279,
       "launchd_at_el0": false,
+      "mounts": {
+        "ioctl_call": {
+          "count": 1,
+          "read_only": true,
+          "role": "OS",
+          "target": "/"
+        },
+        "ioctl_return": {
+          "count": 1,
+          "read_only": true,
+          "role": "OS",
+          "target": "/"
+        }
+      },
       "pid1": false,
+      "published": [
+        "OS",
+        "SystemOS"
+      ],
       "result": "5b0f03bdbfb05c570941fb759c83f8d197627318fcf6497a02a191693cbe83f0",
       "scope": "queue samples, separate audit and buffer boundary",
       "status": 1,
@@ -151,10 +187,6 @@
         "native_virtio_verified_blocks": 281
       },
       "vfs_root": 0,
-      "volume_mounts": [
-        1,
-        1
-      ],
       "writes": 0
     },
     "initial": {
@@ -221,15 +253,29 @@
       "init_attempts": 0,
       "iokit_copies": 279,
       "launchd_at_el0": false,
+      "mounts": {
+        "ioctl_call": {
+          "count": 1,
+          "read_only": true,
+          "role": "OS",
+          "target": "/"
+        },
+        "ioctl_return": {
+          "count": 1,
+          "read_only": true,
+          "role": "OS",
+          "target": "/"
+        }
+      },
       "pid1": false,
+      "published": [
+        "OS",
+        "SystemOS"
+      ],
       "result": "d43678e0bf56db8def3a14f89532479b3f7a6eef9d273e56e3031596332ad0e7",
       "scope": "queue samples",
       "status": 1,
       "vfs_root": 0,
-      "volume_mounts": [
-        1,
-        1
-      ],
       "writes": 0
     }
   },

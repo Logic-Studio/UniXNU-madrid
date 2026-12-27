@@ -4,6 +4,7 @@ import hashlib
 from io import BytesIO
 import json
 import plistlib
+import struct
 import tempfile
 import tomllib
 from pathlib import Path
@@ -11,6 +12,8 @@ import unittest
 from zipfile import ZipFile
 
 import check_variants as v
+from qemu_storage import abi
+import virtio_abi26 as abi26
 
 
 def phone():
@@ -195,6 +198,80 @@ class Manifest(unittest.TestCase):
         self.rows[1]["ApChipID"] = "0x8142"
         with self.assertRaisesRegex(ValueError, "identity"):
             self.examine()
+
+
+class StorageObjects(unittest.TestCase):
+    @staticmethod
+    def obj(major):
+        # One external method in an arm64e relocatable object.
+        cls = abi.DRIVER
+        label = f"__ZTV{len(cls)}{cls}".encode() + b"\0"
+        strings = b"\0" + label + b"_method\0"
+        header = struct.pack("<8I", 0xfeedfacf, 0x100000c, 0xc0000002, 1, 3, 200, 0, 0)
+        segment = bytearray(152)
+        struct.pack_into("<II", segment, 0, 0x19, len(segment))
+        struct.pack_into("<I", segment, 64, 1)
+        struct.pack_into("<QQ4I", segment, 104, 0, 24, 232, 3, 256, 1)
+        tab = struct.pack("<6I", 2, 24, 264, 2, 296, len(strings))
+        deploy = struct.pack("<6I", 0x32, 24, 2, major << 16, 0, 0)
+        data = bytes(16) + struct.pack("<QII", 1 << 63, 16, 0xbe000001)
+        base = struct.pack("<IBBHQ", 1, 0xf, 1, 0, 0)
+        method = struct.pack("<IBBHQ", 1 + len(label), 1, 0, 0, 0)
+        return header + segment + tab + deploy + data + base + method + strings
+
+    def test_deployment_is_explicit(self):
+        old = self.obj(26)
+        new = self.obj(27)
+        expected = ([("_method", 11)], [(1, 0, 0, 0)], ["_method"])
+        self.assertEqual(abi.object_info(old, abi.DRIVER, ios=26), expected)
+        self.assertEqual(abi.object_info(new, abi.DRIVER), expected)
+        for data, options in ((old, {}), (new, {"ios": 26}), (old, {"ios": 25}), (new[:200], {})):
+            with self.assertRaises(ValueError):
+                abi.object_info(data, abi.DRIVER, **options)
+
+    def test_compile_record_target(self):
+        triple = "arm64e-apple-ios26.0.0"
+        for args in (["--target="+triple], ["-target", triple]):
+            self.assertEqual(abi26.target(args), triple)
+        for args in ([], ["-target"], ["-target", "arm64-apple-ios26.0"],
+                     ["--target=arm64e-apple-ios27.0"], ["-target", triple, "--target=arm64e-apple-ios27.0"],
+                     ["-target", triple+"-simulator"]):
+            with self.assertRaises(ValueError):
+                abi26.target(args)
+
+    def test_compiler_must_consume_the_expected_headers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            directory = cwd / "storage"
+            directory.mkdir()
+            names = sorted(abi26.NEEDED)
+            manifest = {}
+            for name in names:
+                (directory / name).write_bytes(name.encode())
+                manifest[name] = hashlib.sha256(name.encode()).hexdigest()
+            files = ["storage/" + x for x in names]
+            deps = "abi: " + " \\\n ".join(files)
+            read = lambda value: abi26.verify_headers(value, cwd, directory, manifest)
+            self.assertEqual(read(deps), manifest)
+            for wrong in (deps.replace("abi:", "driver.o:"), deps.replace(files[0], ""), deps + " " + files[1]):
+                with self.assertRaises(ValueError):
+                    read(wrong)
+            mixed = cwd / "other/storage"
+            mixed.mkdir(parents=True)
+            (mixed / names[0]).write_bytes(names[0].encode())
+            with self.assertRaises(ValueError):
+                read(deps.replace(files[0], "other/" + files[0]))
+            (directory / names[0]).write_bytes(b"another release")
+            with self.assertRaises(ValueError):
+                read(deps)
+
+    def test_abi_check_is_only_for_the_23f77_kernel(self):
+        text = (v.ROOT / ".github/workflows/components.yml").read_text("utf8")
+        step, = [s for s in text.split("      - name: ") if "tools/virtio_abi26.py" in s]
+        self.assertIn("matrix.target == 'kernel' && env.MADRID_OS == 'ios-26.5-23F77'", step)
+        self.assertIn('git submodule update --init --depth 1 -- drivers/VirtioMmioBlock', step)
+        self.assertLess(text.index("tools/virtio_abi26.py"), text.index("shasum -a 256 *"))
+        self.assertNotIn("XNU_EXTRA_LD_ARCHIVES", step)
 
 
 if __name__ == "__main__":

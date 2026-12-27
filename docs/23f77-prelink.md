@@ -38,3 +38,9 @@ python3 tools/phone_prelink26.py --upstream "$UP" \
 ```
 
 [检查器](../tools/phone_prelink26.py)使用临时目录中的原版工具副本和 Madrid 16 KiB 只读常量布局。对照用符号表仅在临时目录生成，未修改上游源码。报告拒绝覆盖现有文件。当前预期先生成仅含摘要、模块名与统计的 JSON，再以状态 1 退出并报告映射未完成。不同系统的源码检出换行符可能影响上游匹配器签名，比较时需核对提交、输入和统计。
+
+## 原生存储对象的独立检查
+
+[23F77 内核工作流](../.github/workflows/components-23f77.yml)在现有原生构建完成后，另用同一份 `IOPlatformExpert.cpo.json` 临时编译上游 [NativeVirtioBlock.cpp](https://github.com/UniXNU/VirtioMmioBlock/blob/4e1013eb8c45077b57f8d38d61b389fe899ea1c3/NativeVirtioBlock.cpp) 和 Apple 的 [IOBlockStorageDevice.cpp](https://github.com/apple-oss-distributions/IOStorageFamily/blob/e45fbe30a7879e0b16e26dddb78538f1b00e0bff/IOBlockStorageDevice.cpp)。单独检查对象，不追加内核链接输入。正式手机 profile 的组件清单保持不变。
+
+[检查脚本](../tools/virtio_abi26.py)逐项核对已解析的 IOStorageFamily 提交、上游生成的头文件清单和 clang 实际依赖文件，确认两次编译都消费相同目录中的四份关键存储头文件。核对 16 KiB 构建标记、arm64e iOS 26.0 编译目标与两个 Mach-O 对象的部署目标，比较方法声明、重定位属性、覆盖位置和存储导入。24A446 的原有检查仍要求 iOS 27.0。工作流只随内核归档增加一份 `virtio-abi.json`，不保留临时对象。成功只代表编译与公开接口检查通过。

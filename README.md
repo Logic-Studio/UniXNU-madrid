@@ -124,6 +124,17 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 
 每个控制器独立维护触点状态。驱动要求现场校准的坐标范围与 IC 信息一致，核对八字节帧头与触点长度，拒绝重复 ID、错误校验和、越界坐标和过期时间戳。仅处理标准手指事件，最多十点。手掌事件会释放活动触点。主屏使用原方向，背屏需明确指定顺时针或逆时针。未实测小米扩展帧、硬件供电、中断应答或 HID 发布。模拟数据不能用于设置实机坐标或方向。
 
+[MadridHid](drivers/MadridHid.c) 为两个触控器各维护一份独立状态。报告按 [HID 1.11](https://www.usb.org/sites/default/files/hid1_11.pdf) 和 [Digitizers 用途表](https://www.usb.org/sites/default/files/hut1_5.pdf#page=171) 生成。各提供方在自己的串行工作队列中使用刚探测的 Goodix，提供已确认的物理尺寸和同步接收函数。主屏五种配置的原始 MDSS 数值均为 732、1590，背屏为 378、619。只有提供方确认以 0.1 毫米为单位时才能使用该描述符。当前尺寸的单位和背屏方向仅由合成测试指定。
+
+每帧最多十个触点。根据[抬起与计数约定](https://learn.microsoft.com/en-us/windows-hardware/design/component-guidelines/touchscreen-required-hid-top-level-collections)，释放沿用上次成功交付的坐标，并计入该帧的触点数。接收方拒收时保留原状态，关闭前必须交付尚未上报的释放。未注册真实 IOHIDDevice，仍需验证 V57AP 服务接口、各自的接收方和中断处理。
+
+以下命令在 Python 虚拟环境中安装只供主机解析用的两个包。它们不会写入内核。解析器从编译后的驱动读取每屏一份 595 字节描述符、一份能力报告和两份 62 字节的对角触点报告。
+
+```sh
+python3 -m pip install --only-binary=:all: --no-deps --require-hashes -r tools/hid-requirements.txt
+python3 tools/test_drivers.py --hid
+```
+
 ## 视频请求检查
 
 从四份 Art v2 的 `media_codecs` 配置取普通非安全条目的交集。当前包括 AVC、HEVC、APV 编解码与 AV1、VP9 解码。省略 VVC、低延迟专用条目、受保护会话和静态图像。计算参考 [AOSP 的视频块数与速率检查](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/media/java/android/media/MediaCodecInfo.java#L2396-L2407)。每边向上对齐到 16 像素块，按原始分数比较帧率，并同时约束宽高、对齐、每帧块数、每秒块数和码率。

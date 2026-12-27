@@ -1,0 +1,4 @@
+# Only the pure descriptor reader and its usage-table parser are used.
+# Install with pip --no-deps --require-hashes. No uhid or evdev device I/O.
+hid-tools==0.12 --hash=sha256:37e56369ac88d0b151f7529a77b53bac2f0dbdc2d0845a5d261b22ff0a524680
+parse==1.22.4 --hash=sha256:ae430a4477316eed4a9710f642b2db968ec89d5d82e6b0908b8169673b476847

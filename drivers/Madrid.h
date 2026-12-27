@@ -17,6 +17,7 @@ enum MadridTouchFile { MADRID_FW, MADRID_CONFIG, MADRID_THP };
 struct MadridPanel {
     uint32_t spi, maximum_hz;
     uint16_t chip, width, height, x_count, y_count, irq, reset;
+    uint16_t physical_width, physical_height; /* Raw MDSS values. Unit requires provider confirmation. */
 };
 struct MadridAudioNode {
     uint32_t i2c;

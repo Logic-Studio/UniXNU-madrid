@@ -84,8 +84,10 @@ def compare(board, stock, overlay):
                 pins("touch", target, source, prop)
         panels = [original[v] for v in source.cells("panel") if "dsi_madrid_" in original[v].name]
         require(len(panels) == count, "panel alternatives")
+        panel_keys = ("mi,panel-id", "qcom,mdss-dsi-bpp", "qcom,mdss-pan-physical-width-dimension",
+                      "qcom,mdss-pan-physical-height-dimension")
         for panel in panels:
-            match(group, ds, panel, "mi,panel-id qcom,mdss-dsi-bpp")
+            match(group, ds, panel, " ".join(panel_keys))
             require(ds.properties.get("qcom,mdss-dsi-lane-map") ==
                     panel.properties.get("qcom,mdss-dsi-lane-map"), "DSI lane order")
             require({p for p in ds.properties if p.startswith("qcom,mdss-dsi-lane-")} ==
@@ -97,7 +99,7 @@ def compare(board, stock, overlay):
                 require([mode.scalar("qcom,mdss-dsi-panel-" + k) for k in ("width", "height")] ==
                         ds.cells("xiaomi,panel-size"), "panel geometry")
                 keys = [k for k in ds.properties if k.startswith("qcom,mdss-")
-                        and "dsi-lane-" not in k and k != "qcom,mdss-dsi-bpp"]
+                        and "dsi-lane-" not in k and k not in panel_keys]
                 match(group, ds, mode, " ".join(keys))
                 counts["timing_records"] = counts.get("timing_records", 0) + 1
     for addr in (0x34, 0x35, 0x36, 0x5a):

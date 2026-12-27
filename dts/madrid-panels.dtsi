@@ -25,6 +25,8 @@
 
 // Timing fields shared by all Madrid variants and rates on each link.
 &front_display {
+    qcom,mdss-pan-physical-width-dimension = <732>;
+    qcom,mdss-pan-physical-height-dimension = <1590>;
     qcom,mdss-dsi-lane-map = "lane_map_0123";
     mi,panel-id = <0x5132 0x5042020a>;
     qcom,mdss-dsi-bpp = <30>;
@@ -48,6 +50,8 @@
 };
 
 &rear_display {
+    qcom,mdss-pan-physical-width-dimension = <378>;
+    qcom,mdss-pan-physical-height-dimension = <619>;
     mi,panel-id = <0x5132 0x5342060a>;
     qcom,mdss-dsi-bpp = <30>;
     qcom,mdss-dsi-lane-0-state;

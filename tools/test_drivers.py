@@ -42,7 +42,7 @@ def compile_tests(tree, qsh, out, flags):
     return objects
 
 
-def run(tree, qsh, out):
+def run(tree, qsh, out, *, hid=False):
     win = sys.platform == "win32"
     flags = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-stack-protector"] if win else [
         "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
@@ -50,23 +50,41 @@ def run(tree, qsh, out):
     if win:
         library = out / "drivers.dll"
         subprocess.run(["ld.lld.exe", "-flavor", "link", "/dll", "/noentry", "/nodefaultlib",
-                        "/export:madrid_test", f"/out:{library}", *objects], check=True)
+                        "/export:madrid_test", "/export:madrid_hid_fixture", f"/out:{library}", *objects], check=True)
         # Load in a child so the DLL is always released before cleaning the test directory.
-        result = int(subprocess.check_output([sys.executable, "-c",
-                     "import sys,ctypes; print(ctypes.CDLL(sys.argv[1]).madrid_test())", library]))
+        command = [sys.executable, "-c", """
+import ctypes, sys
+driver = ctypes.CDLL(sys.argv[1])
+rc = driver.madrid_test()
+if rc:
+    sys.exit(f"Madrid driver test failed at {rc}")
+if len(sys.argv) > 2:
+    data = ctypes.create_string_buffer(1024)
+    driver.madrid_hid_fixture.argtypes = [ctypes.c_uint, ctypes.c_void_p, ctypes.c_size_t]
+    driver.madrid_hid_fixture.restype = ctypes.c_size_t
+    for panel in (1, 2):
+        n = driver.madrid_hid_fixture(panel, data, len(data))
+        if not 0 < n <= len(data):
+            sys.exit("invalid fixture size")
+        sys.stdout.buffer.write(data.raw[:n])
+""", library]
     else:
         exe = out / "drivers"
         subprocess.run(["clang++", *flags, *objects, "-o", exe], check=True)
-        result = subprocess.run([exe]).returncode
-    if result:
-        raise SystemExit(f"Madrid driver test failed with result {result}")
-    print("Madrid host tests passed for IOKit, DSI, SPI, Goodix, I2C, IOAudio2, QSH, SMP2P, 4 KiB SMMU and monitor errors")
+        command = [exe]
+    if hid:
+        from verify_hid import verify
+        verify(subprocess.check_output([*command, "--hid"]))
+    else:
+        subprocess.run(command, check=True)
+    print("Madrid host tests passed for IOKit, DSI, SPI, Goodix, HID, I2C, IOAudio2, QSH, SMP2P, 4 KiB SMMU and monitor errors")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tree", type=Path, default=DEVICE.parent / "UniXNU")
     parser.add_argument("--qsh", type=Path, default=DEVICE.parent / "QcomQshSensors")
+    parser.add_argument("--hid", action="store_true", help="Also parse live driver output with hid-tools")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
-        run(args.tree.resolve(), args.qsh.resolve(), Path(temp))
+        run(args.tree.resolve(), args.qsh.resolve(), Path(temp), hid=args.hid)

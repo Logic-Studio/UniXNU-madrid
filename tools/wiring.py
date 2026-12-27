@@ -150,6 +150,9 @@ def endpoints(tree):
         gpio(display, "qcom,platform-te-gpio", 86 + i, 0)
         identity = [0x5132, (0x5042020a, 0x5342060a)[i]]
         require(display.cells("mi,panel-id") == identity, "DSI panel ID")
+        physical = [display.scalar("qcom,mdss-pan-physical-" + axis + "-dimension")
+                    for axis in ("width", "height")]
+        require(physical == ([732, 1590], [378, 619])[i], "MDSS physical dimensions")
         lanes = [j for j in range(4) if f"qcom,mdss-dsi-lane-{j}-state" in display.properties]
         require(lanes == list(range((4, 2)[i])), "DSI lanes")
         timing = [display.scalar("qcom,mdss-" + suffix) for suffix in (
@@ -178,7 +181,7 @@ def endpoints(tree):
         require(ts.strings("goodix,firmware-name") == [firmware], "Goodix firmware")
         axes = [ts.scalar("goodix,max-x"), ts.scalar("goodix,max-y")]
         require(axes == ([height, width] if i else [width, height]), "Goodix axes")
-        panels.append([spi, ts.scalar("spi-max-frequency"), chip, width, height, *axes, irq, reset])
+        panels.append([spi, ts.scalar("spi-max-frequency"), chip, width, height, *axes, irq, reset, *physical])
 
     audio = []
     for address, pin in ((0x34, 142), (0x35, 107), (0x36, 171)):

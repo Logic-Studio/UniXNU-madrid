@@ -328,6 +328,13 @@ next_action = ["真机打包需独立评估入口与内存边界"]
 
 [[area.evidence]]
 kind = "host"
+reference = "tools/test_stage5.py"
+revision = "8a6d0f0b34a7e2182f7e9e4ca6f3a0193048a790"
+command = "python3 tools/test_stage5.py -v"
+result = "21 项测试通过。同版本记录下的配对测试分别替换内核、元数据和配置，另测不同配对记录及单侧缺失，均被拒绝。保留历史双侧无配对记录的兼容测试。"
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51762265408"
 revision = "3f070a94aae62e228eb11efdd8e2e02e70f46057"
 command = "./unixnu build package"

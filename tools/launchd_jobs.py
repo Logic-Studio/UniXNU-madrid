@@ -16,6 +16,7 @@ from zipfile import ZipFile
 
 from extract import check
 import launchd_closure as closure
+from launchd_closure import SUPPORT, checked_path
 import launchd_symbols as symbols
 import launchd_media as media
 import launchd_integrity as integrity
@@ -29,16 +30,7 @@ PREFIXES = {"/System/Cryptexes/App/": "AppOS", "/System/Cryptexes/OS/": "SystemO
 RAMROD = "/usr/lib/libramrod.dylib"
 APP = "043-69297-793.dmg"
 APP_HASH = "37f1a44e69120d0a1bab947bb4d69714e2e0dcfb9a8d75c13b71df336463a408"
-SUPPORT = ("/sbin/launchd", "/usr/libexec/xpcproxy")
 BOARD = root_media.ROOT / "os-profiles" / root_media.PROFILE / "profile.toml"
-
-
-def checked_path(value):
-    check(isinstance(value, str) and len(value) > 1 and value.startswith("/") and not value.startswith("//")
-          and "\\" not in value and ":" not in value and "\x00" not in value
-          and ".." not in PurePosixPath(value).parts and str(PurePosixPath(value)) == value,
-          "invalid launch path")
-    return value
 
 
 def program(row):

@@ -2,15 +2,25 @@
 from collections import Counter, deque
 import hashlib
 import json
+from pathlib import PurePosixPath
 import struct
 
 from extract import check
 
 DYLD = "/usr/lib/dyld"
+SUPPORT = ("/sbin/launchd", "/usr/libexec/xpcproxy")
 WEAK, REEXPORT, UPWARD, DELAYED = 1, 2, 4, 8
 LOAD = {0xc: 0, 0x80000018: WEAK, 0x8000001f: REEXPORT, 0x80000023: UPWARD}
 ID = 0xd
 MARKER = 0x1a741800
+
+
+def checked_path(value):
+    check(isinstance(value, str) and len(value) > 1 and value.startswith("/") and not value.startswith("//")
+          and "\\" not in value and ":" not in value and "\x00" not in value
+          and ".." not in PurePosixPath(value).parts and str(PurePosixPath(value)) == value,
+          "invalid launch path")
+    return value
 
 
 def header(data, pos, limit, path, kind, checked_path):

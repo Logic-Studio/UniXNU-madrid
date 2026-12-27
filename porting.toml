@@ -477,7 +477,7 @@ result = "23F77 同构建的原生内核与 RELEASE 在隔离的 XnuPrelink 上�
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json", "tools/launchd_exec.py", "evidence/launchd-exec.json", "evidence/launchd-pair-23F77.json", "evidence/launchd-pair-24A446.json", "tools/restore_format.py", "evidence/volume-format.json", "tools/dyld_entry.py", "evidence/dyld-entry.json"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json", "tools/launchd_exec.py", "evidence/launchd-exec.json", "evidence/launchd-pair-23F77.json", "evidence/launchd-pair-24A446.json", "tools/restore_format.py", "evidence/volume-format.json", "tools/dyld_entry.py", "evidence/dyld-entry.json", "docs/restore-dependencies.md", "tools/restore_dependencies.py", "evidence/restore-dependencies.json", "evidence/d93-profile-roots.json"]
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属", "运行 test_stage5.py，验证同一提交下更换配置、内核或仅一端缺少配对记录时拒绝组装"]
@@ -610,3 +610,17 @@ reference = "docs/userland.md"
 revision = "35e6fb2fa5582049834fe97d666d28f211c9ffc1"
 command = "python3 tools/test_userland.py -v"
 result = "两版原厂 OS 的完整摘要和 dyld 文件一致性检查通过，入口前 16 字节相同，同页 32 字节可区分 24A446 和 23F77。主机协议测试覆盖映射、调用顺序和读取异常。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/restore-dependencies.json"
+revision = "4616e47ff4e2b7106638489d495bb8735c93f16f"
+command = "python3 tools/test_stage5.py RestoreDependencies -v"
+result = "从五份原厂 KC 的预链接元数据复核 31 个起点。IOHIDEventDriver 为无代码扩展，11 条匹配规则指向 IOHIDFamily。三份 24A446 的标识与独立入口为 39 与 31，23F77 和 23F84 均为 38 与 30。未改变默认配置。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/d93-profile-roots.json"
+revision = "4616e47ff4e2b7106638489d495bb8735c93f16f"
+command = "python3 tools/test_stage5.py RestoreDependencies.test_full_roots_and_storage_share_the_same_build -v"
+result = "核对同轮 D93AP 原生内核、RELEASE 与严格存储报告。完整 31 起点在原版常量段布局处中止。沿用 Madrid 16 KiB 布局和已核对的存储映射后为 40 个目标、51 处引用未解析，含四项 Image4。没有保存内核或尝试启动。"

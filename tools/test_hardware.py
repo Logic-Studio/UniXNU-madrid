@@ -20,6 +20,7 @@ import verify_prelink
 import verify_outputs
 import verify_efi
 import memory
+import stage_ramdisk
 import bundle
 import package_runs
 import power
@@ -461,6 +462,35 @@ class Hardware(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing or overlapping DRAM"):
             memory.hardware(self.data, board)
 
+    def test_stage_fdt_only_ramdisk(self):
+        board = read_tree(self.data, UPSTREAM)
+        conflict = memory.mailbox_conflict(board)
+        self.assertEqual((conflict["address"], conflict["start"], conflict["end_exclusive"]),
+                         ("0xa70ff000", "0xa1400000", "0xa7300000"))
+        module = self.work / "ramdisk"
+        report = stage_ramdisk.stage(module, board)
+        self.assertFalse(report["hardware_tested"])
+        self.assertEqual(report["fixed_reservations"], 64)
+        self.assertEqual(report["unresolved_dynamic_requests"], 12)
+        self.assertEqual(report["fixed_mailbox_conflict"], conflict)
+        for name, digest in report["staged_sha256"].items():
+            data = (module / name).read_bytes()
+            self.assertEqual(sha256(data).hexdigest(), digest)
+            for literal in (b"mailbox", b"a70ff000", b"314b44524e584e55", b"unxnrdk1"):
+                self.assertNotIn(literal, data.lower())
+        source = (module / "UniXNURamDiskDxe.c").read_text("utf8")
+        self.assertLess(source.index("MadridPayload ("), source.index("mRamBase = (UINT8 *)(UINTN)Start"))
+        self.assertIn("StartLength != EndLength", source)
+        self.assertIn("0xa1400000ULL, 0xa7300000ULL", (module / "MadridReserved.h").read_text("utf8"))
+        with self.assertRaises(FileExistsError):
+            stage_ramdisk.stage(module, board)
+        with self.assertRaisesRegex(ValueError, "unreviewed upstream"):
+            stage_ramdisk.stage(self.work / "drift", board, module)
+        nodes, _ = index(board)
+        nodes[conflict["node"]].properties.pop("no-map")
+        with self.assertRaisesRegex(ValueError, "ADSP/SLPI"):
+            stage_ramdisk.stage(self.work / "bad", board)
+
     def test_memory_capture(self):
         # Fixture outside every physical range in the board DTS. Keep it in the temporary test tree.
         board = read_tree(self.data, UPSTREAM)
@@ -699,7 +729,9 @@ class Packaging(unittest.TestCase):
                 self.assertTrue(case["read_only"])
                 self.assertEqual(case["block_bytes"] * case["blocks"], 16 << 20)
                 self.assertEqual((case["boundary_lba"] + 1) * case["block_bytes"], case["chunk_bytes"])
-                for index in range(3, 7):
+                self.assertEqual(case["initrd_cell_bits"], int(name[-2:]))
+                self.assertLess(0x40000000 + (case["vm_ram_mib"] << 20), 0xa70ff000)
+                for index in range(3, 9):
                     with self.assertRaises(ValueError):
                         replay(trace[:index] + trace[index+1:])
                 other = next(k for k in verify_efi.RAMDISKS if k != name)
@@ -804,6 +836,12 @@ class Packaging(unittest.TestCase):
         self.assertEqual(layout["signature_bytes"], 31)
         self.assertTrue(layout["boot_report_checked"])
         self.assertFalse(layout["fat_digest_checked"])
+        for unsafe in (b"UNXNRDK1", struct.pack("<Q", 0xa70ff000)):
+            other = gzip.compress(span[:64] + unsafe + span[72:], mtime=0) + tree
+            changed = bytearray(header)
+            struct.pack_into("<I", changed, 8, len(other))
+            with self.assertRaisesRegex(ValueError, "ADSP/SLPI"):
+                check.inspect_boot(bytes(changed) + other + bytes(-len(other) % 4096) + bytes(4096), meta)
         for key in build:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 check.inspect_boot(raw, meta, {**build, key: 1})

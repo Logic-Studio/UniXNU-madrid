@@ -94,7 +94,7 @@ def main():
 - 解压 UniXNU-madrid.zip 后查看 README.md、AGENTS.md 和 porting.toml。
 - build.json 记录三个构建任务。verification.json 汇总交叉核验结果。可在此目录执行 `sha256sum -c SHA256SUMS`。
 - x86 和 arm 包含两种 Linux 主机编译的同一设备树和 arm64e 库。
-- efi 包含 UniXNU.efi、DarwinBoot.efi 及 {len(CASES)} 组虚拟交接测试记录。两张截图由虚拟 GOP 输出，mailbox 和 chosen 各从内存压缩卷启动。
+- efi 包含 UniXNU.efi、DarwinBoot.efi 及 {len(CASES)} 组虚拟交接测试记录。两张截图由虚拟 GOP 输出。chosen32 和 chosen64 从压缩内存卷启动，要求固件登记专用内存，禁止在 Madrid 上使用与 ADSP/SLPI 冲突的上游固定邮箱。
 - xnu 包含预链接输入、RELEASE 参考内核、板级库和报告。prelinked.sha256 指向未随包发布的本地文件。
 - standalone 仅供断网 QEMU 测试。独立源码内核没有原厂 AppleImage4 提供方。内核测试与 EFI 交接测试相互独立。
 

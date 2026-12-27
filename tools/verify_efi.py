@@ -61,7 +61,7 @@ def screenshot(path, width, height):
 
 
 PANELS = {"DSI-1": (1208, 2624), "DSI-2": (596, 976)}
-RAMDISKS = ("mailbox", "chosen")
+RAMDISKS = ("chosen32", "chosen64")
 CASES = ("headless", "mmu16k", "GOP", *PANELS, *RAMDISKS)
 
 
@@ -84,7 +84,9 @@ def milestones(name):
     elif gop:
         expected += ["MADRID-QEMU generic geometry PASS"]
     if name in RAMDISKS:
-        expected[:0] = ["MADRID-RAMDISK vendor block 32768 x 512 read-only PASS",
+        expected[:0] = ["MADRID-RAMDISK ownership, overlap and overflow PASS",
+                        "MADRID-RAMDISK packed table rejection PASS",
+                        "MADRID-RAMDISK vendor block 32768 x 512 read-only PASS",
                         "MADRID-RAMDISK LBA 2047+2 CRC and bounds PASS",
                         f"MADRID-RAMDISK {name} PASS",
                         "MADRID-RAMDISK FAT application PASS"]
@@ -104,7 +106,7 @@ def recorded_case(directory, name):
     translated = name == "mmu16k"
     gop = name == "GOP" or name in PANELS or name in RAMDISKS
     if name in RAMDISKS:
-        require(serial.count("MADRID-RAMDISK ") == 4, "unexpected RAM disk test or handoff")
+        require(serial.count("MADRID-RAMDISK ") == 6, "unexpected RAM disk test or handoff")
     require("ASSERT" not in serial and "FAIL" not in serial and
             all(serial.count(f"{driver}.efi (config): started") == 1
                 for driver in ("DarwinBoot", "DarwinBootValidation")), "firmware or guest failure")
@@ -128,7 +130,8 @@ def recorded_case(directory, name):
                     screenshot_sha256=screenshot(shot, width, height))
     if name in RAMDISKS:
         case.update(read_only=True, block_bytes=512, blocks=32768, chunk_bytes=1 << 20,
-                    boundary_lba=2047, boundary_blocks=2)
+                    boundary_lba=2047, boundary_blocks=2, initrd_cell_bits=int(name[-2:]),
+                    vm_ram_mib=1536, explicit_ownership=True)
     return case
 
 

@@ -3,15 +3,17 @@ import argparse
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "tools"))
+from stage_ramdisk import HEADERS, MODULE as RAMDISK, stage
 EDK2 = "fbe0805b2091393406952e84724188f8c1941837"
 RAMFB = "OvmfPkg/QemuRamfbDxe/QemuRamfb.c"
 DSC = "ArmVirtPkg/ArmVirtQemu.dsc"
 FV = "ArmVirtPkg/ArmVirtQemuFvMain.fdf.inc"
 PEI = "ArmVirtPkg/Library/PlatformPeiLib/PlatformPeiLib.c"
-RAMDISK = "UniXNUPkg/Driver/UniXNURamDiskDxe"
 INF = RAMDISK + "/UniXNURamDiskDxe.inf"
 MODULES = (
     "BaseTools/Source/C/BrotliCompress/brotli",
@@ -38,12 +40,10 @@ def configure(work):
     # Retain all three standard modes, including the default 800x600 text console.
     modes = ",{\n    0, 1208, 2624\n  },{\n    0, 596, 976\n  }"
     src.write_text(original[:end] + modes + original[end:], encoding="utf8")
-    # Only modify this temporary copy. The driver is taken verbatim from the
-    # same UniXNU package as the application. DiskIo and FAT are part of ArmVirt.
-    source = HERE.parents[2] / "UniXNU/package" / RAMDISK
-    shutil.copytree(source, work / RAMDISK)
+    # Never use the upstream fixed address, even on the virtual machine.
+    report = stage(work / RAMDISK)
     # edk2-stable202502 has FdtGetProperty but lacks the newer FdtGetProp.
-    # Compile the unmodified DXE through a private shim in the disposable tree.
+    # Compile the staged DXE through a private shim in the disposable tree.
     desc = work / INF
     text = desc.read_text("utf8")
     if text.count("UniXNURamDiskDxe.c") != 1:
@@ -58,6 +58,9 @@ def configure(work):
             dest.mkdir()
             for ext in ("inf", "c"):
                 shutil.copyfile(HERE / f"{app}.{ext}", dest / f"{app}.{ext}")
+            if app == "VolumeProbe":
+                for header in HEADERS:
+                    shutil.copyfile(work / RAMDISK / header, dest / header)
             f.write(f"  ArmVirtPkg/{app}/{app}.inf\n")
         f.write("  " + INF + " {\n    <LibraryClasses>\n"
                 "      FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf\n  }\n")
@@ -77,6 +80,8 @@ def configure(work):
     platform.write_text(content.replace(handoff, handoff + "\n  MadridTestPayloadHob (NewBase);"),
                         encoding="utf8")
     shutil.copyfile(HERE / "PayloadHob.h", platform.with_name("PayloadHob.h"))
+    shutil.copyfile(work / RAMDISK / "MadridHandoff.h", platform.with_name("MadridHandoff.h"))
+    return report
 
 
 def build(checkout, output):
@@ -92,7 +97,7 @@ def build(checkout, output):
         work = Path(tmp) / "edk2"
         shutil.copytree(checkout, work, ignore=shutil.ignore_patterns(".git", "Build", "__pycache__"),
                         symlinks=True)
-        configure(work)
+        report = configure(work)
         args = """set -eo pipefail
 export GCC5_AARCH64_PREFIX=aarch64-linux-gnu-
 source edksetup.sh
@@ -112,6 +117,8 @@ build -a AARCH64 -b RELEASE -t GCC5 -n 4 -p ArmVirtPkg/ArmVirtQemu.dsc
         if not 1 << 20 <= len(fd) <= 64 << 20:
             raise ValueError("unexpected ArmVirt firmware length")
         output.mkdir(parents=True, exist_ok=True)
+        import json
+        (output / "handoff.json").write_text(json.dumps(report, sort_keys=True) + "\n", encoding="utf8")
         with (output/"QEMU_EFI.fd").open("wb") as f:
             f.write(fd)
             f.truncate(64 << 20)

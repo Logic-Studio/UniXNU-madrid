@@ -28,6 +28,7 @@ trap diagnose EXIT
 unixnu() { python3 ./unixnu "$@" -D "$device"; }
 case "$1" in
     package)
+        python3 "$device/tools/stage_ramdisk.py" --check
         unixnu defconfig madrid_defconfig
         unixnu build package --target RELEASE -j 4
         export UNIXNU_EDK2="$tree/refer/edk2" CONF_PATH="$work/package/Build/Conf" TARGET=RELEASE

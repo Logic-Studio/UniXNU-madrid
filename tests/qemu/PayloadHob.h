@@ -1,20 +1,42 @@
-// ArmVirtQemu PEI test fixture only. The normal 1 GiB machines take no handoff.
-// Both input regions exist only in a 2 GiB QEMU virt guest loaded by run.py.
-STATIC
-VOID
+// ArmVirtQemu test fixture. The host explicitly loads a packed volume into
+// QEMU virt RAM and passes /chosen in an external DTB. No physical phone
+// uses this producer or this allocation. Production PEI must supply its own
+// independently recorded payload bounds after resolving all reservations.
+#include "MadridHandoff.h"
+
+STATIC UINT64
+MadridTestCell (CONST VOID *Value, INT32 Length)
+{
+  UINT64 Wide;
+  UINT32 Narrow;
+
+  if (Length == 8) {
+    CopyMem (&Wide, Value, sizeof (Wide));
+    return fdt64_to_cpu (Wide);
+  }
+  CopyMem (&Narrow, Value, sizeof (Narrow));
+  return fdt32_to_cpu (Narrow);
+}
+
+STATIC VOID
 MadridTestPayloadHob (VOID *Fdt)
 {
   STATIC EFI_GUID EntryArg = {
     0xdaee82e6, 0x8090, 0x4e72, { 0xbf, 0xb9, 0x78, 0xc1, 0x3c, 0xd4, 0xe3, 0x59 }
   };
-  CONST UINT64 *Header = (CONST UINT64 *)(UINTN)0xa70ff000;
+  STATIC EFI_GUID TestGuid = {
+    0xd5787131, 0xe172, 0x4b67, { 0x88, 0x9f, 0x26, 0x6f, 0x63, 0xf1, 0xfd, 0x21 }
+  };
   UINT64 Address = (UINTN)Fdt;
   UINT64 Reg[2];
-  INT32 Memory, Size, Chosen;
-  CONST VOID *Data;
+  MADRID_PAYLOAD_HOB Payload;
+  UINT32 Metadata[2];
+  INT32 Memory, Size, Chosen, StartLength, EndLength;
+  CONST VOID *Data, *Start, *End;
 
   Memory = fdt_node_offset_by_prop_value (Fdt, -1, "device_type", "memory", sizeof ("memory"));
-  if (Memory < 0) {
+  Chosen = fdt_path_offset (Fdt, "/chosen");
+  if ((Memory < 0) || (Chosen < 0)) {
     return;
   }
   Data = fdt_getprop (Fdt, Memory, "reg", &Size);
@@ -22,29 +44,27 @@ MadridTestPayloadHob (VOID *Fdt)
     return;
   }
   CopyMem (Reg, Data, sizeof (Reg));
-  if ((fdt64_to_cpu (Reg[0]) != 0x40000000) || (fdt64_to_cpu (Reg[1]) != 0x80000000)) {
+  if ((fdt64_to_cpu (Reg[0]) != 0x40000000) || (fdt64_to_cpu (Reg[1]) != 0x60000000)) {
     return;
   }
-
-  BuildMemoryAllocationHob (0xa70ff000, EFI_PAGE_SIZE, EfiReservedMemoryType);
-  BuildMemoryAllocationHob (0x88000000, SIZE_16MB, EfiReservedMemoryType);
-  if ((Header[1] != 0x88000000) || (Header[2] < 24) || (Header[2] > SIZE_16MB)) {
+  Data = fdt_getprop (Fdt, Chosen, "madrid,crc32", &Size);
+  Start = fdt_getprop (Fdt, Chosen, "linux,initrd-start", &StartLength);
+  End = fdt_getprop (Fdt, Chosen, "linux,initrd-end", &EndLength);
+  if ((Data == NULL) || (Size != 4) || (Start == NULL) || (End == NULL) ||
+      (StartLength != EndLength) || ((StartLength != 4) && (StartLength != 8))) {
     return;
   }
-  // Test 1 preserves the mailbox. Test 2 uses an invalid mailbox magic and
-  // explicitly supplies the FDT initrd range instead. Both use the real DXE.
-  if (CompareMem (Header, "MADRIDDT", 8) == 0) {
-    Chosen = fdt_path_offset (Fdt, "/chosen");
-    if (Chosen == -FDT_ERR_NOTFOUND) {
-      Chosen = fdt_add_subnode (Fdt, 0, "chosen");
-    }
-    if ((Chosen < 0) ||
-        (fdt_setprop_u64 (Fdt, Chosen, "linux,initrd-start", Header[1]) != 0) ||
-        (fdt_setprop_u64 (Fdt, Chosen, "linux,initrd-end", Header[1] + Header[2]) != 0)) {
-      return;
-    }
-  } else if (CompareMem (Header, "UNXNRDK1", 8) != 0) {
+  Payload.Start = MadridTestCell (Start, StartLength);
+  Payload.End = MadridTestCell (End, EndLength);
+  if ((Payload.Start != 0x60000000) || (Payload.End <= Payload.Start) ||
+      (Payload.End - Payload.Start > SIZE_16MB)) {
     return;
   }
+  Metadata[0] = StartLength * 8;
+  Metadata[1] = (UINT32)MadridTestCell (Data, Size);
+  BuildMemoryAllocationHob (Payload.Start, EFI_PAGES_TO_SIZE (EFI_SIZE_TO_PAGES (Payload.End - Payload.Start)),
+                            EfiReservedMemoryType);
+  BuildGuidDataHob (&mMadridPayloadGuid, &Payload, sizeof (Payload));
+  BuildGuidDataHob (&TestGuid, Metadata, sizeof (Metadata));
   BuildGuidDataHob (&EntryArg, &Address, sizeof (Address));
 }

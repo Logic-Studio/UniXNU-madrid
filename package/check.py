@@ -126,6 +126,10 @@ def inspect_boot(raw, payload, build=None):
     kernel, out = sections(raw)
     span, dtb = unpack(kernel)
     start, packed = embedded(span, payload["payload_bytes"])
+    # A positive match is a hard conflict. Absence of literals in a
+    # compressed FD is not evidence of correct firmware handoff.
+    check(all(value not in span[:start] for value in (b"UNXNRDK1", struct.pack("<Q", 0xa70ff000))),
+          "fixed payload mailbox overlaps Madrid ADSP/SLPI")
     check(start >= 64 and span[56:60] == b"ARM\x64"
           and struct.unpack_from("<Q", span, 16)[0] == len(span), "ARM64 image span")
     if build is not None:

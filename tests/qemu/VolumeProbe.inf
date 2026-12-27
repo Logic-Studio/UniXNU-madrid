@@ -8,6 +8,9 @@
 
 [Sources]
   VolumeProbe.c
+  MadridHandoff.h
+  MadridReserved.h
+  MadridPayload.h
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -15,6 +18,8 @@
 [LibraryClasses]
   UefiApplicationEntryPoint
   UefiBootServicesTableLib
+  BaseLib
+  HobLib
   BaseMemoryLib
   DevicePathLib
   MemoryAllocationLib

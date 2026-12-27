@@ -85,6 +85,21 @@ def reserved(tree):
     return fixed, dynamic
 
 
+def mailbox_conflict(board):
+    """Record the incompatible fixed upstream handoff. This is never a proposed load address."""
+    path = "/reserved-memory/adspslpi-region@a1400000"
+    nodes, _ = index(board)
+    node = nodes.get(path)
+    require(node and node.enabled() and node.properties.get("no-map") == b"", "missing ADSP/SLPI no-map")
+    (base, size), = registers(node)
+    lo, hi = bounds(base, size)
+    page = 0xa70ff000
+    require((lo, hi) == (0xa1400000, 0xa7300000) and lo <= page < page + EFI_PAGE <= hi,
+            "reassess the upstream RAM disk location against this board")
+    return {"address": hex(page), "bytes": EFI_PAGE, "node": path, "start": hex(lo),
+            "end_exclusive": hex(hi), "no_map": True}
+
+
 def hardware(data, board):
     protected = fdt_reservations(data)
     tree = read_tree(data, UPSTREAM)
@@ -170,6 +185,7 @@ def reference(board, kernel_va, window):
     end = start + window
     others = [name for name, (a, b) in entries.items() if name != "Kernel" and a < end and b > start]
     return {"fixed_reservations": len(fixed), "dynamic_requests": len(dynamic),
+            "fixed_mailbox_conflict": mailbox_conflict(board),
             "template_kernel_bytes": hi-lo, "alignment_cost_bytes": start-lo,
             "shortfall_if_isolated": max(0, end-hi), "would_overlap": sorted(others)}
 

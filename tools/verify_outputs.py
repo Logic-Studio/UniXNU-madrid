@@ -12,6 +12,7 @@ import tomllib
 import build_drivers
 from check_board import DEVICE, PROFILE, SOC, UPSTREAM
 from relink import products_at
+from stage_ramdisk import stage
 from verify_prelink import LIBRARIES
 from verify_efi import CASES, inspect, recorded_case
 from wiring import compile_tree, require
@@ -75,7 +76,10 @@ def firmware(efi, dtb):
         require(hashes[name] == result["efi_sha256"][name], "unexpected EFI binary")
     checks = [recorded_case(efi, case) for case in CASES]
     require(checks == result["cases"], "UEFI serial, screenshot or milestone mismatch")
-    return {"efi_sha256": hashes, "dtb_sha256": digest(dtb),
+    with tempfile.TemporaryDirectory() as tmp:
+        handoff = stage(Path(tmp) / "driver")
+    require(handoff == result["ramdisk"], "UEFI RAM disk stage or reserved ranges mismatch")
+    return {"efi_sha256": hashes, "dtb_sha256": digest(dtb), "ramdisk": handoff,
             "guest_checks": {case["mode"]: len(case["milestones"]) for case in checks}}
 
 

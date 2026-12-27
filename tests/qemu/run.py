@@ -21,7 +21,7 @@ from adt import adt_nodes
 from build_drivers import inputs
 from test_drivers import compile_tests
 from verify_efi import CASES, PANELS, RAMDISKS, inspect, milestones, recorded_case
-from wiring import DEVICE, require
+from wiring import DEVICE, index, read_tree, require
 
 PAGE = 16384
 BASE = 0xfffffff007004000
@@ -225,20 +225,35 @@ def packed_guests(esp, output, firmware):
     require(24 < size < 16 << 20 and ramdisk.packed(packed), "packed guest limits")
     runner = runpy.run_path(str(UPSTREAM / "package/Scripts/qemu-run.py"))
     results = []
+    # 1.5 GiB starting at 0x40000000. The incompatible fixed page is
+    # deliberately outside guest RAM. Both VMs boot only from the payload.
+    start = 0x60000000
+    command = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
+               "-smp", "1", "-m", "1536",
+               "-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_EFI.fd'}",
+               "-device", f"loader,file={packed},addr={start:#x},force-raw=on",
+               "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd",
+               "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none"]
+    natural = work / "virt.dtb"
+    dump = command.copy()
+    dump[2] = f"virt,dumpdtb={natural}"
+    subprocess.run([*dump, "-serial", "none"], check=True, timeout=30)
     for name in RAMDISKS:
-        magic = b"UNXNRDK1" if name == "mailbox" else b"MADRIDDT"
-        control = work / (name + ".bin")
-        control.write_bytes(struct.pack("<8s3Q", magic, 0x88000000, size, zlib.crc32(pair)))
+        dtb = work / (name + ".dtb")
+        shutil.copyfile(natural, dtb)
+        width = int(name[-2:]) // 8
+        props = {"linux,initrd-start": start.to_bytes(width, "big"),
+                 "linux,initrd-end": (start + size).to_bytes(width, "big"),
+                 "madrid,crc32": zlib.crc32(pair).to_bytes(4, "big")}
+        for prop, data in props.items():
+            cells = [data[i:i+4].hex() for i in range(0, len(data), 4)]
+            subprocess.run(["fdtput", "-p", "-t", "x", dtb, "/chosen", prop, *cells], check=True)
+        nodes, _ = index(read_tree(dtb.read_bytes(), UPSTREAM))
+        require(nodes["/memory@40000000"].cells("reg") == [0, 0x40000000, 0, 0x60000000]
+                and all(nodes["/chosen"].properties[key] == val for key, val in props.items()),
+                "ArmVirt chosen handoff")
         log = output / f"qemu-{name}.log"
-        command = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
-                   "-smp", "1", "-m", "2048",
-                   "-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_EFI.fd'}",
-                   "-device", f"loader,file={packed},addr=0x88000000,force-raw=on",
-                   "-device", f"loader,file={control},addr=0xa70ff000,force-raw=on",
-                   "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd",
-                   "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none",
-                   "-serial", f"file:{log}"]
-        observe(command, log, milestones(name)[-1], runner)
+        observe([*command, "-dtb", str(dtb), "-serial", f"file:{log}"], log, milestones(name)[-1], runner)
         results.append(recorded_case(output, name))
     return results
 
@@ -307,6 +322,8 @@ def main():
                       "dtb_sha256": hashlib.sha256(dtb).hexdigest(), "dtb_bytes": len(dtb),
                       "cases": cases, "xnu_executed": False, "hardware_tested": False,
                       "boot_image_created": False}
+            if args.panels:
+                report["ramdisk"] = json.loads((args.panels / "handoff.json").read_bytes())
             (args.efi / "uefi-test.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf8")
 
 

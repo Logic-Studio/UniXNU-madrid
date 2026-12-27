@@ -126,7 +126,15 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 - 无显示和普通 GOP 由 Cortex-A72 运行。此 CPU 不支持 16 KiB 页。
 - `mmu16k` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
 - CI 另用一份临时构建的 [ArmVirtQemu 固件](https://github.com/tianocore/edk2/tree/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg)，向 [ramfb](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/OvmfPkg/QemuRamfbDxe/QemuRamfb.c) 追加两种分辨率。测试选择器调用 GOP 切换模式后运行同一份应用，核对菜单截图、行跨度和交接结果。可按 [工作流](.github/workflows/uefi.yml) 构建测试固件并为 `bash tools/build.sh qemu` 指定 `MADRID_QEMU_FIRMWARE`。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
-- `mailbox` 和 `chosen` 只使用 2 GiB 虚拟内存和测试固件。临时 ArmVirt 固件在 PEI 阶段创建模拟交接信息，由 [UniXNURamDiskDxe](https://github.com/UniXNU/UniXNU/tree/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/package/UniXNUPkg/Driver/UniXNURamDiskDxe) 读取 `UNXNFAT1`。一个用嵌入式邮箱，一个用 FDT 的 `/chosen`。两者都不挂虚拟磁盘。16 MiB 测试卷上的 [VolumeProbe](tests/qemu/VolumeProbe.c) 校验块设备、只读标志、跨 1 MiB 边界的两个扇区及越界错误，再从同卷启动 UniXNU。此处的内存地址只对虚拟机有效，不能移用到手机。
+- `chosen32`、`chosen64` 在 1.5 GiB 的 ArmVirt 上无盘启动。主机把 16 MiB 的测试卷压缩后载入虚拟内存，分别用一格或两格大端整数传入 [FDT 的 /chosen](https://www.kernel.org/doc/Documentation/devicetree/bindings/chosen.txt)。测试 PEI 模拟载荷分配，运行板级 DXE。[VolumeProbe](tests/qemu/VolumeProbe.c) 用同一份校验代码测试越界、重叠、损坏索引和分配不匹配，再核对只读卷上跨越 1 MiB 边界的两个扇区，从同卷启动 UniXNU。测试地址仅用于 ArmVirt。
+
+### Madrid 固件的内存卷交接
+
+[固定版 UniXNURamDiskDxe](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c#L227-L247) 会先读取 `0xa70ff000`。本地 OTA 的 `adspslpi-region@a1400000` 把 `[0xa1400000, 0xa7300000)` 标记为 `no-map`，包含整个邮箱页。写入或探测这个地址都会违反 Madrid 的内存约束。切勿使用依赖此地址的 BootShim 或原版 RAM 盘 DXE。
+
+1. 用 `python3 tools/stage_ramdisk.py --check` 核对固定版上游、DTB 和驱动源码散列。使用 `--output <新目录>` 可生成待集成的 DXE 副本。只有副本会移除固定邮箱访问。镜像检查另会拒绝在 BootShim 或固件中直接发现的已知字面值，无法借此排除压缩固件或分段生成的地址。
+2. 真实固件须在确认完整 DDR、动态保留区和实际分配后，给出独立的、页对齐的载荷分配，写入 [PI 内存分配 HOB](https://uefi.org/specs/PI/1.8/V3_HOB_Code_Definitions.html) 和 [载荷 HOB](package/MadridHandoff.h)。前者必须为 `EfiReservedMemoryType`，长度向上取整到 4 KiB。后者必须给出与 `linux,initrd-start`、`linux,initrd-end` 相同的原始边界，结束地址不含在内。固件必须从自己掌握的分配记录取得边界。
+3. [板级检查](package/MadridPayload.h) 在首次读取载荷前核对上述信息和 DTB 中 64 个固定保留区，拒绝与 FDT 本身重叠。检查通过后，逐项核对 `UNXNFAT1` 的偏移、长度、解压大小和填充。QEMU 的内存上限低于旧邮箱地址。此测试仍无法证明实机已解决 12 项动态内存申请，也没有给 Madrid 指定替代物理地址。
 
 上游的 `WindowSize.h` 和 `Test/window-size.c` 将内存窗口上限定为 16 GiB。随附生成器仍把 8 GiB 加 2 MiB 当作超限输入。本测试按当前上限生成 16 GiB 加 2 MiB 的越界样本，并保留原值作为格式正确但虚拟机没有足够内存的样本。两种错误必须由原始验证驱动分别判定。未修改加载器和验证驱动。
 

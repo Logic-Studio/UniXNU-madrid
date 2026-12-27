@@ -107,9 +107,9 @@ result = "两轮独立运行共六次冷启动，逐次归档。每轮的正常 
 [[area.evidence]]
 kind = "host"
 reference = "evidence/qemu-ipi.json"
-revision = "8534aacbcb3fe54e06ac68521755e3a35767f7e4"
+revision = "54ad285eab9ce493890f0b7bb57f347b50ed4389"
 command = "python3 tools/test_stage5.py -v"
-result = "在 ArmCpu 3c8744fc 上固定同一份 QEMU ADT，仅显式选用 SGI，8 核恢复接收。两轮单独运行各 5 次冷启动通过。并发时另一次第 9 次中断只见 4 核，按失败保留。"
+result = "在 ArmCpu 3c8744fc 上复跑两组输入清单并核对相同 ADT 和随机种子，仅显式选用 SGI，8 核恢复接收。两轮单独运行各 5 次冷启动通过。并发时另一次第 9 次中断只见 4 核，按失败保留。"
 
 [[area.evidence]]
 kind = "host"
@@ -362,9 +362,9 @@ result = "两个构建均定位四个 load_init_program_at_path 调用和一处�
 [[area.evidence]]
 kind = "host"
 reference = "evidence/qemu-ipi.json"
-revision = "8534aacbcb3fe54e06ac68521755e3a35767f7e4"
+revision = "54ad285eab9ce493890f0b7bb57f347b50ed4389"
 command = "python3 tools/test_stage5.py -v"
-result = "在 ArmCpu 3c8744fc 上固定同一份 QEMU ADT，仅显式选用 SGI，8 核恢复接收。两轮单独运行各 5 次冷启动通过。并发时另一次第 9 次中断只见 4 核，按失败保留。"
+result = "在 ArmCpu 3c8744fc 上复跑两组输入清单并核对相同 ADT 和随机种子，仅显式选用 SGI，8 核恢复接收。两轮单独运行各 5 次冷启动通过。并发时另一次第 9 次中断只见 4 核，按失败保留。"
 
 [[area.evidence]]
 kind = "host"

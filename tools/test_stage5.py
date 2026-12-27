@@ -1,4 +1,5 @@
 """Regression tests for the Madrid QEMU evidence reader. No guest artifacts needed."""
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -136,6 +137,30 @@ class Platform(unittest.TestCase):
                       dict(state, armcpu_core_sgi=[8] + [0] * 7)]:
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "per-core"):
                 s.validate_ipi_delivery(wrong, 8)
+
+    def test_virt_ipi_input_manifests(self):
+        def digest(record):
+            raw = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode()
+            return hashlib.sha256(raw).hexdigest()
+
+        data = json.loads((s.ROOT / "evidence/qemu-ipi.json").read_bytes())
+        pair = data["pair"]
+        key = "EFI/UniXNU/unixnu.toml"
+        adt = "EFI/UniXNU/Payloads/kernel.macho.adt"
+        for mode, menu in (("default", data["esp"][key]), ("sgi", pair["sgi_menu"])):
+            run = pair[mode]
+            inputs = run["inputs"]
+            self.assertEqual(inputs["esp"], {**data["esp"], key: menu})
+            self.assertEqual((inputs["edk2"], inputs["cpus"]), (data["edk2"], 8))
+            self.assertRegex(inputs["seed_sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(digest(inputs), run["inputs_sha256"])
+            self.assertIs(run["unchanged"], True)
+            result = {k: run[k] for k in ("inputs_sha256", "stop", "uart", "unchanged")}
+            self.assertEqual(digest(result), run["result_sha256"])
+        left, right = (pair[mode]["inputs"] for mode in ("default", "sgi"))
+        self.assertEqual(left["esp"][adt], right["esp"][adt])
+        self.assertEqual(left["seed_sha256"], right["seed_sha256"])
+        self.assertNotEqual(pair["default"]["stop"], pair["sgi"]["stop"])
 
     def test_virt_ipi_pair(self):
         data = json.loads((s.ROOT / "evidence/qemu-ipi.json").read_bytes())

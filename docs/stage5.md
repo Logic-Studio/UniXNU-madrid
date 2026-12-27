@@ -16,12 +16,12 @@
 
 [UniXNU 988d8aff](https://github.com/UniXNU/UniXNU/tree/988d8affbe863b62a4101cef5164b8acfd1e555e) 使用 [ArmCpu 3c8744fc](https://github.com/UniXNU/ArmCpu/blob/3c8744fc103254033712706f8c45d31d4e386a72/ArmCpu.cpp#L683-L692)。该版本默认用 [1004 加逻辑核号](https://github.com/UniXNU/ArmCpu/blob/3c8744fc103254033712706f8c45d31d4e386a72/ArmCpu.cpp#L205-L210) 投递 IPI。当前八核虚拟机的 GICv3 只提供普通 INTID 0–287。用相同的 virt、GICv3、TCG 和 CPU 配置暂停一台无盘实例，QEMU 监视器的 `info qtree` 显示 `num-irq = 288`，`xp /1wx 0x08000004` 读到 GICD_TYPER 为 `0x037a0008`。这与 [QEMU virt 源码](https://github.com/qemu/qemu/blob/88504569ca0b866453260fbc01f7990bbbf40b47/hw/arm/virt.c#L1372-L1375) 一致。
 
-[同一内核集合](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52022648810)在沿用旧参数时连续两次停在每核 IPI 验收。再复制第一份 ESP 做成对冷启动，保持 ADT 及随机种子完全相同，只在 QEMU 菜单追加 `armcpu-spi-ipi=0`。第 9 次 `rtclock_intr` 的只读采样如下。
+[同一内核集合](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52022648810)在沿用旧参数时连续两次停在每核 IPI 验收。再复制第一份 ESP 做成对冷启动，保持 ADT 及随机种子完全相同，只在 QEMU 菜单追加 `armcpu-spi-ipi=0`。另行复跑配对实验，每组记录六个 ESP 文件的运行前后摘要、固件摘要、随机种子摘要和对应的停止点。除菜单外的五个文件逐项相同。第 9 次 `rtclock_intr` 的只读采样如下。
 
 | 模式 | gSelfIpi | gSpiIpi | 每核接收数 |
 | --- | --- | --- | --- |
 | 驱动默认 | 1 | 1 | 0、0、0、0、0、0、0、0 |
-| virt 显式选择 SGI | 1 | 0 | 7、13、9、2、1、1、1、1 |
+| virt 显式选择 SGI | 1 | 0 | 10、1、9、2、1、1、1、1 |
 
 [两个接收分支都累加同一计数器](https://github.com/UniXNU/ArmCpu/blob/3c8744fc103254033712706f8c45d31d4e386a72/ArmCpu.cpp#L1331-L1346)。新采样同时检查 ArmCpu 实际模式和每核投递。两次完整的 `--extended` 验证各含 5 次冷启动，八核上线、PPI 27、第 17 次时钟中断和不同线程间的上下文切换均通过。[运行记录](../evidence/qemu-ipi.json)区分固定 ADT 的成对采样和重新生成 ADT 的全流程运行。每核均收到 SGI，尚未跟踪单次跨核消息的源和目标。
 

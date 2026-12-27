@@ -386,14 +386,14 @@
   "armcpu": "3c8744fc103254033712706f8c45d31d4e386a72",
   "build": "c6506f9bb25cbfd52bc127780febbf714ea508fe",
   "combined": {
-    "tool": "88ec73d11c3e0f64d2324b447658fd2712a9cef0",
     "distinct_threads": true,
     "initial_boots": 5,
     "report": "f50d908a9606adfbb6a74f1f0bc4cbccc39fa1a89c482e698a39cc3fbb4f0045",
     "smp_boots": 2,
     "timer_17": true,
     "timer_17_cpus": 8,
-    "timer_9_cpus": 8
+    "timer_9_cpus": 8,
+    "tool": "88ec73d11c3e0f64d2324b447658fd2712a9cef0"
   },
   "concurrent": {
     "adt": "0959ce3ed823b8ccb3fdeadfe8b0ab6628bf1463c0440c499eb54726982d4734",
@@ -614,18 +614,34 @@
       "armcpu_irq_id": 27,
       "armcpu_smp_running": 7,
       "armcpu_timer_interrupts": 9,
+      "inputs": {
+        "cpus": 8,
+        "edk2": "67b319d14dc0d20333950b22df5732c8f1a5d39de22208783341be2f9052d3c0",
+        "esp": {
+          "EFI/BOOT/BOOTAA64.EFI": "bf0c1ecc5a3fcfe860e662645943a08a1acc3386da9f95622dc25a9ac5e77829",
+          "EFI/UniXNU/Payloads/DarwinBoot.efi": "244b9e4f723f6ed39da6ec5fefb3a2db2cde6294ce2bdef228b5649010271dce",
+          "EFI/UniXNU/Payloads/kernel.macho": "3003b67f633f559d4f79d0c360bfd6649e2873d9042bda4487fa151872662805",
+          "EFI/UniXNU/Payloads/kernel.macho.adt": "e36ff3e85c101871faa3a6028adba9355dc5cd47aae6e2a6b54275fb27ea72b4",
+          "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+          "EFI/UniXNU/unixnu.toml": "72c72376897c6b47a53b4402ba078fd1bf1ab27ee52fd2b7d6f8ea1fb0196bb2"
+        },
+        "seed_sha256": "78896d3e9f5f09e355fcd50858b8e450c5b750f523472abcc234caaa481d42f3"
+      },
+      "inputs_sha256": "200e1aeae1373ce28c96a11365a004aa97698d2ce5c87c1e5ac8557c32f7f833",
       "processor_avail_count": 8,
+      "result_sha256": "c78c727574b5e502380dc467e84c33ffcc2c71b43154c1d16479a39bbdb87437",
       "sched_tick": 11,
-      "stop": "d962e6a9ed4ef214f3e9972e5290543ad084adfbdf80da77ade2020a0d77b177",
-      "uart": "536f21f48b7e7265e0f70f251f6129ab481f5a300750e634e312fe0c7933b027"
+      "stop": "99986c5037110e1fabf5af82c8baacb854ff345f61ec4c2ede6185cd8c1d1e8d",
+      "uart": "536f21f48b7e7265e0f70f251f6129ab481f5a300750e634e312fe0c7933b027",
+      "unchanged": true
     },
     "sgi": {
       "_ZL15gCoreOnlineMask": 255,
       "_ZL7gSpiIpi": 0,
       "_ZL8gSelfIpi": 1,
       "armcpu_core_sgi": [
-        7,
-        13,
+        10,
+        1,
         9,
         2,
         1,
@@ -633,15 +649,31 @@
         1,
         1
       ],
-      "armcpu_ipi_interrupts": 35,
-      "armcpu_ipi_sent": 35,
+      "armcpu_ipi_interrupts": 26,
+      "armcpu_ipi_sent": 26,
       "armcpu_irq_id": 27,
       "armcpu_smp_running": 7,
       "armcpu_timer_interrupts": 9,
+      "inputs": {
+        "cpus": 8,
+        "edk2": "67b319d14dc0d20333950b22df5732c8f1a5d39de22208783341be2f9052d3c0",
+        "esp": {
+          "EFI/BOOT/BOOTAA64.EFI": "bf0c1ecc5a3fcfe860e662645943a08a1acc3386da9f95622dc25a9ac5e77829",
+          "EFI/UniXNU/Payloads/DarwinBoot.efi": "244b9e4f723f6ed39da6ec5fefb3a2db2cde6294ce2bdef228b5649010271dce",
+          "EFI/UniXNU/Payloads/kernel.macho": "3003b67f633f559d4f79d0c360bfd6649e2873d9042bda4487fa151872662805",
+          "EFI/UniXNU/Payloads/kernel.macho.adt": "e36ff3e85c101871faa3a6028adba9355dc5cd47aae6e2a6b54275fb27ea72b4",
+          "EFI/UniXNU/Payloads/kernel.macho.trustcache": "a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c",
+          "EFI/UniXNU/unixnu.toml": "4a5df630826e7b60f388a4e0ddbc08303096678da0cd20a7fa5e7c69acba145b"
+        },
+        "seed_sha256": "78896d3e9f5f09e355fcd50858b8e450c5b750f523472abcc234caaa481d42f3"
+      },
+      "inputs_sha256": "3f2ce87e143b15b84fc7e64a5c1b818e4cf3c1dfdaf3bbe72b83177b26d3b26e",
       "processor_avail_count": 8,
-      "sched_tick": 18,
-      "stop": "1d2bf3537c9938c276e060481112966eb462fd49a5d2ba020103859b42c0c670",
-      "uart": "922460bfccb81b4a22766ac36822bfe09e2a0ae9513d23a4424c683743bcd776"
+      "result_sha256": "019333b683d874d4196928a59a34511833703ef877af4407acaa76f0b93995bf",
+      "sched_tick": 5,
+      "stop": "3c221bf8171ea34f7072d470c2ac9326d5224b30a4f02ddaf7354948a0da0634",
+      "uart": "922460bfccb81b4a22766ac36822bfe09e2a0ae9513d23a4424c683743bcd776",
+      "unchanged": true
     },
     "sgi_menu": "4a5df630826e7b60f388a4e0ddbc08303096678da0cd20a7fa5e7c69acba145b"
   },

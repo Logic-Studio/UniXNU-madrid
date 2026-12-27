@@ -467,4 +467,14 @@ def header(tree):
     require(motion == [1, 3, 0x68, 10, 80] and compass == [6, 0, 0x0c, 0, 226] and
             front == [5, 0, 0x39, 0, 11] and rear == [3, 0, 0x39, 0, 224], "SSC source inventory")
     wiring += f"#define MADRID_SSC_SOURCES {table([motion, motion, compass, front, front])}\n"
+    layout = tomllib.loads((DEVICE / "package/layout.toml").read_text("utf8"))
+    variant, ref, slots = (layout[name] for name in ("variant", "reference", "slots"))
+    require(variant == dict(device="madrid", ram_gb=16, storage_tb=1, lba_bytes=4096) and
+            ref == dict(lun=0, node="sda36", name="userdata", index=36, first_lba=4870151, last_lba=257824761)
+            and slots == dict(lun=4, boot=96 << 20, init_boot=8 << 20, vendor_boot=128 << 20),
+            "16 GB / 1 TB reference only")
+    for key in ("index", "first_lba", "last_lba"):
+        wiring += f"#define MADRID_REFERENCE_{key.upper()} {ref[key]}u\n"
+    for key in ("boot", "init_boot", "vendor_boot"):
+        wiring += f"#define MADRID_{key.upper()}_BYTES {slots[key]}u\n"
     return wiring + "#define MADRID_GOODIX_FILES { " + ", ".join(records) + " }\n"

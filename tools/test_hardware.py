@@ -21,6 +21,7 @@ import verify_outputs
 import verify_efi
 import memory
 import stage_ramdisk
+from storage_fixture import synthetic_gpt, synthetic_luns, regions
 import bundle
 import package_runs
 import power
@@ -576,21 +577,6 @@ class Hardware(unittest.TestCase):
         self.assertEqual([p for p in nodes if p.startswith("/device-tree/cpus/")], ["/device-tree/cpus/cpu0"])
 
 
-def synthetic_gpt(parts, disk=257824766, guid=b"D" * 16):
-    entries = bytearray(16384)
-    for number, label, lo, hi in parts:
-        struct.pack_into("<16s16sQQQ72s", entries, 128 * (number - 1), b"T" * 16,
-                         number.to_bytes(16, "little"), lo, hi, 0, label.encode("utf-16-le"))
-    def capture(backup):
-        page = bytearray(4096)
-        struct.pack_into("<8s4I4Q16sQ3I", page, 0, b"EFI PART", 0x10000, 92, 0, 0, disk if backup else 1,
-                         1 if backup else disk, 6, disk - 5, guid, disk - 4 if backup else 2,
-                         128, 128, zlib.crc32(entries))
-        struct.pack_into("<I", page, 16, zlib.crc32(page[:92]))
-        return entries + page if backup else page + entries
-    return capture(False), capture(True)
-
-
 class Packaging(unittest.TestCase):
     def test_bundle_scope(self):
         sha, repo = "1"*40, "Logic-Studio/UniXNU-madrid"
@@ -715,6 +701,23 @@ class Packaging(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     replay(messages)
 
+    def test_ufs_probe_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            log = folder / "qemu-ufs.clean.log"
+            trace = ["DarwinBoot.efi (config): started", "DarwinBootValidation.efi (config): started",
+                     "TGran16 0 [NOT supported]", *verify_efi.milestones("ufs")]
+            log.write_text("\n".join(trace), encoding="utf8")
+            result = verify_efi.recorded_case(folder, "ufs")
+            self.assertEqual(result["logical_units"], [0, 4])
+            self.assertEqual(result["read_page_bytes"] - result["tail_bytes"], 4096)
+            self.assertTrue(result["virtual_media"])
+            for marker in verify_efi.UFS:
+                for bad in ([s for s in trace if s != marker], trace + [marker]):
+                    log.write_text("\n".join(bad), encoding="utf8")
+                    with self.assertRaises(ValueError):
+                        verify_efi.recorded_case(folder, "ufs")
+
     def test_diskless_handoff_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -766,6 +769,39 @@ class Packaging(unittest.TestCase):
             bad[index] ^= 1
             with self.assertRaises(ValueError):
                 check.compare_gpt(bad, backup, 0)
+
+    def test_readonly_storage_media(self):
+        disks = synthetic_luns()
+        media = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for lun, (last, a, b) in disks.items():
+                (folder / f"lun{lun}-primary.bin").write_bytes(a)
+                (folder / f"lun{lun}-backup.bin").write_bytes(b)
+                media[f"lun{lun}"] = dict(block_bytes=4096, last_block=last)
+                parts = regions(lun, last, a, b)
+                self.assertEqual(parts[1][0], 1)
+                self.assertEqual(parts[-1][0], last-4)
+                self.assertLess(sum(len(d) for _, d in parts), 1 << 20)
+            result = check.storage(folder, media)
+            self.assertTrue(result["media_checked"] and result["gpt_checked"])
+            self.assertFalse(result["hardware_tested"] or check.storage(folder)["media_checked"])
+            first, last = result["lun0"]["first_lba"], result["lun0"]["last_lba"]
+            self.assertEqual((first % 4, (last-first+1) % 4), (3, 3))
+            for key in media:
+                for field, value in (("block_bytes", 512), ("last_block", 1),
+                                     ("last_block", float(media[key]["last_block"]))):
+                    bad = {**media, key: {**media[key], field: value}}
+                    with self.assertRaisesRegex(ValueError, "inconsistent media"):
+                        check.storage(folder, bad)
+            for bad in ([], {}, {"lun0": media["lun0"]}, {**media, "lun1": {}}):
+                with self.assertRaises(ValueError):
+                    check.storage(folder, bad)
+            a, b = synthetic_gpt([(36, "userdata", 4870151, 257824761)], guid=b"MadridVirtDisk04")
+            (folder / "lun0-primary.bin").write_bytes(a)
+            (folder / "lun0-backup.bin").write_bytes(b)
+            with self.assertRaisesRegex(ValueError, "duplicate disk GUID"):
+                check.storage(folder, media)
 
     def test_slot_pairs(self):
         rows, offset = [], 6

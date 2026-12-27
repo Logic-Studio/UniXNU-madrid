@@ -1,5 +1,6 @@
 """Build disposable ArmVirtQemu firmware for two display modes and a read-only FAT transport."""
 import argparse
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,6 +16,9 @@ DSC = "ArmVirtPkg/ArmVirtQemu.dsc"
 FV = "ArmVirtPkg/ArmVirtQemuFvMain.fdf.inc"
 PEI = "ArmVirtPkg/Library/PlatformPeiLib/PlatformPeiLib.c"
 INF = RAMDISK + "/UniXNURamDiskDxe.inf"
+UFS = ("MdeModulePkg/Bus/Pci/UfsPciHcDxe/UfsPciHcDxe.inf",
+       "MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf")
+APPS = ("PanelSelect", "VolumeProbe", "UfsProbe")
 MODULES = (
     "BaseTools/Source/C/BrotliCompress/brotli",
     "MdeModulePkg/Library/BrotliCustomDecompressLib/brotli",
@@ -25,6 +29,20 @@ MODULES = (
     "CryptoPkg/Library/MbedTlsLib/mbedtls",
     "SecurityPkg/DeviceSecurity/SpdmLib/libspdm",
 )
+
+
+def storage(dest):
+    # GCC in the isolated EDK II build uses -nostdinc. Expose the compiler's
+    # fixed-width types to the unchanged portable Madrid storage sources.
+    for name in ("MadridStorage.c", "MadridStorage.h", "MadridWiring.inc"):
+        shutil.copyfile(HERE.parents[1] / "drivers" / name, dest / name)
+    for header, source in {
+        "stdbool.h": "#define bool _Bool\n#define true 1\n#define false 0\n",
+        "stddef.h": "typedef __SIZE_TYPE__ size_t;\n",
+        "stdint.h": "".join(f"typedef __UINT{n}_TYPE__ uint{n}_t;\n#define UINT{n}_MAX __UINT{n}_MAX__\n"
+                            for n in (8, 16, 32, 64)),
+    }.items():
+        (dest / header).write_text("#pragma once\n" + source, encoding="ascii")
 
 
 def configure(work):
@@ -53,7 +71,7 @@ def configure(work):
     platform = work / DSC
     with platform.open("a", encoding="utf8") as f:
         f.write("\n[Components.AARCH64]\n")
-        for app in ("PanelSelect", "VolumeProbe"):
+        for app in APPS:
             dest = work / "ArmVirtPkg" / app
             dest.mkdir()
             for ext in ("inf", "c"):
@@ -61,7 +79,11 @@ def configure(work):
             if app == "VolumeProbe":
                 for header in HEADERS:
                     shutil.copyfile(work / RAMDISK / header, dest / header)
+            if app == "UfsProbe":
+                storage(dest)
             f.write(f"  ArmVirtPkg/{app}/{app}.inf\n")
+        for module in UFS:
+            f.write("  " + module + "\n")
         f.write("  " + INF + " {\n    <LibraryClasses>\n"
                 "      FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf\n  }\n")
     fv = work / FV
@@ -69,7 +91,8 @@ def configure(work):
     fat = "  INF FatPkg/EnhancedFatDxe/Fat.inf"
     if content.count(fat) != 1 or "DiskIoDxe/DiskIoDxe.inf" not in content:
         raise ValueError("unexpected ArmVirt FAT drivers")
-    fv.write_text(content.replace(fat, fat + "\n  INF " + INF), encoding="utf8")
+    modules = "".join("\n  INF " + name for name in (INF, *UFS))
+    fv.write_text(content.replace(fat, fat + modules), encoding="utf8")
     platform = work / PEI
     content = platform.read_text("utf8")
     include = "#include <Guid/FdtHob.h>"
@@ -117,13 +140,12 @@ build -a AARCH64 -b RELEASE -t GCC5 -n 4 -p ArmVirtPkg/ArmVirtQemu.dsc
         if not 1 << 20 <= len(fd) <= 64 << 20:
             raise ValueError("unexpected ArmVirt firmware length")
         output.mkdir(parents=True, exist_ok=True)
-        import json
         (output / "handoff.json").write_text(json.dumps(report, sort_keys=True) + "\n", encoding="utf8")
         with (output/"QEMU_EFI.fd").open("wb") as f:
             f.write(fd)
             f.truncate(64 << 20)
-        for app in ("PanelSelect.efi", "VolumeProbe.efi"):
-            shutil.copyfile(out / "AARCH64" / app, output / app)
+        for app in APPS:
+            shutil.copyfile(out / "AARCH64" / (app + ".efi"), output / (app + ".efi"))
         shutil.copyfile(work / "BaseTools/Source/C/bin/TianoCompress", output / "TianoCompress")
         (output / "TianoCompress").chmod(0o755)
         print(f"QEMU ramfb and RAM disk test firmware built from {EDK2}")

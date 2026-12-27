@@ -238,6 +238,13 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 
 离线复核同一次启动保存的文件时，除 `--kernel` 外提供 `--fdt boot-fixed.dtb --map GetMemoryMap.bin --stride SIZE --version VERSION`。后两个参数必须来自该次 [GetMemoryMap 调用](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)。工具检查实际 DDR 边界，合并相邻的普通可用页，排除运行时内存、[FDT 保留表](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html)、板级和实机的固定保留区。结果只给可能的起点数。动态分配、实际 AllocatePages 结果和退出固件服务前的所有权仍需另行验证。多段 DRAM 还需解决上游 ADT 的单范围限制。程序不填写物理地址或生成启动参数。
 
+## 只读存储校验
+
+主机和内核使用同一份 [16 GB + 1 TB 参考布局](package/layout.toml)。[内核代码](drivers/MadridStorage.c) 只接收同一控制器代次的不可变元数据。它对照独立取得的块大小和末尾 LBA，检查两块逻辑盘各自的 [GPT 头与表项](https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html)、主备一致性、分区范围和唯一性。只有 LUN 0 第 36 项 `userdata` 和 LUN 4 两槽的 `boot`、`init_boot`、`vendor_boot` 全部符合时，才允许计算相对页号。只有 GPT 文件时可做结构检查。加 `--media media.json` 会额外核对独立采集的容量。文件顶层使用 `lun0`、`lun4` 两个键，各含整数 `block_bytes` 和 `last_block`。不要从 GPT 反填这些值。
+
+- 16 KiB 页 0 从 LBA 4870151 开始。末页从 LBA 257824759 开始，只读 3 个 4 KiB 扇区，余下的 4096 字节置零。代次失效或超出范围不提交读取。回调失败时清空整页。接口没有写入操作，也不会自动配置 `[userdata]`。
+- [虚拟 UFS 检查](tests/qemu/UfsProbe.c) 只编入一次性测试环境。Linux 用两个临时稀疏文件模拟 [QEMU PCI UFS](https://www.qemu.org/docs/master/system/devices/ufs.html) 的 LUN 0 和 LUN 4。使用 EDK II 的 UFS 和 SCSI 驱动读取主备 GPT，并用与 XNU 一致的 C 代码读取合成的首尾页。这些地址和内容均为测试数据。硬件仍需验证 SM8975 UFS 控制器、PHY、时钟、SMMU、供电和实机 GPT。
+
 ## 固件与实机边界
 
 - [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/compare_stock.py out/madrid.dtb ../stock-new` 重做 overlay 并比对 35 条显示时序、硬件端点和保留区。也可单独运行 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check`。

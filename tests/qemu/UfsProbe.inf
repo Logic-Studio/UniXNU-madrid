@@ -1,0 +1,29 @@
+[Defines]
+  INF_VERSION     = 0x0001001B
+  BASE_NAME       = UfsProbe
+  FILE_GUID       = 3cc89fc4-8e2c-47a5-8908-ec9e1a429e49
+  MODULE_TYPE     = UEFI_APPLICATION
+  VERSION_STRING  = 1.0
+  ENTRY_POINT     = UefiMain
+
+[Sources]
+  UfsProbe.c
+  MadridStorage.c
+  MadridStorage.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  BaseMemoryLib
+  DevicePathLib
+  MemoryAllocationLib
+  SerialPortLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiPciIoProtocolGuid

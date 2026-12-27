@@ -31,7 +31,8 @@ def compile_tests(tree, qsh, out, flags):
     include, sources = inputs(tree, qsh)
     sources.extend([tree / "drivers/NativeIOA2Audio/src/NativeIOA2Core.c", DEVICE / "tests/drivers.cpp",
                     DEVICE / "tests/sensors.cpp", DEVICE / "tests/touch.cpp",
-                    DEVICE / "tests/scanout.cpp", DEVICE / "tests/remote.cpp", no_monitor_source(out)])
+                    DEVICE / "tests/scanout.cpp", DEVICE / "tests/remote.cpp", DEVICE / "tests/storage.cpp",
+                    no_monitor_source(out)])
     objects = []
     for source in sources:
         obj = out / (source.stem + ".o")
@@ -50,7 +51,8 @@ def run(tree, qsh, out, *, hid=False):
     if win:
         library = out / "drivers.dll"
         subprocess.run(["ld.lld.exe", "-flavor", "link", "/dll", "/noentry", "/nodefaultlib",
-                        "/export:madrid_test", "/export:madrid_hid_fixture", f"/out:{library}", *objects], check=True)
+                        "/export:madrid_test", "/export:madrid_hid_fixture", "/export:madrid_verify_storage",
+                        "/export:madrid_userdata_page", f"/out:{library}", *objects], check=True)
         # Load in a child so the DLL is always released before cleaning the test directory.
         command = [sys.executable, "-c", """
 import ctypes, sys
@@ -72,12 +74,18 @@ if len(sys.argv) > 2:
         exe = out / "drivers"
         subprocess.run(["clang++", *flags, *objects, "-o", exe], check=True)
         command = [exe]
+        library = out / "storage.so"
+        subprocess.run(["clang", "-std=c11", "-O2", "-fPIC",
+                        "-dynamiclib" if sys.platform == "darwin" else "-shared",
+                        DEVICE / "drivers/MadridStorage.c", "-o", library], check=True)
+    subprocess.run([sys.executable, DEVICE / "tools/verify_storage.py", library], check=True)
     if hid:
         from verify_hid import verify
         verify(subprocess.check_output([*command, "--hid"]))
     else:
         subprocess.run(command, check=True)
-    print("Madrid host tests passed for IOKit, DSI, SPI, Goodix, HID, I2C, IOAudio2, QSH, QRTR, SMP2P, 4 KiB SMMU and monitor errors")
+    print("Madrid host tests passed for IOKit, GPT, 16 KiB UFS reads, DSI, SPI, Goodix, HID, I2C, "
+          "IOAudio2, QSH, QRTR, SMP2P, 4 KiB SMMU and monitor errors")
 
 
 if __name__ == "__main__":

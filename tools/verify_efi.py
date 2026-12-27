@@ -62,12 +62,15 @@ def screenshot(path, width, height):
 
 PANELS = {"DSI-1": (1208, 2624), "DSI-2": (596, 976)}
 RAMDISKS = ("chosen32", "chosen64")
-CASES = ("headless", "mmu16k", "GOP", *PANELS, *RAMDISKS)
+CASES = ("headless", "mmu16k", "GOP", *PANELS, "ufs", *RAMDISKS)
+UFS = ("MADRID-UFS QEMU PCI 1b36:0013 PASS", "MADRID-UFS LUN0 4096-byte primary and backup PASS",
+       "MADRID-UFS LUN4 4096-byte primary and backup PASS", "MADRID-UFS sda36 and six slot budgets PASS",
+       "MADRID-UFS 16KiB first, tail and stale generation PASS")
 
 
 def milestones(name):
     require(name in CASES, "unknown guest")
-    gop = name in PANELS or name == "GOP" or name in RAMDISKS
+    gop = name not in ("headless", "mmu16k")
     expected = [
         "DARWINBOOT: loader v2 installed EL1",
         "DARWINBOOT-VALIDATION: 33 rejected requests; firmware retained PASS",
@@ -83,6 +86,8 @@ def milestones(name):
         expected += [f"MADRID-QEMU {name} geometry {width}x{height} PASS"]
     elif gop:
         expected += ["MADRID-QEMU generic geometry PASS"]
+    if name == "ufs":
+        expected[:0] = UFS
     if name in RAMDISKS:
         expected[:0] = ["MADRID-RAMDISK ownership, overlap and overflow PASS",
                         "MADRID-RAMDISK packed table rejection PASS",
@@ -104,7 +109,8 @@ def recorded_case(directory, name):
     blob = source.read_bytes()
     serial = blob.decode("utf8")
     translated = name == "mmu16k"
-    gop = name == "GOP" or name in PANELS or name in RAMDISKS
+    gop = name not in ("headless", "mmu16k")
+    require(serial.count("MADRID-UFS ") == (len(UFS) if name == "ufs" else 0), "unexpected UFS probe")
     if name in RAMDISKS:
         require(serial.count("MADRID-RAMDISK ") == 6, "unexpected RAM disk test or handoff")
     require("ASSERT" not in serial and "FAIL" not in serial and
@@ -128,6 +134,9 @@ def recorded_case(directory, name):
         shot = directory / f"qemu-{name.lower()}.png"
         case.update(width=width, height=height, row_bytes=width*4,
                     screenshot_sha256=screenshot(shot, width, height))
+    if name == "ufs":
+        case.update(virtual_media=True, logical_units=[0, 4], block_bytes=4096, read_page_bytes=16384,
+                    tail_bytes=12288, slot_count=6)
     if name in RAMDISKS:
         case.update(read_only=True, block_bytes=512, blocks=32768, chunk_bytes=1 << 20,
                     boundary_lba=2047, boundary_blocks=2, initrd_cell_bits=int(name[-2:]),

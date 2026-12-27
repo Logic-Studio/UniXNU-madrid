@@ -177,15 +177,18 @@ def gpt(data, backup):
     check(zlib.crc32(array[:length]) == checksum, "GPT array CRC")
     disk_last = here if backup else other
     sectors = len(array) // SECTOR
-    check((other if backup else here) == 1 and entries == (disk_last - sectors if backup else 2)
+    check(disk_last < ((1 << 64) - 1) // SECTOR and
+          (other if backup else here) == 1 and entries == (disk_last - sectors if backup else 2)
           and 2 + sectors <= first <= last < disk_last - sectors, "GPT metadata overlaps usable LBAs")
     names, ids, used = {}, set(), []
     for i in range(count):
         entry = array[i * stride:(i + 1) * stride]
         if entry[:16] == bytes(16):
+            check(not any(entry), "nonempty unused GPT record")
             continue
         uid, lo, hi = struct.unpack_from("<16sQQ", entry, 16)
-        label = entry[56:128].decode("utf-16-le").partition("\0")[0]
+        label, _, padding = entry[56:128].decode("utf-16-le").partition("\0")
+        check(not padding.strip("\0"), "trailing partition name")
         check(uid != bytes(16) and uid not in ids and label and label not in names, "ambiguous partition")
         check(first <= lo <= hi <= last and not any(lo <= b and hi >= a for a, b in used), "GPT extents")
         used.append((lo, hi))
@@ -220,6 +223,29 @@ def capture(path):
     return path.read_bytes()
 
 
+def storage(directory, media=None):
+    """Check the tables alone or compare to separately collected media geometry."""
+    result = {"gpt_checked": False, "media_checked": False, "hardware_tested": False}
+    identities = set()
+    if media is not None:
+        check(type(media) is dict and set(media) == {"lun0", "lun4"}, "expected media for LUN 0 and LUN 4")
+    for lun in (0, 4):
+        key = f"lun{lun}"
+        a, b = [capture(directory / f"{key}-{where}.bin") for where in ("primary", "backup")]
+        result[key] = compare_gpt(a, b, lun)
+        disk = a[56:72]
+        check(disk not in identities, "duplicate disk GUID")
+        identities.add(disk)
+        if media is not None:
+            item = media[key]
+            check(type(item) is dict and set(item) == {"block_bytes", "last_block"}
+                  and all(type(x) is int for x in item.values()) and item["block_bytes"] == SECTOR
+                  and item["last_block"] == struct.unpack_from("<Q", a, 32)[0],
+                  "inconsistent media geometry for " + key)
+    result.update(gpt_checked=True, media_checked=media is not None)
+    return result
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--boot", type=Path)
@@ -228,6 +254,7 @@ def main():
     cli.add_argument("--trailer", type=Path, help="extra bytes stored in the same slot")
     cli.add_argument("--payload", type=Path, help="UniXNU payload.json containing final kernel_args")
     cli.add_argument("--gpt", type=Path, help="directory of compact GPT captures for the reference variant")
+    cli.add_argument("--media", type=Path, help="separately observed LUN block_bytes and last_block, JSON")
     cli.add_argument("--variant", choices=["madrid-16gb-1tb"])
     args = cli.parse_args()
     line = " ".join(BOARD["payload"]["kernel_args"])
@@ -251,12 +278,10 @@ def main():
         report.update(image_bytes=length, trailer_bytes=extra)
     else:
         check(not (args.trailer or args.boot_report or args.edk), "trailer, boot report or EDK require boot image")
+    check(not args.media or args.gpt, "media requires both GPT pairs")
     if args.gpt:
         check(args.variant == "madrid-16gb-1tb", "select the reference device explicitly")
-        for lun in (0, 4):
-            a, b = [capture(args.gpt / f"lun{lun}-{where}.bin") for where in ("primary", "backup")]
-            report[f"lun{lun}"] = compare_gpt(a, b, lun)
-        report["gpt_checked"] = True
+        report.update(storage(args.gpt, json.loads(capture(args.media)) if args.media else None))
     print(json.dumps(report, indent=2))
 
 

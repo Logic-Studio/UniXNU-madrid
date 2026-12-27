@@ -188,6 +188,28 @@ def observe(cmd, log, target, runner):
     print("\n".join(s for s in clean.splitlines() if "TGran16" in s or "MADRID-" in s))
 
 
+def ufs_guest(esp, output, firmware):
+    """Read a private synthetic UFS pair, then launch the same EFI on a separate ESP."""
+    from storage_fixture import create_virtual_luns
+
+    work = esp.parent
+    folder = work / "ufs-esp"
+    shutil.copytree(esp, folder)
+    boot = folder / "EFI/BOOT"
+    (boot / "BOOTAA64.EFI").rename(boot / "UNIXNU.EFI")
+    shutil.copyfile(firmware / "UfsProbe.efi", boot / "BOOTAA64.EFI")
+    log = output / "qemu-ufs.log"
+    runner = runpy.run_path(str(UPSTREAM / "package/Scripts/qemu-run.py"))
+    cmd = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
+           "-smp", "1", "-m", "1024", "-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_EFI.fd'}",
+           "-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{folder.resolve()}",
+           "-device", "virtio-blk-pci,drive=esp,bootindex=1", *create_virtual_luns(work),
+           "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd", "-nic", "none",
+           "-display", "none", "-no-reboot", "-monitor", "none", "-serial", f"file:{log}"]
+    observe(cmd, log, milestones("ufs")[-1], runner)
+    return recorded_case(output, "ufs")
+
+
 def packed_guests(esp, output, firmware):
     """Boot the test guest from the packed FAT alone. No host disk or virtio block device."""
     sys.path.insert(0, str(UPSTREAM / "scripts"))
@@ -313,9 +335,10 @@ def main():
         image = build(work, dtb)
         if args.efi:
             esp, identities = prepare(work, args.efi, args.validation, image, dtb)
-            cases = [exercise(esp, args.efi, mode) for mode in CASES if mode not in (*PANELS, *RAMDISKS)]
+            cases = [exercise(esp, args.efi, mode) for mode in CASES if mode not in (*PANELS, "ufs", *RAMDISKS)]
             if args.panels:
                 cases += [exercise(esp, args.efi, mode, args.panels) for mode in PANELS]
+                cases.append(ufs_guest(esp, args.efi, args.panels))
                 cases += packed_guests(esp, args.efi, args.panels)
             report = {"machine": "QEMU virt", "efi_sha256": identities,
                       "guest_sha256": hashlib.sha256(image).hexdigest(), "guest_bytes": len(image),

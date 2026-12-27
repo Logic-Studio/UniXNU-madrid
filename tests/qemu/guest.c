@@ -1,6 +1,7 @@
-/* QEMU virt test image only. Never included in a Madrid kernel or ESP. */
+/* QEMU virt test image only. Never included in the device kernel or distributed as firmware. */
 #include <stdint.h>
 #include <stddef.h>
+#include "MadridPlatform.h"
 
 extern int madrid_test(void);
 
@@ -94,6 +95,11 @@ void madrid_qemu_test(const uint8_t *args)
     uart("MADRID-QEMU boot_args ADT DTB and 16KiB alignment PASS\n");
     const uint64_t fb = load64(args+0x28), pitch = load64(args+0x38);
     const uint64_t width = load64(args+0x40), height = load64(args+0x48);
+    const struct MadridBootVideo console = {
+        fb, load64(args+0x30), pitch, width, height, load64(args+0x50), 0, 0, 0
+    };
+    const unsigned match = madrid_console_geometry(&console);
+    CHECK(match == (width == 1208 && height == 2624 ? 1u : width == 596 && height == 976 ? 2u : 0u));
     if (fb) {
         CHECK(load64(args+0x30) == 1 && load64(args+0x50) == 32 && width && height && width <= pitch/4);
         uart("MADRID-QEMU GOP handoff PASS\n");

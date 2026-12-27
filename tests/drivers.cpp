@@ -83,6 +83,29 @@ extern "C" int madrid_test() {
     CHECK(!madrid_board_matches(prefix, sizeof(prefix)) && !madrid_board_matches(other, sizeof(other)));
     CHECK(!madrid_board_matches(duplicate, sizeof(duplicate)) && !madrid_board_matches(first, sizeof(first)));
     CHECK(!madrid_board_properties(nullptr, nullptr));
+    MadridBootVideo console{0x81000000, 1, 4864, 1208, 2624, 32, 0, 0, 0};
+    CHECK(!madrid_console_geometry(nullptr) && madrid_console_geometry(&console) == 1);
+    console = {0x82000000, 1, 2560, 596, 976, 32, 0, 0, 2560*976};
+    CHECK(madrid_console_geometry(&console) == 2);
+    for (unsigned i=0; i<13; ++i) {
+        auto bad = console;
+        switch (i) {
+            case 0: bad.base=0; break;
+            case 1: bad.base++; break;
+            case 2: bad.display=0; break;
+            case 3: bad.stride=2380; break;
+            case 4: bad.stride++; break;
+            case 5: bad.width=976; bad.height=596; break;
+            case 6: bad.depth=16; break;
+            case 7: bad.rotation=1; break;
+            case 8: bad.base=UINT64_MAX-4095; break;
+            case 9: bad.stride=UINT64_C(1)<<32; break;
+            case 10: bad.offset=4; break;
+            case 11: bad.length--; break;
+            case 12: bad.length=UINT64_MAX; break;
+        }
+        CHECK(!madrid_console_geometry(&bad));
+    }
     for (size_t i = 0; i <= 13; ++i) {
         Properties p{0, i};
         CHECK(madrid_board_properties(receive, &p) == (i == 13));

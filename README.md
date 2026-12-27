@@ -20,7 +20,7 @@ python3 tools/build_drivers.py --standalone --tree ../UniXNU --out out
 
 `tools/check_board.py` 通过上游 CLI 解析 defconfig、补丁与归档顺序，编译 DTB，检查硬件端点并与驱动头文件比较。修改接线后可以显式加 `--emit-header` 更新生成表。主机驱动测试使用真实 GENI、SSC、IOAudio2 Core 和 SMMU 实现。回调和寄存器输入由测试提供。独立交叉编译生成的静态库只含可移植部分。
 
-内核版还构建了一个 IOKit 服务 `MadridBoard`。它检查 ArmDTPlatform 提供的 V57AP 和 Madrid 机型信息，在注册表发布页大小、双屏尺寸、两条触控 SPI 和音频总线等 13 个数值。该服务不操作寄存器，硬件激活标记为假。Goodix 校验接口按屏幕、芯片和文件类型选择六份固件及配置的长度和摘要。UFS 复位、时钟、互连、性能档位和 DMA 保留区在设备树中保持禁用。
+内核版还构建了一个 IOKit 服务 `MadridBoard`。它检查 ArmDTPlatform 提供的 V57AP 和 Madrid 机型信息，在注册表发布页大小、双屏尺寸、两条触控 SPI 和音频总线等 13 个固定数值。服务在启动时通过 `PE_current_console` 读取一次控制台信息。`BootVideoGeometryDSI` 为 1 或 2 表示几何参数符合相应屏幕，0 表示无法判定。只在匹配时公布行跨度 `BootVideoRowBytes`，始终不公布地址。服务不操作寄存器，硬件激活标记为假。Goodix 校验接口按屏幕、芯片和文件类型选择六份固件及配置的长度和摘要。UFS 复位、时钟、互连、性能档位和 DMA 保留区在设备树中保持禁用。
 
 ## 完整构建分段
 

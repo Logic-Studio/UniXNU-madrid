@@ -32,6 +32,24 @@ bool madrid_board_matches(const void *compatible, size_t bytes)
     return seen == 63;
 }
 
+unsigned madrid_console_geometry(const struct MadridBootVideo *video)
+{
+    if (!video || !video->base || video->base % 4 || video->display != 1 ||
+        video->depth != 32 || video->rotation || video->offset ||
+        video->stride % 4 || video->stride > UINT32_MAX)
+        return 0;
+    for (unsigned connector = MADRID_DSI1; connector <= MADRID_DSI2; ++connector) {
+        const struct MadridPanel *p = madrid_panel(connector);
+        if (p && video->width == p->width && video->height == p->height &&
+            video->stride >= 4u * p->width &&
+            (!video->length || (video->length >= video->stride * p->height &&
+                                video->base <= UINT64_MAX - video->length)) &&
+            video->base <= UINT64_MAX - video->stride * p->height)
+            return connector;
+    }
+    return 0;
+}
+
 /* Only immutable board facts are advertised. Keep ownership of regulator,
  * MMIO and bus setup with the providers that can check a live handoff. */
 bool madrid_board_properties(MadridProperty publish, void *context)

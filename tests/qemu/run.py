@@ -52,7 +52,8 @@ def build(work, dtb):
     objects = compile_tests(UPSTREAM, DEVICE.parent/"QcomQshSensors", work, flags)
     for source in ("entry.S", "guest.c"):
         obj = work / (source + ".o")
-        subprocess.run(["clang", *flags, "-O2", "-Wall", "-Wextra", "-Werror", f"-DMADRID_DTB_SIZE={len(dtb)}u",
+        subprocess.run(["clang", *flags, "-O2", "-Wall", "-Wextra", "-Werror", "-I", DEVICE/"drivers",
+                        f"-DMADRID_DTB_SIZE={len(dtb)}u",
                         f"-DMADRID_DTB_CRC={zlib.crc32(dtb)}u", "-c", HERE/source, "-o", obj], check=True)
         objects.append(obj)
     elf = work / "guest.elf"

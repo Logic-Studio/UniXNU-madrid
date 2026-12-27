@@ -1,0 +1,438 @@
+{
+  "peer": "0f7d50ac1bfc7cdbfc3acf5ed4934b5d5abbadee243dafb8d7487ca38b445066",
+  "phone": "68abc4f433d537034b1db928f2dc860bf9127c598f29b49020d49c61543db712",
+  "records": [
+    {
+      "review": "The IOStorageFamily subclass shares all 34 inherited targets with one stock kernel table. 33 independently paired methods and all 38 slot attributes select one native IOSubMemoryDescriptor vtable. Slot 31 resolves to redirect.",
+      "sha256": "b35a60e9810cc8f1da3011aba95603e0d7991a487f0437386970e13cb6c8321e",
+      "sites": [
+        [
+          "com.apple.iokit.IOStorageFamily",
+          9240
+        ]
+      ],
+      "size": 104,
+      "symbol": "__ZN21IOSubMemoryDescriptor8redirectEP4taskb"
+    },
+    {
+      "review": "Same reviewed import slot and identical relocation-masked code",
+      "sha256": "fa35043fe852ab387edf1e24130688b50f90ba03cb89bd1fbfe7a412b52ea3be",
+      "sites": [
+        [
+          "com.apple.filesystems.apfs",
+          2304
+        ]
+      ],
+      "size": 312,
+      "symbol": "_gate_destroy_internal"
+    },
+    {
+      "review": "Same reviewed import slot and identical relocation-masked code",
+      "sha256": "0651f87310b1d2982ccda0125e83cf588cb7ccd7ba88aef918bf87b1474aab3e",
+      "sites": [
+        [
+          "com.apple.filesystems.apfs",
+          2840
+        ]
+      ],
+      "size": 80,
+      "symbol": "_smr_leave"
+    },
+    {
+      "review": "Same reviewed import slot and identical relocation-masked code",
+      "sha256": "d182396bf5531e3862fe9d0ae7d49de6b9099cf9ae9e05f4a372fd9d0b4a5ff5",
+      "sites": [
+        [
+          "com.apple.iokit.CoreAnalyticsFamily",
+          488
+        ],
+        [
+          "com.apple.iokit.IOReportFamily",
+          200
+        ],
+        [
+          "com.apple.iokit.IOSurface",
+          1064
+        ]
+      ],
+      "size": 68,
+      "symbol": "_task_deallocate"
+    },
+    {
+      "review": "Same reviewed import slot and identical relocation-masked code",
+      "sha256": "d890965922231883e10850b67738a009fb3e37c2e332c13ca15cf3479ff3c82a",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1448
+        ]
+      ],
+      "size": 16,
+      "symbol": "_ml_get_wake_timebase"
+    },
+    {
+      "review": "Same reviewed import slot and identical relocation-masked code",
+      "sha256": "b2abba24172aa23b5c8b4a6573d9aa3f23a7a0a65a3328d891d0ff84d882bac8",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1392
+        ]
+      ],
+      "size": 60,
+      "symbol": "_ml_cpu_signal"
+    },
+    {
+      "review": "Same reviewed import slot and identical relocation-masked code",
+      "sha256": "878f40263f3996506c28eb46a7c9cf82bf5500cd68eefa08cb823da444d50a3c",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          352
+        ]
+      ],
+      "size": 304,
+      "symbol": "__ZN10IOReporter12updateReportEP19IOReportChannelListjPvS2_"
+    },
+    {
+      "review": "Same reviewed import slot and reviewed LDR/STR displacement change",
+      "sha256": "0fb97ff68cbcd7fac11afa37ecd542030074a064ba486f4db7036cddc9f1768b",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1336
+        ],
+        [
+          "com.apple.driver.AppleARMWatchdogTimer",
+          512
+        ],
+        [
+          "com.apple.driver.ApplePMGR",
+          760
+        ],
+        [
+          "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+          192
+        ],
+        [
+          "com.apple.iokit.IOSurface",
+          880
+        ]
+      ],
+      "size": 400,
+      "symbol": "_kprintf"
+    },
+    {
+      "review": "Same reviewed import slot and identical relocation-masked code",
+      "sha256": "f0251bb3c78dfd93bad3036de8bf2b09ca2879e6dc942d5f088ee36e056a07e4",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMWatchdogTimer",
+          584
+        ]
+      ],
+      "size": 164,
+      "symbol": "_panic_with_options"
+    },
+    {
+      "review": "The corresponding peer APFS import is named against RELEASE. Same normalized deallocation body and call shape per Madrid APFS classifier.",
+      "sha256": "6e79c2a86b381f9b537f8ed286168ea307ab2b085320f8a1cd34e280fd8b8bc3",
+      "sites": [
+        [
+          "com.apple.filesystems.apfs",
+          4464
+        ]
+      ],
+      "size": 80,
+      "symbol": "_zfree"
+    },
+    {
+      "review": "The mounted flag pair in kpi_vfs.c differs only by set vs clear in original, DEVELOPMENT and RELEASE. Four neighboring APFS names agree.",
+      "sha256": "fb660feb0595498513d6d083f9f2d92500fa033cadba48be00c478972a3edd2f",
+      "sites": [
+        [
+          "com.apple.filesystems.apfs",
+          4312
+        ]
+      ],
+      "size": 196,
+      "symbol": "_vnode_setmountedon"
+    },
+    {
+      "review": "The corresponding peer APFS import is named against RELEASE. Same normalized deallocation body and call shape per Madrid APFS classifier.",
+      "sha256": "ffe37038c75bd18024542a8003800d042283a6fb0157cfcaa494a6e4eeeb8b0d",
+      "sites": [
+        [
+          "com.apple.filesystems.apfs",
+          1592
+        ]
+      ],
+      "size": 84,
+      "symbol": "_decmpfs_cnode_free"
+    },
+    {
+      "review": "APFS matches the same peer import slot. Stock, peer, native and RELEASE each name uiomove64 as the only tail branch.",
+      "sha256": "224d4df0836ae187285a713f6eab38d506f106d5205135a58ab1548d5684fce9",
+      "sites": [
+        [
+          "com.apple.filesystems.apfs",
+          3312
+        ]
+      ],
+      "size": 8,
+      "symbol": "_uiomove"
+    },
+    {
+      "review": "IOCPU instance slot 23 of 184. All 172 inherited slots match one stock parent, all pointer metadata match DEVELOPMENT, and 168 other mapped non-leaf bindings agree.",
+      "sha256": "42af60b4d7efa90779884b0d39c487239bac28fa9a8a1d79a9608b9c5686d04b",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          4832
+        ]
+      ],
+      "size": 20,
+      "symbol": "__ZN5IOCPU11setPropertyEPK8OSSymbolP8OSObject"
+    },
+    {
+      "review": "IOCPU instance slot 33 of 184. All 172 inherited slots match one stock parent, all pointer metadata match DEVELOPMENT, and 168 other mapped non-leaf bindings agree.",
+      "sha256": "13ba92e5ce77794a1523dcbfb2bcbcc2abacac180883eae5639c45b61f902c2f",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          4912
+        ]
+      ],
+      "size": 20,
+      "symbol": "__ZNK5IOCPU11getPropertyEPK8OSSymbol"
+    },
+    {
+      "review": "IOCPU instance slot 43 of 184. All 172 inherited slots match one stock parent, all pointer metadata match DEVELOPMENT, and 168 other mapped non-leaf bindings agree.",
+      "sha256": "49d1e76b881dd6b4adb868582b7836f8d691c36aff50461032833a3169db2e2c",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          4992
+        ]
+      ],
+      "size": 188,
+      "symbol": "__ZNK5IOCPU19serializePropertiesEP11OSSerialize"
+    },
+    {
+      "review": "Same import of three ordinary drivers, same 660 byte shape as J820AP 23 and a paired field displacement on D93AP 24. Eight surrounding imports agree.",
+      "sha256": "60f87d77b5350f5db095d86c7372f578ef474e71a3d4045972e12cb976e1dc3d",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          368
+        ],
+        [
+          "com.apple.driver.ApplePMGR",
+          144
+        ],
+        [
+          "com.apple.iokit.CoreAnalyticsFamily",
+          104
+        ]
+      ],
+      "size": 660,
+      "symbol": "__ZN10IOReporter16updateAllReportsEP5OSSetP19IOReportChannelListjPvS4_"
+    },
+    {
+      "review": "Apple CPU topology lookup. D93AP and J820AP 23 bodies match. RELEASE differs only by the MPIDR affinity mask. At least six unique surrounding import matches on D93AP 24.",
+      "sha256": "ea6ab3fd90bf656d70795561a54844282fd7979b3bb29fe5f906e34d3d61fd92",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1424
+        ],
+        [
+          "com.apple.driver.AppleARMWatchdogTimer",
+          544
+        ]
+      ],
+      "size": 72,
+      "symbol": "_ml_get_cpu_number"
+    },
+    {
+      "review": "Apple CPU topology lookup. D93AP and J820AP 23 bodies match. RELEASE differs only by the MPIDR affinity mask. At least six unique surrounding import matches on D93AP 24.",
+      "sha256": "42bc5269ccc08b3f0077059932401ce9d9066845a95ada969cbfeed0ed1224e4",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1408
+        ]
+      ],
+      "size": 108,
+      "symbol": "_ml_get_cluster_number"
+    },
+    {
+      "review": "OSSymbol overload of publishResource next to the independently mapped char overload. Same 196 byte body except two matching displacements in both comparison inputs and eight agreeing neighbors.",
+      "sha256": "18cca09f30c4d1de5bb6dad714a7d4cf4083463f59eb35c960c26cb2dcbbf640",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1088
+        ]
+      ],
+      "size": 196,
+      "symbol": "__ZN9IOService15publishResourceEPK8OSSymbolP8OSObject"
+    },
+    {
+      "review": "All five inputs have an eight byte wrapper branching directly to the adjacent xcall body. The internal callee is independently named in native and RELEASE. Five imports support the match.",
+      "sha256": "224d4df0836ae187285a713f6eab38d506f106d5205135a58ab1548d5684fce9",
+      "sites": [
+        [
+          "com.apple.driver.ApplePMGR",
+          720
+        ]
+      ],
+      "size": 8,
+      "symbol": "_cpu_broadcast_xcall"
+    },
+    {
+      "review": "Reviewed PMGR import at the same seven-neighbor site as Madrid 24. The three stock storage bodies agree. The named BCM2837 builds do not implement a hardware reset timestamp.",
+      "sha256": "199503658431bd49e343b07f28ccdb0b9f199ef30cf501bc389101d8250c9483",
+      "sites": [
+        [
+          "com.apple.driver.ApplePMGR",
+          880
+        ]
+      ],
+      "size": 16,
+      "symbol": "_ml_set_reset_time"
+    },
+    {
+      "review": "Apple CPU topology lookup. D93AP and J820AP 23 bodies match. RELEASE differs only by the MPIDR affinity mask. At least six unique surrounding import matches on D93AP 24.",
+      "sha256": "a383f02575b4b48ec6f6d6317a2c0560b773317781fc1b88021ccc0f6b33523e",
+      "sites": [
+        [
+          "com.apple.driver.ApplePMGR",
+          848
+        ]
+      ],
+      "size": 72,
+      "symbol": "_ml_get_cpu_number_local"
+    },
+    {
+      "review": "Apple CPU topology lookup. D93AP and J820AP 23 bodies match. RELEASE differs only by the MPIDR affinity mask. At least six unique surrounding import matches on D93AP 24.",
+      "sha256": "fa4b1f078fc8aa5588d3c24831fec3e824edb0d538f5cbdec56cfa3189c350c2",
+      "sites": [
+        [
+          "com.apple.driver.ApplePMGR",
+          840
+        ]
+      ],
+      "size": 112,
+      "symbol": "_ml_get_cluster_number_local"
+    },
+    {
+      "review": "IOSurface references kern_os_zfree between the same ten named imports in both D93AP releases. Same calls to bzero and zfree_ext in both phones and J820AP. Native wrapper branches to zfree.",
+      "sha256": "4953671de200f82de835c87b7dd4b0fc07dcf2eed5336abb856ca5053ebd3983",
+      "sites": [
+        [
+          "com.apple.iokit.IOSurface",
+          848
+        ]
+      ],
+      "size": 80,
+      "symbol": "_kern_os_zfree"
+    },
+    {
+      "review": "IOStorageFamily constant points to the independently paired __ZN8OSString10gMetaClassE object. Native and RELEASE each declare the same unique class anchor.",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1824
+        ],
+        [
+          "com.apple.filesystems.apfs",
+          4592
+        ],
+        [
+          "com.apple.iokit.CoreAnalyticsFamily",
+          544
+        ],
+        [
+          "com.apple.iokit.IOStorageFamily",
+          1152
+        ],
+        [
+          "com.apple.iokit.IOSurface",
+          1248
+        ]
+      ],
+      "symbol": "__ZN8OSString9metaClassE"
+    },
+    {
+      "review": "IOStorageFamily constant points to the independently paired __ZN9IOService10gMetaClassE object. Native and RELEASE each declare the same unique class anchor.",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1848
+        ],
+        [
+          "com.apple.driver.AppleARMWatchdogTimer",
+          728
+        ],
+        [
+          "com.apple.driver.ApplePMGR",
+          1072
+        ],
+        [
+          "com.apple.filesystems.apfs",
+          4608
+        ],
+        [
+          "com.apple.iokit.IOStorageFamily",
+          1168
+        ]
+      ],
+      "symbol": "__ZN9IOService9metaClassE"
+    },
+    {
+      "review": "Platform and watchdog reference one shared data object. Both independent peer slots resolve to the reviewed upstream CPU notification key.",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1992
+        ],
+        [
+          "com.apple.driver.AppleARMWatchdogTimer",
+          776
+        ]
+      ],
+      "symbol": "_gIOAllCPUInitializedKey"
+    },
+    {
+      "review": "AppleARMPlatform imports the unique IOCPU descriptor pointing to the independently named IOCPU metaclass object.",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          1776
+        ]
+      ],
+      "symbol": "__ZN5IOCPU9metaClassE"
+    },
+    {
+      "review": "The unique AAPL,phandle initialization from IODeviceTreeSupport.cpp in phone, tablet, native and RELEASE. Eight adjacent names agree on D93AP 24.",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMPlatform",
+          2000
+        ]
+      ],
+      "symbol": "_gIODTPHandleKey"
+    },
+    {
+      "review": "Watchdog callback pointer as in Madrid apfs_imports. Confirmed on three 23 release inputs, with the native pointer targeting PE_arm_panic_hook and six neighboring imports.",
+      "sites": [
+        [
+          "com.apple.driver.AppleARMWatchdogTimer",
+          664
+        ]
+      ],
+      "symbol": "_PE_arm_debug_panic_hook"
+    }
+  ]
+}

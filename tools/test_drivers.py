@@ -31,7 +31,8 @@ def compile_tests(tree, qsh, out, flags):
     include, sources = inputs(tree, qsh)
     sources.extend([tree / "drivers/NativeIOA2Audio/src/NativeIOA2Core.c", DEVICE / "tests/drivers.cpp",
                     DEVICE / "tests/sensors.cpp", DEVICE / "tests/touch.cpp", DEVICE / "tests/pcm.cpp",
-                    DEVICE / "tests/haptic.cpp", DEVICE / "tests/adreno.cpp",
+                    DEVICE / "tests/haptic.cpp", DEVICE / "tests/adreno.cpp", DEVICE / "tests/camera.cpp",
+                    DEVICE / "tests/video.cpp",
                     DEVICE / "tests/scanout.cpp", DEVICE / "tests/remote.cpp", DEVICE / "tests/storage.cpp",
                     no_monitor_source(out)])
     objects = []
@@ -87,7 +88,7 @@ if len(sys.argv) > 2:
         subprocess.run(command, check=True)
     print("Madrid host tests passed for IOKit, GPT, 16 KiB UFS reads, DSI, SPI, Goodix IRQ, HID, I2C, "
           "IOAudio2, Awinic envelopes, three-channel PCM, AudioReach GPR, QSH, QRTR, SMP2P, "
-          "Adreno 850 v2, GMU framing, 4 KiB SMMU and monitor errors")
+          "Adreno 850 v2, GMU, camera ID reads, shared rails, VIDC, 4 KiB SMMU and monitor errors")
 
 
 if __name__ == "__main__":

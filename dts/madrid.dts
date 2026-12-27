@@ -169,6 +169,7 @@
 };
 
 /include/ "madrid-ufs.dtsi"
+/include/ "madrid-camera-buses.dtsi"
 /include/ "madrid-audio.dtsi"
 /include/ "madrid-wireless.dtsi"
 /include/ "madrid-adreno.dtsi"

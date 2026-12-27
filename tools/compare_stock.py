@@ -9,6 +9,7 @@ import power
 import speaker
 import wireless
 import adreno
+import camera_bus
 from stock import checked_merge
 from wiring import DEVICE, header, index, read_tree, require
 
@@ -161,7 +162,11 @@ def compare(board, stock, overlay):
         require([local[v].name for v in dst.cells("memory-region")] ==
                 [original[v].name.replace("_", "-") for v in src.cells("memory-region")], "memory banks")
         if kind == "vidc-v2":
-            match(kind, dst, src, "interrupts reset-names power-domain-names")
+            match(kind, dst, src, "interrupts reset-names power-domain-names interconnect-names")
+            links(kind, dst, src, "interconnects", 2)
+            vcc = "/soc/clock-controller@20f0000"
+            match(kind, nodes[vcc], raw[vcc], "compatible reg reg-name clock-names")
+            links(kind, nodes[vcc], raw[vcc], "clocks", 2)
             for prop in ("resets", "power-domains"):
                 links(kind, dst, src, prop, 2)
             for cb in [n for n in dst.children if "iommus" in n.properties]:
@@ -242,6 +247,11 @@ def compare(board, stock, overlay):
     counts["gpu"] = len(gpu)
     counts["gpu_pools"] = len(tables[1])
     counts["gpu_levels"] = sum(len(b[-1]) for b in tables[2])
+    require(camera_bus.render(board) == camera_bus.render(stock, True), "camera bus or attachment drift")
+    votes = camera_bus.power_votes(index(board))
+    require(votes == camera_bus.power_votes(index(stock), True), "camera power requests")
+    counts["camera_clients"] = len(camera_bus.consumers())
+    counts["camera_supplies"] = sum(len(items) for items in votes.values())
     return counts
 
 

@@ -6,6 +6,7 @@ import re
 from check_board import DEVICE, UPSTREAM
 from stock import checked_merge
 from wiring import index, read_tree, require
+import camera_bus
 
 TARGET = DEVICE / "dts/madrid-power.dtsi"
 SPMI = "/soc/arbiter@c400000/spmi@c426000"
@@ -14,6 +15,10 @@ TLMM = "/soc/pinctrl@f000000"
 PINS = {TLMM: "tlmm", **{f"{SPMI}/pmh0110@{sid}/pinctrl@8800": f"pmh{sid}_pins" for sid in (3, 5, 6)}}
 # Local paths are stable regardless of the vendor phandle allocation.
 CONSUMERS = {
+    camera_bus.CAMCC: camera_bus.CAMCC,
+    camera_bus.MCLK: camera_bus.MCLK,
+    **camera_bus.consumers(),
+    "/soc/clock-controller@20f0000": "/soc/clock-controller@20f0000",
     "/soc/clock-controller@3d90000": "/soc/clock-controller@3d90000",
     "/soc/clock-controller@3d68024": "/soc/clock-controller@3d68024",
     "/display-primary": "/soc/qcom,dsi-display-primary",
@@ -28,9 +33,6 @@ CONSUMERS = {
     "/soc/spi@1a80000/touchscreen@0": "/soc/geniqup@1ac0000/spi@1a80000/goodix_gt9926@0",
     "/soc/spi@1a84000/touchscreen@0": "/soc/geniqup@1ac0000/spi@1a84000/goodix_gt9615v@0",
 }
-for i, (qup, bus, address) in enumerate((("19c", "1984000", "10"), ("8c", "884000", "10"),
-                                         ("8c", "880000", "36"), ("19c", "1988000", "2d"))):
-    CONSUMERS[f"/soc/i2c@{bus}/camera@{address}"] = f"/soc/geniqup@{qup}0000/i2c@{bus}/qcom,cam-sensor{i}"
 for i in range(3):
     CONSUMERS[f"/soc/i2c@a8c000/amplifier@{34+i}"] = f"/soc/geniqup@ac0000/i2c@a8c000/tfa98xx_{i+1}@{34+i}"
 
@@ -67,11 +69,14 @@ def graph(tree, stock=False):
                 props[key] = node.scalar(key)
         if "vin-supply" in node.properties:
             props["vin-supply"] = add(ids[node.scalar("vin-supply")])
-        if name == "pmh0110_f_s10_gfx_voter_level":
+        parents = {"pmh0110_f_s10_gfx_voter_level": "pmh0110_f_s1_level",
+                   "pmh0110_d_s10_cx_voter_level": "pmh0110_g_s5_mxc_sup_level",
+                   "pmh0110_d_s10_mmcx_voter_level": "pmh0110_d_s8_level"}
+        if name in parents:
             key = name + "-parent-supply"
-            require(key in node.properties, "missing GX parent")
+            require(key in node.properties, "missing voter parent")
             props[key] = add(ids[node.scalar(key)])
-            require(props[key] == "pmh0110_f_s1_level", "GX parent rail")
+            require(props[key] == parents[name], "voter parent rail")
         if "gpio" in node.properties:
             provider, number, flags = node.cells("gpio")
             require("enable-active-high" in node.properties and not flags, "GPIO polarity")
@@ -117,7 +122,7 @@ def graph(tree, stock=False):
             elif key.endswith(("-max-microamp", "-min-microvolt")):
                 supplies[key] = node.scalar(key)
         users[path] = supplies
-    require(len(rails) == 54 and sum(k.endswith("-supply") for u in users.values() for k in u) == 74,
+    require(len(rails) == 64 and sum(k.endswith("-supply") for u in users.values() for k in u) == 126,
             "Madrid regulator coverage")
     require(users["/soc/clock-controller@3d68024"] == {"vdd_gfx-supply": "pmh0110_f_s10_gfx_voter_level"}
             and users["/soc/clock-controller@3d90000"] == {
@@ -193,4 +198,4 @@ if __name__ == "__main__":
     if args.emit:
         TARGET.write_text(generated, encoding="utf8", newline="\n")
     require(TARGET.read_text("utf8") == generated, "supply graph drift")
-    print("20 consumers, 74 direct supply references, 54 regulator resources including one PBS service")
+    print("33 consumers, 126 direct supply references, 64 regulator resources including one PBS service")

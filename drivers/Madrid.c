@@ -7,9 +7,6 @@ static const struct MadridDsiTiming timings[] = MADRID_TIMINGS;
 static const struct MadridDsiMode modes[] = MADRID_DSI_MODES;
 static const uint8_t phy_timing[][14] = MADRID_DSI_PHY;
 static const struct MadridAudioNode audio[] = MADRID_AUDIO;
-static const struct MadridCamera cameras[] = MADRID_CAMERAS;
-static const struct MadridCameraModule modules[] = MADRID_CAMERA_MODULES;
-static const struct MadridVideoContext video[] = MADRID_VIDEO;
 
 const struct MadridPanel *madrid_panel(unsigned connector)
 {
@@ -101,106 +98,6 @@ int madrid_spi_probe(unsigned connector, uint32_t controller, bool clocks_runnin
     if (spi->info.protocol != GENI_PROTO_SPI) return GENI_ERR_PROTO;
     if (spi->info.fifo_disabled || !spi->info.tx_fifo_depth) return GENI_ERR_NOTSUP;
     return 0;
-}
-
-const struct MadridCamera *madrid_camera(unsigned index)
-{
-    return index < sizeof(cameras) / sizeof(*cameras) ? &cameras[index] : NULL;
-}
-
-const struct MadridCameraModule *madrid_camera_match(const struct MadridCameraIdentity *identity)
-{
-    if (!identity) return NULL;
-    for (size_t i = 0; i < sizeof(modules) / sizeof(*modules); ++i) {
-        const struct MadridCameraModule *module = &modules[i];
-        const struct MadridCamera *cam = madrid_camera(module->slot);
-        if (cam && cam->i2c == identity->i2c && cam->address == identity->address &&
-            cam->csiphy == identity->csiphy && module->variant == identity->variant &&
-            module->id_register == identity->id_register && module->sensor_id == identity->sensor_id)
-            return module;
-    }
-    return NULL;
-}
-
-bool madrid_flash_matches(unsigned index, unsigned flash)
-{
-    const struct MadridCamera *cam = madrid_camera(index);
-    return cam && flash && cam->flash == flash;
-}
-
-/* All rear cameras share a single PMH0101 emitter. A lease protects its owner,
- * including against a delayed release after the same sensor starts a new request.
- * Thermal approval, hardware timeout and final power-off remain provider duties. */
-static uint64_t flash_lease;
-uint64_t madrid_flash_claim(const struct MadridCameraIdentity *identity, unsigned flash,
-                            unsigned microamp, unsigned timeout_us)
-{
-    const struct MadridCameraModule *module = madrid_camera_match(identity);
-    if (!module || flash != module->flash || !madrid_flash_matches(module->slot, flash) ||
-        !microamp || microamp > 500000 ||
-        !timeout_us || timeout_us > 300000) return 0;
-    uint64_t old = __atomic_load_n(&flash_lease, __ATOMIC_ACQUIRE);
-    if ((old & 7) || old > UINT64_MAX - 15) return 0;
-    uint64_t lease = (old + 8) | (module->slot + 1);
-    return __atomic_compare_exchange_n(&flash_lease, &old, lease, false,
-                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) ? lease : 0;
-}
-
-bool madrid_flash_release(uint64_t token)
-{
-    if (!(token & 7)) return false;
-    uint64_t idle = token & ~UINT64_C(7);
-    return __atomic_compare_exchange_n(&flash_lease, &token, idle, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
-}
-
-/* Reject out-of-window or cross-context VIDC buffers before any provider may submit them. */
-bool madrid_video_buffer(unsigned type, unsigned sid, uint64_t iova, uint64_t length)
-{
-    if (type >= sizeof(video) / sizeof(*video) || !length || (iova | length) % 4096) return false;
-    const struct MadridVideoContext *c = &video[type];
-    return (sid == c->first_sid || sid == c->alternate_sid) && iova >= c->begin &&
-           iova < c->end && length <= c->end - iova;
-}
-
-struct MadridVideoLimit {
-    uint16_t min_w, min_h, max_w, max_h, alignment;
-    uint32_t min_blocks, max_blocks, min_bps, max_bps, min_rate, max_rate, min_fps, max_fps;
-};
-static const struct MadridVideoLimit limits[] = MADRID_VIDEO_LIMITS;
-_Static_assert(sizeof(limits) / sizeof(*limits) == MADRID_VIDEO_MODE_COUNT, "VIDC modes");
-
-/* Only ordinary nonsecure modes shared by all four Art v2 XML variants.
- * This is an admission check, not a performance estimate or codec provider. */
-bool madrid_video_format(const struct MadridVideoFormat *format)
-{
-    if (!format || format->mode >= MADRID_VIDEO_MODE_COUNT || !format->fps_denominator) return false;
-    const struct MadridVideoLimit *l = &limits[format->mode];
-    const uint32_t w = format->width, h = format->height;
-    const bool normal = w >= l->min_w && w <= l->max_w && h >= l->min_h && h <= l->max_h;
-    const bool swapped = h >= l->min_w && h <= l->max_w && w >= l->min_h && w <= l->max_h;
-    if ((!normal && !swapped) || w % l->alignment || h % l->alignment ||
-        format->bitrate < l->min_rate || format->bitrate > l->max_rate) return false;
-    // Bound the dimensions before rounding. Preserve fractional frame rates.
-    const uint64_t blocks = ((w+15)/16) * ((h+15)/16);
-    const uint64_t n = format->fps_numerator, d = format->fps_denominator;
-    return blocks >= l->min_blocks && blocks <= l->max_blocks &&
-           n >= d*l->min_fps && n <= d*l->max_fps &&
-           n*blocks >= d*l->min_bps && n*blocks <= d*l->max_bps;
-}
-
-/* A single non-empty job needs control, bitstream and pixel mappings in
- * that order. Their address spaces are independent. The provider still
- * checks the pixel layout, buffer ownership and firmware session. */
-bool madrid_video_request(const struct MadridVideoFormat *format,
-                          const struct MadridVideoMapping *maps, size_t count)
-{
-    if (!maps || count != sizeof(video)/sizeof(*video) || !madrid_video_format(format)) return false;
-    for (size_t i = 0; i < count; ++i) {
-        const struct MadridVideoMapping *m = &maps[i];
-        if (!madrid_video_buffer((unsigned)i, m->sid, m->iova, m->mapped) ||
-            !m->bytes || m->offset > m->mapped || m->bytes > m->mapped - m->offset) return false;
-    }
-    return true;
 }
 
 const struct MadridAudioNode *madrid_audio_node(unsigned index)

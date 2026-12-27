@@ -3,6 +3,9 @@
     videocc: clock-controller@20f0000 {
         compatible = "qcom,art-videocc-v2", "syscon";
         reg = <0 0x20f0000 0 0x10000>;
+        reg-name = "cc_base";
+        clocks = <&rpmhcc 0>, <&gcc 196>;
+        clock-names = "bi_tcxo", "iface";
         #clock-cells = <1>;
         #reset-cells = <1>;
         #power-domain-cells = <1>;
@@ -14,6 +17,9 @@
         reg = <0 0x2000000 0 0xf0000>;
         interrupts = <2 0xee 4>;
         memory-region = <&{/reserved-memory/video-region@9a600000}>;
+        interconnects = <&ufs_gem 3 &ufs_cfg 529>, <&ufs_mc 6 &ufs_mc 514>,
+                        <&cam_mmss 39 &ufs_gem 553>;
+        interconnect-names = "venus-cnoc", "venus-ddr", "venus-llcc";
         clocks = <&gcc 198>, <&gcc 197>, <&videocc 15>, <&videocc 19>, <&videocc 17>,
                  <&videocc 18>, <&videocc 2>, <&videocc 9>, <&videocc 5>, <&videocc 13>,
                  <&videocc 8>, <&videocc 10>, <&videocc 11>, <&videocc 16>, <&videocc 6>,

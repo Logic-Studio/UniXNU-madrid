@@ -168,6 +168,8 @@ python3 tools/test_drivers.py --hid
 
 `madrid_video_request` 还要检查控制、码流、像素三个地址空间的 SID、映射边界和有效数据长度。接口只校验普通非空请求的参数。未选择 VPU 固件或创建硬件编解码会话，配置上限不能当作真机吞吐量。
 
+[视频页表](drivers/MadridVideo.c) 在调用方确认使用 32 位输入和 4 KiB 叶项后，为三个普通上下文各建一套未激活的页表。输入缓冲区只读，编码时读像素，解码时读码流。控制区和输出缓冲区允许读写。每个上下文可有不同的分段和相同的 IOVA，但不能共享物理页。每段物理内存按 16 KiB 对齐，最多共 512 段。任何上下文代次失效、地址越界、权限不符或容量不足时均不发布结果。构造过程不写入硬件。
+
 ## 相机和闪光灯
 
 本次 OTA 的 9 个 QTI 模组文件使用相同的 V7 结构前缀。读取器核对区段边界、配置名、传感器记录、EEPROM 和可选配件。以下数据来自配置文件和板级设备树，无法据此判断某台设备实际装了哪个模组。
@@ -181,6 +183,12 @@ python3 tools/test_drivers.py --hid
 | 3 | 长焦 a、b | `0x1988000` | `0x2d` | 1 | `0x0000` | `0x1b75` | 仅 a 使用 2 |
 
 提供方须从独立的校准信息确认模组后缀。驱动将后缀、总线、地址、CSI PHY、寄存器和传感器 ID 一同匹配。长焦 b 的模组配置没有声明 `flashName`，即使设备树中有相应连线也不会分配闪光灯。三路共用的 PMH0101 LED 只允许一个使用者，检查 500 mA 和 300 ms 的配置上限。实际限流、温控、关断、曝光同步和图像采集均未接通。Android 库和调校数据没有进入内核。
+
+运行 `python3 tools/camera_bus.py ../stock-new` 核对[控制器与模组接线](dts/madrid-camera-buses.dtsi)。两组 GENI QUP 下的四条 1 MHz I²C 总线连接四个传感器、四个 EEPROM、四个对焦马达和两个防抖端点。原厂防抖节点的多个 `reg` 值或 `0x78` 只保留为元数据，不用于地址探测。32 组引脚状态均未激活。传感器时钟为 19.2 MHz。
+
+`pm8010_m_l5` 的调节范围覆盖 1.8 至 3.3 V。十二个传感器、EEPROM 和马达端点都指定 1.8 V，长焦防抖的 `cam_v_custom3` 则指定 3.3 V。这两组请求没有共同电压。驱动会拒绝同时请求，具体设备是否分时使用或采用其他供电方案仍待核实。基于原厂表逐项检查 65,536 种组合，其中 8,194 种满足静态条件（含空闲），49,152 种包含不存在的端点，8,190 种发生冲突。
+
+[相机探测](drivers/MadridCamera.c) 要求提供方先确认校准后缀、供电、时钟、复位、总线所有权和 16 位大端传输。只允许访问相应模组的 ID 寄存器。按 [I²C 组合事务](https://docs.kernel.org/6.19/i2c/i2c-protocol.html) 发送两字节寄存器地址并以重复起始条件读取两字节。探测结果和 `madrid_camera_light` 的占用令牌都要求操作前后的状态和代次一致。主机和虚拟机使用模拟接收函数，不会驱动 GENI、马达或防抖器件。
 
 ## 基带与 ADSP 通知
 
@@ -278,7 +286,7 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 ## 固件与实机边界
 
 - [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/compare_stock.py out/madrid.dtb ../stock-new` 重做 overlay 并比对 35 条显示时序、硬件端点和保留区。也可单独运行 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check`。
-- `python3 tools/power.py ../stock-new` 重新推导 20 个用电端到 54 个电源资源的 74 条直接连接。加 `--emit` 可更新供电设备树。GX 的独立投票节点保留上级供电关系。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息，无线校准使用 PBS 资源。生成器不发起电源请求。
+- `python3 tools/power.py ../stock-new` 重新推导 33 个用电端到 64 个电源资源的 126 条直接连接。加 `--emit` 可更新供电设备树。GPU、相机和视频时钟的独立投票节点保留上级供电关系。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息，无线校准使用 PBS 资源。生成器不发起电源请求。
 - `python3 tools/verify_ipsw.py --ipsw RESTORE.ipsw --kernelcache kernelcache.decompressed` 检查整包、两种安装身份、六个成员和原厂 fileset。加密 AEA 成员的摘要与解包后的卷摘要相互独立。
 - 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。三路闪光灯共享一个物理 LED，驱动仅仲裁占用。VIDC 校验非安全缓冲区，基带和 ADSP 分开解析 SMP2P 事件。功放、触觉、摄像头和传感器均未验证硬件启动。
 - CPU 使用 16 KiB 页，GPU 使用 4 KiB 三级页表。板级接口校验 Adreno 850 v2 的芯片 ID、NativeMetal 线性 BGRA8 描述符、地址空间代次和双屏扫描尺寸。上游硬件后端依赖 Adreno 740，当前未启动该运行时或挂接 GPU 上下文。

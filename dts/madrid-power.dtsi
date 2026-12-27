@@ -128,6 +128,34 @@
             qcom,init-voltage = <2800000>;
         };
     };
+    rpmh-regulator-l7m-e1 {
+        compatible = "qcom,rpmh-vrm-regulator";
+        qcom,resource-name = "L7M_E1";
+        status = "disabled";
+        rail_pm8010_m_l7: regulator-pm8010-m-l7 {
+            regulator-name = "pm8010_m_l7";
+            status = "disabled";
+            regulator-min-microvolt = <3300000>;
+            regulator-max-microvolt = <3300000>;
+            qcom,set = <3>;
+            qcom,init-voltage = <3300000>;
+        };
+    };
+    rpmh-regulator-b1b-e0 {
+        compatible = "qcom,rpmh-vrm-regulator";
+        qcom,resource-name = "B1B_E0";
+        status = "disabled";
+        qcom,regulator-type = "pmic5-bob";
+        rail_pmh0101_bob1: regulator-pmh0101-bob1 {
+            regulator-name = "pmh0101_bob1";
+            status = "disabled";
+            regulator-min-microvolt = <3008000>;
+            regulator-max-microvolt = <4000000>;
+            qcom,set = <3>;
+            qcom,init-mode = <0>;
+            qcom,init-voltage = <3296000>;
+        };
+    };
     rpmh-regulator-b2b-e0 {
         compatible = "qcom,rpmh-vrm-regulator";
         qcom,resource-name = "B2B_E0";
@@ -156,6 +184,21 @@
             qcom,set = <3>;
             qcom,init-mode = <3>;
             qcom,init-voltage = <1800000>;
+        };
+    };
+    rpmh-regulator-l11b-e0 {
+        compatible = "qcom,rpmh-vrm-regulator";
+        qcom,resource-name = "L11B_E0";
+        status = "disabled";
+        qcom,regulator-type = "pmic7-ldo";
+        rail_pmh0101_l11: regulator-pmh0101-l11 {
+            regulator-name = "pmh0101_l11";
+            status = "disabled";
+            regulator-min-microvolt = <1200000>;
+            regulator-max-microvolt = <1200000>;
+            qcom,set = <3>;
+            qcom,init-mode = <3>;
+            qcom,init-voltage = <1200000>;
         };
     };
     rpmh-regulator-l12b-e0 {
@@ -365,6 +408,15 @@
         compatible = "qcom,rpmh-arc-regulator";
         qcom,resource-name = "mxc.lvl";
         status = "disabled";
+        rail_pmh0110_d_s10_cx_voter_level: regulator-pmh0110-d-s10-cx-voter-level {
+            regulator-name = "pmh0110_d_s10_cx_voter_level";
+            status = "disabled";
+            regulator-min-microvolt = <48>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <48>;
+            pmh0110_d_s10_cx_voter_level-parent-supply = <&rail_pmh0110_g_s5_mxc_sup_level>;
+        };
         rail_pmh0110_d_s10_level: regulator-pmh0110-d-s10-level {
             regulator-name = "pmh0110_d_s10_level";
             status = "disabled";
@@ -372,6 +424,15 @@
             regulator-max-microvolt = <65535>;
             qcom,set = <3>;
             qcom,init-voltage-level = <384>;
+        };
+        rail_pmh0110_d_s10_mmcx_voter_level: regulator-pmh0110-d-s10-mmcx-voter-level {
+            regulator-name = "pmh0110_d_s10_mmcx_voter_level";
+            status = "disabled";
+            regulator-min-microvolt = <48>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <48>;
+            pmh0110_d_s10_mmcx_voter_level-parent-supply = <&rail_pmh0110_d_s8_level>;
         };
     };
     rpmh-regulator-dcxlvl {
@@ -385,6 +446,19 @@
             regulator-max-microvolt = <65535>;
             qcom,set = <3>;
             qcom,init-voltage-level = <16>;
+        };
+    };
+    rpmh-regulator-mmcxlvl {
+        compatible = "qcom,rpmh-arc-regulator";
+        qcom,resource-name = "mmcx.lvl";
+        status = "disabled";
+        rail_pmh0110_d_s8_level: regulator-pmh0110-d-s8-level {
+            regulator-name = "pmh0110_d_s8_level";
+            status = "disabled";
+            regulator-min-microvolt = <52>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <384>;
         };
     };
     rpmh-regulator-l3f-e0 {
@@ -523,6 +597,14 @@
             qcom,set = <3>;
             qcom,init-voltage-level = <384>;
         };
+        rail_pmh0110_g_s5_mxc_sup_level: regulator-pmh0110-g-s5-mxc-sup-level {
+            regulator-name = "pmh0110_g_s5_mxc_sup_level";
+            status = "disabled";
+            regulator-min-microvolt = <48>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <48>;
+        };
     };
     rpmh-regulator-lcxlvl {
         compatible = "qcom,rpmh-arc-regulator";
@@ -641,6 +723,26 @@
         regulator-max-microvolt = <1800000>;
         regulator-enable-ramp-delay = <100>;
     };
+    rail_camera_tele_ois_iovdd_ldo: regulator-camera-tele-ois-iovdd-ldo {
+        regulator-name = "camera_tele_ois_iovdd_ldo";
+        status = "disabled";
+        compatible = "regulator-fixed";
+        gpio = <&tlmm 216 0>;
+        enable-active-high;
+        regulator-min-microvolt = <1200000>;
+        regulator-max-microvolt = <1200000>;
+        regulator-enable-ramp-delay = <100>;
+    };
+    rail_camera_tele_ois_ldo: regulator-camera-tele-ois-ldo {
+        regulator-name = "camera_tele_ois_ldo";
+        status = "disabled";
+        compatible = "regulator-fixed";
+        gpio = <&tlmm 188 0>;
+        enable-active-high;
+        regulator-min-microvolt = <3300000>;
+        regulator-max-microvolt = <3300000>;
+        regulator-enable-ramp-delay = <100>;
+    };
     rail_camera_wide_avdd1_ldo: regulator-camera-wide-avdd1-ldo {
         regulator-name = "camera_wide_avdd1_ldo";
         status = "disabled";
@@ -669,6 +771,16 @@
         enable-active-high;
         regulator-min-microvolt = <900000>;
         regulator-max-microvolt = <900000>;
+        regulator-enable-ramp-delay = <100>;
+    };
+    rail_camera_wide_ois_ldo: regulator-camera-wide-ois-ldo {
+        regulator-name = "camera_wide_ois_ldo";
+        status = "disabled";
+        compatible = "regulator-fixed";
+        gpio = <&tlmm 189 0>;
+        enable-active-high;
+        regulator-min-microvolt = <3300000>;
+        regulator-max-microvolt = <3300000>;
         regulator-enable-ramp-delay = <100>;
     };
     rail_camera_wide_tele_vaf_ldo: regulator-camera-wide-tele-vaf-ldo {
@@ -765,6 +877,17 @@
     sec-vddio-supply = <&rail_display_panel_vddio_madrid_sec>;
 };
 
+&{/soc/clock-controller@1760000} {
+    vdd_mx-supply = <&rail_pmh0110_i_s9_level>;
+};
+
+&{/soc/clock-controller@20f0000} {
+    vdd_cx_mxc_voter-supply = <&rail_pmh0110_d_s10_cx_voter_level>;
+    vdd_mm-supply = <&rail_pmh0110_d_s8_level>;
+    vdd_mm_mxc_voter-supply = <&rail_pmh0110_d_s10_mmcx_voter_level>;
+    vdd_mxc-supply = <&rail_pmh0110_d_s10_level>;
+};
+
 &{/soc/clock-controller@3d68024} {
     vdd_gfx-supply = <&rail_pmh0110_f_s10_gfx_voter_level>;
 };
@@ -775,6 +898,14 @@
     vdd_mx-supply = <&rail_pmh0110_i_s9_level>;
 };
 
+&{/soc/clock-controller@956d000} {
+    vdd_cx-supply = <&rail_pmh0110_g_s5_level>;
+    vdd_mm-supply = <&rail_pmh0110_d_s8_level>;
+    vdd_mm_mxc_voter-supply = <&rail_pmh0110_d_s10_mmcx_voter_level>;
+    vdd_mx-supply = <&rail_pmh0110_i_s9_level>;
+    vdd_mxc-supply = <&rail_pmh0110_d_s10_level>;
+};
+
 &{/soc/display-controller@9800000} {
     cx-supply = <&rail_pmh0110_g_s5_level>;
     dcx-supply = <&rail_pmh0110_d_s7_level>;
@@ -782,7 +913,12 @@
     mxc-supply = <&rail_pmh0110_d_s10_level>;
 };
 
-&{/soc/i2c@1984000/camera@10} {
+&{/soc/geniqup@19c0000/i2c@1984000/actuator@c} {
+    cam_vaf-supply = <&rail_camera_wide_tele_vaf_ldo>;
+    cam_vio-supply = <&rail_pm8010_m_l5>;
+};
+
+&{/soc/geniqup@19c0000/i2c@1984000/camera@10} {
     cam_bob2-supply = <&rail_pmh0101_bob2>;
     cam_v_custom1-supply = <&rail_camera_wide_avdd1_ldo>;
     cam_v_custom2-supply = <&rail_pmh0110_f_s8>;
@@ -792,7 +928,28 @@
     cam_vio-supply = <&rail_pm8010_m_l5>;
 };
 
-&{/soc/i2c@1988000/camera@2d} {
+&{/soc/geniqup@19c0000/i2c@1984000/eeprom@51} {
+    cam_bob2-supply = <&rail_pmh0101_bob2>;
+    cam_v_custom1-supply = <&rail_camera_wide_avdd1_ldo>;
+    cam_v_custom2-supply = <&rail_pmh0110_f_s8>;
+    cam_vaf-supply = <&rail_camera_wide_tele_vaf_ldo>;
+    cam_vana-supply = <&rail_camera_wide_avdd_ldo>;
+    cam_vdig-supply = <&rail_camera_wide_dvdd_ldo>;
+    cam_vio-supply = <&rail_pm8010_m_l5>;
+};
+
+&{/soc/geniqup@19c0000/i2c@1984000/ois@4e} {
+    cam_v_custom2-supply = <&rail_camera_wide_ois_ldo>;
+    cam_vio-supply = <&rail_pmh0101_l11>;
+};
+
+&{/soc/geniqup@19c0000/i2c@1988000/actuator@c} {
+    cam_v_custom1-supply = <&rail_camera_tele_dovdd_ldo>;
+    cam_vaf-supply = <&rail_camera_wide_tele_vaf_ldo>;
+    cam_vio-supply = <&rail_pm8010_m_l5>;
+};
+
+&{/soc/geniqup@19c0000/i2c@1988000/camera@2d} {
     cam_bob2-supply = <&rail_pmh0101_bob2>;
     cam_v_custom1-supply = <&rail_camera_tele_dovdd_ldo>;
     cam_v_custom2-supply = <&rail_pmh0104_c_s4>;
@@ -802,7 +959,31 @@
     cam_vio-supply = <&rail_pm8010_m_l5>;
 };
 
-&{/soc/i2c@880000/camera@36} {
+&{/soc/geniqup@19c0000/i2c@1988000/eeprom@54} {
+    cam_bob2-supply = <&rail_pmh0101_bob2>;
+    cam_v_custom1-supply = <&rail_camera_tele_dovdd_ldo>;
+    cam_v_custom2-supply = <&rail_pmh0104_c_s4>;
+    cam_vaf-supply = <&rail_camera_wide_tele_vaf_ldo>;
+    cam_vana-supply = <&rail_camera_tele_avdd_ldo>;
+    cam_vdig-supply = <&rail_pmh0101_l18>;
+    cam_vio-supply = <&rail_pm8010_m_l5>;
+};
+
+&{/soc/geniqup@19c0000/i2c@1988000/ois@78} {
+    cam_bob-supply = <&rail_pmh0101_bob1>;
+    cam_v_custom1-supply = <&rail_pm8010_m_l7>;
+    cam_v_custom2-supply = <&rail_camera_tele_ois_iovdd_ldo>;
+    cam_v_custom3-supply = <&rail_pm8010_m_l5>;
+    cam_vio-supply = <&rail_camera_tele_ois_ldo>;
+};
+
+&{/soc/geniqup@8c0000/i2c@880000/actuator@c} {
+    cam_bob-supply = <&rail_pmh0101_bob1>;
+    cam_vaf-supply = <&rail_pmh0101_l14>;
+    cam_vio-supply = <&rail_pm8010_m_l5>;
+};
+
+&{/soc/geniqup@8c0000/i2c@880000/camera@36} {
     cam_bob2-supply = <&rail_pmh0101_bob2>;
     cam_vaf-supply = <&rail_pmh0101_l14>;
     cam_vana-supply = <&rail_pm8010_m_l6>;
@@ -810,7 +991,29 @@
     cam_vio-supply = <&rail_pm8010_m_l5>;
 };
 
-&{/soc/i2c@884000/camera@10} {
+&{/soc/geniqup@8c0000/i2c@880000/eeprom@50} {
+    cam_bob2-supply = <&rail_pmh0101_bob2>;
+    cam_vaf-supply = <&rail_pmh0101_l14>;
+    cam_vana-supply = <&rail_pm8010_m_l6>;
+    cam_vdig-supply = <&rail_pm8010_m_l2>;
+    cam_vio-supply = <&rail_pm8010_m_l5>;
+};
+
+&{/soc/geniqup@8c0000/i2c@884000/actuator@c} {
+    cam_bob2-supply = <&rail_pmh0101_bob2>;
+    cam_vaf-supply = <&rail_pm8010_m_l4>;
+    cam_vio-supply = <&rail_pm8010_m_l5>;
+};
+
+&{/soc/geniqup@8c0000/i2c@884000/camera@10} {
+    cam_bob2-supply = <&rail_pmh0101_bob2>;
+    cam_vaf-supply = <&rail_pm8010_m_l4>;
+    cam_vana-supply = <&rail_pm8010_m_l3>;
+    cam_vdig-supply = <&rail_pm8010_m_l1>;
+    cam_vio-supply = <&rail_pm8010_m_l5>;
+};
+
+&{/soc/geniqup@8c0000/i2c@884000/eeprom@51} {
     cam_bob2-supply = <&rail_pmh0101_bob2>;
     cam_vaf-supply = <&rail_pm8010_m_l4>;
     cam_vana-supply = <&rail_pm8010_m_l3>;

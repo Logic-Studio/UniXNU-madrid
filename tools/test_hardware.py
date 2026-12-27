@@ -29,6 +29,7 @@ import power
 import wireless
 import adreno
 import gen8
+import camera_bus
 import board_abi
 import platform_rpc
 from build_drivers import service_command
@@ -374,6 +375,49 @@ class Hardware(unittest.TestCase):
             with self.subTest(offset=offset), self.assertRaises(ValueError):
                 gen8.zap(bad)
 
+    def test_camera_power_and_companions(self):
+        tree = read_tree(self.data, UPSTREAM)
+        nodes, ids = index(tree)
+        routes, clients = camera_bus.kernel_tables(tree)
+        self.assertEqual(camera_bus.render(tree), camera_bus.TARGET.read_text("utf8"))
+        self.assertEqual([r[2] for r in routes], [0x51, 0x51, 0x50, 0x54])
+        self.assertEqual([r[3:] for r in routes], [[90, 112, 73], [93, 7, 65535], [91, 3, 65535], [92, 114, 65535]])
+        self.assertEqual([i for i, (m, _) in enumerate(clients) if not m], [7, 11])
+        self.assertEqual([v for _, v in clients], [1800000]*3 + [0] + [1800000]*3 + [0] +
+                         [1800000]*3 + [0] + [1800000]*3 + [3300000])
+        votes = camera_bus.power_votes((nodes, ids))
+        self.assertEqual(len(votes["pm8010_m_l5"]), 13)
+        self.assertEqual(sum(len(group) for group in votes.values()), 66)
+        wide = camera_bus.endpoint(0, "camera")
+        ultra = camera_bus.endpoint(2, "camera")
+        ois = camera_bus.endpoint(3, "ois")
+        self.assertEqual(nodes[camera_bus.endpoint(0, "ois")].cells("reg"), [78, 80, 64])
+        self.assertEqual(nodes[ois].cells("reg"), [120])
+        for path, key, slot, value in (
+                (wide, "eeprom-src", 0, nodes[ultra].scalar("eeprom-src")),
+                (wide, "clocks", 1, 6), (ultra, "gpios", 4, 7),
+                (camera_bus.bus_path(2), "dmas", 2, 1), (camera_bus.bus_path(0), "clock-frequency", 0, 400000),
+                (camera_bus.QUP[0], "iommus", 1, 35),
+                (camera_bus.endpoint(1, "actuator"), "cell-index", 0, 2),
+                (ois, "rgltr-min-voltage", 1, 1800000), (ois, "gpio-reset", 0, 1),
+                (ois, "reg", 0, 60), (camera_bus.MCLK, "clocks", 4, 6)):
+            bad = read_tree(self.data, UPSTREAM)
+            node = index(bad)[0][path]
+            row = bytearray(node.properties[key])
+            struct.pack_into(">I", row, slot * 4, value)
+            node.properties[key] = bytes(row)
+            with self.subTest(path=path, key=key), self.assertRaises(ValueError):
+                endpoints(bad)
+        # Alter both bounds of the tele OIS request to another in-range
+        # voltage. The lost mismatch must be visible even without the OTA.
+        item = nodes[ois]
+        for key in ("rgltr-min-voltage", "rgltr-max-voltage"):
+            row = bytearray(item.properties[key])
+            struct.pack_into(">I", row, 4, 1800000)
+            item.properties[key] = bytes(row)
+        with self.assertRaisesRegex(ValueError, "camera rail conflicts"):
+            camera_bus.power_votes((nodes, ids))
+
     def test_gpu_routing_and_bins(self):
         tree = read_tree(self.data, UPSTREAM)
         fields, (_, pools, bins) = adreno.graph(tree)
@@ -500,8 +544,10 @@ class Hardware(unittest.TestCase):
             ("/soc/remoteproc@7000000/glink-edge/gpr@2", "qcom,intents", [2048, 5]),
             ("/soc/pinctrl@f000000/pri-ws-active/config", "drive-strength", [2]),
             ("/soc/spi@1a84000/touchscreen@0", "goodix,max-x", [596]),
-            ("/soc/i2c@1984000/camera@10", "led-flash-src", [0]),
+            (camera_bus.endpoint(0, "camera"), "led-flash-src", [0]),
             ("/soc/gpu@3d00000", "qcom,chipid", [0x43050A01]),
+            ("/soc/clock-controller@20f0000", "clocks", [0, 0, 0, 196]),
+            ("/soc/video-codec@2000000", "interconnects", [0, 3, 0, 529]),
             ("/display-secondary", "xiaomi,refresh-rates-hz", [30, 60, 90, 120]),
             ("/soc/ufshc@1d84000", "reset-gpios", [0, 226, 1]),
             ("/soc/ufshc@1d84000", "interconnects", [0, 65]),
@@ -540,7 +586,11 @@ class Hardware(unittest.TestCase):
         tree = read_tree(self.data, UPSTREAM)
         self.assertEqual(power.render(tree), power.TARGET.read_text("utf8"))
         rails, consumers = power.graph(tree)
-        self.assertEqual((len(rails), len(consumers)), (54, 20))
+        self.assertEqual((len(rails), len(consumers)), (64, 33))
+        self.assertEqual(rails["pmh0110_d_s10_cx_voter_level"]["pmh0110_d_s10_cx_voter_level-parent-supply"],
+                         "pmh0110_g_s5_mxc_sup_level")
+        self.assertEqual(rails["pmh0110_d_s10_mmcx_voter_level"]["pmh0110_d_s10_mmcx_voter_level-parent-supply"],
+                         "pmh0110_d_s8_level")
         self.assertEqual(rails["pmh0110_f_s10_gfx_voter_level"]["pmh0110_f_s10_gfx_voter_level-parent-supply"],
                          "pmh0110_f_s1_level")
         self.assertEqual(consumers["/soc/clock-controller@3d90000"]["vdd_gmxc-supply"], "pmh0110_f_s10_level")

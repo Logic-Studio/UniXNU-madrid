@@ -244,12 +244,13 @@ def endpoints(tree):
     emitter = nodes[led_path + "/led-0"]
     props(emitter, **{"led-sources": [1], "flash-max-timeout-us": [300000],
                       "flash-max-microamp": [500000], "led-max-microamp": [500000]})
+    import camera_bus
     cameras = []
     for i, (bus, address, csi, flash, roll) in enumerate(((0x1984000, 0x10, 3, 1, 90),
                                                          (0x884000, 0x10, 4, 0, 270),
                                                          (0x880000, 0x36, 2, 3, 90),
                                                          (0x1988000, 0x2d, 1, 2, 90))):
-        cam = node(f"/soc/i2c@{bus:x}/camera@{address:x}", "qcom,cam-i2c-sensor")
+        cam = node(camera_bus.endpoint(i, "camera"), "qcom,cam-i2c-sensor")
         props(cam.parent, reg=[0, bus, 0, 0x4000])
         props(cam, reg=[address], **{"cell-index": [i], "csiphy-sd-index": [csi], "sensor-position-roll": [roll]})
         if flash:
@@ -260,6 +261,7 @@ def endpoints(tree):
         else:
             require("led-flash-src" not in cam.properties, "unexpected flash")
         cameras.append([bus, address, csi, flash, roll])
+    require(camera_bus.render(tree) == camera_bus.TARGET.read_text("utf8"), "camera buses and attachments")
     gpu = node("/soc/gpu@3d00000", "qcom,adreno-gpu-gen8-11-1")
     props(gpu, **{"qcom,chipid": [0x44051401], "qcom,ubwc-mode": [6], "qcom,min-access-length": [32]})
     require(gpu.strings("qcom,gpu-model") == ["Adreno850v2"], "Adreno 850 v2")
@@ -277,6 +279,11 @@ def endpoints(tree):
     props(vidc, reg=[0, 0x2000000, 0, 0xf0000], interrupts=[2, 0xee, 4])
     links(vidc, "memory-region", "/reserved-memory/video-region@9a600000")
     vcc = node("/soc/clock-controller@20f0000", "qcom,art-videocc-v2")
+    providers(vcc, "clocks", (nodes["/soc/rsc@18900000/drv-2/clock-controller"], 0), (gcc, 196))
+    gem, mc = nodes["/soc/interconnect@31100000"], nodes["/interconnect-ufs-mc"]
+    providers(vidc, "interconnects", (gem, 3), (nodes["/interconnect-ufs-cfg"], 529),
+              (mc, 6), (mc, 514), (nodes["/soc/interconnect@1780000"], 39), (gem, 553))
+    require(vidc.strings("interconnect-names") == ["venus-cnoc", "venus-ddr", "venus-llcc"], "VIDC paths")
     providers(vidc, "clocks", (gcc, 198), (gcc, 197),
               *((vcc, k) for k in (15, 19, 17, 18, 2, 9, 5, 13, 8, 10, 11, 16, 6, 14, 12)))
     providers(vidc, "resets", (gcc, 40), (vcc, 9))
@@ -460,6 +467,10 @@ def header(tree):
     wiring += gen8_header(tree, firmware, table)
     modules = camera_modules(inventory, resolved["cameras"])
     wiring += f"#define MADRID_CAMERA_MODULES {table(modules)}\n"
+    from camera_bus import kernel_tables
+    routes, clients = kernel_tables(tree)
+    wiring += f"#define MADRID_CAMERA_ROUTES {table(routes)}\n"
+    wiring += f"#define MADRID_CAMERA_RAILS {table(clients)}\n"
     wiring += f"#define MADRID_VIDEO_LIMITS {table(video_limits(firmware['video']))}\n"
     spec = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
     touch = {item["node"]: item for item in spec["endpoint"] if "configuration" in item}

@@ -65,12 +65,18 @@ int madrid_remote_test();
 int madrid_storage_test();
 int madrid_pcm_test();
 int madrid_adreno_test();
+int madrid_camera_test();
+int madrid_video_test();
 int madrid_haptic_test();
 extern "C" int madrid_no_monitor_test(void);
 extern "C" int madrid_test() {
     CHECK(madrid_no_monitor_test());
     const int adreno_failure = madrid_adreno_test();
     if (adreno_failure) return 9000 + adreno_failure;
+    const int camera_failure = madrid_camera_test();
+    if (camera_failure) return 10000 + camera_failure;
+    const int video_failure = madrid_video_test();
+    if (video_failure) return 11000 + video_failure;
     const int pcm_failure = madrid_pcm_test();
     if (pcm_failure) return 7000 + pcm_failure;
     const int haptic_failure = madrid_haptic_test();

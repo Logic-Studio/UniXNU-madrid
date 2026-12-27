@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 
 from check_board import DEVICE, SOC, UPSTREAM
@@ -16,6 +17,9 @@ PIN = {
     "LICENSE": "2b031880c646006165194888f9814806719ab4c91c26d330c4eb71e1983f0187",
 }
 HEADERS = ("MadridHandoff.h", "MadridReserved.h", "MadridLiveMemory.h", "MadridPayload.h")
+DRIVER = "MadridRamDiskDxe.efi"
+DRIVER_GUID = "75ca63ad-fbae-4a06-92a0-f937c671251d"
+MU = "cfb93724a06ff86ff5ba971413368a7809ee42a5"
 
 PUBLISH = """  Chosen = FdtPathOffset (Fdt, "/chosen");
   if (Chosen < 0) {
@@ -98,12 +102,40 @@ def stage(dest, board=None, source=UPSTREAM / "package" / MODULE):
             "staged_sha256": {k: sha256(v).hexdigest() for k, v in files.items()}}
 
 
+def stage_package(parent, board=None):
+    """Provide just the pinned package sources through UniXNU --local-package."""
+    def git(*args):
+        return subprocess.check_output(["git", "-C", UPSTREAM, *args], text=True).strip()
+
+    files = ("package/UniXNUPkg", "package/build.sh")
+    require(git("rev-parse", "HEAD") == "1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb"
+            and not git("status", "--porcelain", "--untracked-files=no", "--", *files),
+            "unexpected UniXNU package checkout")
+    paths = git("ls-files", "--", *files).splitlines()
+    require(len(paths) == 50 and "package/UniXNUPkg/UniXNUPkg.dsc" in paths, "package sources")
+    parent.mkdir(parents=True, exist_ok=True)
+    dest = Path(tempfile.mkdtemp(prefix="madrid-pkg-", dir=parent)).resolve()
+    for name in paths:
+        path = Path(name).relative_to("package")
+        if path.is_relative_to(MODULE):
+            continue
+        target = dest / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((UPSTREAM / name).read_bytes())
+    stage(dest / MODULE, board)
+    return dest
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     opt = cli.add_mutually_exclusive_group(required=True)
     opt.add_argument("--check", action="store_true")
     opt.add_argument("--output", type=Path, help="new module directory under the firmware workspace")
+    opt.add_argument("--package-parent", type=Path, help="create a separate full UniXNU package here")
     args = cli.parse_args()
+    if args.package_parent:
+        print(stage_package(args.package_parent))
+        return
     with tempfile.TemporaryDirectory() as tmp:
         print(json.dumps(stage(args.output or Path(tmp) / MODULE), sort_keys=True, indent=2))
 

@@ -173,9 +173,9 @@ MadridSingleHandle (CONST VOID *Fdt, INT32 Node, CONST VOID *Cell)
   UINT32 Handle = Fdt32ToCpu (ReadUnaligned32 ((CONST UINT32 *)Cell));
 
   return Handle && (Handle != 0xffffffffU) &&
-         (FdtNodeOffsetByPropertyValue (Fdt, -1, "phandle", Cell, 4) == Node) &&
-         (FdtNodeOffsetByPropertyValue (Fdt, Node, "phandle", Cell, 4) == -FDT_ERR_NOTFOUND) &&
-         (FdtNodeOffsetByPropertyValue (Fdt, -1, "linux,phandle", Cell, 4) == -FDT_ERR_NOTFOUND);
+         (FdtNodeOffsetByPropValue (Fdt, -1, "phandle", Cell, 4) == Node) &&
+         (FdtNodeOffsetByPropValue (Fdt, Node, "phandle", Cell, 4) == -FDT_ERR_NOTFOUND) &&
+         (FdtNodeOffsetByPropValue (Fdt, -1, "linux,phandle", Cell, 4) == -FDT_ERR_NOTFOUND);
 }
 
 STATIC BOOLEAN

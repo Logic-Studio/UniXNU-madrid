@@ -8,6 +8,7 @@
 
 [Sources]
   VolumeProbe.c
+  ExpectedDxe.h
   MadridHandoff.h
   MadridLiveMemory.h
   MadridReserved.h
@@ -31,3 +32,4 @@
   gEfiLoadedImageProtocolGuid
   gEfiDevicePathProtocolGuid
   gEfiBlockIoProtocolGuid
+  gEfiFirmwareVolume2ProtocolGuid

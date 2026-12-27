@@ -11,13 +11,14 @@ import zipfile
 
 from check_board import DEVICE, PROFILE
 from package_runs import WORKFLOWS
+from stage_ramdisk import DRIVER
 from verify_efi import CASES, PANELS
 from verify_outputs import arguments, digest, inspect_outputs
 from wiring import require
 
 
 PORTABLE = ("madrid.dtb", "libMadridPortable.a", "objects.json")
-EFI = ("DarwinBoot.efi", "UniXNU.efi", "uefi-test.json",
+EFI = ("DarwinBoot.efi", "UniXNU.efi", DRIVER, "uefi-test.json",
        *[f"qemu-{name.lower()}.clean.log" for name in CASES],
        *[f"qemu-{name.lower()}{suffix}.png" for name in PANELS for suffix in ("", "-scanout")])
 KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "prelinked.sha256",
@@ -95,7 +96,7 @@ def main():
 - 解压 UniXNU-madrid.zip 后查看 README.md、AGENTS.md 和 porting.toml。
 - build.json 记录三个构建任务。verification.json 汇总交叉核验结果。可在此目录执行 `sha256sum -c SHA256SUMS`。
 - x86 和 arm 包含两种 Linux 主机编译的同一设备树和 arm64e 库。
-- efi 包含 UniXNU.efi、DarwinBoot.efi 及 {len(CASES)} 组虚拟交接测试记录。每种屏幕尺寸有一张菜单截图和一张交接后的测试图，后者按可见像素核验。chosen32 和 chosen64 从压缩内存卷启动，要求固件登记专用内存，禁止在 Madrid 上使用与 ADSP/SLPI 冲突的上游固定邮箱。
+- efi 包含 UniXNU.efi、DarwinBoot.efi、{DRIVER} 及 {len(CASES)} 组虚拟交接测试记录。每种屏幕尺寸有一张菜单截图和一张交接后的测试图，后者按可见像素核验。chosen32 和 chosen64 从压缩内存卷启动，并逐字节比对固件卷内的 Mu RELEASE 驱动。DXE 只供固件集成，依赖受信任的 PEI 分配记录。不要直接启动它或使用与 ADSP/SLPI 冲突的上游固定邮箱。
 - xnu 包含预链接输入、RELEASE 参考内核、板级库和报告。prelinked.sha256 指向未随包发布的本地文件。
 - standalone 仅供断网 QEMU 测试。独立源码内核没有原厂 AppleImage4 提供方。内核测试与 EFI 交接测试相互独立。
 

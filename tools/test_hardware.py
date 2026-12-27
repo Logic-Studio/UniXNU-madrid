@@ -714,6 +714,26 @@ class Hardware(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ADSP/SLPI"):
             stage_ramdisk.stage(self.work / "bad", board)
 
+    def test_mu_release_package_source(self):
+        board = read_tree(self.data, UPSTREAM)
+        source = stage_ramdisk.stage_package(self.work, board)
+        pkg = UPSTREAM / "package"
+        self.assertEqual((source / "build.sh").read_bytes(), (pkg / "build.sh").read_bytes())
+        self.assertEqual((source / "UniXNUPkg/UniXNUPkg.dsc").read_bytes(),
+                         (pkg / "UniXNUPkg/UniXNUPkg.dsc").read_bytes())
+        mod = source / stage_ramdisk.MODULE
+        report = stage_ramdisk.stage(self.work / "release-check", board)
+        self.assertEqual({p.name: sha256(p.read_bytes()).hexdigest() for p in mod.iterdir()},
+                         report["staged_sha256"])
+        self.assertEqual({p.name: sha256(stage_ramdisk.normalized(p)).hexdigest()
+                          for p in (pkg / stage_ramdisk.MODULE).iterdir() if p.name in stage_ramdisk.PIN},
+                         stage_ramdisk.PIN)
+        self.assertIn(stage_ramdisk.DRIVER_GUID, (mod / "UniXNURamDiskDxe.inf").read_text("ascii").lower())
+        self.assertIn("FdtNodeOffsetByPropValue (", (mod / "MadridLiveMemory.h").read_text("ascii"))
+        self.assertIn(stage_ramdisk.DRIVER, bundle.EFI)
+        self.assertEqual(tomllib.loads((DEVICE / "unixnu.lock").read_text("utf8"))["source"]["edk2"]["commit"],
+                         stage_ramdisk.MU)
+
     def test_dynamic_reservation_coverage(self):
         board = read_tree(self.data, UPSTREAM)
         fixture = read_tree(self.data, UPSTREAM)
@@ -1175,6 +1195,7 @@ class Packaging(unittest.TestCase):
                 granule = "TGran16 2 [supported]" if name == "chosen64" else "TGran16 0 [NOT supported]"
                 trace = ["DarwinBoot.efi (config): started", "DarwinBootValidation.efi (config): started",
                          granule, *verify_efi.milestones(name)]
+                trace.insert(4, "MADRID-DXE Mu RELEASE SHA256 " + "ab"*32)
                 def replay(messages):
                     path.write_text("\n".join(messages), encoding="utf8")
                     return verify_efi.recorded_case(folder, name)
@@ -1186,12 +1207,14 @@ class Packaging(unittest.TestCase):
                 self.assertLess(0x40000000 + (case["vm_ram_mib"] << 20), 0xa70ff000)
                 self.assertTrue(case["live_efi_map"] and case["fdt_reservations"])
                 self.assertEqual(case["resolved_dynamic_requests"], 12)
+                self.assertEqual(case["driver_sha256"], "ab"*32)
                 self.assertEqual(case["cpu_translation_bytes"], 16384 if name == "chosen64" else None)
                 for index in range(3, len(trace)):
                     with self.assertRaises(ValueError):
                         replay(trace[:index] + trace[index+1:])
                 other = next(k for k in verify_efi.RAMDISKS if k != name)
-                for bad in (trace + [f"MADRID-RAMDISK {other} PASS"],
+                for bad in (trace + [f"MADRID-RAMDISK {other} PASS"], trace + [trace[4]],
+                            trace[:4] + [trace[4][:-1]] + trace[5:],
                             trace[:3] + verify_efi.milestones(other), trace + ["MADRID-RAMDISK FAIL"]):
                     with self.assertRaises(ValueError):
                         replay(bad)

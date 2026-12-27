@@ -7,11 +7,61 @@
 #include <Library/SerialPortLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/BlockIo.h>
+#include <Protocol/FirmwareVolume2.h>
 #include <Protocol/LoadedImage.h>
+// Only the independent probe uses the older edk2 FdtLib spelling.
+#define FdtNodeOffsetByPropValue FdtNodeOffsetByPropertyValue
 #include "MadridPayload.h"
+#include "ExpectedDxe.h"
 
 #define LOG(Message) SerialPortWrite ((UINT8 *)(Message "\r\n"), sizeof (Message "\r\n") - 1)
 #define CHECK(Condition) do { if (!(Condition)) { LOG ("MADRID-RAMDISK FAIL " #Condition); return EFI_ABORTED; } } while (0)
+
+// Compare the complete unrelocated PE section, not a running image, with
+// the actual Mu RELEASE binary carried by this disposable test application.
+STATIC BOOLEAN
+CompareDriver (VOID)
+{
+  STATIC CONST EFI_GUID FileGuid = {
+    0x75ca63ad, 0xfbae, 0x4a06, { 0x92, 0xa0, 0xf9, 0x37, 0xc6, 0x71, 0x25, 0x1d }
+  };
+  EFI_HANDLE *Handles = NULL;
+  EFI_FIRMWARE_VOLUME2_PROTOCOL *Volume;
+  UINTN Count, Index, Found = 0;
+  EFI_STATUS Status;
+  BOOLEAN Valid = TRUE;
+
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiFirmwareVolume2ProtocolGuid, NULL, &Count, &Handles);
+  if (EFI_ERROR (Status)) {
+    return FALSE;
+  }
+  for (Index = 0; Index < Count; ++Index) {
+    VOID *Buffer = NULL;
+    UINT32 Auth;
+    UINTN Bytes = 0;
+
+    Status = gBS->HandleProtocol (Handles[Index], &gEfiFirmwareVolume2ProtocolGuid, (VOID **)&Volume);
+    if (EFI_ERROR (Status)) {
+      Valid = FALSE;
+      break;
+    }
+    Status = Volume->ReadSection (Volume, &FileGuid, EFI_SECTION_PE32, 0, &Buffer, &Bytes, &Auth);
+    if (Status == EFI_NOT_FOUND) {
+      continue;
+    }
+    if ((Status != EFI_SUCCESS) || (Buffer == NULL)) {
+      Valid = FALSE;
+      break;
+    }
+    ++Found;
+    if ((Bytes != sizeof (mExpectedDxe)) || (CompareMem (Buffer, mExpectedDxe, Bytes) != 0)) {
+      Valid = FALSE;
+    }
+    FreePool (Buffer);
+  }
+  FreePool (Handles);
+  return Valid && (Found == 1);
+}
 
 EFI_STATUS EFIAPI
 UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
@@ -44,6 +94,9 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   EFI_MEMORY_DESCRIPTOR Map[2];
   UINT8 Sample[48] = { 'U', 'N', 'X', 'N', 'F', 'A', 'T', '1' };
 
+  CHECK (CompareDriver ());
+  LOG ("MADRID-DXE Mu RELEASE PE32 byte comparison PASS");
+  LOG ("MADRID-DXE Mu RELEASE SHA256 " EXPECTED_DXE_SHA256);
   Proof = GetFirstGuidHob (&TestGuid);
   CHECK (Proof != NULL && GET_GUID_HOB_DATA_SIZE (Proof) == sizeof (Metadata));
   CopyMem (Metadata, GET_GUID_HOB_DATA (Proof), sizeof (Metadata));
@@ -58,6 +111,7 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   TreeBytes = FdtTotalSize ((VOID *)(UINTN)Tree);
   CHECK (TreeBytes <= SIZE_16MB && MadridLiveRange (Tree, TreeBytes, FALSE));
   CHECK (MadridPayload (Payload.Start, Payload.End, Tree, TreeBytes));
+  LOG ("MADRID-DXE live handoff accepted");
   CHECK (!MadridPayload (Payload.Start, Payload.End - 8, Tree, TreeBytes));
   CHECK (!MadridPayload (0x60001000, 0x60002000, Tree, TreeBytes));
   // Pure arithmetic. The legacy address is outside the VM's RAM.

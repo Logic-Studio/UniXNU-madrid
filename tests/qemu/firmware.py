@@ -9,13 +9,13 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
-from stage_ramdisk import HEADERS, MODULE as RAMDISK, stage
+from stage_ramdisk import DRIVER, DRIVER_GUID, HEADERS, MODULE as RAMDISK, stage
+from verify_efi import release_driver
 EDK2 = "fbe0805b2091393406952e84724188f8c1941837"
 RAMFB = "OvmfPkg/QemuRamfbDxe/QemuRamfb.c"
 DSC = "ArmVirtPkg/ArmVirtQemu.dsc"
 FV = "ArmVirtPkg/ArmVirtQemuFvMain.fdf.inc"
 PEI = "ArmVirtPkg/Library/PlatformPeiLib/PlatformPeiLib.c"
-INF = RAMDISK + "/UniXNURamDiskDxe.inf"
 UFS = ("MdeModulePkg/Bus/Pci/UfsPciHcDxe/UfsPciHcDxe.inf",
        "MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf")
 APPS = ("PanelSelect", "VolumeProbe", "UfsProbe")
@@ -60,7 +60,25 @@ def sparse_lun_scan(work):
     path.write_text(original.replace(anchor, loop + "    " + capacity + "\n" + read), encoding="utf8")
 
 
-def configure(work):
+def release_section(work, binary):
+    """Add the exact Mu binary to this FV. TRUE, END mirrors the pinned INF."""
+    summary = release_driver(binary)
+    digest = summary["sha256"]
+    root = work / "ArmVirtPkg"
+    (root / DRIVER).write_bytes(binary)
+    (root / "Madrid.depex").write_bytes(bytes((6, 8)))
+    rows = ["  " + ", ".join(f"0x{x:02x}" for x in binary[at:at+16]) + ","
+            for at in range(0, len(binary), 16)]
+    oracle = (f'#define EXPECTED_DXE_SHA256 "{digest}"\nSTATIC CONST UINT8 mExpectedDxe[] = {{\n'
+              + "\n".join(rows) + "\n};\n")
+    file = (f"\n  FILE DRIVER = {DRIVER_GUID} {{\n"
+            "    SECTION DXE_DEPEX = ArmVirtPkg/Madrid.depex\n"
+            f"    SECTION PE32 = ArmVirtPkg/{DRIVER}\n"
+            '    SECTION UI = "MadridRamDiskDxe"\n  }\n')
+    return oracle, file, summary
+
+
+def configure(work, binary):
     sparse_lun_scan(work)
     src = work / RAMFB
     original = src.read_text("utf8")
@@ -84,15 +102,7 @@ def configure(work):
     src.write_text(ramfb.replace(alloc, "AllocateAlignedReservedPages (Pages, SIZE_16KB)"), encoding="utf8")
     # Never use the upstream fixed address, even on the virtual machine.
     report = stage(work / RAMDISK)
-    # edk2-stable202502 has FdtGetProperty but lacks the newer FdtGetProp.
-    # Compile the staged DXE through a private shim in the disposable tree.
-    desc = work / INF
-    text = desc.read_text("utf8")
-    if text.count("UniXNURamDiskDxe.c") != 1:
-        raise ValueError("unexpected RAM disk sources")
-    desc.write_text(text.replace("UniXNURamDiskDxe.c", "ArmVirtRamDisk.c")
-                    .replace("[LibraryClasses]", "[LibraryClasses]\n  PrintLib\n  SerialPortLib"), encoding="utf8")
-    shutil.copyfile(HERE / "ArmVirtRamDisk.c", desc.with_name("ArmVirtRamDisk.c"))
+    oracle, section, report["release"] = release_section(work, binary)
     platform = work / DSC
     with platform.open("a", encoding="utf8") as f:
         f.write("\n[Components.AARCH64]\n")
@@ -102,6 +112,7 @@ def configure(work):
             for ext in ("inf", "c"):
                 shutil.copyfile(HERE / f"{app}.{ext}", dest / f"{app}.{ext}")
             if app == "VolumeProbe":
+                (dest / "ExpectedDxe.h").write_text(oracle, encoding="ascii")
                 for header in HEADERS:
                     shutil.copyfile(work / RAMDISK / header, dest / header)
             if app == "UfsProbe":
@@ -113,15 +124,13 @@ def configure(work):
             f.write("\n")
         for module in UFS:
             f.write("  " + module + "\n")
-        f.write("  " + INF + " {\n    <LibraryClasses>\n"
-                "      FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf\n  }\n")
     fv = work / FV
     content = fv.read_text("utf8")
     fat = "  INF FatPkg/EnhancedFatDxe/Fat.inf"
     if content.count(fat) != 1 or "DiskIoDxe/DiskIoDxe.inf" not in content:
         raise ValueError("unexpected ArmVirt FAT drivers")
-    modules = "".join("\n  INF " + name for name in (INF, *UFS))
-    fv.write_text(content.replace(fat, fat + modules), encoding="utf8")
+    modules = "".join("\n  INF " + name for name in UFS)
+    fv.write_text(content.replace(fat, fat + section + modules), encoding="utf8")
     platform = work / PEI
     content = platform.read_text("utf8")
     include = "#include <Guid/FdtHob.h>"
@@ -136,7 +145,7 @@ def configure(work):
     return report
 
 
-def build(checkout, output):
+def build(checkout, output, driver):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()
 
@@ -149,7 +158,7 @@ def build(checkout, output):
         work = Path(tmp) / "edk2"
         shutil.copytree(checkout, work, ignore=shutil.ignore_patterns(".git", "Build", "__pycache__"),
                         symlinks=True)
-        report = configure(work)
+        report = configure(work, driver.read_bytes())
         args = """set -eo pipefail
 export GCC5_AARCH64_PREFIX=aarch64-linux-gnu-
 source edksetup.sh
@@ -184,5 +193,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--driver", type=Path, required=True)
     args = parser.parse_args()
-    build(args.checkout.resolve(), args.output.resolve())
+    build(args.checkout.resolve(), args.output.resolve(), args.driver.resolve())

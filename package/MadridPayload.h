@@ -6,6 +6,7 @@
 #ifndef MADRID_PAYLOAD_H_
 #define MADRID_PAYLOAD_H_
 
+#include <PiDxe.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/HobLib.h>

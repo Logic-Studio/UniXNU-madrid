@@ -59,12 +59,13 @@ jobs:
             drivers/NativeMetal kits/ArmSmmu4K kits/XnuPrelink
       - name: Build EDK II package and DarwinBoot for AArch64
         run: bash UniXNU-madrid/tools/build.sh package
-      - name: Build temporary ArmVirtQemu with both ramfb modes and UniXNURamDiskDxe
+      - name: Embed the Mu RELEASE Madrid RAM disk driver in temporary ArmVirtQemu
         run: |
           mapfile -t deps < <(cd UniXNU-madrid/tests/qemu && python3 -B -c 'from firmware import MODULES; print(*MODULES, sep="\n")')
           test "${#deps[@]}" -gt 0
           git -C edk2-virt submodule update --init --depth 1 --jobs 4 -- "${deps[@]}"
-          python3 UniXNU-madrid/tests/qemu/firmware.py edk2-virt "$RUNNER_TEMP/virtual-panels"
+          python3 UniXNU-madrid/tests/qemu/firmware.py edk2-virt "$RUNNER_TEMP/virtual-panels" \
+            --driver UniXNU-madrid/out/MadridRamDiskDxe.efi
       - name: Exercise release handoff and Madrid portable drivers in QEMU virt
         run: MADRID_QEMU_FIRMWARE="$RUNNER_TEMP/virtual-panels" bash UniXNU-madrid/tools/build.sh qemu
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -73,6 +74,7 @@ jobs:
           path: |
             UniXNU-madrid/out/UniXNU.efi
             UniXNU-madrid/out/DarwinBoot.efi
+            UniXNU-madrid/out/MadridRamDiskDxe.efi
             UniXNU-madrid/out/uefi-test.json
             UniXNU-madrid/out/qemu-*.clean.log
             UniXNU-madrid/out/qemu-dsi-*.png

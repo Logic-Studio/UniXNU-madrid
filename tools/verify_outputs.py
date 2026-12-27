@@ -12,9 +12,9 @@ import tomllib
 import build_drivers
 from check_board import DEVICE, PROFILE, SOC, UPSTREAM
 from relink import products_at
-from stage_ramdisk import stage
+from stage_ramdisk import DRIVER, stage
 from verify_prelink import LIBRARIES
-from verify_efi import CASES, inspect, recorded_case
+from verify_efi import CASES, inspect, recorded_case, release_driver
 from wiring import compile_tree, require
 
 sys.path.insert(0, str(DEVICE))
@@ -78,6 +78,9 @@ def firmware(efi, dtb):
     require(checks == result["cases"], "UEFI serial, screenshot or milestone mismatch")
     with tempfile.TemporaryDirectory() as tmp:
         handoff = stage(Path(tmp) / "driver")
+    handoff["release"] = release_driver((efi / DRIVER).read_bytes(), checks)
+    hashes[DRIVER] = handoff["release"]["sha256"]
+    require(hashes[DRIVER] == result["efi_sha256"][DRIVER], "release DXE digest")
     require(handoff == result["ramdisk"], "UEFI RAM disk stage or reserved ranges mismatch")
     return {"efi_sha256": hashes, "dtb_sha256": digest(dtb), "ramdisk": handoff,
             "guest_checks": {case["mode"]: len(case["milestones"]) for case in checks}}

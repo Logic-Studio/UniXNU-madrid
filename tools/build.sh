@@ -28,14 +28,18 @@ trap diagnose EXIT
 unixnu() { python3 ./unixnu "$@" -D "$device"; }
 case "$1" in
     package)
-        python3 "$device/tools/stage_ramdisk.py" --check
         unixnu defconfig madrid_defconfig
-        unixnu build package --target RELEASE -j 4
+        package_source="$(python3 "$device/tools/stage_ramdisk.py" --package-parent "$work")"
+        unixnu build package --target RELEASE -j 4 --local-package "$package_source"
+        test "$(realpath "$tree/package")" = "$package_source"
+        test "$(git -C "$tree/refer/edk2" rev-parse HEAD)" = cfb93724a06ff86ff5ba971413368a7809ee42a5
         export UNIXNU_EDK2="$tree/refer/edk2" CONF_PATH="$work/package/Build/Conf" TARGET=RELEASE
         bash "$tree/scripts/build-darwinboot.sh"
         cp "$work/package/Build/Out/AARCH64-RELEASE/UniXNU.efi" "$out/"
+        cp "$work/package/Build/Out/AARCH64-RELEASE/UniXNURamDiskDxe.efi" "$out/MadridRamDiskDxe.efi"
         cp "$tree/build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi" "$out/"
         python3 "$device/tools/verify_efi.py" --application "$out/UniXNU.efi"
+        python3 "$device/tools/verify_efi.py" --ramdisk "$out/MadridRamDiskDxe.efi"
         python3 "$device/tools/verify_efi.py" "$out/DarwinBoot.efi"
         ;;
     qemu)

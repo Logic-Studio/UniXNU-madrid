@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path
 import re
 import struct
+import uuid
 import zlib
 
 from wiring import require
@@ -32,6 +33,30 @@ def inspect(data, *, application=False):
             code += 1
     require(code == 1, "entry point outside executable section")
     return hashlib.sha256(data).hexdigest()
+
+
+def inspect_ramdisk(data):
+    """Distinguish the Madrid DXE from both the upstream driver and a probe."""
+    digest = inspect(data)
+    require(4096 <= len(data) <= 256 << 10, "unexpected RAM disk image size")
+    owner = uuid.UUID("374e9c21-5cd4-4286-b306-e333b6d7e412").bytes_le
+    disk = uuid.UUID("a9c6827c-1bd8-410c-885a-c46500f7d836").bytes_le
+    required = (owner, disk, b"linux,initrd-start\0", b"linux,initrd-end\0", b"iommu-addresses\0",
+                b"/reserved-memory\0", b"qcom,dsp-iova-format\0")
+    forbidden = (b"UNXNRDK1", struct.pack("<Q", 0xa70ff000), b"MADRID-DXE ", b"MADRID-RAMDISK ")
+    require(all(value in data for value in required) and not any(value in data for value in forbidden),
+            "wrong RAM disk handoff or test code in RELEASE")
+    return digest
+
+
+def release_driver(binary, cases=None):
+    from stage_ramdisk import DRIVER, DRIVER_GUID, MU
+    digest = inspect_ramdisk(binary)
+    if cases is not None:
+        observed = [(c["mode"], c["driver_sha256"]) for c in cases if "driver_sha256" in c]
+        require(observed == [(name, digest) for name in RAMDISKS], "Mu release driver differs from guest")
+    return {"file": DRIVER, "sha256": digest, "bytes": len(binary),
+            "mu": MU, "file_guid": DRIVER_GUID}
 
 
 def screenshot(path, width, height, expected_rgb=None, *, reject_rgb=None):
@@ -122,7 +147,8 @@ def milestones(name):
     if name == "ufs":
         expected[:0] = UFS
     if name in RAMDISKS:
-        expected[:0] = ["MADRID-DXE live handoff accepted",
+        expected[:0] = ["MADRID-DXE Mu RELEASE PE32 byte comparison PASS",
+                        "MADRID-DXE live handoff accepted",
                         "MADRID-RAMDISK ownership, overlap and overflow PASS",
                         "MADRID-RAMDISK live EFI descriptor and reserved pages PASS",
                         "MADRID-RAMDISK FastRPC IOVA and physical reservations PASS",
@@ -158,6 +184,9 @@ def recorded_case(directory, name):
             and serial.count("MADRID-QEMU 16KiB translation start") == int(translated)
             and serial.count("control without 16KiB translation") == int(not translated), "mixed MMU results")
     require(serial.count("MADRID-DXE live handoff accepted") == int(name in RAMDISKS), "DXE acceptance")
+    drivers = re.findall(r"^MADRID-DXE Mu RELEASE SHA256 ([0-9a-f]{64})\r?$", serial, re.MULTILINE)
+    require(len(drivers) == int(name in RAMDISKS) and serial.count("MADRID-DXE ") == 3*len(drivers),
+            "unique firmware volume binary comparison")
     require(serial.count("MADRID-RAMDISK ") == sum(m.startswith("MADRID-RAMDISK ") for m in expected),
             "unexpected RAM disk test or handoff")
     require("ASSERT" not in serial and "FAIL" not in serial and
@@ -196,13 +225,16 @@ def recorded_case(directory, name):
         case.update(read_only=True, block_bytes=512, blocks=32768, chunk_bytes=1 << 20,
                     boundary_lba=2047, boundary_blocks=2, initrd_cell_bits=int(name[-2:]),
                     vm_ram_mib=1536, explicit_ownership=True, live_efi_map=True, fdt_reservations=True,
-                    resolved_dynamic_requests=12)
+                    resolved_dynamic_requests=12, driver_sha256=drivers[0])
     return case
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--application", action="store_true")
+    group = cli.add_mutually_exclusive_group()
+    group.add_argument("--application", action="store_true")
+    group.add_argument("--ramdisk", action="store_true")
     cli.add_argument("driver", type=Path)
     args = cli.parse_args()
-    print(inspect(args.driver.read_bytes(), application=args.application), args.driver.name)
+    data = args.driver.read_bytes()
+    print(inspect_ramdisk(data) if args.ramdisk else inspect(data, application=args.application), args.driver.name)

@@ -134,11 +134,12 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 
 [固定版 UniXNURamDiskDxe](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c#L227-L247) 会先读取 `0xa70ff000`。本地 OTA 的 `adspslpi-region@a1400000` 把 `[0xa1400000, 0xa7300000)` 标记为 `no-map`，包含整个邮箱页。写入或探测这个地址都会违反 Madrid 的内存约束。切勿使用依赖此地址的 BootShim 或原版 RAM 盘 DXE。
 
-1. 用 `python3 tools/stage_ramdisk.py --check` 核对固定版上游、DTB 和驱动源码散列。使用 `--output <新目录>` 可生成待集成的 DXE 副本。只有副本会移除固定邮箱访问。镜像检查另会拒绝在 BootShim 或固件中直接发现的已知字面值，无法借此排除压缩固件或分段生成的地址。
+1. 用 `python3 tools/stage_ramdisk.py --check` 核对固定版上游、DTB 和驱动源码散列。使用 `--output <新目录>` 可生成待集成的 DXE 副本。运行 `bash tools/build.sh package` 时，脚本将独立副本交给 UniXNU 的 `--local-package`，使用 [Mu Basecore](https://github.com/microsoft/mu_basecore/tree/cfb93724a06ff86ff5ba971413368a7809ee42a5) 编译 `MadridRamDiskDxe.efi`。上游目录保持不变。镜像检查另会拒绝在 BootShim 或固件中直接发现的已知字面值，无法借此排除压缩固件或分段生成的地址。
 2. 真实固件须在确认完整 DDR、动态保留区和实际分配后，给出独立的、页对齐的载荷分配，写入 [PI 内存分配 HOB](https://uefi.org/specs/PI/1.8/V3_HOB_Code_Definitions.html) 和 [载荷 HOB](package/MadridHandoff.h)。前者必须为 `EfiReservedMemoryType`，长度向上取整到 4 KiB。后者必须给出与 `linux,initrd-start`、`linux,initrd-end` 相同的原始边界，结束地址不含在内。固件必须从自己掌握的分配记录取得边界。
 3. [板级检查](package/MadridPayload.h) 在首次读取载荷前，核对上述信息和 DTB 中 64 个固定保留区，拒绝与 FDT 本身重叠。[运行时检查](package/MadridLiveMemory.h) 还会检查 FDT 所在页、载荷的完整 DRAM 范围、内存保留表和 `/reserved-memory`。载荷和 12 项动态申请必须各自由同一次 EFI 内存快照中的保留页覆盖。驱动拒绝重叠、缺项、重复、运行时页和禁止读取的页。检查通过后才会验证 `UNXNFAT1` 索引与填充。
 4. 动态申请总计 459,608,064 字节。固件须在交接前解析每一项，在实时树中提供唯一的 `reg`，并保留原有大小、对齐和允许范围。模板仅生成约束，无实机分配地址。两项无盘 QEMU 测试将这 12 项放在虚拟机专用的 `[0x64000000, 0x80000000)` 保留池，远离 ArmVirt 的 PEI 设备树副本和压缩卷。测试验证缺项、错误对齐、越界和页属性不符等情况。测试不会将此内存布局用于手机。
 5. 原厂 `fastrpc_far_region` 只描述 CDSP 的设备虚拟地址。DXE 与主机只承认原厂 `compute-cb@10` 对应的双向唯一引用、精确地址范围和显式单元宽度。该节点不能附加物理分配，也不提供可用内存。二进制 FDT 保留表单独检查，既不能覆盖卷，也不能覆盖已解析的动态分配。
+6. 测试固件直接嵌入上述 Mu RELEASE 文件。无盘应用通过 [Firmware Volume 2](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdePkg/Include/Protocol/FirmwareVolume2.h) 读取唯一的驱动 PE32 节，逐字节比较后记录摘要。打包时两份日志、生成清单和交付文件必须一致。该驱动供固件集成使用，不能当作独立应用或整机固件。
 
 上游的 `WindowSize.h` 和 `Test/window-size.c` 将内存窗口上限定为 16 GiB。随附生成器仍把 8 GiB 加 2 MiB 当作超限输入。本测试按当前上限生成 16 GiB 加 2 MiB 的越界样本，并保留原值作为格式正确但虚拟机没有足够内存的样本。两种错误必须由原始验证驱动分别判定。未修改加载器和验证驱动。
 

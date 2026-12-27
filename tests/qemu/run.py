@@ -22,6 +22,8 @@ from adt import adt_nodes
 from build_drivers import inputs
 from test_drivers import compile_tests
 from verify_efi import CASES, PANELS, RAMDISKS, TRANSLATED, inspect, milestones, recorded_case
+from verify_efi import release_driver
+from stage_ramdisk import DRIVER
 from wiring import DEVICE, index, read_tree, require
 
 PAGE = 16384
@@ -435,6 +437,9 @@ def main():
                       "boot_image_created": False}
             if args.panels:
                 report["ramdisk"] = json.loads((args.panels / "handoff.json").read_bytes())
+                release = release_driver((args.efi / DRIVER).read_bytes(), cases)
+                require(release == report["ramdisk"]["release"], "firmware volume release mismatch")
+                identities[DRIVER] = release["sha256"]
             (args.efi / "uefi-test.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf8")
 
 

@@ -30,6 +30,10 @@ def classify(data, known):
     return next((name for name in known if data.startswith(name.encode("ascii") + b"\0")), "other")
 
 
+def root_source(source, publication):
+    return source in ("root_device", publication["bsd"], "/dev/" + publication["bsd"])
+
+
 def mounts(read, names, layout, publication, first, vnode):
     """Validate both directions and the tail pointer of the BSD TAILQ while the guest is stopped."""
     head = names["mountlist"]
@@ -67,8 +71,7 @@ def mounts(read, names, layout, publication, first, vnode):
             check(row["fs"] == "apfs" and row["target"] == "/" and row["read_only"],
                   "expected a read-only APFS root")
             check(number(read, current, *item["mnt_devvp"]) == devvp, "different root block device")
-            check(row["source"] in ("other", "root_device", publication["bsd"], "/dev/" + publication["bsd"]),
-                  "root lists a different published source")
+            check(root_source(row["source"], publication), "unrecognized or different root source")
         rows.append(row)
         previous = current + item["mnt_list.tqe_next"][0]
         current = number(read, current, *item["mnt_list.tqe_next"])
@@ -124,11 +127,14 @@ def confirm(info):
           and [s["event"] for s in samples] == ["ioctl_call", "ioctl_return"]
           and all(s["device"] == info["publication"]["device"] == info["audit"][2] for s in samples)
           and samples[0]["vnode_id"] == samples[1]["vnode_id"], "unconfirmed VFS root handoff")
+    before, after = ({k: v for k, v in row.items() if k != "event"} for row in samples)
+    check(record.get("same_summary") is (before == after), "inconsistent VFS summary")
     for sample in samples:
         entries = sample["entries"]
         check(1 <= len(entries) == sample["count"] <= MAX_MOUNTS
               and sample["directory_root"] and sample["device_vnode_matched"]
               and [i for i, row in enumerate(entries) if row["root"]] == [0]
-              and entries[0]["read_only"] and entries[0]["fs"] == "apfs" and entries[0]["target"] == "/",
+              and entries[0]["read_only"] and entries[0]["fs"] == "apfs" and entries[0]["target"] == "/"
+              and root_source(entries[0]["source"], info["publication"]),
               "unconfirmed VFS mount summary")
     return [s["count"] for s in samples]

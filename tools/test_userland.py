@@ -8,6 +8,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
+import dyld_entry as dyld
 import launchd_integrity as integrity
 import launchd_jobs as jobs
 import launchd_closure as closure
@@ -19,6 +20,36 @@ import process_trace as trace
 import root_vfs as vfs
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
+
+
+class InitialLoader(unittest.TestCase):
+    def test_measured_windows(self):
+        records = [dyld.reference(p) for p in media.PHONES]
+        sources = [dyld.source(p)[1]["dyld"] for p in media.PHONES]
+        self.assertEqual([r["build"] for r in records], ["24A446", "23F77"])
+        self.assertEqual([r["entry_offset"] for r in records], [0x5a90, 0x30f0])
+        for key in ("header_sha256", "entry_sha256"):
+            self.assertEqual(sources[0][key], sources[1][key])
+        for key in ("dyld_sha256", "os_sha256", "entry32_sha256"):
+            self.assertNotEqual(records[0][key], records[1][key])
+
+    def test_window_must_be_linear_and_rx(self):
+        data = bytearray(2 * dyld.PAGE)
+        text = dict(fileoff=0, va=0, command_offset=0, filesize=len(data))
+        code = dict(va=128, size=len(data) - 128)
+        struct.pack_into("<II", data, 56, 5, 5)
+        struct.pack_into("<I", data, 128, 0x91000000)
+        self.assertEqual(dyld.layout(data, 128, text, code), media.digest(data[128:160]))
+        for offset in (120, 130, dyld.PAGE - 16, len(data) - 28):
+            with self.assertRaisesRegex(ValueError, "window"):
+                dyld.layout(data, offset, text, code)
+        with self.assertRaisesRegex(ValueError, "window"):
+            dyld.layout(data, 128, text, dict(va=128, size=16))
+        with self.assertRaisesRegex(ValueError, "ADD"):
+            dyld.layout(data, 132, text, code)
+        struct.pack_into("<II", data, 56, 7, 5)
+        with self.assertRaisesRegex(ValueError, "RX"):
+            dyld.layout(data, 128, text, code)
 
 
 class StartupPair(unittest.TestCase):
@@ -921,6 +952,22 @@ class InitExec(unittest.TestCase):
         self.user[stack + 16] = struct.pack("<QQ", stack + 96, 0)
         self.user[stack + 96] = argv0.encode().ljust(16, b"\0")
         self.observer.argv([0] * 31 + [stack, 0])
+
+    def test_entrypoint_requires_active_release_exec(self):
+        self.observer.begin(self.proc)
+        self.attempt(launch.CANDIDATES[1], delta=348)
+        self.enter()
+        with self.assertRaisesRegex(ValueError, "release exec"):
+            self.observer.check_entrypoint()
+        self.leave(2)
+        self.attempt()
+        with self.assertRaisesRegex(ValueError, "release exec"):
+            self.observer.check_entrypoint()
+        self.enter()
+        self.observer.check_entrypoint()
+        self.leave(0)
+        with self.assertRaisesRegex(ValueError, "release exec"):
+            self.observer.check_entrypoint()
 
     def test_development_absent_then_release(self):
         self.observer.begin(self.proc)

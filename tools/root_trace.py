@@ -78,6 +78,7 @@ def assess(info):
     events = [row["event"] for row in info["storage_events"]]
     check(events[0] == "root_audit" and info["apple_root_errno"] == audit(counts, info["audit"]),
           "missing original root result")
+    loader_confirmed = None
     if info["apple_root_errno"]:
         check(events == ["root_audit", "panic"] and
               info["panic_format"].startswith("rootvp not authenticated after mounting")
@@ -89,8 +90,10 @@ def assess(info):
         check(info["launchd_observed"] is True and
               [e for e in events if e in launchd_trace.STOPS] == list(launchd_trace.STOPS),
               "missing first launchd instruction")
-        launchd_trace.confirm(info["init_trace"], launchd_trace.identity())
+        loader_confirmed = launchd_trace.confirm(info["init_trace"], launchd_trace.identity(),
+                                                 launchd_trace.dyld.reference())
     return {"read_only_transport": True, "apple_root_authenticated": info["apple_root_errno"] == 0,
+            "dyld_entry_confirmed": loader_confirmed,
             "ignition_success": info["ignition_errno"] == 0,
             "load_init_program_observed": "load_init_program" in events}
 
@@ -145,7 +148,8 @@ def inspect_root(out, observe_publication=False, early=None):
             breaks[address] = marker
         info["storage_events"] = []
         info.update(apple_root_errno=None, ignition_errno=None, launchd_observed=None)
-        init = launchd_trace.Observer(info, request, names, breaks)
+        entry_return = root_handoff.direct_call(image, names, "activate_exec_state", "thread_setentrypoint") + 4
+        init = launchd_trace.Observer(info, request, names, breaks, entry_return)
         bootstrap = process_trace.Bootstrap(image, names, info)
         fields = info.get("process_layout", {}).get("fields")
         program = launchd_exec.Observer(image, names, info, request, read, breaks) if fields else None
@@ -160,9 +164,9 @@ def inspect_root(out, observe_publication=False, early=None):
                 addr = names[marker]
                 check(addr not in breaks and request(f"Z1,{addr:x},4") == "OK", "watch " + marker)
                 breaks[addr] = marker
-        # Two ioctl stops, root audit, bootstrap, PID lookups, ignition, five init stops and panic.
+        # Two ioctl stops, root audit, bootstrap, PID lookups, ignition, init stops and panic.
         extra = launchd_exec.MAX_STOPS if program else 0
-        for index in range(14 + len(process_trace.LOOKUPS) + extra):
+        for index in range(9 + len(launchd_trace.STOPS) + len(process_trace.LOOKUPS) + extra):
             if index == 0 and early is not None:
                 info["publication"] = early.finish(breaks, call, vfs)
             elif index == 0 and observe_publication:
@@ -209,6 +213,8 @@ def inspect_root(out, observe_publication=False, early=None):
             if reason in launchd_trace.STOPS:
                 check(request(f"z1,{pc:x},4") == "OK", "retire " + reason)
                 proc = bootstrap.identity(any(read(names["initproc"], 8))) if reason == "load_init_program" else None
+                if program and reason == "thread_setentrypoint":
+                    program.check_entrypoint()
                 init.observe(reason, packet, proc)
                 if program and reason == "load_init_program":
                     program.begin(proc)

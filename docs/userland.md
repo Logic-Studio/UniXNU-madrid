@@ -103,6 +103,26 @@ launchd 与 xpcproxy 都经 libobjc.A.dylib 弱引用 /usr/lib/libobjc-env.dylib
 
 另一次启用 `--systemos-first` 的诊断运行在 IOFindBSDRoot 确认了 PID 0，随后因发布观测顺序不符而中止。它未到达根认证，未纳入上述两次运行。驱动可早于 IOFindBSDRoot 开始执行，顺序采样需要独立核对观测窗口。[后续四次冷启动](stage6.md#发布观测与根查找的先后关系)从存储入口开始观测，均捕获两个驱动入口、各自首次读取及原始认证错误。三处进程采样仍均只见 PID 0。
 
+## 初始 dyld 入口
+
+[两版入口记录](../evidence/dyld-entry.json)来自 D93AP 原厂 OS 的 `/usr/lib/dyld`。两版 Mach-O 头的前 32 字节相同，入口前 16 字节也相同。入口从第 17 个字节起有差异。核对时先比对完整 OS 和完整文件的 SHA-256，再按 `LC_UNIXTHREAD` 定位入口。只读取同一 16 KiB 页内的 32 字节，并检查该窗口完全位于只读可执行的 `__TEXT,__text` 中。
+
+| 构建 | 入口相对 __TEXT 的偏移 | 页内偏移 | 使用范围 |
+| --- | --- | --- | --- |
+| 24A446 | `0x5a90` | `0x1a90` | 当前 QEMU 观测依据 |
+| 23F77 | `0x30f0` | `0x30f0` | 离线交叉检查 |
+
+按构建分别指定相应原始卷。命令输出应与入口记录中同构建的条目一致。
+
+```sh
+python3 tools/dyld_entry.py --upstream "$UNIXNU" --sevenzip "$SEVENZIP" --os "$OS_24A446" --profile ios-27.0.1-24A446
+python3 tools/dyld_entry.py --upstream "$UNIXNU" --sevenzip "$SEVENZIP" --os "$OS_23F77" --profile ios-26.5-23F77
+```
+
+[XNU 加载动态链接器](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/mach_loader.c#L3415-L3505)后，[activate_exec_state 设置用户入口](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/kern_exec.c#L877-L916)。观测器核对唯一直接调用的返回地址和入口页偏移。启用 `--observe-processes` 时，该调用还须发生在尚未返回的 `/sbin/launchd` 执行请求内。
+
+两版首条指令都是顺序执行的 ADD。观测器要求入口和下一条指令均处于 EL0。第二次停下时立即读取入口窗口，因为 [dyld 切换到共享缓存后可能卸载初始映射](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/dyld/dyldMain.cpp#L1085-L1165)。`dyld_entry_confirmed` 为 true 仅说明此次入口窗口匹配。未进入用户态或调试器无法读取该窗口时该值为 null，可由 `init_trace.events` 区分。字节不符、损坏的调试回复或错误的返回地址会使观测失败。主程序的映像头、入口与执行仍独立核对。
+
 ## XNU 实际调用和 launchd 首条指令
 
 使用 `--observe-processes` 时，[主机观测器](../tools/launchd_exec.py)从本次最终集合的函数边界、分支目标和原始 ARM64 BL 指令找调用点。两次构建的 load_init_program 内分别在相对偏移 276、348、416、512 字节调用 load_init_program_at_path。后者在偏移 292 字节处直接调用 __mac_execve。编译器内联了 [execve 包装函数](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/kern_exec.c#L5984-L5998)。不能只观察同名的 execve 入口，也不能用四个静态调用点推断发生过四次尝试。

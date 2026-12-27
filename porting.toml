@@ -359,7 +359,7 @@ next_action = ["整理温度监控和被动保护要求"]
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/apfs_imports.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json", "tools/phone_prelink26.py", "docs/23f77-prelink.md", "evidence/23f77-prelink.json", "tools/virtio_abi26.py"]
+paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/apfs_imports.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json", "tools/phone_prelink26.py", "docs/23f77-prelink.md", "evidence/23f77-prelink.json", "tools/virtio_abi26.py", "evidence/23f77-virtio.json"]
 inputs = ["两份固定 OTA 前缀，madrid_defconfig 和同一提交的内核、符号参考及 EFI 组件"]
 configuration = ["OTA 仅离线还原 11 个分区。QEMU ESP 独立组装原厂 D93AP 依赖与本地 16 KiB 内核"]
 procedure = ["校验操作及最终分区摘要并解码镜像头。核对独立的设备、主框架、组件提交和三个归档，严格模式报告与 QEMU 诊断逐项对照", "同一提交生成多个系统的内核时，核对新内核与 RELEASE 参考中的 native-inputs.sha256，重新计算内核、元数据与配置的摘要"]
@@ -367,6 +367,13 @@ findings = ["boot 内核体相同，vendor_boot DTB 偏移有差异。上游 sta
 completion = ["两版 OTA 输入可重复核验。KPI 缺口和报告点相符，未执行任何未实现调用"]
 limits = ["诊断集合含不可返回的报告点，不能用作系统发布或手机启动包"]
 next_action = ["真机打包需独立评估入口与内存边界"]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/23f77-virtio.json"
+revision = "82283eec1ca80901b6dad4cbea07b43e480e8dbc"
+command = "python3 tools/test_variants.py -v"
+result = "D93AP 23F77 使用两次独立的 DEVELOPMENT 编译记录复验原生存储对象。头文件 6 份，方法 190 槽，覆盖 25 项，存储导入 11 项。两轮对象摘要相同，未参与链接。按 docs/23f77-prelink.md 复验仍缺 32 个存储闭包目标，未生成 KC 或执行启动。"
 
 [[area.evidence]]
 kind = "host"

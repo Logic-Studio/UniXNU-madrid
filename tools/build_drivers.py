@@ -29,7 +29,7 @@ def inputs(tree, qsh):
                metal / "schema/include"]
     sources = [DEVICE / "drivers/Madrid.c", DEVICE / "drivers/MadridGoodix.c", DEVICE / "drivers/MadridPlatform.c",
                DEVICE / "drivers/MadridDisplay.cpp", DEVICE / "drivers/MadridSensors.c",
-               DEVICE / "drivers/MadridAudio.c", DEVICE / "drivers/MadridTouch.c",
+               DEVICE / "drivers/MadridAudio.c", DEVICE / "drivers/MadridTouch.c", DEVICE / "drivers/MadridRemote.c",
                spi / "GeniSpi.c", smmu / "ArmSmmu4K.c", qsh / "SensorsPb.c", qsh / "SensorsSsc.c",
                qsh / "SensorsCore.c", qsh / "SensorsFixed.c", qsh / "SensorsOrient.c", qsh / "SensorsCompass.c"]
     return include, sources

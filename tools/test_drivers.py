@@ -31,7 +31,7 @@ def run(tree, qsh, out):
     include, sources = inputs(tree, qsh)
     sources.extend([tree / "drivers/NativeIOA2Audio/src/NativeIOA2Core.c", DEVICE / "tests/drivers.cpp",
                     DEVICE / "tests/sensors.cpp", DEVICE / "tests/touch.cpp",
-                    DEVICE / "tests/scanout.cpp", no_monitor_source(out)])
+                    DEVICE / "tests/scanout.cpp", DEVICE / "tests/remote.cpp", no_monitor_source(out)])
     win = sys.platform == "win32"
     flags = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-stack-protector"] if win else [
         "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
@@ -54,8 +54,8 @@ def run(tree, qsh, out):
         subprocess.run(["clang++", *flags, *objects, "-o", exe], check=True)
         result = subprocess.run([exe]).returncode
     if result:
-        raise SystemExit(f"driver test failed (tests/drivers.cpp line or process status {result})")
-    print("Madrid host tests passed for IOKit, DSI, SPI, Goodix, CCI, IOAudio2, QSH, 4 KiB SMMU and monitor errors")
+        raise SystemExit(f"Madrid driver test failed with result {result}")
+    print("Madrid host tests passed for IOKit, DSI, SPI, Goodix, I2C, IOAudio2, QSH, SMP2P, 4 KiB SMMU and monitor errors")
 
 
 if __name__ == "__main__":

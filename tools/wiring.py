@@ -261,6 +261,7 @@ def endpoints(tree):
     ipcc = node("/soc/mailbox@1106000", "qcom,ipcc")
     props(ipcc, interrupts=[2, 310, 4])
     props(pdc, **{"qcom,pdc-ranges": [0, 256, 196]})
+    smp2p = []
     for addr, subsystem, banks in [(0x4000000, "modem", ["mpss-region@89e00000", "q6-mpss-dtb-region@98400000",
                                                         "linux,cma", "dsm-partition-1-region@83500000",
                                                         "dsm-partition-2-region@88680000"]),
@@ -280,11 +281,18 @@ def endpoints(tree):
         providers(proc, "clocks", (rpmh, 0))
         providers(proc, "qcom,smem-states", (nodes[path + "/master-kernel"], 0))
         incoming = nodes[path + "/slave-kernel"]
+        for name in ("master-kernel", "slave-kernel"):
+            entry = nodes[path + "/" + name]
+            require(not entry.enabled() and entry.strings("qcom,entry-name") == [name],
+                    subsystem + " SMP2P entry")
+        require(not smp.enabled() and "interrupt-controller" in incoming.properties and
+                incoming.scalar("#interrupt-cells") == 2, "SMP2P input")
+        smp2p.append([smp.scalar("qcom,remote-pid"), *smp.cells("interrupts")[:2], smp.cells("qcom,smem")[0]])
         providers(proc, "interrupts-extended", watchdog, *((incoming, bit, 0) for bit in (0, 2, 1, 3, 7)))
         require(proc.strings("interrupt-names") == ["wdog", "fatal", "handover", "ready",
                                                    "stop-ack", "shutdown-ack"], "PAS interrupts")
     return {"panels": panels, "timings": timings, "sde_holes": sde_holes,
-            "audio": audio, "cameras": cameras, "video": video}
+            "audio": audio, "cameras": cameras, "video": video, "smp2p": smp2p}
 
 
 def file_record(record):

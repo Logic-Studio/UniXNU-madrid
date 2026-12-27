@@ -144,6 +144,9 @@ def compare(board, stock, overlay):
             remote = kind.split("-")[0]
             target, source = nodes["/smp2p-" + remote], raw["/soc/qcom,smp2p-" + remote]
             match(kind, target, source, "qcom,smem qcom,local-pid qcom,remote-pid interrupts")
+            for name in ("master-kernel", "slave-kernel"):
+                match(kind, nodes["/smp2p-" + remote + "/" + name],
+                      raw["/soc/qcom,smp2p-" + remote + "/" + name], "qcom,entry-name")
             links(kind, target, source, "mboxes", 3)
             for proc, handles, pair in ((dst, local, target), (src, original, source)):
                 irqs = proc.cells("interrupts-extended")

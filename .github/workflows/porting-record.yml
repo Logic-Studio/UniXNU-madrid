@@ -9,9 +9,24 @@ permissions:
 
 jobs:
   hardware:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            artifact: madrid-hardware
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            artifact: madrid-hardware-arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
+      - name: Record the native test architecture
+        run: |
+          uname -m
+          getconf PAGESIZE
+          test "$(uname -m)" = "${{ matrix.arch }}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: UniXNU-madrid
@@ -72,7 +87,7 @@ jobs:
           python3 tools/build_drivers.py --standalone --tree ../UniXNU --qsh ../QcomQshSensors --out out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: madrid-hardware
+          name: ${{ matrix.artifact }}
           path: |
             UniXNU-madrid/out/madrid.dtb
             UniXNU-madrid/out/libMadridPortable.a

@@ -95,22 +95,6 @@ bool madrid_video_buffer(unsigned type, unsigned sid, uint64_t iova, uint64_t le
            iova < c->end && length <= c->end - iova;
 }
 
-/* The IPCC client identifies the remote. Only decode a kernel SMP2P input bit,
- * never treat the separate watchdog IRQ as a bit or acknowledge a signal here. */
-enum MadridRemoteEvent madrid_smp2p_event(unsigned processor, unsigned client, unsigned signal, unsigned bit)
-{
-    if ((processor != MADRID_MODEM && processor != MADRID_ADSP) || client != processor + 1 || signal != 2)
-        return MADRID_REMOTE_UNKNOWN;
-    switch (bit) {
-    case 0: return MADRID_REMOTE_FATAL;
-    case 1: return MADRID_REMOTE_READY;
-    case 2: return MADRID_REMOTE_HANDOVER;
-    case 3: return MADRID_REMOTE_STOP_ACK;
-    case 7: return MADRID_REMOTE_SHUTDOWN_ACK;
-    default: return MADRID_REMOTE_UNKNOWN;
-    }
-}
-
 const struct MadridAudioNode *madrid_audio_node(unsigned index)
 {
     return index < sizeof(audio) / sizeof(*audio) ? &audio[index] : NULL;

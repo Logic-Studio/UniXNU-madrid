@@ -59,6 +59,7 @@ static bool receive(void *context, const char *key, uint32_t value) {
 int madrid_sensors_test();
 int madrid_touch_test();
 int madrid_scanout_test();
+int madrid_remote_test();
 extern "C" int madrid_no_monitor_test(void);
 extern "C" int madrid_test() {
     CHECK(madrid_no_monitor_test());
@@ -66,6 +67,8 @@ extern "C" int madrid_test() {
     if (touch_failure) return 2000 + touch_failure;
     const int scanout_failure = madrid_scanout_test();
     if (scanout_failure) return 3000 + scanout_failure;
+    const int remote_failure = madrid_remote_test();
+    if (remote_failure) return 4000 + remote_failure;
     const int sensor_failure = madrid_sensors_test();
     if (sensor_failure) return 1000 + sensor_failure;
     constexpr char identity[] = "V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975";
@@ -302,8 +305,10 @@ extern "C" int madrid_test() {
     return 0;
 }
 #ifndef _WIN32
+#include <stdio.h>
 int main() {
     const int result = madrid_test();
-    return result && !(result & 255) ? 255 : result;
+    if (result) fprintf(stderr, "Madrid driver test failed at %d\n", result);
+    return result ? 1 : 0;
 }
 #endif

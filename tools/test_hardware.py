@@ -329,6 +329,8 @@ class Hardware(unittest.TestCase):
             ("/ufshc-opp-table/opp-450000000", "opp-level", [2]),
             ("/soc/video-codec@2000000/context-stream", "iommus", [0, 5443, 0]),
             ("/smp2p-adsp", "interrupts", [2, 2, 1]),
+            ("/smp2p-modem", "qcom,smem", [428, 435]),
+            ("/smp2p-adsp/slave-kernel", "#interrupt-cells", [1]),
             ("/camera-flash-2", "leds", [0]),
             ("/display-primary", "qcom,mdss-dsc-slice-width", [596]),
         ):

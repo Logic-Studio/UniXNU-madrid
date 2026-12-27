@@ -288,6 +288,7 @@ def header(tree):
     spec = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
     touch = {item["node"]: item for item in spec["endpoint"] if "configuration" in item}
     records = []
+    versions = []
     for spi, family in (("1a80000", "BERLIN"), ("1a84000", "MARSEI")):
         node = f"/soc/spi@{spi}/touchscreen@0"
         files, group = inventory[node], touch[node]
@@ -296,7 +297,12 @@ def header(tree):
             record = files["odm/firmware/" + key]
             if not i:
                 require(record["family"] == group["family"] == family, "firmware family")
+                pid = "9926N" if family == "BERLIN" else "9615V"
+                vid = bytes.fromhex(record["vid"])
+                require(record["pid"] == pid and len(vid) == 4, "Goodix firmware identity")
+                versions.append(pid.encode("ascii").ljust(8, b"\0") + vid)
             records.append(file_record(record))
+    wiring += f"#define MADRID_GOODIX_VERSIONS {table(versions)}\n"
     # The PM3 devices are in container order. Route by address, never by DT order.
     amp = inventory["audio"]["odm/firmware/tfa98xx.cnt"]
     devices = amp["devices"]

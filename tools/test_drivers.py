@@ -30,7 +30,7 @@ def run(tree, qsh, out):
     toolchain(qsh)
     include, sources = inputs(tree, qsh)
     sources.extend([tree / "drivers/NativeIOA2Audio/src/NativeIOA2Core.c", DEVICE / "tests/drivers.cpp",
-                    DEVICE / "tests/sensors.cpp", no_monitor_source(out)])
+                    DEVICE / "tests/sensors.cpp", DEVICE / "tests/touch.cpp", no_monitor_source(out)])
     win = sys.platform == "win32"
     flags = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-stack-protector"] if win else [
         "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]

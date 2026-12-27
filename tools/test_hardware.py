@@ -296,8 +296,15 @@ class Hardware(unittest.TestCase):
                 firmware.haptic_ram(bad)
 
     def test_touch_file_envelopes(self):
-        fw = struct.pack("<II6sH", 8, 0, b"BERLIN", 0)
-        self.assertEqual(firmware.touch_header(fw, "firmware", "BERLIN")["payload_bytes"], 8)
+        payload = b"BERLIN\0\0\0" + b"9926N\0\0\0" + b"\1\2\3\4\0\0\0"
+        checksum = sum(w for w, in struct.iter_unpack("<H", payload))
+        fw = struct.pack("<II", len(payload), checksum) + payload
+        verified = firmware.touch_header(fw, "firmware", "BERLIN")
+        self.assertEqual((verified["pid"], verified["vid"]), ("9926N", "01020304"))
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            firmware.touch_header(fw[:-1] + b"\1", "firmware", "BERLIN")
+        with self.assertRaisesRegex(ValueError, "PID"):
+            firmware.touch_header(fw.replace(b"9926N", b"2996N"), "firmware", "BERLIN")
         with self.assertRaises(ValueError):
             firmware.touch_header(fw, "firmware", "MARSEI")
         with self.assertRaises(ValueError):

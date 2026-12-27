@@ -72,6 +72,12 @@ python3 tools/platform_rpc.py ../private/v57ap.decompressed ../private/mac17j.de
 
 Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU 对无监控器平台的错误处理](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)。四个接口只会返回参数错误或监控器失败。配置未知或启用了监控器时会阻止编译。主机测试核对来源和实际返回值。即使全部符号完成绑定，产物仍仅供离线检查，不代表策略装载成功、系统通过认证或能在手机上运行。
 
+## 双屏触控
+
+主屏用 GT9926，背屏用 GT9615。固件校验包含对应 PID、VID、厂商校验和与文件 SHA-256。主机测试经过 QcomGeniSpi 的 FIFO 传输代码，在模拟寄存器上读取版本、IC 信息与多点事件。实现参照 [Goodix 适配指南](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/docs/Porting_Guide.md)、[SPI 封装](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_spi.c#L61-L86) 和 [事件定义](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_hw.c#L1152-L1170)。
+
+每个控制器独立维护触点状态。驱动要求现场校准的坐标范围与 IC 信息一致，核对八字节帧头与触点长度，拒绝重复 ID、错误校验和、越界坐标和过期时间戳。仅处理标准手指事件，最多十点。手掌事件会释放活动触点。主屏使用原方向，背屏需明确指定顺时针或逆时针。未实测小米扩展帧、硬件供电、中断应答或 HID 发布。模拟数据不能用于设置实机坐标或方向。
+
 ## 扬声器与触觉
 
 三颗功放共享 I²C 控制器 `0xa8c000`。本次 OTA 的 `tfa98xx.cnt` 使用 PM3 容器，设备顺序与 DTS 的地址顺序不同。扫描器按 [TFA 容器结构](https://github.com/Goodix-vas/tfa98xx/blob/9ae7cc60b4f5a8d4e4e68a65a813758ed669dc16/inc/tfa98xx_parameters.h#L616-L654) 核对大小、CRC、设备与配置表。下表是文件中诊断配置的名称，实际扬声器位置仍需实测。

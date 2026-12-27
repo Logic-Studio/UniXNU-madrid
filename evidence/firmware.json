@@ -8,9 +8,12 @@
       },
       "odm/firmware/goodix9926_firmware_madrid.bin": {
         "bytes": 340480,
+        "checksum": "ae2f68e3",
         "family": "BERLIN",
         "payload_bytes": 340472,
-        "sha256": "cb83515097980aee6c026d89e1e4be23cf636c0f3fdbc5cf6f847f2734ef9dd6"
+        "pid": "9926N",
+        "sha256": "cb83515097980aee6c026d89e1e4be23cf636c0f3fdbc5cf6f847f2734ef9dd6",
+        "vid": "0580ff41"
       },
       "odm/firmware/madrid_goodix9926_thp_config.cfg": {
         "bytes": 16828,
@@ -28,9 +31,12 @@
       },
       "odm/firmware/goodix_firmware_madrid_csot.bin": {
         "bytes": 125440,
+        "checksum": "2e3747e2",
         "family": "MARSEI",
         "payload_bytes": 125432,
-        "sha256": "0bcf5e74358b3e901669eea0f969284db78165e1395de355828632afffb71234"
+        "pid": "9615V",
+        "sha256": "0bcf5e74358b3e901669eea0f969284db78165e1395de355828632afffb71234",
+        "vid": "05800323"
       },
       "odm/firmware/madrid_goodix_thp_config.cfg": {
         "bytes": 13712,

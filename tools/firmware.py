@@ -175,12 +175,19 @@ def module_identity(data, marker):
 
 
 def touch_header(data, kind, family):
-    """Check vendor container boundaries only. Content hashes are recorded separately."""
+    """Check the vendor envelopes, then identify the patched controller by PID and VID."""
     require(len(data) >= 16, "Goodix header")
     size, = struct.unpack_from("<I", data)
     if kind == "firmware":
-        require(size + 8 == len(data) and data[8:14] == family.encode("ascii"), "Goodix firmware family")
-        return {"family": family, "payload_bytes": size}
+        require(32 <= len(data) <= 1 << 20 and size % 2 == 0 and size + 8 == len(data)
+                and data[8:14] == family.encode("ascii"), "Goodix firmware family")
+        checksum, = struct.unpack_from("<I", data, 4)
+        require(sum(w for w, in struct.iter_unpack("<H", data[8:])) & 0xffffffff == checksum,
+                "Goodix firmware checksum")
+        pid = {"BERLIN": "9926N", "MARSEI": "9615V"}.get(family)
+        require(pid is not None and data[17:25] == pid.encode("ascii").ljust(8, b"\0"), "Goodix PID")
+        return {"family": family, "payload_bytes": size, "pid": pid, "vid": data[25:29].hex(),
+                "checksum": f"{checksum:08x}"}
     if kind == "configuration":
         require(size == len(data), "Goodix configuration size")
         return {"declared_bytes": size}

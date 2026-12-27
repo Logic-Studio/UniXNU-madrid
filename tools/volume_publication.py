@@ -188,21 +188,21 @@ class EarlyTrace:
         check(isinstance(status, str) and status.startswith("T05"), "missing pre-root stop")
         return status
 
-    def finish(self, reserved, ioctl):
+    def finish(self, reserved, ioctl, vfs=None):
         check(self.stream is not None and self.ioctl == ioctl, "different root observer")
-        result = self.stream.send(set(reserved))
+        result = self.stream.send((set(reserved), vfs))
         self.stream.close()
         check(isinstance(result, dict), "missing volume publication")
         return result
 
 
-def trace(request, read, image, names, order, reserved, ioctl):
+def trace(request, read, image, names, order, reserved, ioctl, vfs=None):
     """Unordered volumes retain the existing IOFindBSDRoot observation interval."""
-    result, = _walk(request, read, image, names, order, reserved, ioctl, None)
+    result, = _walk(request, read, image, names, order, reserved, ioctl, None, vfs)
     return result
 
 
-def _walk(request, read, image, names, order, reserved, ioctl, serial):
+def _walk(request, read, image, names, order, reserved, ioctl, serial, vfs=None):
     """Leave the VM stopped at bsd_init's root ioctl for the existing audit."""
     def state(obj):
         return u32(obj + 72)
@@ -285,7 +285,7 @@ def _walk(request, read, image, names, order, reserved, ioctl, serial):
                                        devices=counter("verified_devices", 4), reads=counter("verified_blocks", 8))
             # Return without resuming. Mu's observer reads the real lookup
             # registers, console and platform counters, then removes its stop.
-            reserved = yield status
+            reserved, vfs = yield status
             check(not stops.intersection(reserved) and registers() == start, "root handoff changed the stop")
             continue
         if pc == select:
@@ -294,6 +294,15 @@ def _walk(request, read, image, names, order, reserved, ioctl, serial):
             initial = snapshot(properties, registered, state, order, *selection[:2])
             point(select, "z")
             stops.remove(select)
+            if vfs:
+                check(not stops.intersection(vfs.sites), "VFS and media breakpoints overlap")
+                for address in vfs.sites:
+                    point(address, "Z")
+            continue
+        if vfs and pc in vfs.sites:
+            check(selection, "VFS stop before media selection")
+            point(pc, "z")
+            vfs.visit(regs)
             continue
         if pc == ioctl:
             check(selection and not pending, "incomplete root selection or unfinished media property calls")

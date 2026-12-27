@@ -1315,7 +1315,7 @@ class EarlyPublication(unittest.TestCase):
             if change:
                 regs[0] += 1
             with self.assertRaisesRegex(ValueError, "root handoff"):
-                iterator.send(set() if change else {names[publication.START]})
+                iterator.send((set() if change else {names[publication.START]}, None))
             self.assertEqual(commands.count("c"), 4)
 
     def test_panic_before_lookup(self):

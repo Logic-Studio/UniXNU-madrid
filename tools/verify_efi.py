@@ -3,6 +3,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import struct
+import zlib
 
 from wiring import require
 
@@ -30,6 +31,94 @@ def inspect(data, *, application=False):
             code += 1
     require(code == 1, "entry point outside executable section")
     return hashlib.sha256(data).hexdigest()
+
+
+def screenshot(path, width, height):
+    # Check the complete unfiltered RGB image emitted by the pinned QMP runner.
+    data = path.read_bytes()
+    require(data.startswith(b"\x89PNG\r\n\x1a\n"), "screendump format")
+    at = 8
+    for kind in (b"IHDR", b"IDAT", b"IEND"):
+        size = int.from_bytes(data[at:at+4], "big")
+        block = data[at+4:at+8+size]
+        crc = int.from_bytes(data[at+8+size:at+12+size], "big")
+        require(block[:4] == kind and zlib.crc32(block) == crc, "screendump CRC")
+        if kind == b"IHDR":
+            require(block[4:] == struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0), "screen size")
+        elif kind == b"IDAT":
+            stride = width*3 + 1
+            pixel = zlib.decompressobj()
+            raw = pixel.decompress(block[4:], stride*height+1)
+            require(pixel.eof and not pixel.unused_data and len(raw) == stride*height
+                    and not any(raw[::stride]), "RGB scanlines")
+            require(sum(raw[row*stride+1:(row+1)*stride] != raw[1:stride]
+                        for row in range(height)) > 32, "blank display")
+        else:
+            require(size == 0, "trailing screen data")
+        at += size + 12
+    require(at == len(data), "trailing PNG data")
+    return hashlib.sha256(data).hexdigest()
+
+
+PANELS = {"DSI-1": (1208, 2624), "DSI-2": (596, 976)}
+CASES = ("headless", "mmu16k", "GOP", *PANELS)
+
+
+def milestones(name):
+    require(name in CASES, "unknown guest")
+    gop = name in PANELS or name == "GOP"
+    expected = [
+        "DARWINBOOT: loader v2 installed EL1",
+        "DARWINBOOT-VALIDATION: 33 rejected requests; firmware retained PASS",
+        "DARWINBOOT-VIDEO-VALIDATION: 8 malformed/unsupported GOP field sets refused PASS",
+        "DARWINBOOT: inputs validated; exiting boot services",
+        "MADRID-QEMU EL1 entry",
+        "MADRID-QEMU boot_args ADT DTB and 16KiB alignment PASS",
+        "MADRID-QEMU GOP handoff PASS" if gop else "MADRID-QEMU headless handoff PASS",
+    ]
+    if name in PANELS:
+        width, height = PANELS[name]
+        expected.insert(3, f"row={width*4} width={width} height={height} depth=32")
+        expected += [f"MADRID-QEMU {name} geometry {width}x{height} PASS"]
+    elif gop:
+        expected += ["MADRID-QEMU generic geometry PASS"]
+    if name == "mmu16k":
+        expected += ["MADRID-QEMU 16KiB translation start",
+                     "MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS"]
+    else:
+        expected += ["MADRID-QEMU control without 16KiB translation"]
+    return expected + ["MADRID-QEMU portable drivers PASS"]
+
+
+def recorded_case(directory, name):
+    expected = milestones(name)
+    source = directory / f"qemu-{name.lower()}.clean.log"
+    blob = source.read_bytes()
+    serial = blob.decode("utf8")
+    translated = name == "mmu16k"
+    gop = name == "GOP" or name in PANELS
+    require("ASSERT" not in serial and "FAIL" not in serial and
+            all(serial.count(f"{driver}.efi (config): started") == 1
+                for driver in ("DarwinBoot", "DarwinBootValidation")), "firmware or guest failure")
+    require(("TGran16 1 [supported]" in serial or "TGran16 2 [supported]" in serial)
+            if translated else "TGran16 0 [NOT supported]" in serial, "CPU translation granule")
+    pos = 0
+    for marker in expected:
+        idx = serial.find(marker, pos)
+        require(idx >= pos and serial.count(marker) == 1, "out-of-order or duplicate QEMU handoff: " + marker)
+        pos = idx + len(marker)
+    case = {"mode": name, "cpu": "max" if translated else "cortex-a72",
+            "cpu_translation_bytes": 16384 if translated else None,
+            "milestones": expected, "invalid_window": 0x400200000,
+            "unavailable_window": 0x200200000 if gop else 0x40000000,
+            "serial_sha256": hashlib.sha256(blob).hexdigest()}
+    if name in PANELS:
+        width, height = PANELS[name]
+        require(f"UNIXNU: ui: graphics {width}x{height}," in serial, "menu resolution")
+        shot = directory / f"qemu-{name.lower()}.png"
+        case.update(width=width, height=height, row_bytes=width*4,
+                    screenshot_sha256=screenshot(shot, width, height))
+    return case
 
 
 if __name__ == "__main__":

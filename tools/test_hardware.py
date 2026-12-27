@@ -16,6 +16,8 @@ import stock
 import runtime
 import firmware
 import verify_prelink
+import verify_outputs
+import verify_efi
 import power
 import board_abi
 import platform_rpc
@@ -460,6 +462,54 @@ def synthetic_gpt(parts, disk=257824766, guid=b"D" * 16):
 
 
 class Packaging(unittest.TestCase):
+    def test_archived_object(self):
+        # One deployment load command, without any code.
+        raw = struct.pack("<14I", 0xfeedfacf, 0x100000c, 2, 1, 1, 24, 0, 0,
+                          0x32, 24, 2, 27 << 16, 0, 0)
+        audit = verify_outputs.build_drivers.check_object_data
+        self.assertEqual(audit("test.o", raw), sha256(raw).hexdigest())
+        for offset in (0, 4, 8, 12, 16, 20, 32, 36, 40, 44):
+            bad = bytearray(raw)
+            bad[offset] ^= 1
+            with self.assertRaises(ValueError):
+                audit("test.o", bad)
+        for cut in range(len(raw)):
+            with self.assertRaises(ValueError):
+                audit("test.o", raw[:cut])
+
+    def test_volume_evidence(self):
+        data = dict(scope="temporary strict V57AP fileset transport test", test_geometry=True,
+                    boot_image_created=False, hardware_tested=False, runtime_qualified=False,
+                    file_count=4, kernel_bytes=16384, kernel_sha256="a"*64, trust_bytes=95004,
+                    trust_cache_sha256=verify_outputs.OS["payload"]["trust_cache_sha256"][0],
+                    command_bytes=2, command_limit=999, payload_bytes=192 << 20, uefi_chunks=192,
+                    adt_bytes=64, encoded_bytes=40968, encoded_padded_bytes=45056,
+                    adt_sha256="b"*64, fat_sha256="c"*64, encoded_sha256="d"*64)
+        def validate(d):
+            return verify_outputs.verify_volume(d, 16384, "a"*64, True)
+        self.assertEqual(validate(data), 45056)
+        for key, value in dict(test_geometry=False, runtime_qualified=True, hardware_tested=True,
+                               boot_image_created=True, adt_sha256="none", trust_cache_sha256="e"*64,
+                               command_bytes=1, kernel_bytes=16383, kernel_sha256="f"*64, command_limit=1000,
+                               uefi_chunks=191, encoded_padded_bytes=40968, encoded_bytes=40967).items():
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                validate(data | {key: value})
+
+    def test_guest_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            path = folder / "qemu-mmu16k.clean.log"
+            steps = ["DarwinBoot.efi (config): started", "DarwinBootValidation.efi (config): started",
+                     "TGran16 2 [supported]", *verify_efi.milestones("mmu16k")]
+            def replay(messages):
+                path.write_text("\n".join(messages), encoding="utf8")
+                return verify_efi.recorded_case(folder, "mmu16k")
+            self.assertEqual(replay(steps)["cpu_translation_bytes"], 16384)
+            for messages in (steps[1:], steps[:-1], steps + steps[-1:], steps[:-2] + steps[-2:][::-1],
+                             steps+["ASSERT"], steps+["FAIL"], steps[:2] + steps[3:]):
+                with self.assertRaises(ValueError):
+                    replay(messages)
+
     def test_runtime_signing_pages(self):
         request = {"target": "ios27", "gpu_backend": "native", "page_size": 16384}
         env = {"UNIXNU_PAGE_SIZE": "16384"}

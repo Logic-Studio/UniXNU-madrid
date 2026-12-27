@@ -52,20 +52,25 @@ def toolchain(qsh):
 
 
 def check_object(path):
-    raw = path.read_bytes()
+    return check_object_data(path.name, path.read_bytes())
+
+
+def check_object_data(name, raw):
+    require(len(raw) >= 32, f"{name} Mach-O header")
     magic, cpu, subtype, kind, count, nbytes = struct.unpack_from("<6I", raw)
     require((magic, cpu, subtype & 0xffffff, kind) == (0xfeedfacf, 0x100000c, 2, 1),
-            f"{path.name} arm64e")
+            f"{name} arm64e")
     offset, target = 32, None
     require(32 + nbytes <= len(raw), "truncated Mach-O commands")
     for _ in range(count):
+        require(offset + 8 <= 32 + nbytes, "truncated Mach-O command header")
         cmd, length = struct.unpack_from("<II", raw, offset)
         require(8 <= length <= 32 + nbytes - offset, "Mach-O command size")
         if cmd == 0x32:
             require(target is None and length >= 24, "ambiguous deployment")
             target = struct.unpack_from("<II", raw, offset + 8)
         offset += length
-    require(offset == 32 + nbytes and target == (2, 27 << 16), f"{path.name} iOS 27 deployment")
+    require(offset == 32 + nbytes and target == (2, 27 << 16), f"{name} iOS 27 deployment")
     return sha256(raw).hexdigest()
 
 

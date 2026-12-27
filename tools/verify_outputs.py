@@ -1,0 +1,166 @@
+"""Cross-check two Linux builds, AArch64 release EFI and XNU artifacts with local inputs."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+import build_drivers
+from check_board import DEVICE, PROFILE, SOC, UPSTREAM
+from relink import products_at
+from verify_prelink import LIBRARIES
+from verify_efi import CASES, inspect, recorded_case
+from wiring import compile_tree, require
+
+sys.path.insert(0, str(DEVICE))
+sys.path.insert(0, str(UPSTREAM / "kits/XnuPrelink"))
+from package import check
+
+OS = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))
+SPEC = OS["kernel"]["prelink"]
+
+
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def report(directory, name):
+    return json.loads((directory / (name + ".json")).read_bytes())
+
+
+def archive(directory, standalone):
+    qsh = DEVICE.parent / "QcomQshSensors"
+    _, ar = build_drivers.toolchain(qsh)
+    _, sources = build_drivers.inputs(UPSTREAM, qsh)
+    expected = {s.stem + ".o" for s in sources}
+    expected.update({"NativeIOA2Core.o", "IOAudio2Bindings.o"} if standalone else {"MadridBoard.o"})
+    name = "libMadridPortable.a" if standalone else "libMadrid.a"
+    library = directory / name
+    summary = report(directory, "objects")
+    require(summary["triple"] == build_drivers.TRIPLE and summary["abi"] == build_drivers.ABI
+            and summary["standalone"] is standalone and summary["sha256"] == digest(library), name)
+    members = subprocess.check_output([ar, "t", library], text=True).splitlines()
+    require(len(members) == len(expected) and set(members) == set(summary["objects"]) == expected,
+            "extra, duplicate or missing archive members")
+    for obj in members:
+        raw = subprocess.check_output([ar, "p", library, obj])
+        require(build_drivers.check_object_data(obj, raw) == summary["objects"][obj], obj)
+    return {"file": name, "arm64e_objects": len(members), "sha256": summary["sha256"]}
+
+
+def linux(x86, arm):
+    require(not x86.samefile(arm), "two independent build directories required")
+    for name in ("objects.json", "libMadridPortable.a", "madrid.dtb"):
+        require((x86 / name).read_bytes() == (arm / name).read_bytes(), "Linux outputs disagree: " + name)
+    with tempfile.TemporaryDirectory(prefix="madrid-check-") as tmp:
+        dtb = Path(tmp) / "madrid.dtb"
+        compile_tree(DEVICE / "dts/madrid.dts", SOC, dtb)
+        require((x86 / dtb.name).read_bytes() == dtb.read_bytes(), "DTB differs from this device tree")
+    return archive(x86, True)
+
+
+def firmware(efi, dtb):
+    result = report(efi, "uefi-test")
+    require(result["machine"] == "QEMU virt" and result["xnu_executed"] is False and
+            result["hardware_tested"] is False and result["boot_image_created"] is False, "guest scope")
+    require(digest(dtb) == result["dtb_sha256"] and dtb.stat().st_size == result["dtb_bytes"],
+            "guest and Linux DTB mismatch")
+    hashes = {}
+    for name in ("UniXNU.efi", "DarwinBoot.efi"):
+        hashes[name] = inspect((efi / name).read_bytes(), application=name == "UniXNU.efi")
+        require(hashes[name] == result["efi_sha256"][name], "unexpected EFI binary")
+    checks = [recorded_case(efi, case) for case in CASES]
+    require(checks == result["cases"], "UEFI serial, screenshot or milestone mismatch")
+    return {"efi_sha256": hashes, "dtb_sha256": digest(dtb),
+            "guest_checks": {case["mode"]: len(case["milestones"]) for case in checks}}
+
+
+def verify_volume(data, size, kernel_hash, fileset):
+    expected = "strict V57AP fileset" if fileset else "native kernel"
+    require(data["scope"] == f"temporary {expected} transport test" and data["test_geometry"] is True
+            and all(data[k] is False for k in ("boot_image_created", "hardware_tested", "runtime_qualified")),
+            "volume scope")
+    require(data["file_count"] == 4 and data["kernel_bytes"] == size and data["kernel_sha256"] == kernel_hash
+            and data["trust_bytes"] == 95004 and [data["trust_cache_sha256"]] == OS["payload"]["trust_cache_sha256"],
+            "volume inputs")
+    require(data["command_bytes"] == check.command_size(" ".join(check.BOARD["payload"]["kernel_args"]))
+            and data["command_limit"] == check.COMMAND_LIMIT, "command budget")
+    encoded = data["encoded_bytes"]
+    require(data["payload_bytes"] == 192 << 20 and data["uefi_chunks"] == 192 and data["adt_bytes"] > 0
+            and 0 < encoded < data["payload_bytes"] and encoded % 8 == 0
+            and data["encoded_padded_bytes"] == (encoded+4095) & ~4095, "compressed FAT dimensions")
+    for key in ("adt_sha256", "fat_sha256", "encoded_sha256"):
+        require(re.fullmatch("[0-9a-f]{64}", data[key]), "missing volume digest")
+    # A consistency check on one test component. A real boot image has independent headers,
+    # firmware, compression and alignment and must still pass package/check.py in its entirety.
+    check.budget(data["encoded_padded_bytes"] + 4096)
+    return data["encoded_padded_bytes"]
+
+
+def mapping(data, native, reference, fileset):
+    expected = {"kernelcache_sha256": SPEC["kernelcache_sha256"], "native_sha256": native,
+                "entry": "com.apple.kernel"}
+    require(data["inputs"] == expected and data["reference_sha256"] == reference
+            and data["page_size"] == 16384 and data["mapping_complete"] is True
+            and data["runtime_qualified"] is False and data["candidate_written"] is fileset
+            and data["unresolved"] == 0 and data["per_component"] == {}, "strict binding")
+    require(data["scope"] == (PROFILE if fileset else "framework ABI test")
+            and data["roots"] == (SPEC["roots"] if fileset else LIBRARIES)
+            and data["closure_count"] == (35 if fileset else 9), "unexpected dependencies")
+    if fileset:
+        require(data["loadable"] is False and data["monitor_available"] is False
+                and data["bytes"] > 0 and data["bytes"] % 16384 == 0
+                and re.fullmatch("[0-9a-f]{64}", data["sha256"]), "fileset scope")
+
+
+def kernels(directory, linked=None):
+    development, release = products_at(directory)
+    native, reference = digest(development), digest(release)
+    donor, probe = report(directory, "donor"), report(directory, "signing")
+    require(donor["device_class"] == "v57ap" and donor["build"] == "24A446"
+            and donor["fileset_entries"] == 301 and donor["selected_roots"] == 12, "V57AP manifest")
+    require(probe["name"] == "probe.dylib" and probe["pagesize"] == 16384
+            and re.fullmatch("[0-9a-f]{40}", probe["cdhash"]), "signing probe")
+    bindings = report(directory, "audio-verification")
+    audio = report(directory, "ioaudio2")
+    require(bindings["binding"] == audio["abi"] == build_drivers.ABI and bindings["verified_slots"] == 197
+            and bindings["identical_to_compiled_input"] is True and audio["triple"] == build_drivers.TRIPLE
+            and audio["component"] == "NativeIOA2Audio", "IOAudio2 verification")
+    data = report(directory, "prelink")
+    for name, result in (("prelink", data), ("frameworks", report(directory, "frameworks"))):
+        mapping(result, native, reference, name == "prelink")
+        if linked:
+            require(result == report(linked, name), "independent relink mismatch")
+    require((directory / "prelinked.sha256").read_text("ascii").split() == [data["sha256"], "kernel.macho"],
+            "fileset manifest digest")
+    if linked:
+        candidate = linked / "kernel.macho"
+        require(candidate.stat().st_size == data["bytes"] and digest(candidate) == data["sha256"],
+                "private fileset mismatch")
+    verify_volume(report(directory, "volume"), development.stat().st_size, native, False)
+    padded = verify_volume(report(directory, "fileset-volume"), data["bytes"], data["sha256"], True)
+    return {"archive": archive(directory, False), "development": native, "release": reference,
+            "offline_fileset": data["sha256"], "fileset_bytes": data["bytes"],
+            "independent_relink_compared": linked is not None, "test_fat_padded_bytes": padded,
+            "boot_limit": check.BOARD["bootimg"]["max_image_bytes"]}
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    for flag in ("x86", "arm", "efi", "xnu"):
+        cli.add_argument("--" + flag, type=Path, required=True, help="Extracted artifact directory")
+    cli.add_argument("--linked", type=Path, help="Private independent output of tools/relink.py")
+    args = cli.parse_args()
+    summary = {"profile": PROFILE, "portable": linux(args.x86, args.arm),
+               "firmware": firmware(args.efi, args.x86 / "madrid.dtb"),
+               "kernels": kernels(args.xnu, args.linked), "boot_image_created": False,
+               "hardware_tested": False, "runtime_qualified": False}
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()

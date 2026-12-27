@@ -56,6 +56,14 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
+从同一源码版本的四份 Actions 产物解压到不同目录，再执行下列命令。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放五组串口记录以及检查两份传输报告。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
+
+```sh
+python3 tools/verify_outputs.py --x86 ../private/madrid-hardware \
+    --arm ../private/madrid-hardware-arm64 --efi ../private/madrid-darwinboot \
+    --xnu ../private/madrid-xnu --linked ../private/check
+```
+
 `volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。
 
 `fileset-volume` 在严格预链接通过后，核验完整集合的来源、依赖、长度与摘要，再执行相同的打包和读回。两轮均在解压前检查 UNXNFAT1 的所有分块、长度、偏移和填充。临时目录退出时清理，分别保留 `volume.json` 与 `fileset-volume.json`。报告中的压缩体积只涵盖 FAT 部分，未计入 BootShim、UEFI 固件或 Android 头部。两项测试都不会构造启动镜像。

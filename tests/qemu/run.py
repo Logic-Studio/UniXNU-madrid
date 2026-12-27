@@ -20,7 +20,7 @@ from check_board import UPSTREAM
 from adt import adt_nodes
 from build_drivers import inputs
 from test_drivers import compile_tests
-from verify_efi import inspect
+from verify_efi import CASES, PANELS, inspect, milestones, recorded_case
 from wiring import DEVICE, require
 
 PAGE = 16384
@@ -136,40 +136,13 @@ path = "Payloads/DarwinBoot.efi"
 path = "Payloads/DarwinBootValidation.efi"
 [[entry]]
 id = "madrid-test"
-title = "Madrid portable driver tests (QEMU)"
+title = "Madrid QEMU tests"
 type = "xnu"
 path = "Payloads/madrid-test.macho"
 args = "madrid.qemu=1"
 initrd = "Payloads/board.packed"
 """, encoding="utf8")
     return esp, identities
-
-
-def screenshot(path, width, height):
-    # Check the complete unfiltered RGB image emitted by the pinned QMP runner.
-    data = path.read_bytes()
-    require(data.startswith(b"\x89PNG\r\n\x1a\n"), "screendump format")
-    at = 8
-    for kind in (b"IHDR", b"IDAT", b"IEND"):
-        size = int.from_bytes(data[at:at+4], "big")
-        block = data[at+4:at+8+size]
-        crc = int.from_bytes(data[at+8+size:at+12+size], "big")
-        require(block[:4] == kind and zlib.crc32(block) == crc, "screendump CRC")
-        if kind == b"IHDR":
-            require(block[4:] == struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0), "screen size")
-        elif kind == b"IDAT":
-            stride = width*3 + 1
-            pixel = zlib.decompressobj()
-            raw = pixel.decompress(block[4:], stride*height+1)
-            require(pixel.eof and not pixel.unused_data and len(raw) == stride*height
-                    and not any(raw[::stride]), "RGB scanlines")
-            require(sum(raw[row*stride+1:(row+1)*stride] != raw[1:stride]
-                        for row in range(height)) > 32, "blank display")
-        else:
-            require(size == 0, "trailing screen data")
-        at += size + 12
-    require(at == len(data), "trailing PNG data")
-    return hashlib.sha256(data).hexdigest()
 
 
 def translated_guest(esp, log, target):
@@ -214,20 +187,12 @@ def translated_guest(esp, log, target):
 def exercise(esp, output, name, panels=None):
     translated = name == "mmu16k"
     gop = name != "headless" and not translated
-    panel = {"DSI-1": (1208, 2624), "DSI-2": (596, 976)}.get(name)
+    panel = PANELS.get(name)
     # Exercise both valid-but-unavailable sizes on the 1 GiB virtual machine.
     if name == "GOP":
         memory_case(esp/"EFI/UniXNU/Payloads", "unavailable-memory-window", 0x40000000, 0x200200000)
     log = output / f"qemu-{name.lower()}.log"
-    expected = [
-        "DARWINBOOT: loader v2 installed EL1",
-        "DARWINBOOT-VALIDATION: 33 rejected requests; firmware retained PASS",
-        "DARWINBOOT-VIDEO-VALIDATION: 8 malformed/unsupported GOP field sets refused PASS",
-        "DARWINBOOT: inputs validated; exiting boot services",
-        "MADRID-QEMU EL1 entry",
-        "MADRID-QEMU boot_args ADT DTB and 16KiB alignment PASS",
-        "MADRID-QEMU GOP handoff PASS" if gop else "MADRID-QEMU headless handoff PASS",
-    ]
+    expected = milestones(name)
     cmd = [sys.executable, UPSTREAM/"package/Scripts/qemu-run.py", esp, "--log", log,
            "--cpus", "1", "--timeout", "75", "--finish-on-expect", "--reject", "ASSERT",
            "--reject", r"(MADRID-QEMU|DARWINBOOT)[^\n]*FAIL"]
@@ -242,20 +207,9 @@ def exercise(esp, output, name, panels=None):
         boot = directory / "EFI/BOOT"
         (boot/"BOOTAA64.EFI").rename(boot / (name.replace("-", "") + ".EFI"))
         shutil.copyfile(panels/"PanelSelect.efi", boot/"BOOTAA64.EFI")
-        width, height = panel
         shot = output / f"qemu-{name.lower()}.png"
         shot.unlink(missing_ok=True)
         cmd += ["--firmware", panels/"QEMU_EFI.fd", "--screenshot", shot]
-        expected.insert(3, f"row={width*4} width={width} height={height} depth=32")
-        expected += [f"MADRID-QEMU {name} geometry {width}x{height} PASS"]
-    else:
-        expected += ["MADRID-QEMU generic geometry PASS"]
-    if translated:
-        expected += ["MADRID-QEMU 16KiB translation start",
-                     "MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS"]
-    else:
-        expected += ["MADRID-QEMU control without 16KiB translation"]
-    expected += ["MADRID-QEMU portable drivers PASS"]
     source = log.with_suffix(".clean.log")
     if translated:
         translated_guest(esp, log, expected[-1])
@@ -266,22 +220,7 @@ def exercise(esp, output, name, panels=None):
         if proc.returncode and source.is_file():
             print(source.read_text("utf8", errors="replace")[-5500:], file=sys.stderr)
         proc.check_returncode()
-    serial = source.read_text("utf8", errors="replace")
-    pos = 0
-    for marker in expected:
-        idx = serial.find(marker, pos)
-        require(idx >= pos, "out-of-order QEMU handoff: " + marker)
-        pos = idx+len(marker)
-    case = {"mode": name, "cpu": "max" if translated else "cortex-a72",
-            "cpu_translation_bytes": 16384 if translated else None,
-            "milestones": expected, "invalid_window": 0x400200000,
-            "unavailable_window": 0x200200000 if gop else 0x40000000,
-            "serial_sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
-    if panel:
-        require(f"UNIXNU: ui: graphics {width}x{height}," in serial, "menu resolution")
-        case.update(width=width, height=height, row_bytes=width*4,
-                    screenshot_sha256=screenshot(shot, width, height))
-    return case
+    return recorded_case(output, name)
 
 
 def main():
@@ -300,9 +239,9 @@ def main():
         image = build(work, dtb)
         if args.efi:
             esp, identities = prepare(work, args.efi, args.validation, image, dtb)
-            cases = [exercise(esp, args.efi, mode) for mode in ("headless", "mmu16k", "GOP")]
+            cases = [exercise(esp, args.efi, mode) for mode in CASES if mode not in PANELS]
             if args.panels:
-                cases += [exercise(esp, args.efi, mode, args.panels) for mode in ("DSI-1", "DSI-2")]
+                cases += [exercise(esp, args.efi, mode, args.panels) for mode in PANELS]
             report = {"machine": "QEMU virt", "efi_sha256": identities,
                       "guest_sha256": hashlib.sha256(image).hexdigest(), "guest_bytes": len(image),
                       "dtb_sha256": hashlib.sha256(dtb).hexdigest(), "dtb_bytes": len(dtb),

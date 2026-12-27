@@ -1,9 +1,0 @@
-# Upstream zzz-boot-progress.patch expects this conditional in bsd_init.
-# PMGR stays disabled on Madrid. No board-specific implementation is linked.
-arch:../../../patches/xnu/sheng-platform-power.patch
-# Board definitions for the seven optional ArmCpu imports on a static XNU link.
-virt-armcpu-optional.patch
-# Development-only, explicit opt-in logging on the QEMU ESP.
-madrid-qemu-log.patch
-# D93AP 24A446 dictionary-based DriverKit RPC client.
-d93-platform-rpc.patch

@@ -1,4 +1,4 @@
-"""Add two modes to a temporary ArmVirtQemu build for display tests only."""
+"""Build disposable ArmVirtQemu firmware for two display modes and a read-only FAT transport."""
 import argparse
 from pathlib import Path
 import shutil
@@ -9,6 +9,10 @@ HERE = Path(__file__).resolve().parent
 EDK2 = "fbe0805b2091393406952e84724188f8c1941837"
 RAMFB = "OvmfPkg/QemuRamfbDxe/QemuRamfb.c"
 DSC = "ArmVirtPkg/ArmVirtQemu.dsc"
+FV = "ArmVirtPkg/ArmVirtQemuFvMain.fdf.inc"
+PEI = "ArmVirtPkg/Library/PlatformPeiLib/PlatformPeiLib.c"
+RAMDISK = "UniXNUPkg/Driver/UniXNURamDiskDxe"
+INF = RAMDISK + "/UniXNURamDiskDxe.inf"
 MODULES = (
     "BaseTools/Source/C/BrotliCompress/brotli",
     "MdeModulePkg/Library/BrotliCustomDecompressLib/brotli",
@@ -34,13 +38,37 @@ def configure(work):
     # Retain all three standard modes, including the default 800x600 text console.
     modes = ",{\n    0, 1208, 2624\n  },{\n    0, 596, 976\n  }"
     src.write_text(original[:end] + modes + original[end:], encoding="utf8")
+    # Only modify this temporary copy. The driver is taken verbatim from the
+    # same UniXNU package as the application. DiskIo and FAT are part of ArmVirt.
+    source = HERE.parents[2] / "UniXNU/package" / RAMDISK
+    shutil.copytree(source, work / RAMDISK)
     platform = work / DSC
     with platform.open("a", encoding="utf8") as f:
-        f.write("\n[Components.AARCH64]\n  ArmVirtPkg/PanelSelect/PanelSelect.inf\n")
-    selector = work / "ArmVirtPkg/PanelSelect"
-    selector.mkdir()
-    for ext in ("inf", "c"):
-        shutil.copyfile(HERE / f"PanelSelect.{ext}", selector / f"PanelSelect.{ext}")
+        f.write("\n[Components.AARCH64]\n")
+        for app in ("PanelSelect", "VolumeProbe"):
+            dest = work / "ArmVirtPkg" / app
+            dest.mkdir()
+            for ext in ("inf", "c"):
+                shutil.copyfile(HERE / f"{app}.{ext}", dest / f"{app}.{ext}")
+            f.write(f"  ArmVirtPkg/{app}/{app}.inf\n")
+        f.write("  " + INF + " {\n    <LibraryClasses>\n"
+                "      FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf\n  }\n")
+    fv = work / FV
+    content = fv.read_text("utf8")
+    fat = "  INF FatPkg/EnhancedFatDxe/Fat.inf"
+    if content.count(fat) != 1 or "DiskIoDxe/DiskIoDxe.inf" not in content:
+        raise ValueError("unexpected ArmVirt FAT drivers")
+    fv.write_text(content.replace(fat, fat + "\n  INF " + INF), encoding="utf8")
+    platform = work / PEI
+    content = platform.read_text("utf8")
+    include = "#include <Guid/FdtHob.h>"
+    handoff = "  *FdtHobData = (UINTN)NewBase;"
+    if content.count(include) != 1 or content.count(handoff) != 1:
+        raise ValueError("unexpected ArmVirt PEI handoff")
+    content = content.replace(include, include + '\n#include "PayloadHob.h"')
+    platform.write_text(content.replace(handoff, handoff + "\n  MadridTestPayloadHob (NewBase);"),
+                        encoding="utf8")
+    shutil.copyfile(HERE / "PayloadHob.h", platform.with_name("PayloadHob.h"))
 
 
 def build(checkout, output):
@@ -79,8 +107,11 @@ build -a AARCH64 -b RELEASE -t GCC5 -n 4 -p ArmVirtPkg/ArmVirtQemu.dsc
         with (output/"QEMU_EFI.fd").open("wb") as f:
             f.write(fd)
             f.truncate(64 << 20)
-        shutil.copyfile(out/"AARCH64/PanelSelect.efi", output/"PanelSelect.efi")
-        print(f"QEMU ramfb test firmware built from {EDK2}")
+        for app in ("PanelSelect.efi", "VolumeProbe.efi"):
+            shutil.copyfile(out / "AARCH64" / app, output / app)
+        shutil.copyfile(work / "BaseTools/Source/C/bin/TianoCompress", output / "TianoCompress")
+        (output / "TianoCompress").chmod(0o755)
+        print(f"QEMU ramfb and RAM disk test firmware built from {EDK2}")
 
 
 if __name__ == "__main__":

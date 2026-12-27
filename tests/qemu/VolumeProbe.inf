@@ -1,0 +1,26 @@
+[Defines]
+  INF_VERSION     = 0x0001001B
+  BASE_NAME       = VolumeProbe
+  FILE_GUID       = f54505a7-3bde-430c-a337-71b57601b484
+  MODULE_TYPE     = UEFI_APPLICATION
+  VERSION_STRING  = 1.0
+  ENTRY_POINT     = UefiMain
+
+[Sources]
+  VolumeProbe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  BaseMemoryLib
+  DevicePathLib
+  MemoryAllocationLib
+  SerialPortLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiBlockIoProtocolGuid

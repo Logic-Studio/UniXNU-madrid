@@ -61,12 +61,13 @@ def screenshot(path, width, height):
 
 
 PANELS = {"DSI-1": (1208, 2624), "DSI-2": (596, 976)}
-CASES = ("headless", "mmu16k", "GOP", *PANELS)
+RAMDISKS = ("mailbox", "chosen")
+CASES = ("headless", "mmu16k", "GOP", *PANELS, *RAMDISKS)
 
 
 def milestones(name):
     require(name in CASES, "unknown guest")
-    gop = name in PANELS or name == "GOP"
+    gop = name in PANELS or name == "GOP" or name in RAMDISKS
     expected = [
         "DARWINBOOT: loader v2 installed EL1",
         "DARWINBOOT-VALIDATION: 33 rejected requests; firmware retained PASS",
@@ -82,6 +83,11 @@ def milestones(name):
         expected += [f"MADRID-QEMU {name} geometry {width}x{height} PASS"]
     elif gop:
         expected += ["MADRID-QEMU generic geometry PASS"]
+    if name in RAMDISKS:
+        expected[:0] = ["MADRID-RAMDISK vendor block 32768 x 512 read-only PASS",
+                        "MADRID-RAMDISK LBA 2047+2 CRC and bounds PASS",
+                        f"MADRID-RAMDISK {name} PASS",
+                        "MADRID-RAMDISK FAT application PASS"]
     if name == "mmu16k":
         expected += ["MADRID-QEMU 16KiB translation start",
                      "MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS"]
@@ -96,7 +102,9 @@ def recorded_case(directory, name):
     blob = source.read_bytes()
     serial = blob.decode("utf8")
     translated = name == "mmu16k"
-    gop = name == "GOP" or name in PANELS
+    gop = name == "GOP" or name in PANELS or name in RAMDISKS
+    if name in RAMDISKS:
+        require(serial.count("MADRID-RAMDISK ") == 4, "unexpected RAM disk test or handoff")
     require("ASSERT" not in serial and "FAIL" not in serial and
             all(serial.count(f"{driver}.efi (config): started") == 1
                 for driver in ("DarwinBoot", "DarwinBootValidation")), "firmware or guest failure")
@@ -118,6 +126,9 @@ def recorded_case(directory, name):
         shot = directory / f"qemu-{name.lower()}.png"
         case.update(width=width, height=height, row_bytes=width*4,
                     screenshot_sha256=screenshot(shot, width, height))
+    if name in RAMDISKS:
+        case.update(read_only=True, block_bytes=512, blocks=32768, chunk_bytes=1 << 20,
+                    boundary_lba=2047, boundary_blocks=2)
     return case
 
 

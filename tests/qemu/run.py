@@ -20,7 +20,7 @@ from check_board import UPSTREAM
 from adt import adt_nodes
 from build_drivers import inputs
 from test_drivers import compile_tests
-from verify_efi import CASES, PANELS, inspect, milestones, recorded_case
+from verify_efi import CASES, PANELS, RAMDISKS, inspect, milestones, recorded_case
 from wiring import DEVICE, require
 
 PAGE = 16384
@@ -159,6 +159,10 @@ def translated_guest(esp, log, target):
     cmd += ["-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{esp.resolve()}",
             "-device", "virtio-blk-pci,drive=esp", "-device", "qemu-xhci", "-device", "usb-kbd",
             "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none", "-serial", f"file:{log}"]
+    observe(cmd, log, target, runner)
+
+
+def observe(cmd, log, target, runner):
     log.unlink(missing_ok=True)
     deadline = time.monotonic() + 75
     with subprocess.Popen(cmd) as vm:
@@ -180,8 +184,63 @@ def translated_guest(esp, log, target):
     log.with_suffix(".clean.log").write_text(clean, encoding="utf8")
     if target not in clean or "FAIL" in clean or "ASSERT" in clean:
         print(clean[-5500:], file=sys.stderr)
-        raise RuntimeError("16 KiB translation case did not complete")
-    print("\n".join(s for s in clean.splitlines() if "TGran16" in s or "MADRID-QEMU" in s))
+        raise RuntimeError(f"{log.stem} did not complete")
+    print("\n".join(s for s in clean.splitlines() if "TGran16" in s or "MADRID-" in s))
+
+
+def packed_guests(esp, output, firmware):
+    """Boot the test guest from the packed FAT alone. No host disk or virtio block device."""
+    sys.path.insert(0, str(UPSTREAM / "scripts"))
+    from unixnu import ramdisk
+
+    work = esp.parent
+    boot = esp / "EFI/BOOT"
+    (boot / "BOOTAA64.EFI").rename(boot / "UNIXNU.EFI")
+    shutil.copyfile(firmware / "VolumeProbe.efi", boot / "BOOTAA64.EFI")
+    # Write one nonuniform extent first so the LBA pair spans two different
+    # chunks. Compute the reference from the final raw sectors, independent
+    # of both the EDK compressor and the in-guest decoder.
+    marker = work / "sectors.bin"
+    with marker.open("wb") as stream:
+        for i in range(4096):
+            stream.write(struct.pack("<I", i) * 128)
+    fat, packed = work / "test.fat", work / "test.packed"
+    with fat.open("wb") as stream:
+        stream.truncate(16 << 20)
+    subprocess.run(["mformat", "-i", fat, "-v", "MADRID", "-N", "240446", "::"], check=True)
+    subprocess.run(["mcopy", "-i", fat, marker, "::/"], check=True)
+    subprocess.run(["mcopy", "-s", "-i", fat, esp / "EFI", "::/"], check=True)
+    with fat.open("rb") as stream:
+        stream.seek(2047*512)
+        pair = stream.read(1024)
+    require(len(pair) == 1024 and pair[:512] != pair[512:], "nontrivial FAT boundary")
+    env_path = os.environ.get("PATH", "")
+    try:
+        os.environ["PATH"] = str(firmware.resolve()) + os.pathsep + env_path
+        require(ramdisk.compressor() == (firmware / "TianoCompress").resolve(), "ArmVirt compressor")
+        ramdisk.encode(fat, packed)
+    finally:
+        os.environ["PATH"] = env_path
+    size = packed.stat().st_size
+    require(24 < size < 16 << 20 and ramdisk.packed(packed), "packed guest limits")
+    runner = runpy.run_path(str(UPSTREAM / "package/Scripts/qemu-run.py"))
+    results = []
+    for name in RAMDISKS:
+        magic = b"UNXNRDK1" if name == "mailbox" else b"MADRIDDT"
+        control = work / (name + ".bin")
+        control.write_bytes(struct.pack("<8s3Q", magic, 0x88000000, size, zlib.crc32(pair)))
+        log = output / f"qemu-{name}.log"
+        command = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
+                   "-smp", "1", "-m", "2048",
+                   "-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_EFI.fd'}",
+                   "-device", f"loader,file={packed},addr=0x88000000,force-raw=on",
+                   "-device", f"loader,file={control},addr=0xa70ff000,force-raw=on",
+                   "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd",
+                   "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none",
+                   "-serial", f"file:{log}"]
+        observe(command, log, milestones(name)[-1], runner)
+        results.append(recorded_case(output, name))
+    return results
 
 
 def exercise(esp, output, name, panels=None):
@@ -239,9 +298,10 @@ def main():
         image = build(work, dtb)
         if args.efi:
             esp, identities = prepare(work, args.efi, args.validation, image, dtb)
-            cases = [exercise(esp, args.efi, mode) for mode in CASES if mode not in PANELS]
+            cases = [exercise(esp, args.efi, mode) for mode in CASES if mode not in (*PANELS, *RAMDISKS)]
             if args.panels:
                 cases += [exercise(esp, args.efi, mode, args.panels) for mode in PANELS]
+                cases += packed_guests(esp, args.efi, args.panels)
             report = {"machine": "QEMU virt", "efi_sha256": identities,
                       "guest_sha256": hashlib.sha256(image).hexdigest(), "guest_bytes": len(image),
                       "dtb_sha256": hashlib.sha256(dtb).hexdigest(), "dtb_bytes": len(dtb),

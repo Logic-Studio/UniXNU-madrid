@@ -52,14 +52,14 @@ jobs:
       - name: Install EDK II tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y clang-18 llvm-18 lld-18 uuid-dev nasm acpica-tools device-tree-compiler qemu-system-arm qemu-efi-aarch64 gcc-aarch64-linux-gnu
+          sudo apt-get install -y clang-18 llvm-18 lld-18 uuid-dev nasm acpica-tools device-tree-compiler qemu-system-arm qemu-efi-aarch64 gcc-aarch64-linux-gnu mtools
           python3 -m pip install antlr4-python3-runtime==4.13.2 regex
           git -C UniXNU submodule update --init --jobs 4 -- drivers/ArmCpu drivers/ArmDTPlatform \
             drivers/DarwinBoot drivers/GopFramebuffer drivers/QcomGeniSpi drivers/NativeIOA2Audio \
             drivers/NativeMetal kits/ArmSmmu4K kits/XnuPrelink
       - name: Build EDK II package and DarwinBoot for AArch64
         run: bash UniXNU-madrid/tools/build.sh package
-      - name: Build temporary ArmVirtQemu firmware with both ramfb modes
+      - name: Build temporary ArmVirtQemu with both ramfb modes and UniXNURamDiskDxe
         run: |
           mapfile -t deps < <(cd UniXNU-madrid/tests/qemu && python3 -B -c 'from firmware import MODULES; print(*MODULES, sep="\n")')
           test "${#deps[@]}" -gt 0

@@ -15,6 +15,7 @@ struct MadridScanout {
 struct MadridScanoutPlan {
     ArmSmmu4KResult translation;
     NGPMode modes[2];             // Indexed by connector - 1.
+    MadridDsiTransfer transfers[2];
     NmResourceToken tokens[2];
     uint64_t addresses[2];
     unsigned mask;
@@ -34,7 +35,16 @@ struct MadridSdeMapping {
     uint64_t iova, bytes;        // Nonsecure APPS SMMU address, supplied separately from GPU VA.
 };
 
-// Validate mappings against the current immutable plan. Only a provider with
-// both mappings can verify they refer to the same physical pages.
+// Check tokens and IOVA windows only. This does not establish physical identity.
 extern "C" bool madrid_sde_validate(const MadridScanoutPlan *plan,
                                     const MadridSdeMapping *maps, size_t count);
+
+// Optional, offline APPS SMMU staging for an explicitly supplied 32-bit profile.
+// Keep the GPU plan and its ArmSmmu4KBuild bytes immutable for the call. Supply
+// independently sorted display ranges, a separate table pool and a disjoint
+// result. No SMMU attachment, MMIO, allocation or implicit choice of context.
+extern "C" ArmSmmu4KStatus madrid_sde_tables(
+    const MadridScanoutPlan *plan, const uint64_t *gpu, size_t gpu_capacity,
+    const MadridSdeMapping *maps, size_t count, const ArmSmmu4KConfig *cfg,
+    const ArmSmmu4KRange *ranges, size_t range_count,
+    uint64_t *tables, size_t capacity, ArmSmmu4KResult *out);

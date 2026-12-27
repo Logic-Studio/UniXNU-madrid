@@ -3,6 +3,8 @@
 
 static const struct MadridPanel panels[] = MADRID_PANELS;
 static const struct MadridDsiTiming timings[] = MADRID_TIMINGS;
+static const struct MadridDsiMode modes[] = MADRID_DSI_MODES;
+static const uint8_t phy_timing[][14] = MADRID_DSI_PHY;
 static const struct MadridAudioNode audio[] = MADRID_AUDIO;
 static const struct MadridCamera cameras[] = MADRID_CAMERAS;
 static const struct MadridCameraModule modules[] = MADRID_CAMERA_MODULES;
@@ -14,15 +16,61 @@ const struct MadridPanel *madrid_panel(unsigned connector)
     return &panels[connector - 1];
 }
 
-const struct MadridDsiTiming *madrid_dsi_timing(unsigned connector, uint64_t panel_id, unsigned hz)
+const struct MadridDsiMode *madrid_dsi_mode(unsigned connector, unsigned hz)
 {
+    for (size_t i = 0; i < sizeof(modes) / sizeof(*modes); ++i)
+        if (modes[i].connector == connector && modes[i].hz == hz) return &modes[i];
+    return NULL;
+}
+
+static const struct MadridDsiTiming *link_timing(const struct MadridDsiMode *mode, uint64_t panel_id)
+{
+    if (!mode) return NULL;
+    unsigned connector = mode->connector;
     const struct MadridPanel *p = madrid_panel(connector);
-    if (!p || !(hz == 24 || hz == 30 || hz == 60 || hz == 90 || hz == 120)) return NULL;
+    if (!p || !mode->hz) return NULL;
     const struct MadridDsiTiming *t = &timings[connector - 1];
     if ((panel_id >> 32) != t->id_hi || (uint32_t)panel_id != t->id_lo ||
-        t->slice_w * t->slices != p->width || !t->slice_h || p->height % t->slice_h ||
-        t->transfer_us > 1000000 / hz) return NULL;
+        (unsigned)t->slice_w * t->slices != p->width || !t->slice_h ||
+        !t->row_alignment || t->row_alignment % t->slice_h || p->height % t->row_alignment ||
+        t->phy != connector-1 || t->component_bits * 3 != t->source_bpp ||
+        t->transfer_us > 1000000u / mode->hz) return NULL;
     return t;
+}
+
+const struct MadridDsiTiming *madrid_dsi_timing(unsigned connector, uint64_t panel_id, unsigned hz)
+{
+    return link_timing(madrid_dsi_mode(connector, hz), panel_id);
+}
+
+bool madrid_dsi_transfer(unsigned connector, uint64_t panel_id, unsigned hz,
+                         unsigned x, unsigned y, unsigned width, unsigned height,
+                         struct MadridDsiTransfer *out)
+{
+    if (!out) return false;
+    *out = (struct MadridDsiTransfer){0};
+    const struct MadridDsiMode *mode = madrid_dsi_mode(connector, hz);
+    const struct MadridDsiTiming *t = link_timing(mode, panel_id);
+    const struct MadridPanel *p = madrid_panel(connector);
+    if (!t || !width || !height || x >= p->width || y >= p->height ||
+        width > p->width-x || height > p->height-y) return false;
+    // Only the primary accepts a single ROI, in full-width bands. The rear
+    // uses one full-frame region even for a single pixel of damage.
+    unsigned unit = t->row_alignment;
+    unsigned top = y - y % unit;
+    unsigned rows = (y + height + unit - 1) / unit * unit - top;
+    unsigned chunk = ((unsigned)t->slice_w * t->compressed_bpp + 7) / 8;
+    if (!chunk || chunk > UINT16_MAX / t->slices) return false;
+    out->first_row = (uint16_t)top;
+    out->rows = (uint16_t)rows;
+    out->chunk_bytes = (uint16_t)chunk;
+    out->line_bytes = (uint16_t)(chunk * t->slices);
+    out->payload_bytes = rows * out->line_bytes;
+    out->hz = mode->hz;
+    out->mode_index = mode->cell;
+    for (size_t i = 0; i < sizeof(out->phy_timing); ++i)
+        out->phy_timing[i] = phy_timing[t->phy][i];
+    return true;
 }
 
 /* The side of rotation must be supplied by calibration. Never silently mirror a panel. */

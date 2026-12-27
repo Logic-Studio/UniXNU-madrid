@@ -134,13 +134,33 @@ extern "C" int madrid_test() {
         uint64_t w = id == 1 ? 1208 : 596, h = id == 1 ? 2624 : 976;
         NGPMode mode{NGP_VERSION, NGP_BGRX8888, w, h, w*4, w*h*4};
         uint64_t panel = id == 1 ? 0x51325042020aULL : 0x51325342060aULL;
+        unsigned cell = 5;
+        MadridDsiTransfer transfer{};
         for (unsigned rate : rates) {
             CHECK(madrid_gop_accept(id, &mode, rate));
             const auto *timing = madrid_dsi_timing(id, panel, rate);
             CHECK(timing && timing->te == 85+id && timing->lanes == (id == 1 ? 4u : 2u));
             CHECK(timing->slice_w * timing->slices == w && timing->transfer_us == 7300);
+            CHECK(timing->phy == id-1 && timing->dsc_version == 0x10+id);
+            CHECK(timing->rc_override_v1 == (id == 1) && timing->skip_pps_update == (id == 2));
+            CHECK(madrid_dsi_transfer(id, panel, rate, 0, 0, p->width, p->height, &transfer));
+            CHECK(transfer.mode_index == --cell && !transfer.first_row && transfer.rows == h);
+            CHECK(transfer.chunk_bytes == (id == 1 ? 604 : 596) && transfer.line_bytes == w);
+            CHECK(transfer.payload_bytes == w*h && transfer.phy_timing[13] == (id == 1 ? 15 : 11));
             CHECK(!madrid_dsi_timing(3-id, panel, rate));
         }
+        CHECK(madrid_dsi_transfer(id, panel, 120, 0, 15, 1, 2, &transfer));
+        CHECK(!transfer.first_row && transfer.rows == (id == 1 ? 32 : h));
+        CHECK(madrid_dsi_transfer(id, panel, 60, p->width-1, p->height-1, 1, 1, &transfer));
+        CHECK(transfer.first_row == (id == 1 ? 2608 : 0) && transfer.rows == (id == 1 ? 16 : h));
+        CHECK(!madrid_dsi_transfer(id, panel, 60, 1, 0, p->width, 1, &transfer));
+        CHECK(!transfer.payload_bytes && !transfer.rows);
+        CHECK(!madrid_dsi_transfer(id, panel, 60, 0, 1, 1, UINT32_MAX, &transfer));
+        CHECK(!madrid_dsi_transfer(id, panel, 60, 0, 0, 0, 1, &transfer));
+        CHECK(!madrid_dsi_transfer(id, panel, 120, 0, 0, 1, 1, nullptr));
+        CHECK(!madrid_dsi_transfer(id, panel, 376, 0, 0, 1, 1, &transfer));
+        CHECK(!madrid_dsi_transfer(id, panel+1, 120, 0, 0, 1, 1, &transfer));
+        CHECK(!madrid_dsi_transfer(id+256, panel, 120, 0, 0, 1, 1, &transfer));
         CHECK(!madrid_dsi_timing(id, panel, 144));
         NmResourceDescriptor frame{};
         frame.token.id = 1;

@@ -84,24 +84,43 @@ def compare(board, stock, overlay):
                 pins("touch", target, source, prop)
         panels = [original[v] for v in source.cells("panel") if "dsi_madrid_" in original[v].name]
         require(len(panels) == count, "panel alternatives")
+        primary = side == "primary"
         panel_keys = ("mi,panel-id", "qcom,mdss-dsi-bpp", "qcom,mdss-pan-physical-width-dimension",
-                      "qcom,mdss-pan-physical-height-dimension")
+                      "qcom,mdss-pan-physical-height-dimension", "qcom,mdss-dsi-panel-type",
+                      "qcom,dsi-phy-num" if primary else "qcom,dsi-sec-phy-num")
+        pps = "qcom,mdss-dsi-panel-skip-pps-update"
+        expected = list(zip(ds.cells("xiaomi,refresh-rates-hz"), ds.cells("xiaomi,mode-indices"), strict=True))
         for panel in panels:
             match(group, ds, panel, " ".join(panel_keys))
+            require(ds.properties.get(pps) == panel.properties.get(pps), "DSI PPS policy")
             require(ds.properties.get("qcom,mdss-dsi-lane-map") ==
                     panel.properties.get("qcom,mdss-dsi-lane-map"), "DSI lane order")
             require({p for p in ds.properties if p.startswith("qcom,mdss-dsi-lane-")} ==
                     {p for p in panel.properties if p.startswith("qcom,mdss-dsi-lane-")}, "DSI lane mask")
             modes = [n for n in panel.walk() if "qcom,mdss-dsi-panel-framerate" in n.properties]
-            require(sorted({m.scalar("qcom,mdss-dsi-panel-framerate") for m in modes}) ==
-                    ds.cells("xiaomi,refresh-rates-hz"), "display refresh rates")
+            normal, qsync = [], []
             for mode in modes:
+                identity = (mode.scalar("qcom,mdss-dsi-panel-framerate"), mode.scalar("cell-index"))
+                if "mi,mdss-dsi-ddic-mode" in mode.properties:
+                    require(mode.strings("mi,mdss-dsi-ddic-mode") == ["qsync"] and
+                            mode.scalar("qcom,mdss-dsi-h-sync-skew") == 0xfc01, "DSI QSync mode")
+                    qsync.append(identity)
+                else:
+                    require(mode.scalar("qcom,mdss-dsi-h-sync-skew") == 0, "DSI nominal skew")
+                    normal.append(identity)
                 require([mode.scalar("qcom,mdss-dsi-panel-" + k) for k in ("width", "height")] ==
                         ds.cells("xiaomi,panel-size"), "panel geometry")
                 keys = [k for k in ds.properties if k.startswith("qcom,mdss-")
-                        and "dsi-lane-" not in k and k not in panel_keys]
+                        and "dsi-lane-" not in k and k not in panel_keys and k != pps]
+                keys.extend(("qcom,display-topology", "qcom,compression-mode"))
+                for key in ("qcom,panel-roi-alignment", "qcom,partial-update-enabled", "qcom,mdss-dsc-rc-override_v1"):
+                    require(ds.properties.get(key) == mode.properties.get(key), "DSI " + key)
                 match(group, ds, mode, " ".join(keys))
                 counts["timing_records"] = counts.get("timing_records", 0) + 1
+            require(sorted(normal) == expected and qsync == ([(120, 5)] if primary else []),
+                    "nominal and QSync refresh identities")
+            counts["nominal_modes"] = counts.get("nominal_modes", 0) + len(normal)
+            counts["qsync_modes"] = counts.get("qsync_modes", 0) + len(qsync)
     for addr in (0x34, 0x35, 0x36, 0x5a):
         motor = addr == 0x5a
         binding = "awinic,haptic_hv" if motor else "tfa,tfa98xx"

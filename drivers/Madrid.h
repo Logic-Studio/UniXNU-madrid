@@ -40,6 +40,16 @@ struct MadridDsiTiming {
     uint32_t id_hi, id_lo, lanes, te, clock_hz, transfer_us;
     uint16_t slice_w, slice_h, slices, component_bits, compressed_bpp, source_bpp;
     uint16_t hfp, hbp, hsync, vfp, vbp, vsync;
+    uint16_t row_alignment;
+    uint8_t phy, dsc_version, rc_override_v1, skip_pps_update;
+};
+struct MadridDsiMode {
+    uint8_t connector, hz, cell;
+};
+struct MadridDsiTransfer {
+    uint32_t payload_bytes; /* DSC chunks only, excludes DSI framing and commands. */
+    uint16_t first_row, rows, chunk_bytes, line_bytes;
+    uint8_t hz, mode_index, phy_timing[14];
 };
 enum MadridVideoBuffer { MADRID_VIDEO_CONTROL, MADRID_VIDEO_STREAM, MADRID_VIDEO_PIXEL };
 enum MadridVideoMode {
@@ -85,7 +95,12 @@ struct NGPMode;
 struct NmResourceDescriptor;
 
 const struct MadridPanel *madrid_panel(unsigned connector);
+const struct MadridDsiMode *madrid_dsi_mode(unsigned connector, unsigned hz);
 const struct MadridDsiTiming *madrid_dsi_timing(unsigned connector, uint64_t panel_id, unsigned hz);
+/* Expand a nonempty damaged rectangle to one panel-supported region. No I/O. */
+bool madrid_dsi_transfer(unsigned connector, uint64_t panel_id, unsigned hz,
+                         unsigned x, unsigned y, unsigned width, unsigned height,
+                         struct MadridDsiTransfer *out);
 bool madrid_gop_accept(unsigned connector, const struct NGPMode *mode, unsigned hz);
 bool madrid_metal_scanout(unsigned connector, uint64_t panel_id, unsigned hz, uint32_t chip,
                           uint64_t address_generation, const struct NmResourceDescriptor *frame,

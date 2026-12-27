@@ -136,7 +136,7 @@ def endpoints(tree):
     entries = limits.cells("iommu-addresses")
     sde_holes = [[start, start + length] for start, length in zip(entries[2::5], entries[4::5])]
 
-    panels, timings = [], []
+    panels, timings, dsi_modes, dsi_phy = [], [], [], []
     for i, (side, width, height, spi, chip, irq, reset) in enumerate((
             ("primary", 1208, 2624, 0x1a80000, 9926, 158, 66),
             ("secondary", 596, 976, 0x1a84000, 9615, 174, 221))):
@@ -163,7 +163,36 @@ def endpoints(tree):
         blank = 32 if i else 64
         require(timing == [(1198000000, 640000000)[i], 7300, (604, 596)[i], 16, (2, 1)[i],
                            10, 8, 30, 64, blank, 32, blank, blank, 32], "DSC timing")
-        timings.append([*identity, len(lanes), 86 + i, *timing])
+        indices = display.cells("xiaomi,mode-indices")
+        require(indices == [4, 3, 2, 1, 0], "DSI mode identity")
+        for hz, cell in zip(display.cells("xiaomi,refresh-rates-hz"), indices, strict=True):
+            dsi_modes.append([i + 1, hz, cell])
+        phy = ("qcom,dsi-phy-num", "qcom,dsi-sec-phy-num")
+        version = display.scalar("qcom,mdss-dsc-version")
+        raw = display.properties.get("qcom,mdss-dsi-panel-phy-timings")
+        require(display.scalar(phy[i]) == i and phy[1-i] not in display.properties and
+                raw == bytes.fromhex(("00270a0a1b190a0b0a020400200f", "001606051413060606020400140b")[i]),
+                "DSI PHY selection and timing")
+        dsi_phy.append(list(raw))
+        require(display.strings("qcom,mdss-dsi-panel-type") == ["dsi_cmd_mode"] and
+                display.strings("qcom,compression-mode") == ["dsc"] and
+                display.cells("qcom,display-topology") == [2-i, 2-i, 1] and
+                version == 0x11+i and display.cells("qcom,mdss-dsc-scr-version") == [0] and
+                display.properties.get("qcom,mdss-dsc-block-prediction-enable") == b"",
+                "DSI command compression")
+        rc, skip = "qcom,mdss-dsc-rc-override_v1", "qcom,mdss-dsi-panel-skip-pps-update"
+        require(display.properties.get(rc) == (b"", None)[i] and
+                display.properties.get(skip) == (None, b"")[i], "DSC override and PPS policy")
+        roi, partial = "qcom,panel-roi-alignment", "qcom,partial-update-enabled"
+        if i == 0:
+            require(display.strings(partial) == ["single_roi"] and
+                    display.cells(roi) == [width, 16] * 3, "primary DSI region")
+            rows = display.cells(roi)[1]
+        else:
+            require(roi not in display.properties and partial not in display.properties, "rear full frame")
+            rows = height
+        timings.append([*identity, len(lanes), 86 + i, *timing, rows, i, version,
+                        int(rc in display.properties), int(skip in display.properties)])
         ts = node(f"/soc/spi@{spi:x}/touchscreen@0", f"goodix,gt{chip}")
         props(ts.parent, reg=[0, spi, 0, 0x4000])
         props(ts, reg=[0], interrupts=[irq, 0x2008], **{"spi-max-frequency": [15000000]})
@@ -294,7 +323,8 @@ def endpoints(tree):
         providers(proc, "interrupts-extended", watchdog, *((incoming, bit, 0) for bit in (0, 2, 1, 3, 7)))
         require(proc.strings("interrupt-names") == ["wdog", "fatal", "handover", "ready",
                                                    "stop-ack", "shutdown-ack"], "PAS interrupts")
-    return {"panels": panels, "timings": timings, "sde_holes": sde_holes,
+    return {"panels": panels, "timings": timings, "dsi_modes": dsi_modes, "dsi_phy": dsi_phy,
+            "sde_holes": sde_holes,
             "audio": audio, "cameras": cameras, "video": video, "smp2p": smp2p}
 
 

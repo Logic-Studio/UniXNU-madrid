@@ -23,8 +23,21 @@
     };
 };
 
-// Timing fields shared by all Madrid variants and rates on each link.
+// These five cell indices correspond to xiaomi,refresh-rates-hz in order.
+// Primary index 5 also advertises 120 Hz but requires the separate QSync path.
 &front_display {
+    xiaomi,mode-indices = <4 3 2 1 0>;
+    qcom,mdss-dsi-panel-type = "dsi_cmd_mode";
+    qcom,dsi-phy-num = <0>;
+    qcom,mdss-dsi-panel-phy-timings = [00 27 0a 0a 1b 19 0a 0b 0a 02 04 00 20 0f];
+    qcom,display-topology = <2 2 1>;
+    qcom,compression-mode = "dsc";
+    qcom,mdss-dsc-version = <0x11>;
+    qcom,mdss-dsc-scr-version = <0>;
+    qcom,mdss-dsc-block-prediction-enable;
+    qcom,mdss-dsc-rc-override_v1;
+    qcom,partial-update-enabled = "single_roi";
+    qcom,panel-roi-alignment = <1208 16 1208 16 1208 16>;
     qcom,mdss-pan-physical-width-dimension = <732>;
     qcom,mdss-pan-physical-height-dimension = <1590>;
     qcom,mdss-dsi-lane-map = "lane_map_0123";
@@ -50,6 +63,16 @@
 };
 
 &rear_display {
+    xiaomi,mode-indices = <4 3 2 1 0>;
+    qcom,mdss-dsi-panel-type = "dsi_cmd_mode";
+    qcom,dsi-sec-phy-num = <1>;
+    qcom,mdss-dsi-panel-phy-timings = [00 16 06 05 14 13 06 06 06 02 04 00 14 0b];
+    qcom,display-topology = <1 1 1>;
+    qcom,compression-mode = "dsc";
+    qcom,mdss-dsc-version = <0x12>;
+    qcom,mdss-dsc-scr-version = <0>;
+    qcom,mdss-dsc-block-prediction-enable;
+    qcom,mdss-dsi-panel-skip-pps-update;
     qcom,mdss-pan-physical-width-dimension = <378>;
     qcom,mdss-pan-physical-height-dimension = <619>;
     mi,panel-id = <0x5132 0x5342060a>;

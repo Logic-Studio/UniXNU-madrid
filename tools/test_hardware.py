@@ -381,6 +381,13 @@ class Hardware(unittest.TestCase):
             ("/smp2p-adsp/slave-kernel", "#interrupt-cells", [1]),
             ("/camera-flash-2", "leds", [0]),
             ("/display-primary", "qcom,mdss-dsc-slice-width", [596]),
+            ("/display-primary", "xiaomi,mode-indices", [4, 3, 2, 1, 5]),
+            ("/display-primary", "qcom,panel-roi-alignment", [1208, 8] * 3),
+            ("/display-primary", "qcom,mdss-dsi-panel-skip-pps-update", []),
+            ("/display-secondary", "qcom,mdss-dsc-rc-override_v1", []),
+            ("/display-secondary", "qcom,mdss-dsi-panel-phy-timings", [0, 1, 2]),
+            ("/display-secondary", "qcom,display-topology", [2, 2, 1]),
+            ("/display-secondary", "qcom,mdss-dsc-version", [0x11]),
         ):
             with self.subTest(path=path, property=prop):
                 tree = read_tree(self.data, UPSTREAM)

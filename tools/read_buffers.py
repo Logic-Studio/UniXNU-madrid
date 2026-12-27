@@ -191,6 +191,36 @@ class Observer:
                                            len(item["segments"]), len(pages) > 1)
 
     def confirm(self, info, disks, media):
-        check(not self.pending and len(self.trace) == info["counts"]["native_virtio_verified_blocks"],
-              "unfinished or unobserved transfers")
-        return reconcile(self.trace, info["serial"]["events"], self.copies, self.buffers, disks, media["volumes"])
+        check(not self.pending, "unfinished descriptor copy")
+        transfers = self.trace
+        if "root_io" in info:
+            transfers = before_ioctl(self.trace, info)
+        else:
+            check(len(transfers) == info["counts"]["native_virtio_verified_blocks"], "unobserved transfers")
+        return reconcile(transfers, info["serial"]["events"], self.copies, self.buffers, disks, media["volumes"])
+
+
+def before_ioctl(trace, info):
+    """Copy stops end at ioctl entry. Bind that prefix to independent, idle QMP queues."""
+    guest = bool(info["serial"].get("single_device"))
+    call, returned = info["root_io"]
+    check(call["event"] == "ioctl_call" and returned["event"] == "ioctl_return", "unpaired I/O samples")
+    # read_ranges already excluded the single-device manifest transfer.
+    def boundary(sample):
+        count = sample["counts"]["native_virtio_read_requests"] - int(guest)
+        size = sample["counts"]["native_virtio_verified_blocks"] * BLOCK
+        check(0 < count <= len(trace) and sum(n for _, _, n in trace[:count]) == size, "wrong trace boundary")
+        if guest:
+            expected = {w["name"]: (w["reads"], w["bytes"]) for w in sample["container"]["windows"]}
+        else:
+            expected = {name: (q["completed"], q["bytes_read"]) for name, q in sample["queues"].items()}
+        check(set(expected) == set(WINDOWS), "wrong trace volumes")
+        for name, totals in expected.items():
+            lengths = [n for role, _, n in trace[:count] if role == name]
+            check(totals == (len(lengths), sum(lengths)), "wrong volume transfer prefix")
+        return count
+
+    count = boundary(call)
+    check(count <= boundary(returned) <= boundary(info) == len(trace), "inconsistent read timeline")
+    check(all(n == BLOCK for _, _, n in trace[:count]), "multi-block copy before root ioctl")
+    return trace[:count]

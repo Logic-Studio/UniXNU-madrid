@@ -113,6 +113,47 @@ bool madrid_video_buffer(unsigned type, unsigned sid, uint64_t iova, uint64_t le
            iova < c->end && length <= c->end - iova;
 }
 
+struct MadridVideoLimit {
+    uint16_t min_w, min_h, max_w, max_h, alignment;
+    uint32_t min_blocks, max_blocks, min_bps, max_bps, min_rate, max_rate, min_fps, max_fps;
+};
+static const struct MadridVideoLimit limits[] = MADRID_VIDEO_LIMITS;
+_Static_assert(sizeof(limits) / sizeof(*limits) == MADRID_VIDEO_MODE_COUNT, "VIDC modes");
+
+/* Only ordinary nonsecure modes shared by all four Art v2 XML variants.
+ * This is an admission check, not a performance estimate or codec provider. */
+bool madrid_video_format(const struct MadridVideoFormat *format)
+{
+    if (!format || format->mode >= MADRID_VIDEO_MODE_COUNT || !format->fps_denominator) return false;
+    const struct MadridVideoLimit *l = &limits[format->mode];
+    const uint32_t w = format->width, h = format->height;
+    const bool normal = w >= l->min_w && w <= l->max_w && h >= l->min_h && h <= l->max_h;
+    const bool swapped = h >= l->min_w && h <= l->max_w && w >= l->min_h && w <= l->max_h;
+    if ((!normal && !swapped) || w % l->alignment || h % l->alignment ||
+        format->bitrate < l->min_rate || format->bitrate > l->max_rate) return false;
+    // Bound the dimensions before rounding. Preserve fractional frame rates.
+    const uint64_t blocks = ((w+15)/16) * ((h+15)/16);
+    const uint64_t n = format->fps_numerator, d = format->fps_denominator;
+    return blocks >= l->min_blocks && blocks <= l->max_blocks &&
+           n >= d*l->min_fps && n <= d*l->max_fps &&
+           n*blocks >= d*l->min_bps && n*blocks <= d*l->max_bps;
+}
+
+/* A single non-empty job needs control, bitstream and pixel mappings in
+ * that order. Their address spaces are independent. The provider still
+ * checks the pixel layout, buffer ownership and firmware session. */
+bool madrid_video_request(const struct MadridVideoFormat *format,
+                          const struct MadridVideoMapping *maps, size_t count)
+{
+    if (!maps || count != sizeof(video)/sizeof(*video) || !madrid_video_format(format)) return false;
+    for (size_t i = 0; i < count; ++i) {
+        const struct MadridVideoMapping *m = &maps[i];
+        if (!madrid_video_buffer((unsigned)i, m->sid, m->iova, m->mapped) ||
+            !m->bytes || m->offset > m->mapped || m->bytes > m->mapped - m->offset) return false;
+    }
+    return true;
+}
+
 const struct MadridAudioNode *madrid_audio_node(unsigned index)
 {
     return index < sizeof(audio) / sizeof(*audio) ? &audio[index] : NULL;

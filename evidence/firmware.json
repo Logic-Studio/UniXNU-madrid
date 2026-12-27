@@ -422,6 +422,24 @@
         "bytes": 2720924,
         "sha256": "e134f28f67ccdbc531ef174b3de27c39bab474f339e412c6ac58644f2aa7cdd3"
       }
+    },
+    "video_limits": {
+      "vendor/etc/media_codecs_art_v2.xml": {
+        "bytes": 35331,
+        "sha256": "6ae5461520de63343da054dc3b782e13e6bda05eb34eeac517ae81edbe8931bb"
+      },
+      "vendor/etc/media_codecs_art_v2_no_vvc.xml": {
+        "bytes": 26564,
+        "sha256": "b8cccf840e26a8f96a2f38f0626298eb19806e1ab21924692118f7147e579450"
+      },
+      "vendor/etc/media_codecs_art_v2_no_vvc_vendor.xml": {
+        "bytes": 39761,
+        "sha256": "bfec30251c0178c071da41564f7531d9797a9650c1f8e705c859d72cf1fe6d78"
+      },
+      "vendor/etc/media_codecs_art_v2_vendor.xml": {
+        "bytes": 43645,
+        "sha256": "7ce84f1f524d2397af5eb2e6b38a0591bee864afd49f79083c6fe45daf077a39"
+      }
     }
   },
   "metadata_sha256": "89f60712eb8c57c6f891db588b8f241c5c35efbf44e7b80a90b0957f205fdb5a",
@@ -575,5 +593,215 @@
     },
     "tree_count": 12,
     "usable_dram_verified": false
+  },
+  "video": {
+    "apv.decoder": {
+      "alignment": 2,
+      "bitrate": [
+        1,
+        2000000000
+      ],
+      "block-count": [
+        36,
+        34816
+      ],
+      "blocks-per-second": [
+        36,
+        3916800
+      ],
+      "frame-rate": [
+        1,
+        480
+      ],
+      "mime": "video/apv",
+      "size": [
+        96,
+        96,
+        4096,
+        2176
+      ]
+    },
+    "apv.encoder": {
+      "alignment": 2,
+      "bitrate": [
+        1,
+        2000000000
+      ],
+      "block-count": [
+        36,
+        34816
+      ],
+      "blocks-per-second": [
+        64,
+        3888000
+      ],
+      "frame-rate": [
+        1,
+        480
+      ],
+      "mime": "video/apv",
+      "size": [
+        96,
+        96,
+        4096,
+        2176
+      ]
+    },
+    "av1.decoder": {
+      "alignment": 1,
+      "bitrate": [
+        1,
+        120000000
+      ],
+      "block-count": [
+        36,
+        34816
+      ],
+      "blocks-per-second": [
+        36,
+        3916800
+      ],
+      "frame-rate": [
+        1,
+        480
+      ],
+      "mime": "video/av01",
+      "size": [
+        96,
+        96,
+        4096,
+        2176
+      ]
+    },
+    "avc.decoder": {
+      "alignment": 2,
+      "bitrate": [
+        1,
+        100000000
+      ],
+      "block-count": [
+        36,
+        34816
+      ],
+      "blocks-per-second": [
+        36,
+        3916800
+      ],
+      "frame-rate": [
+        1,
+        480
+      ],
+      "mime": "video/avc",
+      "size": [
+        96,
+        96,
+        8192,
+        8192
+      ]
+    },
+    "avc.encoder": {
+      "alignment": 2,
+      "bitrate": [
+        1,
+        100000000
+      ],
+      "block-count": [
+        64,
+        34816
+      ],
+      "blocks-per-second": [
+        64,
+        3888000
+      ],
+      "frame-rate": [
+        1,
+        480
+      ],
+      "mime": "video/avc",
+      "size": [
+        96,
+        128,
+        4096,
+        2176
+      ]
+    },
+    "hevc.decoder": {
+      "alignment": 2,
+      "bitrate": [
+        1,
+        100000000
+      ],
+      "block-count": [
+        36,
+        34816
+      ],
+      "blocks-per-second": [
+        36,
+        3916800
+      ],
+      "frame-rate": [
+        1,
+        480
+      ],
+      "mime": "video/hevc",
+      "size": [
+        96,
+        96,
+        4096,
+        2176
+      ]
+    },
+    "hevc.encoder": {
+      "alignment": 2,
+      "bitrate": [
+        1,
+        100000000
+      ],
+      "block-count": [
+        36,
+        34816
+      ],
+      "blocks-per-second": [
+        64,
+        3916800
+      ],
+      "frame-rate": [
+        1,
+        480
+      ],
+      "mime": "video/hevc",
+      "size": [
+        96,
+        96,
+        4096,
+        2176
+      ]
+    },
+    "vp9.decoder": {
+      "alignment": 1,
+      "bitrate": [
+        1,
+        100000000
+      ],
+      "block-count": [
+        36,
+        34816
+      ],
+      "blocks-per-second": [
+        36,
+        2211840
+      ],
+      "frame-rate": [
+        1,
+        120
+      ],
+      "mime": "video/x-vnd.on2.vp9",
+      "size": [
+        96,
+        96,
+        4096,
+        2176
+      ]
+    }
   }
 }

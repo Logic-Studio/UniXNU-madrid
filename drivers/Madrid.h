@@ -41,6 +41,17 @@ struct MadridDsiTiming {
     uint16_t hfp, hbp, hsync, vfp, vbp, vsync;
 };
 enum MadridVideoBuffer { MADRID_VIDEO_CONTROL, MADRID_VIDEO_STREAM, MADRID_VIDEO_PIXEL };
+enum MadridVideoMode {
+    MADRID_AVC_DECODE, MADRID_HEVC_DECODE, MADRID_AV1_DECODE, MADRID_VP9_DECODE, MADRID_APV_DECODE,
+    MADRID_AVC_ENCODE, MADRID_HEVC_ENCODE, MADRID_APV_ENCODE, MADRID_VIDEO_MODE_COUNT
+};
+struct MadridVideoFormat {
+    uint32_t mode, width, height, fps_numerator, fps_denominator, bitrate;
+};
+struct MadridVideoMapping {
+    uint32_t sid;
+    uint64_t iova, mapped, offset, bytes;
+};
 struct MadridVideoContext {
     uint16_t first_sid, alternate_sid;
     uint32_t begin, end; /* exclusive upper bound of the permitted non-secure window */
@@ -91,6 +102,9 @@ uint64_t madrid_flash_claim(const struct MadridCameraIdentity *identity, unsigne
                             unsigned microamp, unsigned timeout_us);
 bool madrid_flash_release(uint64_t token);
 bool madrid_video_buffer(unsigned type, unsigned sid, uint64_t iova, uint64_t length);
+bool madrid_video_format(const struct MadridVideoFormat *format);
+bool madrid_video_request(const struct MadridVideoFormat *format,
+                          const struct MadridVideoMapping *maps, size_t count);
 enum MadridRemoteEvent madrid_smp2p_event(unsigned processor, unsigned client, unsigned signal, unsigned bit);
 const struct MadridAudioNode *madrid_audio_node(unsigned index);
 const struct MadridTfaRoute *madrid_tfa_route(uint32_t i2c, unsigned address);

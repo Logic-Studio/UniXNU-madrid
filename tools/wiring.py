@@ -325,6 +325,26 @@ def camera_modules(inventory, endpoints):
     return rows
 
 
+def video_limits(profiles):
+    order = ("avc.decoder", "hevc.decoder", "av1.decoder", "vp9.decoder", "apv.decoder",
+             "avc.encoder", "hevc.encoder", "apv.encoder")
+    require(set(profiles) == set(order), "common video modes")
+    rows = []
+    for name in order:
+        profile = profiles[name]
+        width, height, max_w, max_h = profile["size"]
+        align = profile["alignment"]
+        require(0 < width <= max_w <= 8192 and 0 < height <= max_h <= 8192 and
+                align in (1, 2), "video geometry")
+        row = [width, height, max_w, max_h, align]
+        for field in ("block-count", "blocks-per-second", "bitrate", "frame-rate"):
+            lo, hi = profile[field]
+            require(0 < lo <= hi <= 0xffffffff, "video " + field)
+            row.extend([lo, hi])
+        rows.append(row)
+    return rows
+
+
 def header(tree):
     def table(rows):
         return "{ " + ", ".join("{ " + ", ".join(map(str, row)) + " }" for row in rows) + " }"
@@ -334,6 +354,7 @@ def header(tree):
     inventory = firmware["files"]
     modules = camera_modules(inventory, resolved["cameras"])
     wiring += f"#define MADRID_CAMERA_MODULES {table(modules)}\n"
+    wiring += f"#define MADRID_VIDEO_LIMITS {table(video_limits(firmware['video']))}\n"
     spec = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
     touch = {item["node"]: item for item in spec["endpoint"] if "configuration" in item}
     records = []

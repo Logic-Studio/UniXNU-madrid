@@ -218,6 +218,55 @@ extern "C" int madrid_test() {
     CHECK(!madrid_video_buffer(MADRID_VIDEO_PIXEL, 5444, 0x100000, 0x4000));
     CHECK(madrid_video_buffer(MADRID_VIDEO_STREAM, 5444, 0x100000, 0x4000));
     CHECK(!madrid_video_buffer(MADRID_VIDEO_STREAM, 5444, 0x100000, ~UINT64_C(4095)));
+    MadridVideoMapping buffers[] = {{5440,0x32000000,16384,0,1024}, {5444,0x100000,65536,48,4096},
+                                     {5443,0x100000,0x1000000,0,0xc00000}};
+    MadridVideoFormat frame{MADRID_AVC_DECODE,3840,2160,60000,1001,50000000};
+    for (unsigned mode=0; mode < MADRID_VIDEO_MODE_COUNT; ++mode) {
+        frame.mode = mode;
+        CHECK(madrid_video_request(&frame,buffers,3));
+        frame.width=2160; frame.height=3840;
+        CHECK(madrid_video_format(&frame));
+        frame.width=3840; frame.height=2160;
+        frame.fps_numerator=120000;
+        CHECK(madrid_video_format(&frame) == (mode != MADRID_VP9_DECODE));
+        frame.fps_numerator=60000;
+    }
+    frame = {MADRID_APV_ENCODE,3840,2160,120,1,2000000000};
+    CHECK(madrid_video_format(&frame));
+    ++frame.bitrate;
+    CHECK(!madrid_video_format(&frame));
+    --frame.bitrate; frame.fps_numerator=120001; frame.fps_denominator=1000;
+    CHECK(!madrid_video_format(&frame));
+    frame = {MADRID_AVC_DECODE,8192,8192,1,1,1};
+    CHECK(!madrid_video_format(&frame));
+    frame = {MADRID_AVC_ENCODE,96,128,30,1,1000};
+    CHECK(!madrid_video_format(&frame)); // Only 48 blocks, below the 64-block minimum.
+    frame.width=128;
+    CHECK(madrid_video_format(&frame));
+    frame = {MADRID_AV1_DECODE,1207,2623,120,1,120000000};
+    CHECK(madrid_video_format(&frame));
+    frame.mode=MADRID_HEVC_DECODE; frame.bitrate=100000000;
+    CHECK(!madrid_video_format(&frame));
+    frame.width=1208; frame.height=2624;
+    CHECK(madrid_video_request(&frame,buffers,3));
+    frame.fps_denominator=0;
+    CHECK(!madrid_video_format(&frame));
+    frame.fps_numerator=frame.fps_denominator=UINT32_MAX;
+    CHECK(madrid_video_format(&frame));
+    frame.width=UINT32_MAX;
+    CHECK(!madrid_video_format(&frame));
+    frame = {MADRID_VIDEO_MODE_COUNT,596,976,120,1,10000000};
+    CHECK(!madrid_video_request(&frame,buffers,3));
+    frame.mode=MADRID_HEVC_ENCODE;
+    CHECK(madrid_video_request(&frame,buffers,3) && !madrid_video_request(&frame,buffers,2));
+    buffers[1].sid=5443;
+    CHECK(!madrid_video_request(&frame,buffers,3));
+    buffers[1].sid=5444; buffers[1].offset=UINT64_MAX;
+    CHECK(!madrid_video_request(&frame,buffers,3));
+    buffers[1].offset=1; buffers[1].bytes=65536;
+    CHECK(!madrid_video_request(&frame,buffers,3));
+    buffers[1].bytes=65535;
+    CHECK(madrid_video_request(&frame,buffers,3));
     CHECK(madrid_smp2p_event(MADRID_MODEM, 2, 2, 1) == MADRID_REMOTE_READY);
     CHECK(madrid_smp2p_event(MADRID_MODEM, 3, 2, 1) == MADRID_REMOTE_UNKNOWN);
     CHECK(madrid_smp2p_event(MADRID_ADSP, 3, 2, 0) == MADRID_REMOTE_FATAL);

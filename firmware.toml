@@ -58,6 +58,10 @@ video_candidates = [
     "odm/firmware/vpu33_4v.mbn", "odm/firmware/vpu35_4v.mbn",
     "odm/firmware/vpu40_1v.mbn", "odm/firmware/vpu40_2v.mbn", "odm/firmware/vpu50_2v.mbn",
 ]
+video_limits = [
+    "vendor/etc/media_codecs_art_v2.xml", "vendor/etc/media_codecs_art_v2_no_vvc.xml",
+    "vendor/etc/media_codecs_art_v2_vendor.xml", "vendor/etc/media_codecs_art_v2_no_vvc_vendor.xml",
+]
 # Used only for board metadata. No Android camera library is linked into XNU.
 camera_modules = [
     "odm/lib64/camera/com.qti.sensormodule.madrid_wide_a.bin",

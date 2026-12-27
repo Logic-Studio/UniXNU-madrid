@@ -9,6 +9,7 @@ import re
 import struct
 import subprocess
 import tomllib
+import xml.etree.ElementTree as ET
 import zlib
 
 from camera import sensor_module
@@ -331,6 +332,60 @@ def sensor_registry(inputs):
             "dynamic_ir_off": True, "runtime_verified": False}
 
 
+def codec_limits(inputs):
+    """Intersect numeric limits for ordinary nonsecure video entries on all Art v2 configurations."""
+    expected = {"media_codecs_art_v2" + tag + ".xml" for tag in ("", "_no_vvc", "_vendor", "_no_vvc_vendor")}
+    require(set(inputs) == expected, "Art v2 codec variants")
+    maps = []
+    for raw in inputs.values():
+        require(0 < len(raw) < 1 << 20 and b"<!DOCTYPE" not in raw.upper() and b"\0" not in raw, "codec XML")
+        root = ET.fromstring(raw)
+        require(root.tag == "MediaCodecs", "codec XML root")
+        current = {}
+        for group in ("Decoders", "Encoders"):
+            for codec in root.findall(group + "/MediaCodec"):
+                name, mime = codec.get("name", ""), codec.get("type", "")
+                if not re.fullmatch(r"c2\.qti\.[a-z0-9]+\.(?:de|en)coder", name) or not mime.startswith("video/"):
+                    continue
+                require(name not in current and name.endswith("." + group[:-1].lower()), "video codec direction")
+                current[name] = codec
+        maps.append(current)
+    common = sorted(set.intersection(*(set(m) for m in maps)))
+    result = {}
+
+    def values(entry, key):
+        limit, = entry.findall(f"Limit[@name='{key}']")
+        if key == "size":
+            return [int(n) for side in ("min", "max") for n in limit.attrib[side].split("x")]
+        if key in ("alignment", "block-size"):
+            return list(map(int, limit.attrib["value"].split("x")))
+        if "range" in limit.attrib:
+            return list(map(int, limit.attrib["range"].split("-")))
+        return [int(limit.attrib[x]) for x in ("min", "max")]
+
+    for name in common:
+        entries = [m[name] for m in maps]
+        require(len({e.attrib["type"] for e in entries}) == 1, "codec MIME")
+        require(all(e.find("Feature[@name='can-swap-width-height'][@required='true']") is not None
+                    and e.find("Feature[@name='secure-playback']") is None for e in entries), "video features")
+        dims = [values(e, "size") for e in entries]
+        require(all(len(d) == 4 for d in dims), "dimensions")
+        lo_w, lo_h, hi_w, hi_h = zip(*dims)
+        geometry = [max(lo_w), max(lo_h), min(hi_w), min(hi_h)]
+        require(0 < geometry[0] <= geometry[2] <= 8192 and 0 < geometry[1] <= geometry[3] <= 8192, "video size")
+        align = values(entries[0], "alignment")
+        require(align in ([1, 1], [2, 2]) and all(values(e, "alignment") == align and
+                values(e, "block-size") == [16, 16] for e in entries), "video block geometry")
+        row = {"mime": entries[0].attrib["type"], "size": geometry, "alignment": align[0]}
+        for key in ("block-count", "blocks-per-second", "bitrate", "frame-rate"):
+            low, high = zip(*(values(e, key) for e in entries), strict=True)
+            require(0 < max(low) <= min(high) <= 0xffffffff, "common " + key)
+            row[key] = [max(low), min(high)]
+        result[name.removeprefix("c2.qti.")] = row
+    require(len(result) == 8, "ordinary video codec set")
+    return result
+
+
 def scan(ota, reader):
     inventory = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
     pinned = json.loads((DEVICE / inventory["reference"]["hash_manifest"]).read_bytes())
@@ -367,7 +422,7 @@ def scan(ota, reader):
         actual = {"odm/lib64/camera/" + p.decode("ascii") for p in configs
                   if p.startswith(b"com.qti.sensormodule.madrid_") and p.endswith(b".bin")}
         require(actual == set(groups["camera_modules"]) and len(actual) == 9, "Madrid sensor module set")
-        matches, sensors = {}, {}
+        matches, sensors, video = {}, {}, {}
         for group, files in groups.items():
             matches[group] = {}
             for name in files:
@@ -388,9 +443,12 @@ def scan(ota, reader):
                     item.update(module_identity(data, inventory["module_markers"].get(Path(name).name)))
                 elif group == "sensor_registry":
                     sensors[Path(name).name] = data
+                elif group == "video_limits":
+                    video[Path(name).name] = data
                 matches[group][name] = item
         report["files"] = matches
         report["ssc"] = sensor_registry(sensors)
+        report["video"] = codec_limits(video)
         return report
 
 

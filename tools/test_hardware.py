@@ -227,10 +227,22 @@ class Hardware(unittest.TestCase):
                                  ("THPC", 1, 16+thp["payload_bytes"]))
         self.assertEqual(sum(v["segment_count"] for v in report["pas"].values()), 86)
         files = [f for group in report["files"].values() for f in group.values()]
-        self.assertEqual(len(files), 51)
+        self.assertEqual(len(files), 55)
         for f in files + list(report["pas"].values()):
             self.assertGreater(f["bytes"], 0)
             self.assertEqual(len(bytes.fromhex(f["sha256"])), 32)
+
+    def test_codec_limits(self):
+        video = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["video"]
+        self.assertEqual(len(video), 8)
+        self.assertEqual(video["avc.decoder"]["block-count"], [36, 34816])
+        self.assertEqual(video["hevc.encoder"]["blocks-per-second"], [64, 3916800])
+        self.assertEqual(video["vp9.decoder"]["frame-rate"], [1, 120])
+        self.assertNotIn("vvc.decoder", video)
+        self.assertNotIn("av1.encoder", video)
+        for tag in ("", "_vendor", "_no_vvc", "_no_vvc_vendor"):
+            with self.assertRaises(ValueError):
+                firmware.codec_limits({"media_codecs_art_v2" + tag + ".xml": b"<MediaCodecs/>"})
 
     def test_camera_modules(self):
         inventory = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["files"]

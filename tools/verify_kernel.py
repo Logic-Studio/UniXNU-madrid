@@ -23,6 +23,8 @@ DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accep
            "madrid_camera", "madrid_camera_match", "madrid_flash_claim", "madrid_flash_release", "madrid_video_buffer",
            "madrid_video_format", "madrid_video_request",
            "madrid_smp2p_event", "madrid_smp2p_observe", "madrid_qsh_event", "madrid_gpu_tables", "madrid_metal_scanout",
+           "madrid_gen8_topology", "madrid_gen8_level", "madrid_gen8_firmware_identity",
+           "madrid_gen8_check", "madrid_gmu_index",
            "madrid_scanout_tables", "madrid_sde_validate", "madrid_sde_tables", "madrid_fb_blit", "madrid_fb_present",
            "madrid_audio_publish", "madrid_audio_check", "madrid_tfa_route", "madrid_tfa_ready", "madrid_aw_waveform",
            "madrid_pcm_open", "madrid_pcm_prepare", "madrid_pcm_complete", "madrid_pcm_progress", "madrid_pcm_close",

@@ -1,4 +1,5 @@
 #include "MadridScanout.h"
+#include "MadridAdreno.h"
 #include "MadridWiring.inc"
 
 static_assert((unsigned)MADRID_BGRX8888 == (unsigned)NGP_BGRX8888, "GOP pixel format");
@@ -19,7 +20,7 @@ extern "C" bool madrid_metal_scanout(unsigned connector, uint64_t panel_id, unsi
                                      uint32_t chip, uint64_t address_generation,
                                      const NmResourceDescriptor *frame, NGPMode *mode)
 {
-    if (chip != 0x44051401 || !frame || !mode || !address_generation ||
+    if (chip != MADRID_ADRENO_850_V2 || !frame || !mode || !address_generation ||
         !madrid_dsi_timing(connector, panel_id, hz)) return false;
     const auto &addr = frame->gpu_addr;
     const auto &vis = frame->visibility;
@@ -102,7 +103,7 @@ extern "C" ArmSmmu4KStatus madrid_scanout_tables(
     if (!frames || !frame_count || frame_count > 2 || !address_generation || !cfg || !tables ||
         !capacity || !backing || !range_count || range_count > cfg->leaf_budget/4 ||
         range_count > SIZE_MAX / sizeof(*backing)) return ArmSmmu4KArgument;
-    if (chip != 0x44051401) return ArmSmmu4KUnsupported;
+    if (chip != MADRID_ADRENO_850_V2) return ArmSmmu4KUnsupported;
 
     MadridScanoutPlan plan{};
     unsigned order[] = {0, 1};

@@ -1,5 +1,6 @@
 #include "Madrid.h"
 #include "MadridPlatform.h"
+#include "MadridAdreno.h"
 
 static bool token(const char *text, size_t length, const char *expected)
 {
@@ -58,9 +59,16 @@ bool madrid_board_properties(MadridProperty publish, void *context)
     const struct MadridPanel *rear = madrid_panel(MADRID_DSI2);
     const struct MadridAudioNode *amp = madrid_audio_node(0);
     const struct MadridAudioNode *motor = madrid_audio_node(3);
-    if (!publish || !front || !rear || !amp || !motor) return false;
+    const struct MadridGpuTopology *gpu = madrid_gen8_topology(MADRID_ADRENO_850_V2);
+    if (!publish || !front || !rear || !amp || !motor || !gpu) return false;
     return publish(context, "CPUPageBytes", 16384) && publish(context, "GPUPageBytes", 4096) &&
-           publish(context, "GPUChipID", 0x44051401) &&
+           publish(context, "GPUChipID", gpu->chip) &&
+           publish(context, "GPUTBUAddressBits", gpu->tbu_bits) &&
+           publish(context, "GPUTBUPorts", gpu->tbu_ports) &&
+           publish(context, "GPUPageTableLevels", gpu->levels) &&
+           publish(context, "GPUUserStreamID", gpu->user_sid) &&
+           publish(context, "GPULPACStreamID", gpu->lpac_sid) &&
+           publish(context, "GMUStreamID", gpu->gmu_sid) &&
            publish(context, "DSI1Width", front->width) && publish(context, "DSI1Height", front->height) &&
            publish(context, "DSI1TouchChip", front->chip) && publish(context, "DSI1TouchSPI", front->spi) &&
            publish(context, "DSI2Width", rear->width) && publish(context, "DSI2Height", rear->height) &&

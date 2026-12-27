@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from camera import sensor_module
+import gen8
 from speaker import policy
 from check_board import UPSTREAM
 from stock import fdt, fields, metadata, one, operation
@@ -451,6 +452,7 @@ def scan(ota, reader):
                   if p.startswith(b"com.qti.sensormodule.madrid_") and p.endswith(b".bin")}
         require(actual == set(groups["camera_modules"]) and len(actual) == 9, "Madrid sensor module set")
         matches, sensors, video, audio = {}, {}, {}, {}
+        graphics, kgsl = {}, None
         for group, files in groups.items():
             matches[group] = {}
             for name in files:
@@ -471,6 +473,10 @@ def scan(ota, reader):
                     item.update(haptic_ram(data))
                 elif group == "android_modules":
                     item.update(module_identity(data, inventory["module_markers"].get(Path(name).name)))
+                    if name == "vendor_dlkm/lib/modules/msm_kgsl.ko":
+                        kgsl = data
+                elif group == "gpu_candidates":
+                    graphics[name] = data
                 elif group == "sensor_registry":
                     sensors[Path(name).name] = data
                 elif group == "video_limits":
@@ -480,6 +486,7 @@ def scan(ota, reader):
         report["ssc"] = sensor_registry(sensors)
         report["speaker"] = policy(audio, matches["audio"]["odm/firmware/tfa98xx.cnt"])
         report["video"] = codec_limits(video)
+        report["adreno"] = gen8.inventory(graphics, kgsl)
         return report
 
 

@@ -31,7 +31,7 @@ python3 tools/build_drivers.py --standalone --tree ../UniXNU --out out
 
 `tools/check_board.py` 通过上游 CLI 解析 defconfig、补丁与归档顺序，编译 DTB，检查硬件端点并与驱动头文件比较。修改接线后可以显式加 `--emit-header` 更新生成表。主机驱动测试使用真实 GENI、SSC、IOAudio2 Core 和 SMMU 实现。回调和寄存器输入由测试提供。独立交叉编译生成的静态库只含可移植部分。
 
-内核版还构建了一个 IOKit 服务 `MadridBoard`。它检查 ArmDTPlatform 提供的 V57AP 和 Madrid 机型信息，在注册表发布页大小、双屏尺寸、两条触控 SPI 和音频总线等 13 个固定数值。服务在启动时通过 `PE_current_console` 读取一次控制台信息。`BootVideoGeometryDSI` 为 1 或 2 表示几何参数符合相应屏幕，0 表示无法判定。只在匹配时公布行跨度 `BootVideoRowBytes`，始终不公布地址。服务不操作寄存器，硬件激活标记为假。Goodix 校验接口按屏幕、芯片和文件类型选择六份固件及配置的长度和摘要。UFS 复位、时钟、互连、性能档位和 DMA 保留区在设备树中保持禁用。
+内核版还构建了一个 IOKit 服务 `MadridBoard`。它检查 ArmDTPlatform 提供的 V57AP 和 Madrid 机型信息，在注册表发布页大小、GPU 地址能力和流 ID、双屏尺寸、两条触控 SPI 和音频总线等 19 个固定数值。服务在启动时通过 `PE_current_console` 读取一次控制台信息。`BootVideoGeometryDSI` 为 1 或 2 表示几何参数符合相应屏幕，0 表示无法判定。只在匹配时公布行跨度 `BootVideoRowBytes`，始终不公布地址。服务不操作寄存器，硬件激活标记为假。Goodix 校验接口按屏幕、芯片和文件类型选择六份固件及配置的长度和摘要。UFS 复位、时钟、互连、性能档位和 DMA 保留区在设备树中保持禁用。
 
 ## 完整构建分段
 
@@ -188,6 +188,14 @@ python3 tools/test_drivers.py --hid
 
 主机测试检查未对齐输入、截断和重复条目、过期样本、收发方向颠倒及重启。提供方需要在链路重置时清空本地记录。该路径不发确认信号，不访问实际共享内存，不启动 PAS 或射频。
 
+## Adreno 850 v2
+
+[GPU 接线](dts/madrid-adreno.dtsi) 连接 GPUCC、GX、GMU、GEM 到 MC 的互连、QFPROM 分组字段、共享同步区和 GPU SMMU。部分寄存器窗口是同一硬件的不同视图。QMP 时钟参数个数为零，原厂时钟数组末尾的额外零不代表第四个时钟。只描述 user、LPAC 和 GMU 的流 ID 0、1、5。双端口 TBU 声明 49 位 IOVA，三级 4 KiB 页表仅接受 32 至 39 位输入。设备树保持禁用。
+
+运行 `python3 tools/adreno.py ../stock-new` 会根据原厂基树和覆盖层核对[档位表](dts/madrid-gpu-levels.dtsi)，加 `--emit` 可再生成。六组内存池只保留配置。四组档位分别有 20、24、26、28 行。两个 speed bin 为 216、284，另两组分别使用 SKU 3 或 29 以及 SKU 0。四组初始频率均为 222 MHz。调用 `madrid_gen8_level` 必须明确传入选择器、分组值、DDR 表和行号。1025 MHz 在第一组和其余组的总线要求不同，内核仅合并 29 种完全相同的行，保留 98 个索引。
+
+[固件检查](tools/gen8.py) 对照本机 OTA 的 KGSL 模块和五个候选文件，记录 AQE、SQE 的字数、ZAP 的 ELF 边界和 GMU 的 23 个记录头。两个 GMU 文件内容相同。[Gen8 公共头文件](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/qcom/opensource/graphics-kernel/kgsl_gmu_core.h) 仅用于核对记录格式。内核的 `madrid_gmu_index` 返回四段数据在文件中的位置。其中地址 `0x10007f98` 的 40 字节没有相应的预分配记录。文件摘要和结构匹配不能确认可装载性。该接口不写内存映射寄存器，不选择或加载固件，不控制电压或频率。
+
 ## 双屏扫描输出
 
 原厂 OTA 的五组主屏时序和一组背屏时序共含 30 条常规记录。两屏的 24、30、60、90、120 Hz 分别对应索引 4、3、2、1、0。主屏另有五条 120 Hz QSync 记录，索引为 5，不能仅按刷新率选中。设备树为每条链路保留独立的 PHY 参数。主屏是 DSC 1.1，每行两个 604 字节的压缩块。背屏是 DSC 1.2，每行一个 596 字节的压缩块，保留跳过 PPS 更新的要求。
@@ -270,7 +278,7 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 ## 固件与实机边界
 
 - [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/compare_stock.py out/madrid.dtb ../stock-new` 重做 overlay 并比对 35 条显示时序、硬件端点和保留区。也可单独运行 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check`。
-- `python3 tools/power.py ../stock-new` 重新推导 18 个用电端到 51 个电源资源的 70 条连接。加 `--emit` 可更新供电设备树。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息，无线校准使用 PBS 资源。生成器不发起电源请求。
+- `python3 tools/power.py ../stock-new` 重新推导 20 个用电端到 54 个电源资源的 74 条直接连接。加 `--emit` 可更新供电设备树。GX 的独立投票节点保留上级供电关系。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息，无线校准使用 PBS 资源。生成器不发起电源请求。
 - `python3 tools/verify_ipsw.py --ipsw RESTORE.ipsw --kernelcache kernelcache.decompressed` 检查整包、两种安装身份、六个成员和原厂 fileset。加密 AEA 成员的摘要与解包后的卷摘要相互独立。
 - 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。三路闪光灯共享一个物理 LED，驱动仅仲裁占用。VIDC 校验非安全缓冲区，基带和 ADSP 分开解析 SMP2P 事件。功放、触觉、摄像头和传感器均未验证硬件启动。
 - CPU 使用 16 KiB 页，GPU 使用 4 KiB 三级页表。板级接口校验 Adreno 850 v2 的芯片 ID、NativeMetal 线性 BGRA8 描述符、地址空间代次和双屏扫描尺寸。上游硬件后端依赖 Adreno 740，当前未启动该运行时或挂接 GPU 上下文。

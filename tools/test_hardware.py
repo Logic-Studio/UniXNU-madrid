@@ -27,6 +27,8 @@ import bundle
 import package_runs
 import power
 import wireless
+import adreno
+import gen8
 import board_abi
 import platform_rpc
 from build_drivers import service_command
@@ -321,6 +323,89 @@ class Hardware(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "GPU SMMU"):
             endpoints(tree)
 
+    def test_gen8_framing(self):
+        info = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["adreno"]
+        self.assertFalse(info["selected"] or info["runtime_verified"])
+        self.assertTrue(info["gmu_files_equal"])
+        ref = info["gmu"]
+        self.assertEqual([s["allocation"] for s in ref["data"]], [0, 1, None, 8])
+        self.assertEqual([s["offset"] for s in ref["data"]], [323, 867, 149199, 149255])
+        # Recreate only the directory. All synthetic record bodies are zero.
+        data = bytearray()
+        for kind, word in enumerate(ref["versions"], 2):
+            data.extend(struct.pack("<4I", 0, 0, kind, word))
+        for kind in (2, 3):
+            data.extend(struct.pack("<4I", 0, kind-1, kind, 0) + bytes(kind-1))
+        for item in ref["requests"]:
+            data.extend(struct.pack("<4I", item["address"], 0, 7 if item["persistent"] else 1, item["bytes"]))
+        for item in ref["data"]:
+            data.extend(struct.pack("<4I", item["address"], item["bytes"], gen8.DATA, gen8.DATA))
+            data.extend(bytes(item["bytes"]))
+        self.assertEqual(gen8.gmu(data), ref)
+        self.assertEqual(len(data), 149279)
+        for offset, value in ((8, 0), (101, 3), (115, 4), (131, 0), (143, 0xffffffff),
+                              (267, 1), (311, 0xffffffff), (315, 0), (149183, 0x10007fdc)):
+            bad = bytearray(data)
+            struct.pack_into("<I", bad, offset, value)
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                gen8.gmu(bad)
+        for bad in (b"", data[:115], data[:-1], data+b"X"):
+            with self.assertRaises(ValueError):
+                gen8.gmu(bad)
+        for key in ("aqe", "sqe"):
+            header = info[key]
+            words = header["words"]
+            raw = struct.pack("<3I", 0, header["version_word"], 0x01000000 | (words-1)) + bytes(4*(words-3))
+            self.assertEqual(gen8.microcode(raw), header)
+            with self.assertRaises(ValueError):
+                gen8.microcode(raw[:-4])
+        # Synthetic ELF with the observed three file ranges. No firmware content.
+        elf = bytearray(12304)
+        elf[:7] = b"\x7fELF\1\1\1"
+        struct.pack_into("<HHIII", elf, 16, 2, 0xa4, 1, 4096, 52)
+        struct.pack_into("<HHH", elf, 40, 52, 32, 3)
+        struct.pack_into("<8I", elf, 52, 0, 0, 0, 0, 148, 0, 0, 0)
+        struct.pack_into("<8I", elf, 84, 1, 4096, 4096, 4096, 1312, 1312, 0, 4096)
+        struct.pack_into("<8I", elf, 116, 0, 8192, 0, 0, 4112, 4112, 0, 4096)
+        self.assertEqual(gen8.zap(elf), info["zap"])
+        for offset in (5, 28, 44, 84, 96, 100, 120):
+            bad = bytearray(elf)
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                gen8.zap(bad)
+
+    def test_gpu_routing_and_bins(self):
+        tree = read_tree(self.data, UPSTREAM)
+        fields, (_, pools, bins) = adreno.graph(tree)
+        self.assertEqual((len(fields), len(pools), [len(b[-1]) for b in bins]), (89, 6, [20, 24, 26, 28]))
+        self.assertEqual(adreno.render(tree), adreno.TARGET.read_text("utf8"))
+        same_clock = [next(r[2] for r in b[-1] if r[0] == 1025000000) for b in bins]
+        self.assertEqual(same_clock, [[11]*6] + [[6, 9, 11, 8, 10, 11]]*3)
+        group = adreno.GPU + "/" + adreno.BINS + "/qcom,gpu-pwrlevels-2"
+        first = group + "/qcom,gpu-pwrlevel@0"
+        for path, key, slot, value in (
+                (adreno.GMU, "iommus", 1, 2), (adreno.GMU, "clocks", 0, 0),
+                (adreno.GMU, "power-domains", 5, 0), (adreno.GMU, "synx-memory-region", 0, 0),
+                (adreno.GPU, "clocks", 1, 37), (adreno.GPU, "qcom,bus-table-ddr9", 10, 0),
+                (adreno.SMMU + "/gpu-qtb@3de8000", "qcom,iova-width", 0, 39),
+                (adreno.SMMU, "interrupts", 76, 738),
+                (adreno.GPU + "/" + adreno.POOLS + "/qcom,gpu-mempool@5", "qcom,mempool-max-pages", 0, 8),
+                (group, "qcom,initial-pwrlevel", 0, 0), (group, "qcom,sku-codes", 1, 0),
+                (first, "qcom,bus-max-ddr9", 0, 12), (first, "qcom,gpu-freq", 0, 1000),
+                (first, "reg", 0, 1), (first, "qcom,acd-level", 0, 1)):
+            bad = read_tree(self.data, UPSTREAM)
+            node = index(bad)[0][path]
+            row = bytearray(node.properties[key])
+            struct.pack_into(">I", row, slot * 4, value)
+            node.properties[key] = bytes(row)
+            with self.subTest(path=path, key=key), self.assertRaises(ValueError):
+                adreno.graph(bad)
+        for path in (adreno.GMU, first, adreno.SMMU):
+            bad = read_tree(self.data, UPSTREAM)
+            index(bad)[0][path].properties["status"] = b"okay\0"
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                adreno.graph(bad)
+
     def test_art_speaker_policy(self):
         import speaker
         report = json.loads((DEVICE / "evidence/firmware.json").read_bytes())
@@ -455,7 +540,10 @@ class Hardware(unittest.TestCase):
         tree = read_tree(self.data, UPSTREAM)
         self.assertEqual(power.render(tree), power.TARGET.read_text("utf8"))
         rails, consumers = power.graph(tree)
-        self.assertEqual((len(rails), len(consumers)), (51, 18))
+        self.assertEqual((len(rails), len(consumers)), (54, 20))
+        self.assertEqual(rails["pmh0110_f_s10_gfx_voter_level"]["pmh0110_f_s10_gfx_voter_level-parent-supply"],
+                         "pmh0110_f_s1_level")
+        self.assertEqual(consumers["/soc/clock-controller@3d90000"]["vdd_gmxc-supply"], "pmh0110_f_s10_level")
         self.assertEqual(rails["pmk8850_wcal_pbs"]["controller"], "qcom,rpmh-pbs-regulator")
         self.assertEqual(len(set(consumers["/bluetooth"].values()) &
                              set(consumers["/soc/wlan@b0000000"].values())), 6)

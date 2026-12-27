@@ -14,6 +14,8 @@ TLMM = "/soc/pinctrl@f000000"
 PINS = {TLMM: "tlmm", **{f"{SPMI}/pmh0110@{sid}/pinctrl@8800": f"pmh{sid}_pins" for sid in (3, 5, 6)}}
 # Local paths are stable regardless of the vendor phandle allocation.
 CONSUMERS = {
+    "/soc/clock-controller@3d90000": "/soc/clock-controller@3d90000",
+    "/soc/clock-controller@3d68024": "/soc/clock-controller@3d68024",
     "/display-primary": "/soc/qcom,dsi-display-primary",
     "/display-secondary": "/soc/qcom,dsi-display-secondary",
     "/soc/display-controller@9800000": "/soc/qcom,mdss_mdp@0",
@@ -65,6 +67,11 @@ def graph(tree, stock=False):
                 props[key] = node.scalar(key)
         if "vin-supply" in node.properties:
             props["vin-supply"] = add(ids[node.scalar("vin-supply")])
+        if name == "pmh0110_f_s10_gfx_voter_level":
+            key = name + "-parent-supply"
+            require(key in node.properties, "missing GX parent")
+            props[key] = add(ids[node.scalar(key)])
+            require(props[key] == "pmh0110_f_s1_level", "GX parent rail")
         if "gpio" in node.properties:
             provider, number, flags = node.cells("gpio")
             require("enable-active-high" in node.properties and not flags, "GPIO polarity")
@@ -110,8 +117,12 @@ def graph(tree, stock=False):
             elif key.endswith(("-max-microamp", "-min-microvolt")):
                 supplies[key] = node.scalar(key)
         users[path] = supplies
-    require(len(rails) == 51 and sum(k.endswith("-supply") for u in users.values() for k in u) == 70,
+    require(len(rails) == 54 and sum(k.endswith("-supply") for u in users.values() for k in u) == 74,
             "Madrid regulator coverage")
+    require(users["/soc/clock-controller@3d68024"] == {"vdd_gfx-supply": "pmh0110_f_s10_gfx_voter_level"}
+            and users["/soc/clock-controller@3d90000"] == {
+                "vdd_cx-supply": "pmh0110_g_s5_level", "vdd_mx-supply": "pmh0110_i_s9_level",
+                "vdd_gmxc-supply": "pmh0110_f_s10_level"}, "GPU clock supplies")
     return rails, users
 
 
@@ -138,23 +149,30 @@ def render(tree, stock=False):
 
     for fixed, parent in ((False, "&{" + RPMH + "/drv-2}"), (True, "/")):
         lines.extend(["", parent + " {"])
+        grouped = {}
         for name, props in sorted(rails.items()):
             if ("gpio" in props) != fixed:
                 continue
+            grouped.setdefault(props.get("group", name), []).append((name, props))
+        for members in grouped.values():
+            props = members[0][1]
             if not fixed:
+                require(all(r.get(k) == props.get(k) for _, r in members for k in ("controller", "resource", "type")),
+                        "inconsistent RPMh group")
                 lines.extend([f'    {props["group"]} {{', f'        compatible = "{props["controller"]}";',
                               f'        qcom,resource-name = "{props["resource"]}";', '        status = "disabled";'])
                 if "type" in props:
                     lines.append(f'        qcom,regulator-type = "{props["type"]}";')
             pad = "    " if fixed else "        "
-            lines.extend([f"{pad}rail_{name}: regulator-{name.replace('_', '-')} {{",
-                          f'{pad}    regulator-name = "{name}";', f'{pad}    status = "disabled";'])
-            if fixed:
-                provider, number, flags = props["gpio"]
-                lines.extend([f'{pad}    compatible = "{props["compatible"]}";',
-                              f"{pad}    gpio = <&{provider} {number} {flags}>;", f"{pad}    enable-active-high;"])
-            values(props, pad + "    ")
-            lines.append(pad + "};")
+            for name, props in members:
+                lines.extend([f"{pad}rail_{name}: regulator-{name.replace('_', '-')} {{",
+                              f'{pad}    regulator-name = "{name}";', f'{pad}    status = "disabled";'])
+                if fixed:
+                    provider, number, flags = props["gpio"]
+                    lines.extend([f'{pad}    compatible = "{props["compatible"]}";',
+                                  f"{pad}    gpio = <&{provider} {number} {flags}>;", f"{pad}    enable-active-high;"])
+                values(props, pad + "    ")
+                lines.append(pad + "};")
             if not fixed:
                 lines.append("    };")
         lines.append("};")
@@ -175,4 +193,4 @@ if __name__ == "__main__":
     if args.emit:
         TARGET.write_text(generated, encoding="utf8", newline="\n")
     require(TARGET.read_text("utf8") == generated, "supply graph drift")
-    print("18 consumers, 70 supply references, 51 regulator resources including one PBS service")
+    print("20 consumers, 74 direct supply references, 54 regulator resources including one PBS service")

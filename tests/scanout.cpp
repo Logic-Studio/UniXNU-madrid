@@ -6,7 +6,9 @@ namespace {
 constexpr uint32_t chip = 0x44051401;
 constexpr uint64_t pool = 0x08000000, mask = 0x0000fffffffff000;
 constexpr uint64_t display_pool = 0x09000000;
-constexpr size_t capacity = 24;
+// GPU: one L1, three L2 and ten L3 tables across the 1 GiB split.
+// SDE: one L1, two L2 and nine L3. Leave at least two spare slots per pool.
+constexpr size_t capacity = 16;
 alignas(4096) uint64_t tables[capacity*512]; // Host staging bytes for 4 KiB translation tables.
 alignas(4096) uint64_t sde[capacity*512];
 
@@ -172,6 +174,7 @@ int madrid_scanout_test() {
         VERIFY(plan.addresses[0] == front.gpu_addr.va && plan.addresses[1] == rear.gpu_addr.va);
         VERIFY(display());
         VERIFY(stage() == ArmSmmu4KSuccess && output.leaf_pages == 3728);
+        VERIFY(plan.translation.table_pages == 14 && output.table_pages == 12);
     }
     VERIFY(output.root_physical == display_pool && output.start_level == 1 && !output.upper_region);
     for (const auto &m : outputs) {

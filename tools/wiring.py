@@ -271,6 +271,8 @@ def endpoints(tree):
         ctx = node("/gpu-contexts/gfx3d-" + name, "qcom,smmu-kgsl-cb")
         require(not ctx.enabled() and ctx.strings("qcom,iommu-dma") == ["disabled"], "unqualified GPU DMA")
         providers(ctx, "iommus", (gmmu, sid, 0))
+    from adreno import graph as gpu_graph
+    gpu_graph(tree)
     vidc = node("/soc/video-codec@2000000", "qcom,art-vidc-v2")
     props(vidc, reg=[0, 0x2000000, 0, 0xf0000], interrupts=[2, 0xee, 4])
     links(vidc, "memory-region", "/reserved-memory/video-region@9a600000")
@@ -405,6 +407,49 @@ def video_limits(profiles):
     return rows
 
 
+def gen8_header(tree, firmware, table):
+    from adreno import GMU, GPU, SMMU, levels
+    from gen8 import CANDIDATES
+    # Rows at the same frequency can have different bus votes. Intern only
+    # complete identical tuples. Preserve each selector and the per-bin order.
+    nodes, _ = index(tree)
+    buses, _, groups = levels(nodes[GPU])
+    rows, order, bins = [], [], []
+    for kind, selectors, start, points in groups:
+        for key in selectors:
+            bins.append([1 if kind == "speed-bin" else 2, key, len(order), start, len(points)])
+        for hz, level, votes, acd in points:
+            row = [hz, acd or 0, level, *votes]
+            if row not in rows:
+                rows.append(row)
+            order.append(rows.index(row))
+    require((len(bins), len(order), len(rows)) == (5, 98, 29), "GPU compressed table dimensions")
+    data = firmware["adreno"]
+    files = firmware["files"]["gpu_candidates"]
+    require(set(files) == set(CANDIDATES) and files[CANDIDATES[2]] == files[CANDIDATES[4]]
+            and data["gmu_files_equal"] and not data["selected"] and not data["runtime_verified"]
+            and data["module_references"] == [Path(f).name for f in CANDIDATES], "GPU file roles")
+    gmu = data["gmu"]
+    require(gmu["records"] == 23 and len(gmu["versions"]) == 5 and len(gmu["requests"]) == 12
+            and [item["persistent"] for item in gmu["requests"]] == [False]*9 + [True]*3
+            and [b["allocation"] for b in gmu["data"]] == [0, 1, None, 8]
+            and gmu["data_bytes"] == sum(b["bytes"] for b in gmu["data"]) == 148908,
+            "GPU GMU layout")
+    spans = [[x["address"], x["bytes"]] for x in gmu["requests"] + gmu["data"]]
+    qtb = nodes[SMMU + "/gpu-qtb@3de8000"]
+    topology = [nodes[GPU].scalar("qcom,chipid"), qtb.scalar("qcom,iova-width"),
+                qtb.scalar("qcom,num-qtb-ports"), 3 if "qcom,use-3-lvl-tables" in nodes[SMMU].properties else 0]
+    for key in ("/gpu-contexts/gfx3d-user", "/gpu-contexts/gfx3d-lpac", GMU):
+        topology.append(nodes[key].cells("iommus")[1])
+    result = "#define MADRID_GPU_TOPOLOGY { " + ", ".join(map(str, topology)) + " }\n"
+    for name, values in (("BUSES", buses[:2]), ("SELECTORS", bins), ("POINTS", rows),
+                         ("SPANS", spans)):
+        result += f"#define MADRID_GPU_{name} {table(values)}\n"
+    for name, values in (("ORDER", order), ("VERSIONS", gmu["versions"])):
+        result += f"#define MADRID_GPU_{name} {{ " + ", ".join(map(str, values)) + " }\n"
+    return result + "#define MADRID_GPU_FILES { " + ", ".join(file_record(files[f]) for f in CANDIDATES[:4]) + " }\n"
+
+
 def header(tree):
     def table(rows):
         return "{ " + ", ".join("{ " + ", ".join(map(str, row)) + " }" for row in rows) + " }"
@@ -412,6 +457,7 @@ def header(tree):
     wiring = "".join(f"#define MADRID_{name.upper()} {table(rows)}\n" for name, rows in resolved.items())
     firmware = json.loads((DEVICE / "evidence/firmware.json").read_bytes())
     inventory = firmware["files"]
+    wiring += gen8_header(tree, firmware, table)
     modules = camera_modules(inventory, resolved["cameras"])
     wiring += f"#define MADRID_CAMERA_MODULES {table(modules)}\n"
     wiring += f"#define MADRID_VIDEO_LIMITS {table(video_limits(firmware['video']))}\n"

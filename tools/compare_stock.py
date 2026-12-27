@@ -8,6 +8,7 @@ from reservations import render
 import power
 import speaker
 import wireless
+import adreno
 from stock import checked_merge
 from wiring import DEVICE, header, index, read_tree, require
 
@@ -236,16 +237,11 @@ def compare(board, stock, overlay):
         links("ufs", left, right, "resets", 2)
         require(ufs_clocks(left, local) == ufs_clocks(right, original), "UFS clock routing")
         counts["ufs"] += 9
-    dst, src = [one(m.values(), "qcom,adreno-gpu-gen8-11-1") for m in (nodes, raw)]
-    match("gpu", dst, src, "reg interrupts interrupt-names qcom,chipid qcom,gpu-model qcom,ubwc-mode "
-          "qcom,min-access-length")
-    match("gpu", nodes["/soc/iommu@3da0000"], raw["/soc/kgsl-smmu@3da0000"],
-          "reg compatible #iommu-cells qcom,use-3-lvl-tables dma-coherent")
-    for context in ("user", "lpac"):
-        target = nodes["/gpu-contexts/gfx3d-" + context]
-        source = raw["/soc/qcom,kgsl-iommu@3da0000/gfx3d_" + context]
-        match("gpu", target, source, "compatible qcom,iommu-dma")
-        links("gpu", target, source, "iommus", 3)
+    gpu, tables = adreno.graph(board)
+    require((gpu, tables) == adreno.graph(stock, stock=True), "Adreno resources, pools or bins")
+    counts["gpu"] = len(gpu)
+    counts["gpu_pools"] = len(tables[1])
+    counts["gpu_levels"] = sum(len(b[-1]) for b in tables[2])
     return counts
 
 

@@ -402,6 +402,41 @@
             qcom,init-voltage = <912000>;
         };
     };
+    rpmh-regulator-gmxclvl {
+        compatible = "qcom,rpmh-arc-regulator";
+        qcom,resource-name = "gmxc.lvl";
+        status = "disabled";
+        rail_pmh0110_f_s10_gfx_voter_level: regulator-pmh0110-f-s10-gfx-voter-level {
+            regulator-name = "pmh0110_f_s10_gfx_voter_level";
+            status = "disabled";
+            regulator-min-microvolt = <48>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <48>;
+            pmh0110_f_s10_gfx_voter_level-parent-supply = <&rail_pmh0110_f_s1_level>;
+        };
+        rail_pmh0110_f_s10_level: regulator-pmh0110-f-s10-level {
+            regulator-name = "pmh0110_f_s10_level";
+            status = "disabled";
+            regulator-min-microvolt = <16>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <16>;
+        };
+    };
+    rpmh-regulator-gfxlvl {
+        compatible = "qcom,rpmh-arc-regulator";
+        qcom,resource-name = "gfx.lvl";
+        status = "disabled";
+        rail_pmh0110_f_s1_level: regulator-pmh0110-f-s1-level {
+            regulator-name = "pmh0110_f_s1_level";
+            status = "disabled";
+            regulator-min-microvolt = <48>;
+            regulator-max-microvolt = <65535>;
+            qcom,set = <3>;
+            qcom,init-voltage-level = <48>;
+        };
+    };
     rpmh-regulator-s8f-e0 {
         compatible = "qcom,rpmh-vrm-regulator";
         qcom,resource-name = "S8F_E0";
@@ -728,6 +763,16 @@
     sec-vci-supply = <&rail_display_panel_vci_madrid_sec>;
     sec-vddd-supply = <&rail_display_panel_vddd_madrid_sec>;
     sec-vddio-supply = <&rail_display_panel_vddio_madrid_sec>;
+};
+
+&{/soc/clock-controller@3d68024} {
+    vdd_gfx-supply = <&rail_pmh0110_f_s10_gfx_voter_level>;
+};
+
+&{/soc/clock-controller@3d90000} {
+    vdd_cx-supply = <&rail_pmh0110_g_s5_level>;
+    vdd_gmxc-supply = <&rail_pmh0110_f_s10_level>;
+    vdd_mx-supply = <&rail_pmh0110_i_s9_level>;
 };
 
 &{/soc/display-controller@9800000} {

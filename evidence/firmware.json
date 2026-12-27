@@ -1,4 +1,143 @@
 {
+  "adreno": {
+    "aqe": {
+      "version_word": 22151221,
+      "words": 13536
+    },
+    "gmu": {
+      "capabilities": [
+        {
+          "bytes": 1,
+          "offset": 96,
+          "type": 2
+        },
+        {
+          "bytes": 2,
+          "offset": 113,
+          "type": 3
+        }
+      ],
+      "data": [
+        {
+          "address": 0,
+          "allocation": 0,
+          "bytes": 528,
+          "offset": 323
+        },
+        {
+          "address": 16384,
+          "allocation": 1,
+          "bytes": 148316,
+          "offset": 867
+        },
+        {
+          "address": 268468120,
+          "allocation": null,
+          "bytes": 40,
+          "offset": 149199
+        },
+        {
+          "address": 268468188,
+          "allocation": 8,
+          "bytes": 24,
+          "offset": 149255
+        }
+      ],
+      "data_bytes": 148908,
+      "records": 23,
+      "requests": [
+        {
+          "address": 0,
+          "bytes": 528,
+          "persistent": false
+        },
+        {
+          "address": 16384,
+          "bytes": 148316,
+          "persistent": false
+        },
+        {
+          "address": 528,
+          "bytes": 15512,
+          "persistent": false
+        },
+        {
+          "address": 1048576,
+          "bytes": 152348,
+          "persistent": false
+        },
+        {
+          "address": 2097152,
+          "bytes": 125600,
+          "persistent": false
+        },
+        {
+          "address": 3145728,
+          "bytes": 209432,
+          "persistent": false
+        },
+        {
+          "address": 268451840,
+          "bytes": 11464,
+          "persistent": false
+        },
+        {
+          "address": 268464060,
+          "bytes": 4040,
+          "persistent": false
+        },
+        {
+          "address": 268468188,
+          "bytes": 24,
+          "persistent": false
+        },
+        {
+          "address": 1610612736,
+          "bytes": 4096,
+          "persistent": true
+        },
+        {
+          "address": 1610616832,
+          "bytes": 8192,
+          "persistent": true
+        },
+        {
+          "address": 1610625024,
+          "bytes": 4096,
+          "persistent": true
+        }
+      ],
+      "versions": [
+        1342570521,
+        4294967295,
+        1342177337,
+        0,
+        537329665
+      ]
+    },
+    "gmu_files_equal": true,
+    "module_references": [
+      "gen81100_aqe.fw",
+      "gen81100_sqe.fw",
+      "gen81100_gmu.bin",
+      "gen81100_zap.mbn",
+      "gen81400_gmu.bin"
+    ],
+    "runtime_verified": false,
+    "selected": false,
+    "sqe": {
+      "version_word": 22151442,
+      "words": 34245
+    },
+    "zap": {
+      "load": {
+        "bytes": 1312,
+        "file_offset": 4096
+      },
+      "machine": 164,
+      "program_headers": 3
+    }
+  },
   "files": {
     "/soc/spi@1a80000/touchscreen@0": {
       "odm/firmware/goodix9926_cfg_group_madrid.bin": {

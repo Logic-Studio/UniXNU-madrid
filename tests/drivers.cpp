@@ -42,14 +42,16 @@ struct Properties {
     size_t used, limit;
 };
 static bool receive(void *context, const char *key, uint32_t value) {
-    const char *const names[] = {"CPUPageBytes", "GPUPageBytes", "GPUChipID", "DSI1Width", "DSI1Height",
+    const char *const names[] = {"CPUPageBytes", "GPUPageBytes", "GPUChipID", "GPUTBUAddressBits",
+        "GPUTBUPorts", "GPUPageTableLevels", "GPUUserStreamID", "GPULPACStreamID", "GMUStreamID",
+        "DSI1Width", "DSI1Height",
         "DSI1TouchChip", "DSI1TouchSPI", "DSI2Width", "DSI2Height", "DSI2TouchChip", "DSI2TouchSPI",
         "AmplifierBus", "ActuatorBus"};
-    const uint32_t values[] = {16384,4096,0x44051401,1208,2624,9926,27787264,596,976,9615,27803648,
+    const uint32_t values[] = {16384,4096,0x44051401,49,2,3,0,1,5,1208,2624,9926,27787264,596,976,9615,27803648,
                                11059200,8978432};
     Properties *p = static_cast<Properties *>(context);
     const size_t slot = p->used++;
-    if (!key || slot >= p->limit || slot >= 13 || values[slot] != value) return false;
+    if (!key || slot >= p->limit || slot >= sizeof(values)/sizeof(*values) || values[slot] != value) return false;
     for (size_t i = 0;; ++i) {
         if (key[i] != names[slot][i]) return false;
         if (!key[i]) return true;
@@ -62,10 +64,13 @@ int madrid_scanout_test();
 int madrid_remote_test();
 int madrid_storage_test();
 int madrid_pcm_test();
+int madrid_adreno_test();
 int madrid_haptic_test();
 extern "C" int madrid_no_monitor_test(void);
 extern "C" int madrid_test() {
     CHECK(madrid_no_monitor_test());
+    const int adreno_failure = madrid_adreno_test();
+    if (adreno_failure) return 9000 + adreno_failure;
     const int pcm_failure = madrid_pcm_test();
     if (pcm_failure) return 7000 + pcm_failure;
     const int haptic_failure = madrid_haptic_test();
@@ -115,10 +120,10 @@ extern "C" int madrid_test() {
         }
         CHECK(!madrid_console_geometry(&bad));
     }
-    for (size_t i = 0; i <= 13; ++i) {
+    for (size_t i = 0; i <= 19; ++i) {
         Properties p{0, i};
-        CHECK(madrid_board_properties(receive, &p) == (i == 13));
-        CHECK(p.used == (i == 13 ? 13 : i+1));
+        CHECK(madrid_board_properties(receive, &p) == (i == 19));
+        CHECK(p.used == (i == 19 ? 19 : i+1));
     }
     struct File { uint32_t size; uint8_t sha[32]; };
     File files[] = MADRID_GOODIX_FILES;

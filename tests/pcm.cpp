@@ -4,10 +4,14 @@
 
 namespace {
 #ifdef _WIN32
-// COFF caps static alignment at 8 KiB. Select an actual 16 KiB boundary
-// within each typed test allocation, with room for two complete pages.
-alignas(8192) int16_t samples[2*NATIVE_IOA2_RING_FRAMES + 4096];
-alignas(8192) int32_t pages[MADRID_PCM_PAGE/2 + 2048];
+// A PE section may start on a 4 KiB boundary even for an over-aligned
+// COFF input. Reserve one extra page and round the actual address up.
+int16_t samples[2*NATIVE_IOA2_RING_FRAMES + MADRID_PCM_PAGE/sizeof(int16_t)];
+int32_t pages[3*MADRID_PCM_PAGE/sizeof(int32_t)];
+template<typename T> T *aligned_page(T *p) {
+    const auto delta = (MADRID_PCM_PAGE - (uintptr_t)p % MADRID_PCM_PAGE) % MADRID_PCM_PAGE;
+    return p + delta/sizeof(T);
+}
 #endif
 uint64_t produced, advance, notified, ticks;
 unsigned calls;
@@ -31,8 +35,9 @@ extern "C" void native_ioa2_on_output_dma(uint32_t route, uint64_t frames, uint6
 
 int madrid_pcm_test() {
 #ifdef _WIN32
-    auto ring = samples + ((uintptr_t)samples % MADRID_PCM_PAGE) / sizeof(*samples);
-    auto pool = pages + ((uintptr_t)pages % MADRID_PCM_PAGE) / sizeof(*pages);
+    auto ring = aligned_page(samples);
+    auto pool = aligned_page(pages);
+    VERIFY(!((uintptr_t)ring % MADRID_PCM_PAGE) && !((uintptr_t)pool % MADRID_PCM_PAGE));
 #else
     // Reuse the fixture's 256 KiB test stack. Never add these arrays to
     // the portable archive or increase the guest's 1 MiB mapping limit.

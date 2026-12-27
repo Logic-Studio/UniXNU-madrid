@@ -21,6 +21,13 @@ next_action = ["真实后端接入前复核七个可选符号的提供者"]
 
 [[area.evidence]]
 kind = "host"
+reference = "tools/test_variants.py"
+revision = "0109385cf2b4fb39793d81352e00168c81465160"
+command = "python3 tools/test_variants.py -v"
+result = "10 项主机测试通过。23F77 构建跟踪共享工作流、板级文件、默认配置、依赖清单及 XNU 补丁。两个内核工作流均在归档前记录新配对摘要并向各自的 RELEASE 目录传递。"
+
+[[area.evidence]]
+kind = "host"
 reference = "evidence/restore-variants.json"
 revision = "ebcb4d319080b8eb63c0a14f1353763af5de7e25"
 command = "python3 tools/check_variants.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common --public-components"
@@ -157,6 +164,13 @@ findings = ["旧分支默认组在挂载后报 EAUTH 80，双匹配组在选根�
 completion = ["严格预链接无未绑定接口，根卷认证、ignition_blob 返回与 launchd 启动分别有证据"]
 limits = ["只验证主机模拟的只读传输和挂载，未启用 UFS。AppleARMPlatform 已绑定。严格检查仍有四处 Image4 缺项。原生认证拒绝，ignition_blob 与 launchd 未到达"]
 next_action = ["优先在正式 ESP 复验原厂根卷交接、ignition_blob 和 PID 1。可用单盘缓存减少复验空间。Image4 四项完整实现后置，严格链接仍待验"]
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_stage5.py"
+revision = "0109385cf2b4fb39793d81352e00168c81465160"
+command = "python3 tools/test_stage5.py -v"
+result = "在旧的三组版本标记均匹配时增加跨系统反例。独立替换内核、元数据和配置后即使重算所在目录的校验表，也无法通过与 RELEASE 参考的配对检查。"
 
 [[area.evidence]]
 kind = "host"

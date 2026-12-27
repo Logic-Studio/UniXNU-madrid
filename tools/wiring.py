@@ -62,6 +62,12 @@ def endpoints(tree):
         h, pin, mode = n.cells(key)
         require(ids[h] is tlmm and (line, flags) == (pin, mode), n.name + "/" + key)
 
+    def providers(n, key, *groups):
+        expected = []
+        for provider, *args in groups:
+            expected.extend([provider.scalar("phandle"), *args])
+        require(n.cells(key) == expected, n.name + "/" + key)
+
     require(tree.strings("compatible")[0] == "xiaomi,madrid", "root device")
     props(tree, **{"qcom,board-id": [0x10008, 0], "xiaomi,miboard-id": [1, 0],
                    "qcom,msm-id": [707, 0x20000]})
@@ -78,7 +84,7 @@ def endpoints(tree):
         require(n.strings("device_type") != ["memory"], "unverified physical RAM")
         if n.enabled() and "unixnu,adt-name" in n.properties:
             require(n is gic or n is nodes["/timer"], "unexpected hardware export " + p)
-        if p.startswith("/soc/") and n is not gic:
+        if (p.startswith("/soc/") or p.startswith("/smp2p-")) and n is not gic:
             require(n.strings("status") == ["disabled"], "unqualified controller " + p)
 
     ufs = node("/soc/ufshc@1d84000", "qcom,ufshc")
@@ -91,7 +97,7 @@ def endpoints(tree):
         h, *values = ufs.cells(key)
         require(ids[h] is nodes[target] and values == args, "UFS " + key)
 
-    panels = []
+    panels, timings = [], []
     for i, (side, width, height, spi, chip, irq, reset) in enumerate((
             ("primary", 1208, 2624, 0x1a80000, 9926, 158, 66),
             ("secondary", 596, 976, 0x1a84000, 9615, 174, 221))):
@@ -102,11 +108,31 @@ def endpoints(tree):
                           "xiaomi,refresh-rates-hz": [24, 30, 60, 90, 120]})
         links(display, "qcom,dsi-ctrl", "/soc/dsi@9ac0000", "/soc/dsi@9ac3000")
         links(display, "qcom,dsi-phy", "/soc/phy@9ac1000", "/soc/phy@9ac4000")
+        gpio(display, "qcom,platform-te-gpio", 86 + i, 0)
+        identity = [0x5132, (0x5042020a, 0x5342060a)[i]]
+        require(display.cells("mi,panel-id") == identity, "DSI panel ID")
+        lanes = [j for j in range(4) if f"qcom,mdss-dsi-lane-{j}-state" in display.properties]
+        require(lanes == list(range((4, 2)[i])), "DSI lanes")
+        timing = [display.scalar("qcom,mdss-" + suffix) for suffix in (
+            "dsi-panel-clockrate", "mdp-transfer-time-us", "dsc-slice-width", "dsc-slice-height",
+            "dsc-slice-per-pkt", "dsc-bit-per-component", "dsc-bit-per-pixel", "dsi-bpp",
+            "dsi-h-front-porch", "dsi-h-back-porch", "dsi-h-pulse-width",
+            "dsi-v-front-porch", "dsi-v-back-porch", "dsi-v-pulse-width")]
+        blank = 32 if i else 64
+        require(timing == [(1198000000, 640000000)[i], 7300, (604, 596)[i], 16, (2, 1)[i],
+                           10, 8, 30, 64, blank, 32, blank, blank, 32], "DSC timing")
+        timings.append([*identity, len(lanes), 86 + i, *timing])
         ts = node(f"/soc/spi@{spi:x}/touchscreen@0", f"goodix,gt{chip}")
         props(ts.parent, reg=[0, spi, 0, 0x4000])
         props(ts, reg=[0], interrupts=[irq, 0x2008], **{"spi-max-frequency": [15000000]})
         gpio(ts, "goodix,irq-gpio", irq, 0x2008)
         gpio(ts, "goodix,reset-gpio", reset, 0)
+        if not i:
+            gpio(ts, "goodix,tpsync-gpio", 223, 0)
+        else:
+            require("goodix,tpsync-gpio" not in ts.properties, "rear panel sync")
+        props(ts, **{"goodix,panel-max-p": [4096], "goodix,panel-max-w": [255],
+                     "goodix,irq-flags": [2], "goodix,support-super-resolution": [100]})
         links(ts, "interrupt-parent", "/soc/pinctrl@f000000")
         links(ts, "panel", p)
         firmware = ("goodix9926_firmware_madrid", "goodix_firmware_madrid_csot")[i]
@@ -121,13 +147,28 @@ def endpoints(tree):
         props(amp.parent, reg=[0, 0xa8c000, 0, 0x4000])
         props(amp, reg=[address])
         gpio(amp, "reset-gpio", pin, 0)
-        audio.append([0xa8c000, address, pin, 0])
+        switch = {0x34: 151, 0x35: 184}.get(address)
+        if switch is None:
+            require("spk-sw-gpio" not in amp.properties, "unexpected speaker switch")
+        else:
+            gpio(amp, "spk-sw-gpio", switch, 0)
+        require(amp.scalar("reset-polarity") == 0, "amplifier polarity")
+        audio.append([0xa8c000, address, pin, 0, switch or 0])
     motor = node("/soc/i2c@890000/haptics@5a", "awinic,haptic_hv")
     props(motor.parent, reg=[0, 0x890000, 0, 0x4000])
     props(motor, reg=[0x5a])
     gpio(motor, "irq-gpio", 97, 0)
     gpio(motor, "reset-gpio", 222, 0)
-    audio.append([0x890000, 0x5a, 222, 97])
+    require(motor.scalar("f0_pre") == 1300 and motor.properties["mode"] == b"\x05"
+            and motor.properties["aw8693xs_f0_cali_percent"] == b"\x0a", "Awinic motor profile")
+    audio.append([0x890000, 0x5a, 222, 97, 0])
+    led_path = "/soc/arbiter@c400000/spmi@c426000/pmh0101@1/led-controller@ee00"
+    led = node(led_path, "qcom,pmh0101-flash-led")
+    props(led, reg=[0xee00])
+    props(led.parent, reg=[1, 0])
+    emitter = nodes[led_path + "/led-0"]
+    props(emitter, **{"led-sources": [1], "flash-max-timeout-us": [300000],
+                      "flash-max-microamp": [500000], "led-max-microamp": [500000]})
     cameras = []
     for i, (bus, address, csi, flash, roll) in enumerate(((0x1984000, 0x10, 3, 1, 90),
                                                          (0x884000, 0x10, 4, 0, 270),
@@ -139,6 +180,7 @@ def endpoints(tree):
         if flash:
             lamp = node(f"/camera-flash-{flash}", "qcom,camera-flash")
             links(cam, "led-flash-src", f"/camera-flash-{flash}")
+            links(lamp, "leds", led_path + "/led-0")
             require(not lamp.enabled() and lamp.scalar("cell-index") == flash, "flash index")
         else:
             require("led-flash-src" not in cam.properties, "unexpected flash")
@@ -148,6 +190,31 @@ def endpoints(tree):
     vidc = node("/soc/video-codec@2000000", "qcom,art-vidc-v2")
     props(vidc, reg=[0, 0x2000000, 0, 0xf0000], interrupts=[2, 0xee, 4])
     links(vidc, "memory-region", "/reserved-memory/video-region@9a600000")
+    gcc = nodes["/soc/clock-controller@100000"]
+    vcc = node("/soc/clock-controller@20f0000", "qcom,art-videocc-v2")
+    providers(vidc, "clocks", (gcc, 198), (gcc, 197),
+              *((vcc, k) for k in (15, 19, 17, 18, 2, 9, 5, 13, 8, 10, 11, 16, 6, 14, 12)))
+    providers(vidc, "resets", (gcc, 40), (vcc, 9))
+    providers(vidc, "power-domains", *((vcc, k) for k in (6, 2, 3, 4, 5, 1, 0)))
+    smmu = nodes["/soc/iommu@2e00000"]
+    codec = "/soc/video-codec@2000000/"
+    exclusions, video = [], []
+    for name, binding, streams, first in (("ns", "cb-ns", [5440, 5664], 0x32000000),
+                                           ("stream", "cb-ns-bitstream", [5444], 0x100000),
+                                           ("pixel", "cb-ns-pxl", [5443], 0x100000)):
+        cb = node(codec + "context-" + name, "qcom,vidc," + binding)
+        providers(cb, "iommus", *((smmu, sid, 0) for sid in streams))
+        links(cb, "memory-region", codec + "iommu-region-partition")
+        require("dma-coherent" in cb.properties and cb.scalar("qcom,iova-max-align-shift") == 8,
+                "VIDC DMA parameters")
+        exclusions.extend([(cb, 0, 0, 0, first), (cb, 0, 0xffc00000, 0, 0x400000)])
+        video.append([streams[0], streams[-1], first, 0xffc00000])
+    providers(nodes[codec + "iommu-region-partition"], "iommu-addresses", *exclusions)
+    pdc = node("/soc/interrupt-controller@b220000", "qcom,art-pdc")
+    ipcc = node("/soc/mailbox@1106000", "qcom,ipcc")
+    props(ipcc, interrupts=[2, 310, 4])
+    props(pdc, **{"qcom,pdc-ranges": [0, 256, 196]})
+    rpmh = nodes["/soc/rsc@18900000/drv-2/clock-controller"]
     for addr, subsystem, banks in [(0x4000000, "modem", ["mpss-region@89e00000", "q6-mpss-dtb-region@98400000",
                                                         "linux,cma", "dsm-partition-1-region@83500000",
                                                         "dsm-partition-2-region@88680000"]),
@@ -156,7 +223,21 @@ def endpoints(tree):
         props(proc, reg=[0, addr, 0, 0x10000])
         links(proc, "memory-region", *("/reserved-memory/" + b for b in banks))
         require(proc.strings("firmware-name") == [subsystem + ".mdt", subsystem + "_dtb.mdt"], subsystem)
-    return {"panels": panels, "audio": audio, "cameras": cameras}
+        path = "/smp2p-" + subsystem
+        smp = node(path, "qcom,smp2p")
+        client, shared, watchdog = ((2, [435, 428], (gic, 2, 328, 1)) if subsystem == "modem"
+                                    else (3, [443, 429], (pdc, 6, 1)))
+        props(smp, interrupts=[client, 2, 1], **{"qcom,smem": shared, "qcom,local-pid": [0],
+                                                "qcom,remote-pid": [client-1]})
+        providers(smp, "mboxes", (ipcc, client, 2))
+        providers(smp, "interrupt-parent", (ipcc,))
+        providers(proc, "clocks", (rpmh, 0))
+        providers(proc, "qcom,smem-states", (nodes[path + "/master-kernel"], 0))
+        incoming = nodes[path + "/slave-kernel"]
+        providers(proc, "interrupts-extended", watchdog, *((incoming, bit, 0) for bit in (0, 2, 1, 3, 7)))
+        require(proc.strings("interrupt-names") == ["wdog", "fatal", "handover", "ready",
+                                                   "stop-ack", "shutdown-ack"], "PAS interrupts")
+    return {"panels": panels, "timings": timings, "audio": audio, "cameras": cameras, "video": video}
 
 
 def header(tree):

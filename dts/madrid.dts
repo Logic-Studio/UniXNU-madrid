@@ -3,6 +3,8 @@
 /include/ "art-v2.dtsi"
 /include/ "madrid-reserved.dtsi"
 /include/ "madrid-cameras.dtsi"
+/include/ "madrid-remoteproc.dtsi"
+/include/ "madrid-video.dtsi"
 
 // Reference SoC revision. DDR geometry must come from the firmware handoff.
 / {
@@ -19,6 +21,7 @@
         qcom,dsi-ctrl = <&dsi0 &dsi1>;
         qcom,dsi-phy = <&phy0 &phy1>;
         qcom,panel-te-source = <0>;
+        qcom,platform-te-gpio = <&tlmm 86 0>;
         status = "disabled";
     };
 
@@ -30,9 +33,12 @@
         qcom,dsi-ctrl = <&dsi0 &dsi1>;
         qcom,dsi-phy = <&phy0 &phy1>;
         qcom,panel-te-source = <1>;
+        qcom,platform-te-gpio = <&tlmm 87 0>;
         status = "disabled";
     };
 };
+
+/include/ "madrid-panels.dtsi"
 
 &cpu0 { status = "okay"; };
 
@@ -45,6 +51,12 @@
         interrupts = <158 0x2008>;
         goodix,irq-gpio = <&tlmm 158 0x2008>;
         goodix,reset-gpio = <&tlmm 66 0>;
+        goodix,tpsync-gpio = <&tlmm 223 0>;
+        goodix,irq-flags = <2>;
+        goodix,panel-max-p = <4096>;
+        goodix,panel-max-w = <255>;
+        goodix,support-super-resolution = <100>;
+        goodix,default-thp-config-name = "madrid_goodix9926_thp_config";
         goodix,max-x = <1208>;
         goodix,max-y = <2624>;
         goodix,config-name = "goodix9926_cfg_group_madrid";
@@ -63,6 +75,11 @@
         interrupts = <174 0x2008>;
         goodix,irq-gpio = <&tlmm 174 0x2008>;
         goodix,reset-gpio = <&tlmm 221 0>;
+        goodix,irq-flags = <2>;
+        goodix,panel-max-p = <4096>;
+        goodix,panel-max-w = <255>;
+        goodix,support-super-resolution = <100>;
+        goodix,default-thp-config-name = "madrid_goodix_thp_config";
         goodix,max-x = <976>;
         goodix,max-y = <596>;
         goodix,config-name = "goodix_cfg_group_madrid_csot";
@@ -77,18 +94,23 @@
         compatible = "tfa,tfa98xx";
         reg = <0x34>;
         reset-gpio = <&tlmm 142 0>;
+        reset-polarity = <0>;
+        spk-sw-gpio = <&tlmm 151 0>;
         status = "disabled";
     };
     amplifier@35 {
         compatible = "tfa,tfa98xx";
         reg = <0x35>;
         reset-gpio = <&tlmm 107 0>;
+        reset-polarity = <0>;
+        spk-sw-gpio = <&tlmm 184 0>;
         status = "disabled";
     };
     amplifier@36 {
         compatible = "tfa,tfa98xx";
         reg = <0x36>;
         reset-gpio = <&tlmm 171 0>;
+        reset-polarity = <0>;
         status = "disabled";
     };
 };
@@ -106,38 +128,11 @@
             reg = <0x5a>;
             irq-gpio = <&tlmm 97 0>;
             reset-gpio = <&tlmm 222 0>;
+            f0_pre = <1300>;
+            mode = [05];
+            aw8693xs_f0_cali_percent = [0a];
             status = "disabled";
         };
-    };
-
-    video-codec@2000000 {
-        compatible = "qcom,art-vidc-v2";
-        reg = <0 0x2000000 0 0xf0000>;
-        interrupts = <2 0xee 4>;
-        memory-region = <&{/reserved-memory/video-region@9a600000}>;
-        status = "disabled";
-    };
-
-    remoteproc@4000000 {
-        compatible = "qcom,art-modem-pas";
-        reg = <0 0x4000000 0 0x10000>;
-        firmware-name = "modem.mdt", "modem_dtb.mdt";
-        memory-region = <&{/reserved-memory/mpss-region@89e00000}>,
-                        <&{/reserved-memory/q6-mpss-dtb-region@98400000}>,
-                        <&{/reserved-memory/linux,cma}>,
-                        <&{/reserved-memory/dsm-partition-1-region@83500000}>,
-                        <&{/reserved-memory/dsm-partition-2-region@88680000}>;
-        status = "disabled";
-    };
-
-    // Shared ADSP/SLPI memory alone does not identify QSH sensors or their SUIDs.
-    remoteproc@7000000 {
-        compatible = "qcom,art-adsp-pas";
-        reg = <0 0x7000000 0 0x10000>;
-        firmware-name = "adsp.mdt", "adsp_dtb.mdt";
-        memory-region = <&{/reserved-memory/adspslpi-region@a1400000}>,
-                        <&{/reserved-memory/q6-adsp-dtb-region@a1380000}>;
-        status = "disabled";
     };
 };
 

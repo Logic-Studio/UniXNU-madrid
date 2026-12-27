@@ -41,9 +41,9 @@ bash tools/build.sh prelink
 
 ## 固件与实机边界
 
-- [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check` 复核固定和动态保留区。
+- [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/compare_stock.py out/madrid.dtb ../stock-new` 重做 overlay 并比对 35 条显示时序、硬件端点和保留区。也可单独运行 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check`。
 - `python3 tools/verify_ipsw.py --ipsw RESTORE.ipsw --kernelcache kernelcache.decompressed` 检查整包、两种安装身份、六个成员和原厂 fileset。加密 AEA 成员的摘要与解包后的卷摘要相互独立。
-- 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。功放、触觉、摄像头、传感器仅验证现有接线和协议路径，未验证硬件启动。视频和基带只声明资源依赖。
+- 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。三路闪光灯共享一个物理 LED，驱动仅仲裁占用。VIDC 校验非安全缓冲区，基带和 ADSP 分开解析 SMP2P 事件。功放、触觉、摄像头和传感器均未验证硬件启动。
 - CPU 使用 16 KiB 页。GPU 用 4 KiB 非活动页表验证四个叶项，目标为 Adreno 850 v2 和 NativeMetal。现有上游 NativeMetal 依赖其他平台，当前未启动该运行时或挂接 GPU 上下文。
 - 仅 16 GB + 1 TB 型号使用 [参考布局](package/layout.toml)。离线执行 `python3 package/check.py --variant madrid-16gb-1tb --gpt DIR`。每个 LUN 提供 `lun0-primary.bin`、`lun0-backup.bin` 和对应的 `lun4-*.bin`。主副本从 LBA 1 开始，含头和紧随的分区表。备份含分区表和最后一扇区的头。检查只读文件，不自动写回板级配置。
 - `python3 package/check.py --boot boot.img --payload payload.json` 核对最终 ASCII 参数、v4 头和填充。可加 `--trailer FILE` 计入槽内尾部数据。完整镜像上限 100597760 字节，为 96 MiB 槽预留 64 KiB。缺少实机 DRAM 时，正式 ADT 生成应当停止。测试内存仅存在于临时目录。

@@ -63,7 +63,7 @@ jobs:
         working-directory: UniXNU-madrid
         run: |
           python3 tools/test_drivers.py
-          python3 tools/build_drivers.py --standalone --tree ../UniXNU --out out
+          python3 tools/build_drivers.py --standalone --tree ../UniXNU --qsh ../QcomQshSensors --out out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: madrid-hardware

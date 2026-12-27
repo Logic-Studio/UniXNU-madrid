@@ -19,7 +19,22 @@ struct MadridPanel {
 };
 struct MadridAudioNode {
     uint32_t i2c;
-    uint16_t address, reset, irq;
+    uint16_t address, reset, irq, speaker_switch;
+};
+struct MadridDsiTiming {
+    uint32_t id_hi, id_lo, lanes, te, clock_hz, transfer_us;
+    uint16_t slice_w, slice_h, slices, component_bits, compressed_bpp, source_bpp;
+    uint16_t hfp, hbp, hsync, vfp, vbp, vsync;
+};
+enum MadridVideoBuffer { MADRID_VIDEO_CONTROL, MADRID_VIDEO_STREAM, MADRID_VIDEO_PIXEL };
+struct MadridVideoContext {
+    uint16_t first_sid, alternate_sid;
+    uint32_t begin, end; /* exclusive upper bound of the permitted non-secure window */
+};
+enum MadridRemote { MADRID_MODEM = 1, MADRID_ADSP = 2 };
+enum MadridRemoteEvent {
+    MADRID_REMOTE_UNKNOWN, MADRID_REMOTE_FATAL, MADRID_REMOTE_READY,
+    MADRID_REMOTE_HANDOVER, MADRID_REMOTE_STOP_ACK, MADRID_REMOTE_SHUTDOWN_ACK
 };
 struct MadridCamera {
     uint32_t i2c;
@@ -33,12 +48,17 @@ struct MadridSample {
 struct NGPMode;
 
 const struct MadridPanel *madrid_panel(unsigned connector);
+const struct MadridDsiTiming *madrid_dsi_timing(unsigned connector, uint64_t panel_id, unsigned hz);
 bool madrid_gop_accept(unsigned connector, const struct NGPMode *mode, unsigned hz);
 bool madrid_touch(unsigned connector, unsigned chip, unsigned rotation,
                   unsigned x, unsigned y, struct MadridPoint *point);
 int madrid_spi_probe(unsigned connector, uint32_t controller, bool clocks_running, struct geni_spi *spi);
 const struct MadridCamera *madrid_camera(unsigned index);
 bool madrid_flash_matches(unsigned index, unsigned flash);
+uint64_t madrid_flash_claim(unsigned index, unsigned flash, unsigned microamp, unsigned timeout_us);
+bool madrid_flash_release(uint64_t token);
+bool madrid_video_buffer(unsigned type, unsigned sid, uint64_t iova, uint64_t length);
+enum MadridRemoteEvent madrid_smp2p_event(unsigned processor, unsigned client, unsigned signal, unsigned bit);
 const struct MadridAudioNode *madrid_audio_node(unsigned index);
 bool madrid_audio_config(struct NativeIOA2Config *cfg, unsigned ready_amplifiers,
                          const struct NativeIOA2ActuatorOps *motor);

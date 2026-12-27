@@ -41,7 +41,15 @@ extern "C" int madrid_test() {
         const auto *p = madrid_panel(id);
         uint64_t w = id == 1 ? 1208 : 596, h = id == 1 ? 2624 : 976;
         NGPMode mode{NGP_VERSION, NGP_BGRX8888, w, h, w*4, w*h*4};
-        for (unsigned rate : rates) CHECK(madrid_gop_accept(id, &mode, rate));
+        uint64_t panel = id == 1 ? 0x51325042020aULL : 0x51325342060aULL;
+        for (unsigned rate : rates) {
+            CHECK(madrid_gop_accept(id, &mode, rate));
+            const auto *timing = madrid_dsi_timing(id, panel, rate);
+            CHECK(timing && timing->te == 85+id && timing->lanes == (id == 1 ? 4u : 2u));
+            CHECK(timing->slice_w * timing->slices == w && timing->transfer_us == 7300);
+            CHECK(!madrid_dsi_timing(3-id, panel, rate));
+        }
+        CHECK(!madrid_dsi_timing(id, panel, 144));
         CHECK(!madrid_gop_accept(id, &mode, 144) && !madrid_gop_accept(3-id, &mode, 60));
         mode.bytes -= 1;
         CHECK(!madrid_gop_accept(id, &mode, 60));
@@ -67,7 +75,28 @@ extern "C" int madrid_test() {
     const unsigned lamps[] = {1,0,3,2};
     for (unsigned cam = 0; cam < 4; ++cam) for (unsigned lamp = 0; lamp < 5; ++lamp)
         CHECK(madrid_flash_matches(cam, lamp) == (lamp && lamp == lamps[cam]));
+    CHECK(!madrid_flash_claim(1,0,1000,100) && !madrid_flash_claim(0,1,500001,100));
+    CHECK(!madrid_flash_claim(0,1,1000,300001) && !madrid_flash_release(0));
+    uint64_t lease = madrid_flash_claim(0,1,500000,300000);
+    CHECK(lease && !madrid_flash_claim(3,2,1000,100));
+    CHECK(!madrid_flash_release(lease+1) && madrid_flash_release(lease));
+    uint64_t next = madrid_flash_claim(0,1,1000,100);
+    CHECK(next && !madrid_flash_release(lease) && madrid_flash_release(next));
+    CHECK(madrid_video_buffer(MADRID_VIDEO_CONTROL, 5440, 0x32000000, 0x4000));
+    CHECK(madrid_video_buffer(MADRID_VIDEO_CONTROL, 5664, 0xffbff000, 0x1000));
+    CHECK(!madrid_video_buffer(MADRID_VIDEO_CONTROL, 5440, 0x31fff000, 0x4000));
+    CHECK(!madrid_video_buffer(MADRID_VIDEO_PIXEL, 5443, 0xffbff000, 0x2000));
+    CHECK(!madrid_video_buffer(MADRID_VIDEO_PIXEL, 5444, 0x100000, 0x4000));
+    CHECK(madrid_video_buffer(MADRID_VIDEO_STREAM, 5444, 0x100000, 0x4000));
+    CHECK(!madrid_video_buffer(MADRID_VIDEO_STREAM, 5444, 0x100000, ~UINT64_C(4095)));
+    CHECK(madrid_smp2p_event(MADRID_MODEM, 2, 2, 1) == MADRID_REMOTE_READY);
+    CHECK(madrid_smp2p_event(MADRID_MODEM, 3, 2, 1) == MADRID_REMOTE_UNKNOWN);
+    CHECK(madrid_smp2p_event(MADRID_ADSP, 3, 2, 0) == MADRID_REMOTE_FATAL);
+    CHECK(madrid_smp2p_event(MADRID_ADSP, 3, 2, 7) == MADRID_REMOTE_SHUTDOWN_ACK);
+    CHECK(madrid_smp2p_event(MADRID_ADSP, 3, 2, 4) == MADRID_REMOTE_UNKNOWN);
     CHECK(madrid_audio_node(0)->address == 0x34 && madrid_audio_node(2)->address == 0x36);
+    CHECK(madrid_audio_node(0)->speaker_switch == 151 && madrid_audio_node(1)->speaker_switch == 184);
+    CHECK(!madrid_audio_node(2)->speaker_switch);
     CHECK(madrid_audio_node(3)->address == 0x5a && !madrid_audio_node(4));
     NativeIOA2Config cfg{};
     NativeIOA2ActuatorOps motor{};

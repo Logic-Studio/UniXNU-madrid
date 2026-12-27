@@ -2,13 +2,26 @@
 #include "MadridWiring.inc"
 
 static const struct MadridPanel panels[] = MADRID_PANELS;
+static const struct MadridDsiTiming timings[] = MADRID_TIMINGS;
 static const struct MadridAudioNode audio[] = MADRID_AUDIO;
 static const struct MadridCamera cameras[] = MADRID_CAMERAS;
+static const struct MadridVideoContext video[] = MADRID_VIDEO;
 
 const struct MadridPanel *madrid_panel(unsigned connector)
 {
     if (connector != MADRID_DSI1 && connector != MADRID_DSI2) return NULL;
     return &panels[connector - 1];
+}
+
+const struct MadridDsiTiming *madrid_dsi_timing(unsigned connector, uint64_t panel_id, unsigned hz)
+{
+    const struct MadridPanel *p = madrid_panel(connector);
+    if (!p || !(hz == 24 || hz == 30 || hz == 60 || hz == 90 || hz == 120)) return NULL;
+    const struct MadridDsiTiming *t = &timings[connector - 1];
+    if ((panel_id >> 32) != t->id_hi || (uint32_t)panel_id != t->id_lo ||
+        t->slice_w * t->slices != p->width || !t->slice_h || p->height % t->slice_h ||
+        t->transfer_us > 1000000 / hz) return NULL;
+    return t;
 }
 
 /* The side of rotation must be supplied by calibration. Never silently mirror a panel. */
@@ -49,6 +62,53 @@ bool madrid_flash_matches(unsigned index, unsigned flash)
 {
     const struct MadridCamera *cam = madrid_camera(index);
     return cam && flash && cam->flash == flash;
+}
+
+/* All rear cameras share a single PMH0101 emitter. A lease protects its owner,
+ * including against a delayed release after the same sensor starts a new request.
+ * Thermal approval, hardware timeout and final power-off remain provider duties. */
+static uint64_t flash_lease;
+uint64_t madrid_flash_claim(unsigned index, unsigned flash, unsigned microamp, unsigned timeout_us)
+{
+    if (!madrid_flash_matches(index, flash) || !microamp || microamp > 500000 ||
+        !timeout_us || timeout_us > 300000) return 0;
+    uint64_t old = __atomic_load_n(&flash_lease, __ATOMIC_ACQUIRE);
+    if ((old & 7) || old > UINT64_MAX - 15) return 0;
+    uint64_t lease = (old + 8) | (index + 1);
+    return __atomic_compare_exchange_n(&flash_lease, &old, lease, false,
+                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) ? lease : 0;
+}
+
+bool madrid_flash_release(uint64_t token)
+{
+    if (!(token & 7)) return false;
+    uint64_t idle = token & ~UINT64_C(7);
+    return __atomic_compare_exchange_n(&flash_lease, &token, idle, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+}
+
+/* Reject out-of-window or cross-context VIDC buffers before any provider may submit them. */
+bool madrid_video_buffer(unsigned type, unsigned sid, uint64_t iova, uint64_t length)
+{
+    if (type >= sizeof(video) / sizeof(*video) || !length || (iova | length) % 4096) return false;
+    const struct MadridVideoContext *c = &video[type];
+    return (sid == c->first_sid || sid == c->alternate_sid) && iova >= c->begin &&
+           iova < c->end && length <= c->end - iova;
+}
+
+/* The IPCC client identifies the remote. Only decode a kernel SMP2P input bit,
+ * never treat the separate watchdog IRQ as a bit or acknowledge a signal here. */
+enum MadridRemoteEvent madrid_smp2p_event(unsigned processor, unsigned client, unsigned signal, unsigned bit)
+{
+    if ((processor != MADRID_MODEM && processor != MADRID_ADSP) || client != processor + 1 || signal != 2)
+        return MADRID_REMOTE_UNKNOWN;
+    switch (bit) {
+    case 0: return MADRID_REMOTE_FATAL;
+    case 1: return MADRID_REMOTE_READY;
+    case 2: return MADRID_REMOTE_HANDOVER;
+    case 3: return MADRID_REMOTE_STOP_ACK;
+    case 7: return MADRID_REMOTE_SHUTDOWN_ACK;
+    default: return MADRID_REMOTE_UNKNOWN;
+    }
 }
 
 const struct MadridAudioNode *madrid_audio_node(unsigned index)

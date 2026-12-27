@@ -1,0 +1,69 @@
+// Non-secure VIDC contexts only. IOVA exclusions are not DRAM reservations.
+&{/soc} {
+    videocc: clock-controller@20f0000 {
+        compatible = "qcom,art-videocc-v2", "syscon";
+        reg = <0 0x20f0000 0 0x10000>;
+        #clock-cells = <1>;
+        #reset-cells = <1>;
+        #power-domain-cells = <1>;
+        status = "disabled";
+    };
+
+    video-codec@2000000 {
+        compatible = "qcom,art-vidc-v2";
+        reg = <0 0x2000000 0 0xf0000>;
+        interrupts = <2 0xee 4>;
+        memory-region = <&{/reserved-memory/video-region@9a600000}>;
+        clocks = <&gcc 198>, <&gcc 197>, <&videocc 15>, <&videocc 19>, <&videocc 17>,
+                 <&videocc 18>, <&videocc 2>, <&videocc 9>, <&videocc 5>, <&videocc 13>,
+                 <&videocc 8>, <&videocc 10>, <&videocc 11>, <&videocc 16>, <&videocc 6>,
+                 <&videocc 14>, <&videocc 12>;
+        clock-names = "gcc_video_axi0c_clk", "gcc_video_axi0_clk", "video_cc_mvs0c_clk",
+                      "video_cc_mvs0c_freerun_clk", "video_cc_mvs0c_ctl_freerun_clk",
+                      "video_cc_mvs0c_debug_clk", "video_cc_cx_axi0_clk",
+                      "video_cc_mvs0_vpp0_vpp1_gating_clk", "video_cc_mvs0_clk",
+                      "video_cc_mvs0b_clk", "video_cc_mvs0_vpp0_clk", "video_cc_mvs0_vpp1_clk",
+                      "video_cc_mvs0a_clk", "video_cc_mvs0c_clk_src", "video_cc_mvs0_clk_src",
+                      "video_cc_mvs0b_clk_src", "video_cc_mvs0a_clk_src";
+        resets = <&gcc 40>, <&videocc 9>;
+        reset-names = "video_axi0c_reset", "video_mvs0c_ctl_freerun_reset";
+        power-domains = <&videocc 6>, <&videocc 2>, <&videocc 3>, <&videocc 4>,
+                        <&videocc 5>, <&videocc 1>, <&videocc 0>;
+        power-domain-names = "iris-ctl", "vcodec", "vpp0", "vpp1", "apv", "mm-int", "cx-int";
+        status = "disabled";
+
+        video_iova: iommu-region-partition {
+            iommu-addresses = <&video_ns 0 0 0 0x32000000>, <&video_ns 0 0xffc00000 0 0x400000>,
+                              <&video_stream 0 0 0 0x100000>, <&video_stream 0 0xffc00000 0 0x400000>,
+                              <&video_pixel 0 0 0 0x100000>, <&video_pixel 0 0xffc00000 0 0x400000>;
+            status = "disabled";
+        };
+
+        video_ns: context-ns {
+            compatible = "qcom,vidc,cb-ns";
+            iommus = <&apps_smmu 5440 0>, <&apps_smmu 5664 0>;
+            memory-region = <&video_iova>;
+            qcom,iova-max-align-shift = <8>;
+            dma-coherent;
+            status = "disabled";
+        };
+
+        video_stream: context-stream {
+            compatible = "qcom,vidc,cb-ns-bitstream";
+            iommus = <&apps_smmu 5444 0>;
+            memory-region = <&video_iova>;
+            qcom,iova-max-align-shift = <8>;
+            dma-coherent;
+            status = "disabled";
+        };
+
+        video_pixel: context-pixel {
+            compatible = "qcom,vidc,cb-ns-pxl";
+            iommus = <&apps_smmu 5443 0>;
+            memory-region = <&video_iova>;
+            qcom,iova-max-align-shift = <8>;
+            dma-coherent;
+            status = "disabled";
+        };
+    };
+};

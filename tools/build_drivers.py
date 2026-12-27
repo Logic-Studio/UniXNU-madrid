@@ -109,5 +109,6 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     top = args.tree.resolve()
-    build(top, (args.qsh or top / "refer/QcomQshSensors").resolve(),
+    sensor_source = DEVICE.parent / "QcomQshSensors" if args.standalone else top / "refer/QcomQshSensors"
+    build(top, (args.qsh or sensor_source).resolve(),
           (args.out or top / "build/madrid").resolve(), args.standalone)

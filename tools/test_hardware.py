@@ -107,6 +107,7 @@ class Hardware(unittest.TestCase):
             node = nodes[entry["node"]]
             if "configuration" in entry:
                 self.assertEqual(node.strings("goodix,config-name"), [entry["configuration"]])
+                self.assertEqual(node.strings("goodix,default-thp-config-name"), [entry["thp"]])
                 self.assertEqual(node.strings("goodix,firmware-name"), entry["firmware"])
             else:
                 self.assertEqual(node.strings("firmware-name"), entry["firmware"])
@@ -118,6 +119,10 @@ class Hardware(unittest.TestCase):
             ("/soc/gpu@3d00000", "qcom,chipid", [0x43050A01]),
             ("/display-secondary", "xiaomi,refresh-rates-hz", [30, 60, 90, 120]),
             ("/soc/ufshc@1d84000", "reset-gpios", [0, 226, 1]),
+            ("/soc/video-codec@2000000/context-stream", "iommus", [0, 5443, 0]),
+            ("/smp2p-adsp", "interrupts", [2, 2, 1]),
+            ("/camera-flash-2", "leds", [0]),
+            ("/display-primary", "qcom,mdss-dsc-slice-width", [596]),
         ):
             with self.subTest(path=path, property=prop):
                 tree = read_tree(self.data, UPSTREAM)
@@ -125,6 +130,15 @@ class Hardware(unittest.TestCase):
                 nodes[path].properties[prop] = struct.pack(f">{len(cells)}I", *cells)
                 with self.assertRaises((KeyError, ValueError)):
                     endpoints(tree)
+
+    def test_swapped_providers_with_valid_phandles(self):
+        tree = read_tree(self.data, UPSTREAM)
+        nodes, _ = index(tree)
+        first = nodes["/soc/remoteproc@4000000"]
+        second = nodes["/soc/remoteproc@7000000"]
+        first.properties["qcom,smem-states"] = second.properties["qcom,smem-states"]
+        with self.assertRaisesRegex(ValueError, "smem-states"):
+            endpoints(tree)
 
     def test_no_unverified_device_geometry(self):
         self.assertFalse({"first_lba", "last_lba", "lba_bytes", "data_gib", "skip_setup"} & self.board["userdata"].keys())

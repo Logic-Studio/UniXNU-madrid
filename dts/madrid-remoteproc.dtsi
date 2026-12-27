@@ -1,0 +1,112 @@
+// SMP2P inputs are separate interrupt domains. No PAS or SMEM writes at probe.
+&{/soc} {
+    ipcc: mailbox@1106000 {
+        compatible = "qcom,ipcc";
+        reg = <0 0x1106000 0 0x1000>;
+        interrupts = <2 310 4>;
+        interrupt-controller;
+        #interrupt-cells = <3>;
+        #address-cells = <0>;
+        #mbox-cells = <2>;
+        status = "disabled";
+    };
+
+    pdc: interrupt-controller@b220000 {
+        compatible = "qcom,pdc", "qcom,art-pdc";
+        reg = <0 0xb220000 0 0x10000>;
+        interrupt-parent = <&gic>;
+        qcom,pdc-ranges = <0 256 196>;
+        interrupt-controller;
+        #interrupt-cells = <2>;
+        #address-cells = <0>;
+        status = "disabled";
+    };
+};
+
+/ {
+    smp2p-modem {
+        compatible = "qcom,smp2p";
+        qcom,smem = <435 428>;
+        qcom,local-pid = <0>;
+        qcom,remote-pid = <1>;
+        interrupt-parent = <&ipcc>;
+        interrupts = <2 2 1>;
+        mboxes = <&ipcc 2 2>;
+        status = "disabled";
+
+        modem_out: master-kernel {
+            qcom,entry-name = "master-kernel";
+            #qcom,smem-state-cells = <1>;
+            status = "disabled";
+        };
+        modem_in: slave-kernel {
+            qcom,entry-name = "slave-kernel";
+            interrupt-controller;
+            #interrupt-cells = <2>;
+            #address-cells = <0>;
+            status = "disabled";
+        };
+    };
+
+    smp2p-adsp {
+        compatible = "qcom,smp2p";
+        qcom,smem = <443 429>;
+        qcom,local-pid = <0>;
+        qcom,remote-pid = <2>;
+        interrupt-parent = <&ipcc>;
+        interrupts = <3 2 1>;
+        mboxes = <&ipcc 3 2>;
+        status = "disabled";
+
+        adsp_out: master-kernel {
+            qcom,entry-name = "master-kernel";
+            #qcom,smem-state-cells = <1>;
+            status = "disabled";
+        };
+        adsp_in: slave-kernel {
+            qcom,entry-name = "slave-kernel";
+            interrupt-controller;
+            #interrupt-cells = <2>;
+            #address-cells = <0>;
+            status = "disabled";
+        };
+    };
+};
+
+&{/soc} {
+    remoteproc@4000000 {
+        compatible = "qcom,art-modem-pas";
+        reg = <0 0x4000000 0 0x10000>;
+        clocks = <&rpmhcc 0>;
+        clock-names = "xo";
+        interrupts-extended = <&gic 2 328 1>, <&modem_in 0 0>, <&modem_in 2 0>,
+                              <&modem_in 1 0>, <&modem_in 3 0>, <&modem_in 7 0>;
+        interrupt-names = "wdog", "fatal", "handover", "ready", "stop-ack", "shutdown-ack";
+        qcom,smem-states = <&modem_out 0>;
+        qcom,smem-state-names = "stop";
+        firmware-name = "modem.mdt", "modem_dtb.mdt";
+        memory-region = <&{/reserved-memory/mpss-region@89e00000}>,
+                        <&{/reserved-memory/q6-mpss-dtb-region@98400000}>,
+                        <&{/reserved-memory/linux,cma}>,
+                        <&{/reserved-memory/dsm-partition-1-region@83500000}>,
+                        <&{/reserved-memory/dsm-partition-2-region@88680000}>;
+        status = "disabled";
+    };
+
+    // Shared ADSP/SLPI memory alone does not identify QSH sensors or their SUIDs.
+    remoteproc@7000000 {
+        compatible = "qcom,art-adsp-pas";
+        reg = <0 0x7000000 0 0x10000>;
+        clocks = <&rpmhcc 0>;
+        clock-names = "xo";
+        interrupts-extended = <&pdc 6 1>, <&adsp_in 0 0>, <&adsp_in 2 0>,
+                              <&adsp_in 1 0>, <&adsp_in 3 0>, <&adsp_in 7 0>;
+        interrupt-names = "wdog", "fatal", "handover", "ready", "stop-ack", "shutdown-ack";
+        qcom,smem-states = <&adsp_out 0>;
+        qcom,smem-state-names = "stop";
+        firmware-name = "adsp.mdt", "adsp_dtb.mdt";
+        memory-region = <&{/reserved-memory/adspslpi-region@a1400000}>,
+                        <&{/reserved-memory/q6-adsp-dtb-region@a1380000}>;
+        status = "disabled";
+    };
+};

@@ -1,8 +1,30 @@
 // Only the electrical endpoints are known. Sensor model and power are board-specific.
+&spmi {
+    pmh0101@1 {
+        compatible = "qcom,spmi-pmic";
+        reg = <1 0>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+        status = "disabled";
+        led-controller@ee00 {
+            compatible = "qcom,pmh0101-flash-led", "qcom,spmi-flash-led";
+            reg = <0xee00>;
+            status = "disabled";
+            madrid_led: led-0 {
+                led-sources = <1>;
+                flash-max-timeout-us = <300000>;
+                flash-max-microamp = <500000>;
+                led-max-microamp = <500000>;
+                status = "disabled";
+            };
+        };
+    };
+};
+
 / {
-    flash1: camera-flash-1 { compatible = "qcom,camera-flash"; cell-index = <1>; status = "disabled"; };
-    flash2: camera-flash-2 { compatible = "qcom,camera-flash"; cell-index = <2>; status = "disabled"; };
-    flash3: camera-flash-3 { compatible = "qcom,camera-flash"; cell-index = <3>; status = "disabled"; };
+    flash1: camera-flash-1 { compatible = "qcom,camera-flash"; leds = <&madrid_led>; cell-index = <1>; status = "disabled"; };
+    flash2: camera-flash-2 { compatible = "qcom,camera-flash"; leds = <&madrid_led>; cell-index = <2>; status = "disabled"; };
+    flash3: camera-flash-3 { compatible = "qcom,camera-flash"; leds = <&madrid_led>; cell-index = <3>; status = "disabled"; };
 };
 
 &{/soc} {

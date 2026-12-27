@@ -78,6 +78,13 @@ revision = "ca7962e4240c55309d46f46cc277b92aa3f0f825"
 command = "python3 tools/test_variants.py -v"
 result = "UniXNU 988d8aff 上核对独立的 J820AP 23F84 前后配置，唯一变化为启用链式重定位。16 KiB 和 104 项补丁相同。原版 31 个起始模块的元数据齐全，递归依赖为 38 项。此记录不代表严格预链接或启动通过。"
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/restore-variants.md"
+revision = "f3a61f223cbc2ecacde79c71bda2626233492493"
+command = "python3 tools/test_variants.py -v"
+result = "核对 J820AP 23F84 原生内核、菜单和 DarwinBoot 的平台与来源，16 KiB arm64e，104 项补丁。拒绝 D93AP 配对输入和同一提交的跨平台 RELEASE 符号。31 和 8 个起点在原厂集合中分别展开为 38 和 23 个模块。"
+
 [[area]]
 id = "firmware"
 status = "host-verified"
@@ -345,7 +352,7 @@ next_action = ["整理温度监控和被动保护要求"]
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/apfs_imports.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json", "tools/phone_prelink26.py", "docs/23f77-prelink.md", "evidence/23f77-prelink.json"]
+paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/apfs_imports.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json", "tools/phone_prelink26.py", "docs/23f77-prelink.md", "evidence/23f77-prelink.json", "tools/tablet_prelink.py"]
 inputs = ["两份固定 OTA 前缀，madrid_defconfig 和同一提交的内核、符号参考及 EFI 组件"]
 configuration = ["OTA 仅离线还原 11 个分区。QEMU ESP 独立组装原厂 D93AP 依赖与本地 16 KiB 内核"]
 procedure = ["校验操作及最终分区摘要并解码镜像头。核对独立的设备、主框架、组件提交和三个归档，严格模式报告与 QEMU 诊断逐项对照", "同一提交生成多个系统的内核时，核对新内核与 RELEASE 参考中的 native-inputs.sha256，重新计算内核、元数据与配置的摘要"]
@@ -367,6 +374,13 @@ reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51762265
 revision = "3f070a94aae62e228eb11efdd8e2e02e70f46057"
 command = "./unixnu build package"
 result = "Ubuntu 构建菜单及 DarwinBoot，macOS 构建 DEVELOPMENT 内核和 RELEASE-LTO 参考。原厂集合仅在本地使用"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/restore-variants.md"
+revision = "f3a61f223cbc2ecacde79c71bda2626233492493"
+command = "python3 tools/test_variants.py -v"
+result = "核对 J820AP 23F84 原生内核、菜单和 DarwinBoot 的平台与来源，16 KiB arm64e，104 项补丁。拒绝 D93AP 配对输入和同一提交的跨平台 RELEASE 符号。31 和 8 个起点在原厂集合中分别展开为 38 和 23 个模块。"
 
 [[area.evidence]]
 kind = "host"

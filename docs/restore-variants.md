@@ -39,6 +39,19 @@ python3 tools/check_inputs.py --os ios-26.5-23F77 --upstream ../UniXNU --ipsw ..
 
 工作流只生成原生内核、同轮 RELEASE 符号文件、菜单和加载器。设备配置、内核来源、所有归档摘要与同轮输入清单必须相符。D93AP 的内核或两份原盘均不得用于 J820AP 启动验证。
 
+### 用同轮参考核对 J820AP 的链接输入
+
+[检查工具](../tools/tablet_prelink.py)在主机运行未经修改的 [XnuPrelink](https://github.com/UniXNU/XnuPrelink/tree/0ac4483f0ae82dda136c6fb831e43ddeb7924c30)，只接受本次平板配置的原生内核和同轮生成的 RELEASE 符号。以 16 KiB 页分别检查官方配置的 31 个起点及与 D93AP 对照的 8 个存储起点。后一组只复用包名，仍使用原厂 J820AP 文件集、平板配置和本次匹配结果。两组分别展开为 38 项和 23 项依赖。
+
+在设备仓库中运行以下命令。`$J820AP` 为 iPad17,3 23F84 的原始 Mach-O 集合。`$KERNEL` 和 `$REFERENCE` 为同轮归档的解包目录，`$NEW_REPORT` 必须是新文件。所有原厂输入都保留在本地。
+
+```sh
+python3 tools/tablet_prelink.py --upstream "$UP" --kernel "$KERNEL" --tablet "$J820AP" \
+  --reference "$REFERENCE/mach.release.bcm2837.unstripped.noctf" --out "$NEW_REPORT"
+```
+
+检查在临时目录执行，保留依赖、计数和摘要。映射不完整会以状态 1 结束，其他错误不会生成比较报告。两个独立负例分别使用配对的手机内核和参考，以及平板内核搭配相同 Madrid 提交的手机 RELEASE 文件。前者未通过平台检查，后者因编译输入不匹配停止，均未开始预链接。
+
 ## 可复验范围
 
 从设备仓库运行下列命令。默认只读本地仓库，自动检查不访问苹果服务器。
@@ -50,6 +63,6 @@ python3 tools/check_variants.py --upstream ../UniXNU --soc ../UniXNU-sm8975-comm
 
 第二条命令加 `--public-components` 会用[上游 RangeFile](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/scripts/unixnu/ipsw.py#L31-L94)按范围读取 Apple 公开恢复包。四组分别核对 Erase 和 Update 两个正常安装身份、九个成员的路径及清单摘要。每组读取内核缓存、设备树、两份信任缓存、两份卷摘要文件和规范元数据，七个成员的 SHA-384 均匹配。手机的四个启动文件还核对已固定的 SHA-256。两个 24A446 产品的九项清单摘要逐项不同，即使长度相同也不能混用。仓库只保存长度与摘要。
 
-OS 与 SystemOS 行的 `size` 是 ZIP 成员长度，`manifest_sha384` 记录逻辑盘的预期值。本工具没有读取整盘、生成已安装卷或核验安装授权。iPadOS 两版均选择 prelinked 启动提供方，公共配置同时启用源码构建，且没有显式声明 chained fixups。23F84 的 IPSW 板号为 12，所选 ADT 配置没有声明该字段。后续需要核对真正的链接产物、最终设备树和对应的原厂卷。两项 iPadOS 记录均止于预检。
+OS 与 SystemOS 行的 `size` 是 ZIP 成员长度，`manifest_sha384` 记录逻辑盘的预期值。本工具没有读取整盘、生成已安装卷或核验安装授权。iPadOS 两版均选择 prelinked 启动提供方，公共配置同时启用源码构建，且没有显式声明 chained fixups。23F84 的 IPSW 板号为 12，所选 ADT 配置没有声明该字段。后续需要核对真正的链接产物、最终设备树和对应的原厂卷。这里的两项 iPadOS 记录仅描述输入预检。23F84 的原生编译与预链接对照另列在上文。
 
 [Stage 6 的实际结果](stage6.md)继续以同次启动的原厂根认证、`ignition_blob` 返回及 PID 1 的用户态执行为准。

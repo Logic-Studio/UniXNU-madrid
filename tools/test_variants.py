@@ -10,12 +10,56 @@ from pathlib import Path
 import unittest
 from zipfile import ZipFile
 
-import check_variants as v
 import tablet_native as tablet
+import check_variants as v
 
 
 def phone():
     return tomllib.loads((v.ROOT / "os-profiles" / v.PROFILE / "profile.toml").read_text("utf8"))
+
+
+class TabletPrelink(unittest.TestCase):
+    def test_scope_and_source_ownership(self):
+        import tablet_prelink as link
+        prior = json.loads((v.ROOT / "evidence/23f77-prelink.json").read_bytes())
+        storage = prior["roots"]["storage"]
+        roots = storage + ["other." + str(i) for i in range(23)]
+        spec = dict(roots=roots, tool="kits/XnuPrelink/emit_prelink.py")
+        self.assertEqual(link.scopes(spec), dict(profile=roots, storage=storage))
+        for bad in (dict(spec, roots=roots[1:] + ["new"]), dict(spec, roots=roots[:-1] + [roots[0]]),
+                    dict(spec, roots=roots[:-1] + ["!excluded"]), dict(spec, tool="local.py"),
+                    dict(spec, extra_args=["--allow-missing"])):
+            with self.assertRaises(ValueError):
+                link.scopes(bad)
+
+    def test_refusal_is_separate_from_collection_and_runtime(self):
+        import tablet_prelink as link
+        expected = dict(inputs={"entry": "com.apple.kernel"}, init={"first": "0x10"}, reference="ref")
+        report = dict(format="MH_FILESET", closure=["a", "b"], inputs=expected["inputs"],
+                      stubbed={}, stub_symbol=None, reference_sha256="ref", matcher_signature="matcher",
+                      page_size=16384, early_security_init=expected["init"], runtime_qualified=False,
+                      loadable=False, missing={"a": {"1": 1, "2": 1}, "b": {"2": 5}},
+                      mapping_complete=False, candidate_written=False)
+
+        def summarize(data, status=1, written=False):
+            return link.summarize(data, status, written, expected, {"a", "b"})
+
+        failed = summarize(report)
+        self.assertEqual((failed["targets"], failed["uses"]), (2, 7))
+        for key, value in (("stubbed", {"a": 1}), ("runtime_qualified", True), ("loadable", True),
+                           ("page_size", 4096), ("allow_missing", True), ("early_security_init", {}),
+                           ("inputs", {}), ("reference_sha256", "other"), ("closure", ["b"]),
+                           ("mapping_complete", True), ("candidate_written", True),
+                           ("missing", {"c": {"1": 1}}), ("missing", {"a": {"1": 0}})):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                summarize(dict(report, **{key: value}))
+        with self.assertRaises(ValueError):
+            summarize(report, 0)
+        with self.assertRaises(ValueError):
+            summarize(report, 1, True)
+        complete = dict(report, missing={}, mapping_complete=True, candidate_written=True)
+        result = summarize(complete, 0, True)
+        self.assertEqual((result["targets"], result["uses"], result["retained_image"]), (0, 0, False))
 
 
 class Profile(unittest.TestCase):

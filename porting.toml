@@ -329,9 +329,9 @@ result = "对照 QMP 与驱动读请求、验证块和字节数，原生 ioctl �
 [[area.evidence]]
 kind = "host"
 reference = "evidence/root-io.json"
-revision = "add571d24781a6a792e185b174dcf0ea79b3a8b8"
+revision = "e1056b99b8d484b850259ca2084068e238e38e33"
 command = "python3 tools/test_stage6.py PublishedRootIO -v"
-result = "复核 D93AP 24A446 的两组 QEMU 双卷边界记录与一组对照。OS 199 次，SystemOS 82 次，原厂根认证调用区间新增读取为零，仍返回 80。两次独立主分支严格检查均剩四项 Image4，无候选输出，未启动。"
+result = "复核 D93AP 24A446 的两组 QEMU 双卷边界记录与一组对照。三次都已发布 OS 与 SystemOS，调用和返回时的 VFS 表各有一个只读 OS 根，均未见 SystemOS 挂载。OS 199 次，SystemOS 82 次，原厂根认证调用区间新增读取为零，仍返回 80。两次独立主分支严格检查均剩四项 Image4，无候选输出，未启动。"
 
 [[area]]
 id = "display"

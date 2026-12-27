@@ -1,4 +1,5 @@
 """Regression tests for the Madrid QEMU evidence reader. No guest artifacts needed."""
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -136,6 +137,75 @@ class Platform(unittest.TestCase):
                       dict(state, armcpu_core_sgi=[8] + [0] * 7)]:
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "per-core"):
                 s.validate_ipi_delivery(wrong, 8)
+
+    def test_virt_ipi_input_manifests(self):
+        def digest(record):
+            raw = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode()
+            return hashlib.sha256(raw).hexdigest()
+
+        data = json.loads((s.ROOT / "evidence/qemu-ipi.json").read_bytes())
+        pair = data["pair"]
+        key = "EFI/UniXNU/unixnu.toml"
+        adt = "EFI/UniXNU/Payloads/kernel.macho.adt"
+        for mode, menu in (("default", data["esp"][key]), ("sgi", pair["sgi_menu"])):
+            run = pair[mode]
+            inputs = run["inputs"]
+            self.assertEqual(inputs["esp"], {**data["esp"], key: menu})
+            self.assertEqual((inputs["edk2"], inputs["cpus"]), (data["edk2"], 8))
+            self.assertRegex(inputs["seed_sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(digest(inputs), run["inputs_sha256"])
+            self.assertIs(run["unchanged"], True)
+            result = {k: run[k] for k in ("inputs_sha256", "stop", "uart", "unchanged")}
+            self.assertEqual(digest(result), run["result_sha256"])
+        left, right = (pair[mode]["inputs"] for mode in ("default", "sgi"))
+        self.assertEqual(left["esp"][adt], right["esp"][adt])
+        self.assertEqual(left["seed_sha256"], right["seed_sha256"])
+        self.assertNotEqual(pair["default"]["stop"], pair["sgi"]["stop"])
+
+    def test_virt_ipi_pair(self):
+        data = json.loads((s.ROOT / "evidence/qemu-ipi.json").read_bytes())
+        pair, cpus = data["pair"], data["cpus"]
+        self.assertEqual(cpus, 8)
+        self.assertEqual(data["gic"]["num_irq"], 32 * (1 + (data["gic"]["typer"] & 31)))
+        self.assertLess(data["gic"]["num_irq"], 1004)
+        self.assertEqual(pair["append"], "armcpu-spi-ipi=0")
+        self.assertNotEqual(pair["sgi_menu"], data["esp"]["EFI/UniXNU/unixnu.toml"])
+        self.assertEqual(pair["default"]["_ZL7gSpiIpi"], 1)
+        self.assertEqual(pair["default"]["armcpu_ipi_sent"], cpus)
+        self.assertEqual(pair["default"]["armcpu_core_sgi"], [0] * cpus)
+        s.validate_sgi_mode(pair["sgi"])
+        s.validate_ipi_delivery(pair["sgi"], cpus)
+        self.assertEqual(len({r["report"] for r in data["extended"]}), 2)
+        for run in data["extended"]:
+            self.assertTrue(run["distinct_threads"])
+            self.assertEqual(run["boots"], 5)
+            for n in (9, 17):
+                state = run[f"timer_{n}"]
+                s.validate_sgi_mode(state)
+                s.validate_ipi_delivery(state, cpus)
+                self.assertEqual(state["armcpu_irq_id"], 27)
+                self.assertGreaterEqual(state["armcpu_timer_interrupts"], n)
+
+    def test_post_startup_does_not_reclassify_early_failure(self):
+        data = json.loads((s.ROOT / "evidence/qemu-ipi.json").read_bytes())
+        early = data["concurrent"]
+        self.assertEqual((early["status"], early["timer_hits"], early["cpus"], early["online_mask"]),
+                         ("incomplete CPU online set", 9, 4, 15))
+        self.assertEqual(data["after_smp"][0]["adt"], early["adt"])
+        seen = {early["stop"]}
+        for probe in data["after_smp"]:
+            self.assertEqual([row["hits"] for row in probe["samples"]], [9, 17])
+            for row in probe["samples"]:
+                self.assertNotIn(row["stop"], seen)
+                seen.add(row["stop"])
+                s.validate_convergence(row["state"], 8, row["hits"])
+        good = data["after_smp"][0]["samples"][0]["state"]
+        for k, bad in (("_ZL12gSmpSpiReady", 0), ("_ZL19gExpectedOnlineMask", 15),
+                       ("_ZZN6ArmCpu11startThreadEPviE7started", 6), ("armcpu_irq_id", 0),
+                       ("armcpu_timer_interrupts", 8), ("_ZL7gSpiIpi", 1),
+                       ("armcpu_core_sgi", [1] * 7 + [0]), ("processor_avail_count", 4)):
+            with self.subTest(field=k), self.assertRaises(ValueError):
+                s.validate_convergence({**good, k: bad}, 8, 9)
 
     def test_vmm_only_on_qemu(self):
         root = "/device-tree"

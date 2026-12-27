@@ -81,7 +81,7 @@ result = "Mu 平台构建、QEMU 正负例、两次交互菜单和两次最小�
 id = "cpu"
 status = "host-verified"
 components = ["ArmCpu", "ArmDTPlatform"]
-paths = ["evidence/hardware.json", "evidence/stage5.json", "evidence/pmgr-stop.json", "evidence/qemu-vmm.json", "evidence/qemu-switch.json", "tools/qemu_el0.py", "tools/el0/**", "docs/el0.md", "evidence/el0.json"]
+paths = ["evidence/hardware.json", "evidence/stage5.json", "evidence/pmgr-stop.json", "evidence/qemu-vmm.json", "evidence/qemu-switch.json", "evidence/qemu-ipi.json", "tools/qemu_el0.py", "tools/el0/**", "docs/el0.md", "evidence/el0.json"]
 inputs = ["SM8975 八核与 19.2 MHz 静态描述，QEMU virt 八核与 62.5 MHz 虚拟时基"]
 configuration = ["TCG、8 个 Cortex-A710、GICv3、PSCI HVC、16 KiB 页、512 MiB 内核窗口"]
 procedure = ["同一只读 ESP 独立冷启动四次。检查 arm_init、平台专家和控制台，读取 PPI 27 与每核 SGI，再确认时钟中断后的实际线程调度"]
@@ -110,6 +110,13 @@ reference = "evidence/el0.json"
 revision = "d0e6ce757efabf71edac011b29e46a2b4ed82c73"
 command = "python3 -B tools/qemu_el0.py --upstream ../UniXNU"
 result = "两轮独立运行共六次冷启动，逐次归档。每轮的正常 16 KiB 用户映射两次从 EL0 进入 EL1h 并正确返回，只读数据与禁止执行负例通过。仅验证启动核，未提供 BSD 调用服务，未运行 XNU 或 launchd。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-ipi.json"
+revision = "54ad285eab9ce493890f0b7bb57f347b50ed4389"
+command = "python3 tools/test_stage5.py -v"
+result = "在 ArmCpu 3c8744fc 上复跑两组输入清单并核对相同 ADT 和随机种子，仅显式选用 SGI，8 核恢复接收。两轮单独运行各 5 次冷启动通过。并发时另一次第 9 次中断只见 4 核，按失败保留。"
 
 [[area.evidence]]
 kind = "host"
@@ -365,6 +372,13 @@ reference = "tools/test_userland.py"
 revision = "c2570cf7a29e039b5dfe02d60845e9a41e8f56a6"
 command = "python3 tools/test_userland.py -v"
 result = "主机合成测试区分进程与 VFS 记录，拒绝内核摘要、字段范围和宽度不匹配。使用 vfs_subr 的编译参数生成独立临时对象，不链接到来宾内核。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-ipi.json"
+revision = "54ad285eab9ce493890f0b7bb57f347b50ed4389"
+command = "python3 tools/test_stage5.py -v"
+result = "在 ArmCpu 3c8744fc 上复跑两组输入清单并核对相同 ADT 和随机种子，仅显式选用 SGI，8 核恢复接收。两轮单独运行各 5 次冷启动通过。并发时另一次第 9 次中断只见 4 核，按失败保留。"
 
 [[area.evidence]]
 kind = "host"

@@ -34,6 +34,10 @@ COUNTERS = {
 }
 
 
+SMP_COUNTERS = {"_ZL12gSmpSpiReady": 4, "_ZL19gExpectedOnlineMask": 4,
+                "_ZZN6ArmCpu11startThreadEPviE7started": 4}
+
+
 PROVIDERS = {"img4_interface_register": "img4if", "image4_v2_interface_register": "_image4_v2_interface",
              "amfi_interface_register": "amfi"}
 
@@ -193,7 +197,9 @@ def console(report, address):
 
 def observe(a, names, function, skip=0, start=None):
     direct = function == "arm_init"
-    folder = a.out / f"{function}-{skip}"
+    after_smp = start == "smp_ready_site"
+    prefix = "smp-" if after_smp else ""
+    folder = a.out / f"{prefix}{function}-{skip}"
     folder.mkdir()
     kernel = a.out / "esp/EFI/UniXNU/Payloads/kernel.macho"
     cmd = [sys.executable, "-B", a.upstream / "scripts/qemu-entry/gdb-stop.py", hex(names[function]),
@@ -209,7 +215,8 @@ def observe(a, names, function, skip=0, start=None):
     else:
         if function == "machine_switch_context":
             cmd.extend(["--read-entry-region", "0:0:10", "--read-entry-region", "2:0:10"])
-        for name, length in COUNTERS.items():
+        fields = COUNTERS | SMP_COUNTERS if after_smp else COUNTERS
+        for name, length in fields.items():
             cmd.extend(["--read-memory", f"{names[name]:x}:{length:x}"])
         trace = [*PROVIDERS, "trust_cache_runtime_init"]
         if function == "rtclock_intr":
@@ -239,9 +246,9 @@ def observe(a, names, function, skip=0, start=None):
     return report
 
 
-def counters(report, names):
+def counters(report, names, fields=COUNTERS):
     result = {}
-    for name, size in COUNTERS.items():
+    for name, size in fields.items():
         data = bytes.fromhex(report["memory"][f"{names[name]:x}:{size:x}"])
         check(len(data) == size, f"truncated {name}")
         result[name] = list(struct.unpack("<8I", data)) if size == 32 else int.from_bytes(data, "little")
@@ -278,6 +285,8 @@ def parse():
     parser.add_argument("--collection", type=Path, required=True)
     parser.add_argument("--extended", action="store_true",
                         help="also require a separate cold boot to reach timer hit 17")
+    parser.add_argument("--observe-smp", action="store_true",
+                        help="also sample timers on two cold boots after the secondary startup threads converge")
     args = parser.parse_args()
     check(args.firmware.is_file() and args.ipsw.is_file(), "regular firmware and IPSW files required")
     args.out.mkdir(parents=True, exist_ok=False)
@@ -396,6 +405,42 @@ def validate_ipi_delivery(state, cpus):
           "missing per-core self-IPI")
 
 
+def validate_convergence(state, cpus, hits):
+    validate_platform(state, cpus)
+    validate_sgi_mode(state)
+    validate_ipi_delivery(state, cpus)
+    check(state["_ZZN6ArmCpu11startThreadEPviE7started"] == cpus - 1
+          and state["_ZL12gSmpSpiReady"] == 1
+          and state["_ZL19gExpectedOnlineMask"] == (1 << cpus) - 1,
+          "incomplete secondary startup at SPI retarget")
+    check(hits in (9, 17) and state["armcpu_irq_id"] == 27 and state["armcpu_irq_phase"] == 2
+          and state["sched_tick"] > 1 and state["armcpu_timer_interrupts"] >= hits
+          and sum(state["armcpu_core_timer"]) >= hits, "missing post-startup timer activity")
+
+
+def observe_smp(a, names, image):
+    from root_handoff import direct_call
+    caller = "_ZN6ArmCpu11startThreadEPvi"
+    target = "_ZL17spiSelectAffinityjPj"
+    check(all(k in names for k in (caller, target, *SMP_COUNTERS)), "missing ArmCpu SMP symbols")
+    # ArmCpu also calls spiSelectAffinity outside this path. Arm the timer at
+    # the direct call inside the last starter, never at the shared function.
+    site = direct_call(image, names, caller, target)
+    probes = dict(names, smp_ready_site=site)
+    summary = {"start_offset": site - names[caller], "samples": []}
+    for hits in (9, 17):
+        stop = observe(a, probes, "rtclock_intr", hits - 1, "smp_ready_site")
+        registrations(stop, names)
+        kernel_log(console(stop, names["msgbuf"]))
+        state = counters(stop, names, COUNTERS | SMP_COUNTERS)
+        validate_convergence(state, a.cpus, hits)
+        folder = a.out / f"smp-rtclock_intr-{hits - 1}"
+        summary["samples"].append({"hits": hits, "state": state,
+                                   "elapsed_seconds": stop["primary_start_event"]["elapsed_seconds"],
+                                   "stop": sha(folder / "gdb-stop.json"), "uart": sha(folder / "gdb-uart.log")})
+    return summary
+
+
 def validate_runtime(result):
     timer = result["timer"]
     validate_platform(timer, result["cpus"])
@@ -485,6 +530,9 @@ def main():
     kernel_log(console(switch, names["msgbuf"]))
     check("thread_dispatch" in result["observed"], "missing independent dispatch event")
     save()
+    if a.observe_smp:
+        result["after_smp"] = observe_smp(a, names, image)
+        save()
     validate_runtime(result)
     validate_sgi_mode(result["timer"])
     for folder in ["arm_init-0", "IOFindBSDRoot-0", "rtclock_intr-8", "machine_switch_context-0"]:

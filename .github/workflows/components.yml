@@ -156,6 +156,13 @@ jobs:
               raise ValueError("expected native chained fixups for XnuPrelink")
           PY
           cp "$WORK"/kernel/kernel.{macho,json} ../results/
+      - name: Compare the 23F77 storage objects without linking them
+        if: matrix.target == 'kernel' && env.MADRID_OS == 'ios-26.5-23F77'
+        working-directory: upstream
+        run: |
+          unset CLANG_BIN
+          git submodule update --init --depth 1 -- drivers/VirtioMmioBlock
+          python3 ../madrid/tools/virtio_abi26.py --work "$WORK" --upstream . --bundle ../results
       - name: Build UniXNU and the selected DarwinBoot
         if: matrix.target == 'package'
         working-directory: upstream

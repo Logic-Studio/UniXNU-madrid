@@ -4,6 +4,26 @@
 
 [23F77 严格预链接对照](23f77-prelink.md)列出同机型的主机验证和剩余缺项。下文的真实 QEMU 启动记录使用 24A446。
 
+## QEMU 日历与系统计时
+
+[ArmDTPlatform](https://github.com/UniXNU/ArmDTPlatform/blob/8491e9868afb0571385a875a9c1a4cb3f0dadd18/ArmDTPlatform.cpp#L119-L130) 取板级时钟的读数与内核构建时间减一天两者中的较大值。未注册实时时钟时只用这个下限。[XNU 日历](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/kern/clock.c#L1049-L1107)还单独查询 `kern.monotonicclock_usecs` 以估算休眠时间。该查询失败不说明调度计时器停止，也不能推断实时时钟状态。
+
+在 [QEMU 存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52030241472)上，首次观察到开机时间为 1798245214 秒，正好等于构建时间 1798331614 减去 86400。读写回调均为空。计时器为 62.5 MHz。复验旧构建可在本页命令附加 `--observe-calendar`，在 IOFindBSDRoot 入口读取日历字段。秒数均为 Unix UTC。
+
+[虚拟板时钟](../tools/qemu_storage/MadridQemuClock.cpp)参考 [sheng 的初始化时序](https://github.com/UniXNU/UniXNU-sheng/blob/82b9ecf61bb4509fd69581cc8e160cc4a2e81272/package/BoardClock.cpp#L179-L191)。仅在 QEMU 专用构建中链接，在 [IOKitInitializeTime](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L697-L702) 前注册原生读取回调。没有写入回调，未设置或校正时间，未复用手机的电源管理接口。
+
+[主机](../tools/qemu_storage/clock.py)只从同一组 QEMU 参数生成的 FDT 接收唯一的 [PL031](https://github.com/qemu/qemu/blob/v11.2.0/hw/arm/virt.c#L201-L204)。检查整个 16 KiB 映射页与其他资源不重叠，向虚拟 ADT 传递 4 KiB 寄存器窗口。保留原有 IORTC 发布路径。来宾核对虚拟平台、窗口和[设备标识](https://github.com/qemu/qemu/blob/v11.2.0/hw/rtc/pl031.c#L83-L116)，只读八个标识寄存器和 RTC_DR，不使用中断或写入设备。新构建在启动时自动采样。先比较 PL031 读数和本次主机观测区间，再核对平台最终选择，保留上游时间下限。
+
+[新构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52041079227)与旧构建使用相同的 Mu 固件、UniXNU、DarwinBoot 和 D93AP 24A446 双卷。新诊断集合仍有四处未绑定的 Image4 接口。先用 EDK II 与正式 ESP 独立冷启动七次，SMP 启动后的第 9 次和第 17 次时钟中断均见 8 核在线。再由 Mu 启动三次，按下节 [读取内容](../evidence/read-buffers.json) 的参数复验。下表列出 [实际记录](../evidence/qemu-calendar.json) 中的 2026-12-27 UTC 时刻。
+
+| 介质 | 主机观测区间 | PL031 首次读取 | XNU 开机时间 | 原厂根认证 |
+| --- | --- | --- | --- | ---: |
+| 双盘 | 02:43:02 – 02:43:14 | 02:43:11 | 02:43:11 | 80 |
+| 反序双盘 | 02:44:33 – 02:44:45 | 02:44:43 | 02:44:43 | 80 |
+| 单盘 SHNGROOT | 02:48:09 – 02:48:21 | 02:48:18 | 02:48:18 | 80 |
+
+三轮均注册了读回调，写回调为空，首读在本轮主机区间内。每次核对 281 个卷内块、279 次 IOKit 复制和 100 次 BSD 读完成，没有写请求。单盘另读一次封装头。每次 `VFS_ROOT` 返回 0，原厂根认证均返回 80，随后内核 panic。未观察到 `ignition_blob` 返回、PID 1 或启动路径尝试。修正实时时钟足以消除本轮的日历偏差，仍不足以通过根认证。
+
 ## 2026-12-27 核对从块设备到 BSD 的读取内容
 
 [本轮数据](../evidence/read-buffers.json)来自 [Mu 固件](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51978865311)和[新的存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52030241472)。两者使用 UniXNU `988d8aff`。同一诊断 KC 通过 [Stage 5](stage5.md) 的七次独立冷启动，严格预链接仍缺四处 Image4 提供方，未达到发布条件。
@@ -43,6 +63,44 @@
 各次均核对 281 个卷内读块，单盘多读 1 个头块。写请求为 0。三组串行实验均覆盖两卷各 11 个检查点元数据块。所有来宾在认证返回 `EAUTH 80` 后进入 panic，观察器按失败退出。未见 `ignition_blob` 返回、PID 1 或执行 `/sbin/launchd` 的尝试。严格预链接仍有 4 个 Image4 引用缺少提供方，诊断 KC 不具备发布资格。
 
 [上游 userdata 说明](https://unixnu.com/concepts/userdata)描述原盘复制和卷发布。[UniXNU 收录的社区 QEMU 启动记录](https://unixnu.com/devices/qemu)使用所有者签名根卷。该记录能说明相应环境中的 launchd 启动状态，不能证明 Madrid 当前的原厂认证通过。上述实验也没有确定错误 80 的唯一原因。
+
+## 卷组特性和实际根挂载
+
+在 D93AP 两版恢复包的四个已固定摘要的原盘上，先重算完整 SHA-256，再用活动检查点和对象映射找到 APSB。[Apple File System Reference 第 58–59、67–68 页](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf)分别描述根事务、卷组 UUID 和系统卷的 inode 空间标志。两版 OS 的特性均为 `0x12`，其中 `0x10` 已置位，而卷组 UUID 均为零。两版 SystemOS 的特性均为 `0x2`。四个卷的 `apfs_root_to_xid`、快照数及 `apfs_snap_meta_ext_oid` 均为零。2020 年规范对未组卷的特性位有约束，这组较新的恢复输入不能仅凭该位判断安装状态。
+
+[UniXNU 的 SystemOS](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/docs/concepts/userdata.md#L31-L68)承载 Cryptex，Data 另有来源。[Apple 的多卷说明](https://support.apple.com/guide/security/role-of-apple-file-system-seca6147599e/web)对 macOS 说明了系统快照启动，未给出适用于所有 iOS 恢复输入的相同要求。
+
+在下方命令中使用 `--observe-mounts`。以同次编译的 `vfs_subr.c` 测量字段位置，观测 [vfs_mountroot 的自然查询](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/vfs/vfs_subr.c#L1315-L1336)。检查请求、挂载对象、CPU、栈和调用返回点。仅当查询成功、[能力字段受支持](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/mount.h#L200-L268)且相应格式位有效时，分别解析[卷组与封印标志](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/attr.h#L259-L299)。无有效值时保留 `null`。旧布局没有 `vfs_attr` 时只记录两次挂载采样中的 `MNT_SNAPSHOT`。这些标志描述文件系统，原厂根认证的返回值另行观察。
+
+[主机复验工具](../tools/restore_format.py)只读两个普通文件，按发布版本检查长度、完整 SHA-256、卷 UUID 和活动检查点，再输出本版的两个卷头摘要。将下列路径换成相应版本的原始逻辑盘。每条命令的输出可逐字段与 [归档中的 restore](../evidence/volume-format.json) 对照。
+
+```sh
+python3 tools/restore_format.py --profile ios-27.0.1-24A446 --os "$OS24" --systemos "$SYSTEMOS24"
+python3 tools/restore_format.py --profile ios-26.5-23F77 --os "$OS23" --systemos "$SYSTEMOS23"
+```
+
+| 版本 | 卷 | 活动 APSB 块号 | 事务号 | 角色 | 不兼容特性 | 封印标志 |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| 24A446 | OS | 65536 | 497 | 0x1 | 0x8 | 无 |
+| 24A446 | SystemOS | 98195 | 15 | 0x0 | 0x28 | 有 |
+| 23F77 | OS | 65539 | 465 | 0x1 | 0x8 | 无 |
+| 23F77 | SystemOS | 103047 | 16 | 0x0 | 0x28 | 有 |
+
+[Apple 的说明](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)区分系统更新时准备签名系统卷和开机时验证封印。此处检查原始恢复卷上记录的格式位，无法据此判断设备安装阶段完成了哪些工作。
+
+[本次构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52042992421)的布局来自同一份 `vfs_subr.c` 编译记录。已在 EDK II 和正式 ESP 上完成七次冷启动。该诊断内核仍有四处 Image4 接口未绑定。复验下表时使用本次构建的三个归档，在本页末尾的 Stage 6 命令附加 `--observe-buffers --observe-processes --observe-mounts --observe-queues --observe-publication`。第二轮另加 `--order reverse`，第三轮另加 `--guest-userdata`。
+
+三轮 D93AP 24A446 均从 Mu、UniXNU 和 DarwinBoot 进入 XNU。下表只列格式字段中与卷组及封印相关的两位。[XNU 头文件](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/attr.h#L259-L266)给出了它们的含义。按 [getattrlist 的说明](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/man/man2/getattrlist.2#L1425-L1448)，仅在有效掩码包含相应位时才判断取值。
+
+| 介质 | vfs_getattr 返回 | 有效掩码 | 返回位 | 属于卷组 | 已封印 | 原厂根认证 |
+| --- | ---: | --- | --- | --- | --- | ---: |
+| 双盘 | 0 | 0x03000000 | 0x00000000 | 否 | 否 | 80 |
+| 反序双盘 | 0 | 0x03000000 | 0x00000000 | 否 | 否 | 80 |
+| 单盘 SHNGROOT | 0 | 0x03000000 | 0x00000000 | 否 | 否 | 80 |
+
+三次均核对 281 个卷内块，写入为零。`VFS_ROOT` 返回 0，根认证前后的两次挂载采样均未置 `MNT_SNAPSHOT`。每次都在根认证返回 80 后进入 panic。没有看到 `ignition_blob` 返回或 PID 1。
+
+当前挂载的 OS 已向 XNU 明确报告未加入卷组且未封印，两项均有有效返回值。该结果和主机检查到的 OS 卷头一致。它只描述本轮根卷，不涵盖未挂载的 SystemOS，不能单凭此将 80 归因为某一项标志。23F77 只检查了原始恢复介质，没有相同的运行时观测。
 
 ## 2026-12-27 核对 APFS 活动检查点
 

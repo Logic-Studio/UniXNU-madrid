@@ -67,6 +67,9 @@ def prepare(a, resources):
     import xnu_chain
     import xnu_volume
     meta = validate(a)
+    # validate() already tied archive.json to this kernel, package and KC.
+    archive = json.loads((a.kernel / "archive.json").read_bytes())
+    rtc = "MadridQemuClock.o" in archive["inputs"]
     if a.systemos_first:
         symbols = stage5.symbols(a.collection / "kernel.macho")
         check(READY in symbols, "ordered publication kernel required")
@@ -103,7 +106,9 @@ def prepare(a, resources):
     shutil.copyfile(a.policy / policy_file.name, policy_file)
     check(sha(policy_file) == meta["qemu_storage"]["policy_sha256"], "policy changed in transit")
     tree = transport.describe(machine, drives, a.upstream, a.out, payloads / "kernel.macho.adt",
-                              root, media["root_match_volume_uuid"])
+                              root, media["root_match_volume_uuid"], rtc=rtc)
+    if rtc:
+        tree["pl031"] = True
     volume, record = xnu_volume.prepare(a.upstream, dest, a.out)
     cmd = xnu_volume.command(a.bundle, volume, record, a.out) + drives
     check(cmd[:len(machine)] == machine, "FDT is for a different machine")
@@ -131,7 +136,7 @@ def main():
     cli.add_argument("--observe-processes", action="store_true",
                      help="inspect BSD bootstrap using the matching native kernel's process-layout.json")
     cli.add_argument("--observe-mounts", action="store_true",
-                     help="observe VFS_ROOT and both mount lists with the matching mount-layout.json")
+                     help="observe VFS_ROOT, mount lists and available volume attributes using mount-layout.json")
     cli.add_argument("--observe-publication", action="store_true",
                      help="trace IOKit volume registration and selection before mounting root")
     cli.add_argument("--observe-queues", action="store_true",
@@ -146,6 +151,8 @@ def main():
                      help="hash read ranges per volume on a SystemOS-first two-volume boot")
     cli.add_argument("--observe-buffers", action="store_true",
                      help="compare completed IOKit and BSD reads with both raw disks (implies ordered ranges)")
+    cli.add_argument("--observe-calendar", action="store_true",
+                     help="compare XNU boot calendar and platform source, including pre-RTC builds")
     cli.add_argument("--guest-userdata", action="store_true",
                      help="attach one complete SHNGROOT file and require guest window publication")
     a = cli.parse_args()
@@ -181,6 +188,11 @@ def main():
         early = EarlyTrace(buffers) if a.systemos_first else None
         observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication or a.systemos_first,
                                            early=early)
+        if a.observe_calendar or info["tree"].get("pl031"):
+            from qemu_storage import clock
+            check(cmd[cmd.index("-machine") + 1].split(",")[0] == "virt" and "-rtc" not in cmd,
+                  "expected default QEMU virt clock")
+            observer = clock.observe(observer, info["tree"].get("pl031", False))
         if a.observe_queues or packed or a.systemos_first:
             import virtio_queues
             if a.observe_ranges:
@@ -205,9 +217,14 @@ def main():
     if a.systemos_first:
         check_sectors(info["serial"], media)
     result = root_trace.assess(info)
+    if "calendar" in info:
+        result["calendar"] = info["calendar"]
     if a.observe_mounts:
         import root_vfs
         result["vfs_mount_counts"] = root_vfs.confirm(info)
+        result["root_snapshots"] = [sample["entries"][0]["snapshot"] for sample in info["vfs_root"]["samples"]]
+        if "format" in info["vfs_root"]:
+            result["root_format"] = info["vfs_root"]["format"]
     if a.observe_ranges:
         import apfs_checkpoint
         result["read_ranges"] = ranges

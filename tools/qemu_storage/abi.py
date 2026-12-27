@@ -41,14 +41,16 @@ def stage(destination):
     path.write_text(text, encoding="utf8")
 
 
-def object_info(data, cls):
+def object_info(data, cls, *, ios=27):
     """Resolve vtable relocations from an arm64e MH_OBJECT, without binding or executing it."""
+    require(ios in (26, 27) and len(data) >= 32, "invalid storage target or header")
     magic, cpu, subtype, kind, count, size = struct.unpack_from("<6I", data)
-    require((magic, cpu, subtype & 255, kind) == (0xfeedfacf, 0x100000c, 2, 1), "expected arm64e object")
+    require((magic, cpu, subtype & 0xffffff, kind) == (0xfeedfacf, 0x100000c, 2, 1), "expected arm64e object")
     at, end = 32, 32 + size
     sections, table, version = [], None, None
     require(end <= len(data), "truncated load commands")
     for _ in range(count):
+        require(at + 8 <= end, "truncated storage load command")
         cmd, length = struct.unpack_from("<II", data, at)
         require(length >= 8 and at + length <= end, "invalid load command")
         if cmd == 0x19:
@@ -63,7 +65,7 @@ def object_info(data, cls):
             require(version is None and length >= 24, "ambiguous deployment")
             version = struct.unpack_from("<II", data, at + 8)
         at += length
-    require(at == end and table and version == (2, 27 << 16), "expected iOS 27.0 deployment")
+    require(at == end and table and version == (2, ios << 16), f"expected iOS {ios}.0 deployment")
     sy, n, st, strings = table
     require(sy + n * 16 <= len(data) and st + strings <= len(data), "truncated symbols")
     symbols, locations, imports = [], [], []

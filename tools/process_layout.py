@@ -21,6 +21,11 @@ MOUNT_FIELDS = {
     "vnode": ("v_flag", "v_type", "v_id"),
 }
 MOUNT_HEADER = (0x4d564653, 1, 8)
+VFS_FIELDS = {
+    **MOUNT_FIELDS,
+    "vfs_attr": ("f_supported", "f_active", "f_capabilities.capabilities[0]", "f_capabilities.valid[0]"),
+}
+VFS_HEADER = (MOUNT_HEADER[0], 2, 8)
 
 
 def sha(path):
@@ -35,7 +40,13 @@ def translation_unit(original, groups=FIELDS, header=HEADER):
         values.append(f"sizeof(struct {name})")
         for key in fields:
             values.extend([f"__builtin_offsetof(struct {name}, {key})", f"sizeof(((struct {name} *)0)->{key})"])
-    return (f'#include "{original.as_posix()}"\n'
+    constants = ""
+    if "vfs_attr" in groups:
+        constants = ('_Static_assert(VFSATTR_f_capabilities == (1ULL << 14) && VOL_CAPABILITIES_FORMAT == 0 &&\n'
+                     '               VOL_CAP_FMT_VOL_GROUPS == 0x01000000 && VOL_CAP_FMT_SEALED == 0x02000000 &&\n'
+                     '               MNT_SNAPSHOT == 0x40000000,\n'
+                     '               "review root volume attribute bits");\n')
+    return (f'#include "{original.as_posix()}"\n{constants}'
             '__attribute__((used, section("__DATA,__madrid_proc")))\n'
             'static const unsigned int madrid_proc_layout[] = {\n  ' + ",\n  ".join(values) + "\n};\n")
 
@@ -96,7 +107,7 @@ def decode(raw, schema=FIELDS, header=HEADER, max_width=64):
 
 
 def export(work, target, *, mounts=False):
-    stem, schema, header = ("vfs_subr", MOUNT_FIELDS, MOUNT_HEADER) if mounts else ("kern_exec", FIELDS, HEADER)
+    stem, schema, header = ("vfs_subr", VFS_FIELDS, VFS_HEADER) if mounts else ("kern_exec", FIELDS, HEADER)
     root = work / "tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837"
     check((root / ".page-size-mode").read_text().strip() == "1", "expected 16 KiB")
     path = root / f"bsd/DEVELOPMENT/{stem}.o.json"
@@ -120,6 +131,6 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("work", type=Path)
     cli.add_argument("target", type=Path)
-    cli.add_argument("--mounts", action="store_true", help="measure VFS mount and vnode fields")
+    cli.add_argument("--mounts", action="store_true", help="measure mount, vnode and volume attribute fields")
     opts = cli.parse_args()
     export(opts.work.resolve(strict=True), opts.target, mounts=opts.mounts)

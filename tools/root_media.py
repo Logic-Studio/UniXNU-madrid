@@ -67,10 +67,12 @@ def inspect_apfs(stream, window):
     volume, active = resolve(stream, window)
     identity = str(uuid.UUID(bytes=volume[240:256])).upper()
     require(identity == window["uuid"], "wrong APFS volume")
-    flags = u64(volume, 56)
+    features, flags = u64(volume, 40), u64(volume, 56)
     require(not u64(volume, 1024) or flags & 0x20, "integrity metadata on an unsealed volume")
     return dict(uuid=identity, xid=active["xid"], checkpoint=active, role=hex(struct.unpack_from("<H", volume, 964)[0]),
                 group=str(uuid.UUID(bytes=volume[1008:1024])).upper(),
+                features=hex(features), system_inode_space=bool(features & 0x10),
+                root_to_xid=u64(volume, 968), snap_meta_ext_oid=u64(volume, 1000),
                 incompatible_features=hex(flags), sealed_flag=bool(flags & 0x20),
                 snapshots=u64(volume, 216), integrity_meta_oid=u64(volume, 1024))
 

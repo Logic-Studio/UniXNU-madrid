@@ -99,6 +99,7 @@ jobs:
           ./unixnu build kernel --skip-prelink -j "$(sysctl -n hw.ncpu)"
           python3 ../probe/tools/qemu_storage/build.py --check "$WORK"
           python3 ../madrid/tools/process_layout.py "$WORK" ../results/process-layout.json
+          python3 ../madrid/tools/process_layout.py "$WORK" ../results/mount-layout.json --mounts
           cp "$WORK"/kernel/kernel.{macho,json} ../results/
           cp "$WORK/tree/build/madrid-qemu-storage/archive.json" ../results/
           cd ../results

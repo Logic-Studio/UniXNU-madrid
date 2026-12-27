@@ -33,6 +33,12 @@ jobs:
           python-version: '3.12'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          repository: tianocore/edk2
+          ref: fbe0805b2091393406952e84724188f8c1941837 # edk2-stable202502 for QEMU only
+          path: edk2-virt
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
           repository: Logic-Studio/UniXNU-sm8975-common
           ref: 36007f910e32fad4331ccf1e4f435aaaa4af3a2c
           path: UniXNU-sm8975-common
@@ -46,15 +52,21 @@ jobs:
       - name: Install EDK II tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y clang-18 llvm-18 lld-18 uuid-dev nasm acpica-tools device-tree-compiler qemu-system-arm qemu-efi-aarch64
+          sudo apt-get install -y clang-18 llvm-18 lld-18 uuid-dev nasm acpica-tools device-tree-compiler qemu-system-arm qemu-efi-aarch64 gcc-aarch64-linux-gnu
           python3 -m pip install antlr4-python3-runtime==4.13.2 regex
           git -C UniXNU submodule update --init --jobs 4 -- drivers/ArmCpu drivers/ArmDTPlatform \
             drivers/DarwinBoot drivers/GopFramebuffer drivers/QcomGeniSpi drivers/NativeIOA2Audio \
             drivers/NativeMetal kits/ArmSmmu4K kits/XnuPrelink
       - name: Build EDK II package and DarwinBoot for AArch64
         run: bash UniXNU-madrid/tools/build.sh package
+      - name: Build temporary ArmVirtQemu firmware with both ramfb modes
+        run: |
+          mapfile -t deps < <(cd UniXNU-madrid/tests/qemu && python3 -B -c 'from firmware import MODULES; print(*MODULES, sep="\n")')
+          test "${#deps[@]}" -gt 0
+          git -C edk2-virt submodule update --init --depth 1 --jobs 4 -- "${deps[@]}"
+          python3 UniXNU-madrid/tests/qemu/firmware.py edk2-virt "$RUNNER_TEMP/virtual-panels"
       - name: Exercise release handoff and Madrid portable drivers in QEMU virt
-        run: bash UniXNU-madrid/tools/build.sh qemu
+        run: MADRID_QEMU_FIRMWARE="$RUNNER_TEMP/virtual-panels" bash UniXNU-madrid/tools/build.sh qemu
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: madrid-darwinboot
@@ -63,5 +75,6 @@ jobs:
             UniXNU-madrid/out/DarwinBoot.efi
             UniXNU-madrid/out/uefi-test.json
             UniXNU-madrid/out/qemu-*.clean.log
+            UniXNU-madrid/out/qemu-dsi-*.png
           if-no-files-found: error
           retention-days: 14

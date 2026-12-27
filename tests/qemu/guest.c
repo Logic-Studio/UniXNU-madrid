@@ -103,6 +103,15 @@ void madrid_qemu_test(const uint8_t *args)
     if (fb) {
         CHECK(load64(args+0x30) == 1 && load64(args+0x50) == 32 && width && height && width <= pitch/4);
         uart("MADRID-QEMU GOP handoff PASS\n");
+        if (match == 1) {
+            CHECK(pitch == 4832);
+            uart("MADRID-QEMU DSI-1 geometry 1208x2624 PASS\n");
+        } else if (match == 2) {
+            CHECK(pitch == 2384);
+            uart("MADRID-QEMU DSI-2 geometry 596x976 PASS\n");
+        } else {
+            uart("MADRID-QEMU generic geometry PASS\n");
+        }
     } else {
         CHECK(!pitch && !width && !height && !load64(args+0x30) && !load64(args+0x50));
         uart("MADRID-QEMU headless handoff PASS\n");

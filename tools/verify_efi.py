@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import re
 import struct
 import zlib
 
@@ -71,10 +72,33 @@ CARDS = {"DSI-1": "d8697fa9cf6756cb8a38481be48bc708532d5949b8626267b1d898230bf8f
          "DSI-2": "5c1d2a9fd2dfe3f082c31e3482b66bfee4fe4a3a464b5b7e9155af97ee0b9056"}
 RAMDISKS = ("chosen32", "chosen64")
 CASES = ("headless", "mmu16k", "GOP", *PANELS, "ufs", *RAMDISKS)
+TRANSLATED = ("mmu16k", *PANELS, "ufs", "chosen64")
 UFS = ("MADRID-UFS QEMU PCI 1b36:0013 PASS", "MADRID-UFS LUN0 4096-byte primary and backup PASS",
        "MADRID-UFS LUN4 after absent LUNs 1-3 PASS",
        "MADRID-UFS LUN4 4096-byte primary and backup PASS", "MADRID-UFS sda36 and six slot budgets PASS",
        "MADRID-UFS 16KiB first, tail and stale generation PASS")
+
+
+def scanout_pages(width, height):
+    return (width * height * 4 + 16383) // 16384
+
+
+def translated_scanout(serial, width, height):
+    frames = re.findall(r"DARWINBOOT: video base=0x([0-9a-fA-F]+) display=1 row=(\d+) "
+                        r"width=(\d+) height=(\d+) depth=32\b", serial)
+    kernels = re.findall(r"DARWINBOOT: ARM64 va=0x[0-9a-fA-F]+ pa=0x([0-9a-fA-F]+) "
+                         r"args=0x[0-9a-fA-F]+ entry=0x[0-9a-fA-F]+ owned=0x([0-9a-fA-F]+)\b", serial)
+    require(len(frames) == len(kernels) == 1, "ambiguous virtual memory geometry")
+    fb, row, w, h = frames[0]
+    start = int(fb, 16)
+    end = start + 16384 * scanout_pages(width, height)
+    kernel, size = (int(field, 16) for field in kernels[0])
+    require((int(row), int(w), int(h)) == (width*4, width, height), "ramfb geometry")
+    require(not ((start | kernel) % 16384) and size == 256 << 20
+            and 0x40000000 <= kernel < kernel + size <= 0x80000000
+            and 0x40000000 <= start < end <= 0x80000000
+            and (end <= kernel or start >= kernel + size), "overlapping or unaligned virtual scanout")
+    return (end - start) // 16384
 
 
 def milestones(name):
@@ -92,14 +116,14 @@ def milestones(name):
     if name in PANELS:
         width, height = PANELS[name]
         expected.insert(3, f"row={width*4} width={width} height={height} depth=32")
-        expected += [f"MADRID-QEMU {name} geometry {width}x{height} PASS",
-                     f"MADRID-QEMU {name} BGRX scanout PASS"]
+        expected += [f"MADRID-QEMU {name} geometry {width}x{height} PASS"]
     elif gop:
         expected += ["MADRID-QEMU generic geometry PASS"]
     if name == "ufs":
         expected[:0] = UFS
     if name in RAMDISKS:
-        expected[:0] = ["MADRID-RAMDISK ownership, overlap and overflow PASS",
+        expected[:0] = ["MADRID-DXE live handoff accepted",
+                        "MADRID-RAMDISK ownership, overlap and overflow PASS",
                         "MADRID-RAMDISK live EFI descriptor and reserved pages PASS",
                         "MADRID-RAMDISK FDT bank and reservation boundaries PASS",
                         "MADRID-RAMDISK twelve resolved dynamic allocations PASS",
@@ -108,11 +132,15 @@ def milestones(name):
                         "MADRID-RAMDISK LBA 2047+2 CRC and bounds PASS",
                         f"MADRID-RAMDISK {name} PASS",
                         "MADRID-RAMDISK FAT application PASS"]
-    if name == "mmu16k":
+    if name in TRANSLATED:
         expected += ["MADRID-QEMU 16KiB translation start",
                      "MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS"]
     else:
         expected += ["MADRID-QEMU control without 16KiB translation"]
+    if name in PANELS:
+        pages = scanout_pages(width, height)
+        expected += [f"MADRID-QEMU {name} {pages} CPU pages and {4*pages} GPU leaves PASS",
+                     f"MADRID-QEMU {name} BGRX scanout PASS"]
     return expected + ["MADRID-QEMU portable drivers PASS"]
 
 
@@ -121,15 +149,20 @@ def recorded_case(directory, name):
     source = directory / f"qemu-{name.lower()}.clean.log"
     blob = source.read_bytes()
     serial = blob.decode("utf8")
-    translated = name == "mmu16k"
+    translated = name in TRANSLATED
     gop = name not in ("headless", "mmu16k")
     require(serial.count("MADRID-UFS ") == (len(UFS) if name == "ufs" else 0), "unexpected UFS probe")
     require(serial.count(" BGRX scanout PASS") == int(name in PANELS), "unexpected scanout")
+    require(serial.count(" GPU leaves PASS") == int(translated) + int(name in PANELS)
+            and serial.count("MADRID-QEMU 16KiB translation start") == int(translated)
+            and serial.count("control without 16KiB translation") == int(not translated), "mixed MMU results")
+    require(serial.count("MADRID-DXE live handoff accepted") == int(name in RAMDISKS), "DXE acceptance")
     require(serial.count("MADRID-RAMDISK ") == sum(m.startswith("MADRID-RAMDISK ") for m in expected),
             "unexpected RAM disk test or handoff")
     require("ASSERT" not in serial and "FAIL" not in serial and
             all(serial.count(f"{driver}.efi (config): started") == 1
                 for driver in ("DarwinBoot", "DarwinBootValidation")), "firmware or guest failure")
+    require(serial.count("TGran16 ") == 1, "ambiguous CPU translation granule")
     require(("TGran16 1 [supported]" in serial or "TGran16 2 [supported]" in serial)
             if translated else "TGran16 0 [NOT supported]" in serial, "CPU translation granule")
     pos = 0
@@ -147,7 +180,9 @@ def recorded_case(directory, name):
         require(f"UNIXNU: ui: graphics {width}x{height}," in serial, "menu resolution")
         shot = directory / f"qemu-{name.lower()}.png"
         card = directory / f"qemu-{name.lower()}-scanout.png"
+        pages = translated_scanout(serial, width, height)
         case.update(width=width, height=height, row_bytes=width*4,
+                    scanout_cpu_pages=pages, scanout_inactive_gpu_leaves=4*pages,
                     screenshot_sha256=screenshot(shot, width, height, reject_rgb=CARDS[name]),
                     visible_pixels=width*height,
                     scanout_sha256=screenshot(card, width, height, CARDS[name]),

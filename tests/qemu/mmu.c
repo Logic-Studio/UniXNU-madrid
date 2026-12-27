@@ -19,9 +19,10 @@
 // end must not become a data relocation outside the guest allocation.
 __attribute__((visibility("hidden"))) extern const char _start[], data_start[], memory_end[];
 
-// One L2, up to two L3s for guest RAM, one for PL011 and one for a single
-// read-only alias of the test page. All tables belong to this guest's BSS.
-static _Alignas(PAGE) uint64_t cpu[5][TABLE_ENTRIES];
+// One L2, one L3 for the sub-MiB guest at offset 0x1004000, one for PL011,
+// one for the read-only alias and up to two for an aligned ramfb.
+enum { CPU_TABLES = 6 };
+static _Alignas(PAGE) uint64_t cpu[CPU_TABLES][TABLE_ENTRIES];
 static _Alignas(PAGE) uint64_t gpu[TABLE_ENTRIES];
 static _Alignas(PAGE) volatile uint32_t data[PAGE/sizeof(uint32_t)];
 
@@ -30,7 +31,7 @@ static bool map(uintptr_t va, uintptr_t pa, uint64_t flags, size_t *used)
     if ((va | pa) % PAGE || va >= UINT64_C(1)<<32 || pa >= UINT64_C(1)<<32) return false;
     uint64_t *parent = &cpu[0][va >> 25];
     if (!*parent) {
-        if (*used == 5) return false;
+        if (*used == CPU_TABLES) return false;
         *parent = (uintptr_t)cpu[(*used)++] | 3u;
     }
     uint64_t *leaf = (uint64_t *)(*parent & ~(uint64_t)(PAGE-1));
@@ -87,7 +88,43 @@ static int compare_gpu_leaves(void)
     return 0;
 }
 
-int madrid_test_translation(uint64_t start, uint64_t args)
+// The GPA is the real GOP backing selected by ArmVirt, never an MMIO
+// framebuffer on a phone. Map its whole, exclusively reserved CPU pages.
+// Every active translation is checked against a separate, inactive GPU
+// page table built by the production board function. The GPU has no writes.
+static int compare_framebuffer(uint64_t fb, uint64_t bytes)
+{
+    enum { TABLES = 10 };
+    _Alignas(4096) uint64_t pool[TABLES * 512];
+    uint64_t base = (uintptr_t)pool;
+    const uint64_t iova = UINT64_C(0x44000000);
+    ArmSmmu4KConfig cfg = {39, 40, base, bytes/4096};
+    ArmSmmu4KRange backing = {iova, fb, bytes, ArmSmmu4KRead, 0, 3};
+    ArmSmmu4KResult result;
+    CHECK(madrid_gpu_tables(0x44051401, &cfg, &backing, 1, pool, TABLES, &result) == ArmSmmu4KSuccess);
+    CHECK(result.start_level == 1 && result.root_physical == base && result.leaf_pages == bytes/4096);
+    CHECK(result.table_pages == 2 + (bytes+0x1fffff)/0x200000 && result.table_pages <= TABLES);
+    CHECK(translate(fb - 1, false) == UINT64_MAX && translate(fb + bytes, false) == UINT64_MAX);
+    for (uint64_t offset = 0; offset < bytes; offset += 4096) {
+        uint64_t va = iova + offset;
+        const uint64_t *table = pool;
+        for (unsigned shift = 30; shift > 12; shift -= 9) {
+            uint64_t desc = table[(va >> shift) & 511];
+            uint64_t next = desc & PA_MASK;
+            CHECK((desc & 3) == 3 && next >= base+4096 && next < base+4096*result.table_pages);
+            table = (const uint64_t *)(uintptr_t)next;
+        }
+        uint64_t leaf = table[(va >> 12) & 511];
+        uint64_t required = READ_ONLY | ACCESSED | PXN | UXN | INNER_SHAREABLE | 3;
+        CHECK((leaf & required) == required && !(leaf & (7u << 2)));
+        CHECK((leaf & PA_MASK) == fb+offset);
+        CHECK(translate(fb+offset, true) == fb+offset && translate(fb+offset+4095, false) == fb+offset+4095);
+        if (offset+4096 == bytes && ((va >> 12) & 511) != 511) CHECK(!table[((va >> 12) & 511)+1]);
+    }
+    return 0;
+}
+
+int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t bytes)
 {
     const uint64_t rw = (uintptr_t)data_start, end = (uintptr_t)memory_end;
     CHECK(start >= 0x40000000 && end <= 0x80000000 && start + PAGE == (uintptr_t)_start);
@@ -101,13 +138,19 @@ int madrid_test_translation(uint64_t start, uint64_t args)
 
     size_t used = 1;
     const uint64_t ram = ATTR_NORMAL | INNER_SHAREABLE;
-    for (unsigned j = 0; j < 5; ++j) {
+    for (unsigned j = 0; j < CPU_TABLES; ++j) {
         for (unsigned i = 0; i < TABLE_ENTRIES; ++i) CHECK(!cpu[j][i]);
     }
     for (uint64_t page = start; page < end; page += PAGE)
         CHECK(map(page, page, ram | (page < rw ? READ_ONLY : PXN), &used));
     CHECK(map(UART, UART, PXN, &used));
     CHECK(map(ALIAS, (uintptr_t)data, ram | READ_ONLY | PXN, &used));
+    if (fb) {
+        CHECK(bytes && bytes <= 16u * 1024 * 1024 && !((fb | bytes) % PAGE));
+        CHECK(fb >= 0x40000000 && fb < 0x80000000 && bytes <= 0x80000000 - fb);
+        CHECK(fb >= start+0x10000000 || fb+bytes <= start);
+        for (uint64_t page = fb; page < fb+bytes; page += PAGE) CHECK(map(page, page, ram | PXN, &used));
+    } else CHECK(!bytes);
 
     // 32-bit TTBR0 range, TG0=16 KiB, non-cacheable walks. TTBR1 disabled.
     // MAIR 0 = device nGnRnE, 1 = normal non-cacheable. PL011 is the only MMIO.
@@ -124,5 +167,7 @@ int madrid_test_translation(uint64_t start, uint64_t args)
     CHECK(translate(start + PAGE, true) == UINT64_MAX && translate(rw, true) == rw);
     CHECK(translate(ALIAS-1, false) == UINT64_MAX && translate(ALIAS+PAGE, false) == UINT64_MAX);
     CHECK(translate(args, false) == UINT64_MAX && translate(0, false) == UINT64_MAX);
-    return compare_gpu_leaves();
+    int rc = compare_gpu_leaves();
+    if (rc || !fb) return rc;
+    return compare_framebuffer(fb, bytes);
 }

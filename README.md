@@ -123,8 +123,9 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 
 上游验证驱动检查 33 个异常请求和 8 组错误视频参数。成功交接后，独立程序检查 EL1、启动参数、16 KiB 对齐和通过 RAM 盘传输的 Madrid DTB，再执行同一套可移植驱动测试。通过时写入 `out/uefi-test.json` 和每种配置的串口日志。
 
-- 无显示和普通 GOP 由 Cortex-A72 运行。此 CPU 不支持 16 KiB 页。
-- `mmu16k` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
+- `headless`、普通 `GOP` 和 `chosen32` 使用不支持 16 KiB 页的 Cortex-A72，作为对照。
+- `mmu16k`、两种屏幕、`ufs` 和 `chosen64` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
+- 测试固件为虚拟帧缓冲区独占按 16 KiB 对齐、向上取整的页。开启 EL1 地址转换后，绘制前逐项比对 CPU 和 GPU 页表覆盖的物理地址、只读 GPU 权限及首尾保护页。主屏占用 774 个 CPU 页和 3096 个 GPU 叶条目，背屏分别为 143 和 572。串口复核独立检查实际物理范围与 256 MiB 的加载窗口互不重叠。
 - CI 另用一份临时构建的 [ArmVirtQemu 固件](https://github.com/tianocore/edk2/tree/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg)，向 [ramfb](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/OvmfPkg/QemuRamfbDxe/QemuRamfb.c) 追加两种分辨率。测试选择器调用 GOP 切换模式后运行同一份应用，核对菜单截图、行跨度和交接结果。可按 [工作流](.github/workflows/uefi.yml) 构建测试固件并为 `bash tools/build.sh qemu` 指定 `MADRID_QEMU_FIRMWARE`。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
 - 每种分辨率都从同一台虚拟机取得两帧。第一帧是菜单，第二帧是退出启动服务后由 EL1 测试程序经 `madrid_fb_blit` 写入的[校准图](tests/qemu/chart.c)。[检查程序](tools/verify_efi.py) 对 QMP 截图解压、核对 RGB 行数据和预先固定的主机参考散列。两屏共检查 3,751,488 个像素，包括单像素边框、灰阶、颜色顺序、细线和棋盘格。两个场景独立运行。
 - `chosen32`、`chosen64` 在 1.5 GiB 的 ArmVirt 上无盘启动。主机把 16 MiB 的测试卷压缩后载入虚拟内存，分别用一格或两格大端整数传入 [FDT 的 /chosen](https://www.kernel.org/doc/Documentation/devicetree/bindings/chosen.txt)。测试 PEI 模拟载荷分配，运行板级 DXE。[VolumeProbe](tests/qemu/VolumeProbe.c) 用同一份校验代码测试越界、重叠、损坏索引和分配不匹配，再核对只读卷上跨越 1 MiB 边界的两个扇区，从同卷启动 UniXNU。测试地址仅用于 ArmVirt。
@@ -151,6 +152,8 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 [MadridHid](drivers/MadridHid.c) 为两个触控器各维护一份独立状态。报告按 [HID 1.11](https://www.usb.org/sites/default/files/hid1_11.pdf) 和 [Digitizers 用途表](https://www.usb.org/sites/default/files/hut1_5.pdf#page=171) 生成。各提供方在自己的串行工作队列中使用刚探测的 Goodix，提供已确认的物理尺寸和同步接收函数。主屏五种配置的原始 MDSS 数值均为 732、1590，背屏为 378、619。只有提供方确认以 0.1 毫米为单位时才能使用该描述符。当前尺寸的单位和背屏方向仅由合成测试指定。
 
 每帧最多十个触点。根据[抬起与计数约定](https://learn.microsoft.com/en-us/windows-hardware/design/component-guidelines/touchscreen-required-hid-top-level-collections)，释放沿用上次成功交付的坐标，并计入该帧的触点数。接收方拒收时保留原状态，关闭前必须交付尚未上报的释放。未注册真实 IOHIDDevice，仍需验证 V57AP 服务接口、各自的接收方和中断处理。
+
+轮询接口保持只读。可选的 `madrid_hid_irq_open` 需要已验证的固件、独占 SPI、独立确认的事件地址和 [Berlin 同步协议](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_hw.c)。驱动会重新读取版本和 IC 信息并逐一比对。提供方屏蔽该路中断后，在工作队列调用 `madrid_hid_irq`。仅当标准触点帧校验通过时，才按 [SPI 写入格式](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_spi.c#L115-L129) 向已确认的地址写入一个零字节。HID 拒收时用 `madrid_hid_retry` 重交原帧，不重复收发 SPI。只有 `MADRID_IRQ_HANDLED` 允许重新打开中断。传输失败或格式不符时须保持屏蔽，关闭原流，再以新的代次探测。该接口不会自动连接实机中断。
 
 以下命令在 Python 虚拟环境中安装只供主机解析用的两个包。它们不会写入内核。解析器从编译后的驱动读取每屏一份 595 字节描述符、一份能力报告和两份 62 字节的对角触点报告。
 

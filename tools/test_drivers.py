@@ -85,7 +85,7 @@ if len(sys.argv) > 2:
         verify(subprocess.check_output([*command, "--hid"]))
     else:
         subprocess.run(command, check=True)
-    print("Madrid host tests passed for IOKit, GPT, 16 KiB UFS reads, DSI, SPI, Goodix, HID, I2C, "
+    print("Madrid host tests passed for IOKit, GPT, 16 KiB UFS reads, DSI, SPI, Goodix IRQ, HID, I2C, "
           "IOAudio2, Awinic envelopes, three-channel PCM, AudioReach GPR, QSH, QRTR, SMP2P, 4 KiB SMMU and monitor errors")
 
 

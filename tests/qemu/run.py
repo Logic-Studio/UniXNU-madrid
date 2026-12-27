@@ -21,7 +21,7 @@ from check_board import UPSTREAM
 from adt import adt_nodes
 from build_drivers import inputs
 from test_drivers import compile_tests
-from verify_efi import CASES, PANELS, RAMDISKS, inspect, milestones, recorded_case
+from verify_efi import CASES, PANELS, RAMDISKS, TRANSLATED, inspect, milestones, recorded_case
 from wiring import DEVICE, index, read_tree, require
 
 PAGE = 16384
@@ -224,7 +224,7 @@ def ufs_guest(esp, output, firmware):
     shutil.copyfile(firmware / "UfsProbe.efi", boot / "BOOTAA64.EFI")
     log = output / "qemu-ufs.log"
     runner = runpy.run_path(str(UPSTREAM / "package/Scripts/qemu-run.py"))
-    cmd = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
+    cmd = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "max",
            "-smp", "1", "-m", "1024", "-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_EFI.fd'}",
            "-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{folder.resolve()}",
            "-device", "virtio-blk-pci,drive=esp,bootindex=1", *create_virtual_luns(work),
@@ -308,13 +308,12 @@ def packed_guests(esp, output, firmware, board):
                "-device", f"loader,file={packed},addr={start:#x},force-raw=on",
                "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd",
                "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none"]
-    natural = work / "virt.dtb"
-    dump = command.copy()
-    dump[2] = f"virt,dumpdtb={natural}"
-    subprocess.run([*dump, "-serial", "none"], check=True, timeout=30)
     for name in RAMDISKS:
         dtb = work / (name + ".dtb")
-        shutil.copyfile(natural, dtb)
+        command[command.index("-cpu") + 1] = "max" if name in TRANSLATED else "cortex-a72"
+        dump = command.copy()
+        dump[2] = f"virt,dumpdtb={dtb}"
+        subprocess.run([*dump, "-serial", "none"], check=True, timeout=30)
         reserve_fixture(dtb, board)
         width = int(name[-2:]) // 8
         props = {"linux,initrd-start": start.to_bytes(width, "big"),
@@ -356,7 +355,7 @@ def exercise(esp, output, name, panels=None):
         (boot/"BOOTAA64.EFI").rename(boot / (name.replace("-", "") + ".EFI"))
         shutil.copyfile(panels/"PanelSelect.efi", boot/"BOOTAA64.EFI")
         runner = runpy.run_path(str(UPSTREAM / "package/Scripts/qemu-run.py"))
-        command = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
+        command = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "max",
                    "-smp", "1", "-m", "1024",
                    "-drive", f"if=pflash,format=raw,readonly=on,file={panels/'QEMU_EFI.fd'}",
                    "-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{directory.resolve()}",

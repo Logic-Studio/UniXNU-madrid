@@ -132,16 +132,23 @@ bool madrid_goodix_contacts(struct MadridGoodix *state, const uint8_t *data, siz
 
 /* No DMA or automatic clock changes. Only a configured, clocked SPI engine
  * owned by the provider can enter this path. CS0, mode 0, MSB first. */
-static int read_fifo(unsigned connector, uint32_t controller, struct geni_spi *spi,
-                     uint32_t address, uint8_t *rx, size_t size)
+int madrid_goodix_fifo_ready(unsigned connector, uint32_t controller, const struct geni_spi *spi)
 {
     const struct MadridPanel *p = madrid_panel(connector);
     if (!p || controller != p->spi || !spi || !spi->se.rd || !spi->se.wr ||
         !spi->cur_speed_hz || spi->cur_speed_hz > p->maximum_hz || spi->last_mode || spi->last_cs ||
         spi->info.protocol != GENI_PROTO_SPI || spi->info.tx_fifo_depth < 4 ||
-        spi->info.fifo_width_bits != 32 || spi->tx_wm != 1 || !spi->poll_limit || !size || size > INFO_LEN ||
-        !address || address > UINT32_MAX - (size-1)) return GENI_ERR_PARAM;
+        spi->info.fifo_width_bits != 32 || spi->tx_wm != 1 || !spi->poll_limit) return GENI_ERR_PARAM;
     if (spi->use_dma || spi->info.fifo_disabled) return GENI_ERR_NOTSUP;
+    return 0;
+}
+
+static int read_fifo(unsigned connector, uint32_t controller, struct geni_spi *spi,
+                     uint32_t address, uint8_t *rx, size_t size)
+{
+    if (!size || size > INFO_LEN || !address || address > UINT32_MAX - (size-1)) return GENI_ERR_PARAM;
+    int status = madrid_goodix_fifo_ready(connector, controller, spi);
+    if (status) return status;
     uint8_t tx[MADRID_GOODIX_PREFIX+INFO_LEN];
     tx[0] = 0xf1;
     for (unsigned i = 0; i < 4; ++i) tx[i+1] = (uint8_t)(address >> (24-8*i));

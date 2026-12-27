@@ -50,7 +50,7 @@ static uint8_t *axis(uint8_t *p, uint8_t usage, uint16_t pixels, uint16_t physic
 bool madrid_hid_open(struct MadridHid *stream, const struct MadridGoodix *link,
                      unsigned width_100um, unsigned height_100um, MadridHidSink sink, void *context)
 {
-    if (!stream || stream->sink || !sink || !link || !link->address ||
+    if (!stream || stream->sink || stream->busy || !sink || !link || !link->address ||
         !link->width || !link->height || link->active || link->last_timestamp) return false;
     const struct MadridPanel *p = madrid_panel(link->connector);
     struct MadridPoint origin;
@@ -84,7 +84,7 @@ size_t madrid_hid_feature(const struct MadridHid *stream, unsigned id, uint8_t *
     return 2;
 }
 
-bool madrid_hid_send(struct MadridHid *stream, const struct MadridContacts *contacts)
+static bool deliver(struct MadridHid *stream, const struct MadridContacts *contacts)
 {
     if (!stream || !stream->sink || stream->busy || !contacts) return false;
     const struct MadridPanel *p = madrid_panel(stream->link.connector);
@@ -128,21 +128,110 @@ bool madrid_hid_send(struct MadridHid *stream, const struct MadridContacts *cont
     return true;
 }
 
+bool madrid_hid_send(struct MadridHid *stream, const struct MadridContacts *contacts)
+{
+    return stream && !stream->spi && deliver(stream, contacts);
+}
+
 bool madrid_hid_poll(struct MadridHid *stream, uint32_t controller, struct geni_spi *spi, uint64_t timestamp)
 {
-    if (!stream || !stream->sink || stream->busy) return false;
+    if (!stream || !stream->sink || stream->busy || stream->spi) return false;
     struct MadridGoodix candidate = stream->link;
     struct MadridContacts contacts;
-    return madrid_goodix_sample_fifo(&candidate, controller, spi, timestamp, &contacts) == 0 &&
-           madrid_hid_send(stream, &contacts);
+    stream->busy = true;
+    int rc = madrid_goodix_sample_fifo(&candidate, controller, spi, timestamp, &contacts);
+    stream->busy = false;
+    return !rc && deliver(stream, &contacts);
+}
+
+bool madrid_hid_irq_open(struct MadridHid *s, const struct MadridIrqProfile *g,
+                         struct geni_spi *spi, MadridHidSink sink, void *context)
+{
+    if (!s || s->sink || s->busy || !g || !sink || !g->generation || !g->firmware_verified ||
+        !g->sync_confirmed || !g->exclusive || !g->mailbox ||
+        g->mailbox > UINT32_MAX - (MADRID_GOODIX_REPLY-1)) return false;
+    const struct MadridPanel *p = madrid_panel(g->connector);
+    struct MadridPoint origin;
+    if (!p || p->chip != g->chip || p->spi != g->controller || p->irq != g->irq ||
+        g->width_100um != p->physical_width || g->height_100um != p->physical_height ||
+        !madrid_touch(g->connector, g->chip, g->rotation, 0, 0, &origin)) return false;
+    const struct MadridIrqProfile copy = *g;
+    g = &copy;
+    struct MadridGoodix link;
+    s->busy = true;
+    int rc = madrid_goodix_probe_fifo(&link, g->connector, g->rotation, g->raw_width, g->raw_height,
+                                     g->controller, spi);
+    s->busy = false;
+    if (rc || link.sensor != g->sensor || link.address != g->mailbox ||
+        !madrid_hid_open(s, &link, g->width_100um, g->height_100um, sink, context)) return false;
+    s->spi = spi;
+    s->irq = *g;
+    return true;
+}
+
+static bool session(const struct MadridHid *s, uint64_t generation)
+{
+    return s && s->spi && s->sink && !s->busy && generation && generation == s->irq.generation;
+}
+
+enum MadridIrqResult madrid_hid_retry(struct MadridHid *s, uint64_t generation)
+{
+    if (!session(s, generation)) return MADRID_IRQ_REJECTED;
+    if (s->fault) return MADRID_IRQ_REPROBE;
+    if (!s->pending.timestamp) return MADRID_IRQ_REJECTED;
+    if (!deliver(s, &s->pending)) return MADRID_IRQ_BACKPRESSURE;
+    s->pending = (struct MadridContacts){0};
+    return MADRID_IRQ_HANDLED;
+}
+
+static bool configured(const struct MadridHid *s)
+{
+    const struct MadridIrqProfile *g = &s->irq;
+    const struct MadridPanel *p = madrid_panel(g->connector);
+    return p && p->chip == g->chip && p->irq == g->irq && g->mailbox && g->mailbox == s->link.address &&
+           s->link.connector == g->connector && s->link.sensor == g->sensor && g->sync_confirmed &&
+           g->exclusive && g->firmware_verified && !madrid_goodix_fifo_ready(g->connector, g->controller, s->spi);
+}
+
+// Berlin SPI sync writes exactly one zero to the verified touch mailbox.
+// A failed write may already have reached the controller. Never repeat it.
+static bool acknowledge(const struct MadridHid *s)
+{
+    const struct MadridIrqProfile *g = &s->irq;
+    uint32_t a = g->mailbox;
+    if (!configured(s)) return false;
+    const uint8_t tx[] = {0xf0, (uint8_t)(a>>24), (uint8_t)(a>>16), (uint8_t)(a>>8), (uint8_t)a, 0};
+    return geni_spi_transfer(s->spi, tx, NULL, sizeof(tx), 0) == 0;
+}
+
+enum MadridIrqResult madrid_hid_irq(struct MadridHid *s, uint64_t generation, uint64_t timestamp)
+{
+    if (!session(s, generation)) return MADRID_IRQ_REJECTED;
+    if (s->fault) return MADRID_IRQ_REPROBE;
+    if (s->pending.timestamp) return MADRID_IRQ_BACKPRESSURE;
+    if (timestamp <= s->link.last_timestamp) return MADRID_IRQ_REJECTED;
+    struct MadridGoodix candidate = s->link;
+    s->busy = true;
+    if (!configured(s) ||
+        madrid_goodix_sample_fifo(&candidate, s->irq.controller, s->spi, timestamp, &s->pending) ||
+        !acknowledge(s)) {
+        s->pending = (struct MadridContacts){0};
+        s->fault = true;
+    }
+    s->busy = false;
+    return madrid_hid_retry(s, generation);
 }
 
 bool madrid_hid_close(struct MadridHid *stream, uint64_t timestamp)
 {
-    if (!stream || !stream->sink || stream->busy || timestamp <= stream->link.last_timestamp) return false;
+    if (!stream || !stream->sink || stream->busy || timestamp <= stream->link.last_timestamp ||
+        timestamp <= stream->pending.timestamp) return false;
+    // Release only contacts previously accepted by the HID consumer.
+    // No new IRQ can be delivered after beginning shutdown, even on refusal.
+    if (stream->spi) stream->fault = true;
     struct MadridContacts end = { .timestamp = timestamp, .released = stream->link.active,
                                    .connector = stream->link.connector };
-    if (!madrid_hid_send(stream, &end)) return false;
+    if (!deliver(stream, &end)) return false;
     *stream = (struct MadridHid){0};
     return true;
 }

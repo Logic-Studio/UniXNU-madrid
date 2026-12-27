@@ -854,6 +854,27 @@ class Packaging(unittest.TestCase):
             self.assertIn(f"qemu-{name.lower()}-scanout.png", bundle.EFI)
             self.assertIn(f"MADRID-QEMU {name} BGRX scanout PASS", verify_efi.milestones(name))
 
+    def test_translated_scanout(self):
+        for name, pages in [("DSI-1", 774), ("DSI-2", 143)]:
+            width, height = verify_efi.PANELS[name]
+            self.assertIn(name, verify_efi.TRANSLATED)
+            expected = verify_efi.milestones(name)
+            marker = f"MADRID-QEMU {name} {pages} CPU pages and {pages*4} GPU leaves PASS"
+            self.assertLess(expected.index("MADRID-QEMU 16KiB translation start"), expected.index(marker))
+            self.assertLess(expected.index(marker), expected.index(f"MADRID-QEMU {name} BGRX scanout PASS"))
+            lines = ("DARWINBOOT: ARM64 va=0xFFFFFFF007004000 pa=0x49004000 args=0x490F8000 "
+                     "entry=0x49008000 owned=0x10000000\n"
+                     f"DARWINBOOT: video base=0x7E990000 display=1 row={4*width} width={width} height={height} depth=32")
+            self.assertEqual(verify_efi.translated_scanout(lines, width, height), pages)
+            for key, value in [("7E990000", "7E990001"), ("7E990000", "49004000"),
+                               ("7E990000", "7fffc000"), ("7E990000", "48ffc000"),
+                               ("49004000", "49004100"), ("0x10000000", "0x10000001"),
+                               ("display=1", "display=0"), ("row=", "row=1")]:
+                with self.assertRaises(ValueError):
+                    verify_efi.translated_scanout(lines.replace(key, value), width, height)
+            with self.assertRaises(ValueError):
+                verify_efi.translated_scanout(lines+"\n"+lines, width, height)
+
     def test_sparse_lun_descriptor_capacity(self):
         stage = runpy.run_path(str(DEVICE / "tests/qemu/firmware.py"))["sparse_lun_scan"]
         capacity = "UnitDescriptorSize = sizeof (UFS_UNIT_DESC);"
@@ -878,7 +899,7 @@ class Packaging(unittest.TestCase):
             folder = Path(tmp)
             log = folder / "qemu-ufs.clean.log"
             trace = ["DarwinBoot.efi (config): started", "DarwinBootValidation.efi (config): started",
-                     "TGran16 0 [NOT supported]", *verify_efi.milestones("ufs")]
+                     "TGran16 2 [supported]", *verify_efi.milestones("ufs")]
             log.write_text("\n".join(trace), encoding="utf8")
             result = verify_efi.recorded_case(folder, "ufs")
             self.assertEqual(result["logical_units"], [0, 4])
@@ -895,8 +916,9 @@ class Packaging(unittest.TestCase):
             folder = Path(tmp)
             for name in verify_efi.RAMDISKS:
                 path = folder / f"qemu-{name}.clean.log"
+                granule = "TGran16 2 [supported]" if name == "chosen64" else "TGran16 0 [NOT supported]"
                 trace = ["DarwinBoot.efi (config): started", "DarwinBootValidation.efi (config): started",
-                         "TGran16 0 [NOT supported]", *verify_efi.milestones(name)]
+                         granule, *verify_efi.milestones(name)]
                 def replay(messages):
                     path.write_text("\n".join(messages), encoding="utf8")
                     return verify_efi.recorded_case(folder, name)
@@ -908,7 +930,8 @@ class Packaging(unittest.TestCase):
                 self.assertLess(0x40000000 + (case["vm_ram_mib"] << 20), 0xa70ff000)
                 self.assertTrue(case["live_efi_map"] and case["fdt_reservations"])
                 self.assertEqual(case["resolved_dynamic_requests"], 12)
-                for index in range(3, 3 + sum(s.startswith("MADRID-RAMDISK ") for s in trace)):
+                self.assertEqual(case["cpu_translation_bytes"], 16384 if name == "chosen64" else None)
+                for index in range(3, len(trace)):
                     with self.assertRaises(ValueError):
                         replay(trace[:index] + trace[index+1:])
                 other = next(k for k in verify_efi.RAMDISKS if k != name)

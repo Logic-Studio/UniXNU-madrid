@@ -5,7 +5,7 @@
 #include "chart.h"
 
 extern int madrid_test(void);
-extern int madrid_test_translation(uint64_t start, uint64_t args);
+extern int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t bytes);
 
 static void uart(const char *s)
 {
@@ -114,47 +114,51 @@ void madrid_qemu_test(const uint8_t *args)
         } else {
             uart("MADRID-QEMU generic geometry PASS\n");
         }
-        if (match) {
-            // The disposable PanelSelect application verifies BGRX, size
-            // and stride before the loader runs. This identity mapping is
-            // exclusive to the bounded QEMU virt fixture with its MMU off.
-            const uint64_t count = pitch * height;
-            CHECK(fb >= 0x40000000 && fb < 0x80000000 && count <= 0x80000000 - fb);
-            CHECK(fb >= limit || fb+count <= pa);
-            struct MadridFramebuffer dst = {
-                console, (volatile uint32_t *)fb, fb, count, 1, match, MADRID_BGRX8888
-            };
-            uint32_t row[1208+2];
-            row[0] = row[width+1] = 0xaabbccddu;
-            struct MadridBlit line = {row+1, pitch, pitch, 0, 0, (uint32_t)width, 1};
-            CHECK(!madrid_fb_blit(&dst, 2, &line));
-            for (line.y = 0; line.y < height; ++line.y) {
-                CHECK(madrid_chart_row(row+1, (unsigned)width, (unsigned)height, line.y));
-                CHECK(row[0] == 0xaabbccddu && row[width+1] == 0xaabbccddu);
-                CHECK(madrid_fb_blit(&dst, 1, &line));
-            }
-            CHECK(!madrid_fb_blit(&dst, 1, &line));
-            __asm__ volatile ("dsb sy" ::: "memory");
-            uart(match == 1 ? "MADRID-QEMU DSI-1 BGRX scanout PASS\n" :
-                              "MADRID-QEMU DSI-2 BGRX scanout PASS\n");
-        }
     } else {
         CHECK(!pitch && !width && !height && !load64(args+0x30) && !load64(args+0x50));
         uart("MADRID-QEMU headless handoff PASS\n");
     }
+    // The test selector has verified BGRX and an exclusive allocation
+    // rounded up to whole CPU pages. Keep all boot_args reads before MMU.
+    const uint64_t count = match ? pitch * height : 0;
+    const uint64_t span = (count + 16383) & ~UINT64_C(16383);
+    if (match) {
+        CHECK(fb && !(fb % 16384) && (fb >= limit || fb+span <= pa));
+        CHECK(span == (match == 1 ? 774 : 143) * 16384u);
+    }
     uint64_t features;
     __asm__ volatile ("mrs %0, id_aa64mmfr0_el1" : "=r"(features));
     if ((features >> 20) & 15) {
-        CHECK(!fb);
         uart("MADRID-QEMU 16KiB translation start\n");
-        int translation = madrid_test_translation(pa, (uint64_t)args);
+        int translation = madrid_test_translation(pa, (uint64_t)args, match ? fb : 0, span);
         if (translation) {
             fail(6000 + (unsigned)translation);
             return;
         }
         uart("MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS\n");
     } else {
+        CHECK(!match);
         uart("MADRID-QEMU control without 16KiB translation\n");
+    }
+    if (match) {
+        uart(match == 1 ? "MADRID-QEMU DSI-1 774 CPU pages and 3096 GPU leaves PASS\n" :
+                          "MADRID-QEMU DSI-2 143 CPU pages and 572 GPU leaves PASS\n");
+        struct MadridFramebuffer dst = {
+            console, (volatile uint32_t *)fb, fb, count, 1, match, MADRID_BGRX8888
+        };
+        uint32_t row[1208+2];
+        row[0] = row[width+1] = 0xaabbccddu;
+        struct MadridBlit line = {row+1, pitch, pitch, 0, 0, (uint32_t)width, 1};
+        CHECK(!madrid_fb_blit(&dst, 2, &line));
+        for (line.y = 0; line.y < height; ++line.y) {
+            CHECK(madrid_chart_row(row+1, (unsigned)width, (unsigned)height, line.y));
+            CHECK(row[0] == 0xaabbccddu && row[width+1] == 0xaabbccddu);
+            CHECK(madrid_fb_blit(&dst, 1, &line));
+        }
+        CHECK(!madrid_fb_blit(&dst, 1, &line));
+        __asm__ volatile ("dsb sy" ::: "memory");
+        uart(match == 1 ? "MADRID-QEMU DSI-1 BGRX scanout PASS\n" :
+                          "MADRID-QEMU DSI-2 BGRX scanout PASS\n");
     }
     int result = madrid_test();
     if (result) fail((unsigned)result);

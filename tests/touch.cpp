@@ -8,8 +8,8 @@ namespace {
 struct Model {
     uint8_t version[28], info[256], frame[MADRID_GOODIX_REPLY];
     uint32_t reg;
-    unsigned length, receive, sent, read, transfers;
-    bool bad;
+    unsigned length, receive, sent, read, transfers, acknowledgements;
+    bool bad, tx_only, reject_ack, timeout_ack, fail_read;
 };
 void put(uint8_t *p, unsigned n) {
     p[0] = (uint8_t)n; p[1] = (uint8_t)(n >> 8);
@@ -24,25 +24,33 @@ void write_reg(void *ctx, uint32_t reg, uint32_t value) {
     if (reg == SE_SPI_TX_TRANS_LEN) m.length = value;
     if (reg == SE_SPI_RX_TRANS_LEN) m.receive = value;
     if (reg == SE_GENI_M_CMD0) {
-        if (value != (GENI_M_CMD_TX_RX << GENI_M_OPCODE_SHIFT) || m.length != m.receive) m.bad = true;
+        m.tx_only = value == (GENI_M_CMD_TX_ONLY << GENI_M_OPCODE_SHIFT);
+        if (m.tx_only) {
+            if (m.length != 6) m.bad = true;
+        } else if (value != (GENI_M_CMD_TX_RX << GENI_M_OPCODE_SHIFT) || m.length != m.receive) m.bad = true;
         ++m.transfers;
         m.reg = m.sent = m.read = 0;
     }
     if (reg != SE_GENI_TX_FIFOn) return;
     for (unsigned i = 0; i < 4 && m.sent < m.length; ++i, ++m.sent) {
         uint8_t b = (uint8_t)(value >> (8*i));
-        if (m.sent == 0) m.bad |= b != 0xf1;
+        if (m.sent == 0) m.bad |= b != (m.tx_only ? 0xf0 : 0xf1);
         else if (m.sent < 5) m.reg = (m.reg << 8) | b;
-        else m.bad |= b != 0xff;
+        else if (m.tx_only) {
+            if (m.sent != 5 || b || m.reg != 0x01234567) m.bad = true;
+            ++m.acknowledgements;
+        } else m.bad |= b != 0xff;
     }
 }
 uint32_t read_reg(void *ctx, uint32_t reg) {
     Model &m = *static_cast<Model *>(ctx);
     unsigned available = m.sent - m.read;
-    if (reg == SE_GENI_M_IRQ_STATUS)
-        return m.bad ? GENI_M_CMD_FAILURE :
-               m.sent == m.length ? GENI_M_CMD_DONE | GENI_M_RX_FIFO_LAST :
+    if (reg == SE_GENI_M_IRQ_STATUS) {
+        if (m.bad || (m.tx_only ? m.reject_ack : m.fail_read)) return GENI_M_CMD_FAILURE;
+        if (m.tx_only) return m.timeout_ack ? 0 : GENI_M_CMD_DONE;
+        return m.sent == m.length ? GENI_M_CMD_DONE | GENI_M_RX_FIFO_LAST :
                GENI_M_TX_FIFO_WATERMARK | GENI_M_RX_FIFO_WATERMARK;
+    }
     if (reg == SE_GENI_RX_FIFO_STATUS)
         return (available+3)/4 | (m.sent == m.length ?
                GENI_RX_LAST | ((available%4) << GENI_RX_LAST_VALID_SHIFT) : 0);
@@ -104,7 +112,9 @@ bool receive(void *ctx, unsigned connector, uint64_t stamp, const uint8_t *data,
     auto &sink = *static_cast<Delivery *>(ctx);
     if (sink.connector != connector || !sink.stream.busy || sink.stamp >= stamp ||
         bytes != 62 || data[0] != 1 || !data[61] || data[61] > 10 ||
-        madrid_hid_close(&sink.stream, stamp+1)) sink.invalid = true;
+        madrid_hid_close(&sink.stream, stamp+1) ||
+        madrid_hid_irq(&sink.stream, sink.stream.irq.generation, stamp+1) != MADRID_IRQ_REJECTED ||
+        madrid_hid_retry(&sink.stream, sink.stream.irq.generation) != MADRID_IRQ_REJECTED) sink.invalid = true;
     if (sink.invalid || sink.reject) return false;
     for (size_t i = 0; i < bytes; ++i) sink.packet[i] = data[i];
     ++sink.accepted;
@@ -115,6 +125,109 @@ bool point(const Delivery &sink, unsigned i, bool down, unsigned id, unsigned x,
     auto p = sink.packet + 1 + i*6;
     return p[0] == down && p[1] == id && p[2]+256u*p[3] == x && p[4]+256u*p[5] == y;
 }
+MadridIrqProfile irq_model(unsigned connector, unsigned rotation, Model &m, geni_spi &spi) {
+    const auto *p = madrid_panel(connector);
+    setup(m, connector, connector == 1, p->x_count, p->y_count);
+    spi.se = {&m, read_reg, write_reg, nullptr};
+    spi.info.protocol = GENI_PROTO_SPI;
+    spi.info.tx_fifo_depth = 16;
+    spi.info.fifo_width_bits = 32;
+    spi.tx_wm = 1;
+    spi.cur_speed_hz = p->maximum_hz;
+    spi.poll_limit = 20;
+    return {19, p->spi, 0x01234567, p->chip, p->irq, uint16_t(rotation), p->x_count, p->y_count,
+            p->physical_width, p->physical_height, uint8_t(connector), 7, true, true, true};
+}
+int test_irq(unsigned connector) {
+    const auto *other = madrid_panel(3-connector);
+    const auto *p = madrid_panel(connector);
+    Model m{};
+    geni_spi spi{};
+    auto g = irq_model(connector, connector == 1 ? MADRID_NATIVE : MADRID_CCW, m, spi);
+    Delivery sink{};
+    sink.connector = connector;
+    auto &s = sink.stream;
+    auto open = [&]() { return madrid_hid_irq_open(&s, &g, &spi, receive, &sink); };
+    auto irq = [&](uint64_t t) { return madrid_hid_irq(&s, g.generation, t); };
+    auto retry = [&]() { return madrid_hid_retry(&s, g.generation); };
+    auto good = g;
+#define BAD(field, value) do { g.field = value; EXPECT(!open()); g = good; } while (0)
+    BAD(generation, 0);
+    BAD(chip, other->chip);
+    BAD(controller, other->spi);
+    BAD(irq, other->irq);
+    BAD(width_100um, other->physical_width);
+    BAD(firmware_verified, false);
+    BAD(sync_confirmed, false);
+    BAD(exclusive, false);
+    BAD(mailbox, 0);
+    BAD(mailbox, UINT32_MAX);
+    EXPECT(!m.transfers);
+    BAD(sensor, 8);
+    BAD(mailbox, 0x01234568);
+    BAD(raw_height, 1);
+    EXPECT(m.transfers == 6 && !m.acknowledgements);
+#undef BAD
+    EXPECT(open() && !open() && m.transfers == 8);
+    EXPECT(madrid_hid_irq(&s, 18, 1) == MADRID_IRQ_REJECTED && irq(0) == MADRID_IRQ_REJECTED);
+    MadridContacts blank{};
+    blank.timestamp = 1;
+    blank.connector = (uint8_t)connector;
+    EXPECT(!madrid_hid_poll(&s, p->spi, &spi, 1) && !madrid_hid_send(&s, &blank));
+    EXPECT(!m.acknowledgements && m.transfers == 8 && retry() == MADRID_IRQ_REJECTED);
+    finger(m.frame+8, 3, 20, 25);
+    event(m, 1);
+    sink.reject = true;
+    EXPECT(irq(1) == MADRID_IRQ_BACKPRESSURE && m.acknowledgements == 1 && m.transfers == 10);
+    EXPECT(!s.link.active && !s.link.last_timestamp && !sink.accepted && s.pending.timestamp == 1);
+    EXPECT(madrid_hid_retry(&s, 20) == MADRID_IRQ_REJECTED);
+    EXPECT(retry() == MADRID_IRQ_BACKPRESSURE && irq(2) == MADRID_IRQ_BACKPRESSURE);
+    EXPECT(!madrid_hid_close(&s, 1) && !s.fault);
+    event(m, 0);
+    sink.reject = false;
+    EXPECT(retry() == MADRID_IRQ_HANDLED && m.transfers == 10 && m.acknowledgements == 1);
+    EXPECT(sink.accepted == 1 && sink.stamp == 1 && s.link.active == 8 && !s.pending.timestamp);
+    EXPECT(point(sink, 0, true, 3, connector == 1 ? 20 : 25, connector == 1 ? 25 : 955));
+    EXPECT(irq(1) == MADRID_IRQ_REJECTED && retry() == MADRID_IRQ_REJECTED && m.transfers == 10);
+    EXPECT(irq(2) == MADRID_IRQ_HANDLED && !s.link.active && sink.accepted == 2);
+    EXPECT(point(sink, 0, false, 3, connector == 1 ? 20 : 25, connector == 1 ? 25 : 955));
+    EXPECT(irq(3) == MADRID_IRQ_HANDLED && sink.accepted == 2 && m.acknowledgements == 3);
+    event(m, 1);
+    EXPECT(irq(4) == MADRID_IRQ_HANDLED && s.link.active == 8);
+    event(m, 0);
+    m.reject_ack = true;
+    EXPECT(irq(5) == MADRID_IRQ_REPROBE && s.fault && s.link.active == 8 && !s.pending.timestamp);
+    EXPECT(irq(6) == MADRID_IRQ_REPROBE && retry() == MADRID_IRQ_REPROBE && m.acknowledgements == 5);
+    EXPECT(m.transfers == 18 && !m.bad && sink.accepted == 3);
+    sink.reject = true;
+    EXPECT(!madrid_hid_close(&s, 7) && s.link.active == 8);
+    sink.reject = false;
+    EXPECT(madrid_hid_close(&s, 8) && sink.accepted == 4 && !s.sink && m.transfers == 18);
+    EXPECT(irq(9) == MADRID_IRQ_REJECTED && retry() == MADRID_IRQ_REJECTED);
+    m.reject_ack = false;
+    for (unsigned mode = 0; mode < 5; ++mode) {
+        ++g.generation;
+        EXPECT(open());
+        event(m, 1);
+        unsigned transfers = m.transfers;
+        unsigned acks = m.acknowledgements;
+        if (mode == 0) m.frame[7] ^= 1;
+        if (mode == 1) m.fail_read = true;
+        if (mode == 2) m.timeout_ack = true;
+        if (mode == 3) spi.use_dma = 1;
+        if (mode == 4) s.irq.mailbox++;
+        EXPECT(madrid_hid_irq(&s, g.generation-1, 9) == MADRID_IRQ_REJECTED);
+        EXPECT(irq(9) == MADRID_IRQ_REPROBE && !s.link.active && !s.pending.timestamp);
+        EXPECT(m.transfers == transfers + (mode == 2 ? 2u : mode >= 3 ? 0u : 1u));
+        EXPECT(m.acknowledgements == acks + (mode == 2));
+        EXPECT(madrid_hid_close(&s, 10) && sink.accepted == 4);
+        spi.use_dma = 0;
+        m.fail_read = m.timeout_ack = false;
+    }
+    EXPECT(!m.bad && !sink.invalid);
+    return 0;
+}
+
 int test_hid() {
     Model fake[2]{};
     geni_spi spi[2]{};
@@ -217,24 +330,27 @@ extern "C" size_t madrid_hid_fixture(unsigned connector, uint8_t *out, size_t ca
     auto p = madrid_panel(connector);
     if (!p || !out || capacity < MADRID_HID_DESCRIPTOR_CAPACITY + 2 + 2*MADRID_HID_INPUT_BYTES) return 0;
     Model model{};
-    setup(model, connector, connector == 1, p->x_count, p->y_count);
-    MadridGoodix link{};
+    geni_spi spi{};
+    auto profile = irq_model(connector, connector == 1 ? MADRID_NATIVE : MADRID_CW, model, spi);
     Delivery sink{};
     sink.connector = connector;
     auto &s = sink.stream;
-    if (!madrid_goodix_bind(&link, connector, connector == 1 ? MADRID_NATIVE : MADRID_CW,
-                           p->x_count, p->y_count, model.version, 28, model.info, 256) ||
-        !madrid_hid_open(&s, &link, p->physical_width, p->physical_height, receive, &sink)) return 0;
+    if (!madrid_hid_irq_open(&s, &profile, &spi, receive, &sink)) return 0;
     size_t n = madrid_hid_descriptor(&s, out, MADRID_HID_DESCRIPTOR_CAPACITY);
     if (!n || madrid_hid_feature(&s, 2, out+n, 2) != 2) return 0;
     n += 2;
     finger(model.frame+8, 9, p->x_count-1, p->y_count-1);
     finger(model.frame+16, 0, 0, 0);
     event(model, 2);
-    MadridContacts sample{};
-    if (!madrid_goodix_contacts(&link, model.frame, 26, 1, &sample) || !madrid_hid_send(&s, &sample)) return 0;
+    if (madrid_hid_irq(&s, profile.generation, 1) != MADRID_IRQ_HANDLED) return 0;
     for (uint8_t v : sink.packet) out[n++] = v;
-    if (!madrid_hid_close(&s, 2)) return 0;
+    event(model, 0);
+    sink.reject = true;
+    if (madrid_hid_irq(&s, profile.generation, 2) != MADRID_IRQ_BACKPRESSURE) return 0;
+    sink.reject = false;
+    if (madrid_hid_retry(&s, profile.generation) != MADRID_IRQ_HANDLED ||
+        model.bad || model.transfers != 6 || model.acknowledgements != 2 || sink.accepted != 2 ||
+        !madrid_hid_close(&s, 3)) return 0;
     for (uint8_t v : sink.packet) out[n++] = v;
     return n;
 }
@@ -242,6 +358,8 @@ extern "C" size_t madrid_hid_fixture(unsigned connector, uint8_t *out, size_t ca
 
 int madrid_touch_test() {
     if (int failure = test_hid()) return failure;
+    if (int failure = test_irq(1)) return failure;
+    if (int failure = test_irq(2)) return failure;
     for (unsigned id = 1; id <= 2; ++id) {
         Model model{};
         const auto *panel = madrid_panel(id);

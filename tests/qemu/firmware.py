@@ -73,7 +73,15 @@ def configure(work):
         raise ValueError("unexpected modes")
     # Retain all three standard modes, including the default 800x600 text console.
     modes = ",{\n    0, 1208, 2624\n  },{\n    0, 596, 976\n  }"
-    src.write_text(original[:end] + modes + original[end:], encoding="utf8")
+    # No other DXE allocation may share the EL1 guest's last 16 KiB page.
+    # Give both modes an explicitly aligned and padded ramfb in this image.
+    alloc = "AllocateReservedPages (Pages)"
+    sizing = "EFI_SIZE_TO_PAGES (MaxFbSize)"
+    if original.count(alloc) != 1 or original.count(sizing) != 1:
+        raise ValueError("unexpected ramfb allocation")
+    ramfb = (original[:end] + modes + original[end:]).replace(
+        sizing, "EFI_SIZE_TO_PAGES (ALIGN_VALUE (MaxFbSize, SIZE_16KB))")
+    src.write_text(ramfb.replace(alloc, "AllocateAlignedReservedPages (Pages, SIZE_16KB)"), encoding="utf8")
     # Never use the upstream fixed address, even on the virtual machine.
     report = stage(work / RAMDISK)
     # edk2-stable202502 has FdtGetProperty but lacks the newer FdtGetProp.

@@ -16,6 +16,7 @@ DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accep
            "madrid_goodix_bind", "madrid_goodix_contacts", "madrid_goodix_probe_fifo", "madrid_goodix_sample_fifo",
            "madrid_hid_open", "madrid_hid_descriptor", "madrid_hid_feature", "madrid_hid_poll",
            "madrid_hid_send", "madrid_hid_close",
+           "madrid_hid_irq_open", "madrid_hid_irq", "madrid_hid_retry",
            "geni_spi_transfer",
            "madrid_board_matches", "madrid_board_properties", "madrid_console_geometry", "PE_current_console",
            "madrid_verify_storage", "madrid_userdata_page", "madrid_userdata_read",

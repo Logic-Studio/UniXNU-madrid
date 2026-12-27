@@ -19,7 +19,8 @@ struct MadridContacts {
 };
 /* One controller per work loop. Invalidate the state after power loss.
  * The owner confirms the rotation and grid from calibration, supplies
- * a clocked GENI FIFO and owns the interrupt acknowledgement separately. */
+ * a clocked GENI FIFO and retains interrupt ownership. These sampling
+ * functions are read-only. The optional HID IRQ adapter handles sync. */
 struct MadridGoodix {
     uint64_t last_timestamp;
     uint32_t address;
@@ -31,6 +32,7 @@ bool madrid_goodix_bind(struct MadridGoodix *state, unsigned connector, unsigned
                         const uint8_t *version, size_t version_bytes, const uint8_t *info, size_t info_bytes);
 bool madrid_goodix_contacts(struct MadridGoodix *state, const uint8_t *data, size_t bytes,
                             uint64_t timestamp, struct MadridContacts *out);
+int madrid_goodix_fifo_ready(unsigned connector, uint32_t controller, const struct geni_spi *spi);
 int madrid_goodix_probe_fifo(struct MadridGoodix *state, unsigned connector, unsigned rotation,
                             uint16_t raw_width, uint16_t raw_height, uint32_t controller, struct geni_spi *spi);
 int madrid_goodix_sample_fifo(struct MadridGoodix *state, uint32_t controller, struct geni_spi *spi,

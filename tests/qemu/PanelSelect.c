@@ -25,7 +25,9 @@ SelectMode(EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop, UINT32 Width, UINT32 Height)
         return (Gop->Mode->Info->HorizontalResolution == Width &&
                 Gop->Mode->Info->VerticalResolution == Height && Gop->Mode->FrameBufferBase &&
                 Gop->Mode->Info->PixelsPerScanLine == Width &&
-                Gop->Mode->FrameBufferSize >= (UINTN)Width * Height * 4) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
+                !(Gop->Mode->FrameBufferBase & (SIZE_16KB-1)) &&
+                Gop->Mode->FrameBufferSize >= ALIGN_VALUE ((UINTN)Width * Height * 4, SIZE_16KB))
+               ? EFI_SUCCESS : EFI_DEVICE_ERROR;
     }
     return EFI_UNSUPPORTED;
 }

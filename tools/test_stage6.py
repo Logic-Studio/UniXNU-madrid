@@ -1949,6 +1949,61 @@ class VolumePublication(unittest.TestCase):
             publication.confirm(report, self.args["order"], "disk2s1", counts)
 
 
+class PublishedRootIO(unittest.TestCase):
+    def test_same_boot_queue_and_root_refusal(self):
+        folder = media.ROOT / "evidence"
+        data = json.loads((folder / "root-io.json").read_bytes())
+        earlier = folder / "volume-format.json"
+        previous = json.loads(earlier.read_bytes())["current"]
+        self.assertEqual(data["baseline_sha256"], hashlib.sha256(earlier.read_bytes()).hexdigest())
+        self.assertEqual((data["kernel_source"], data["workflow"], data["upstream"]),
+                         (previous["source"], previous["workflow"], previous["upstream"]))
+        self.assertFalse(data["owner_root_trust"] or data["strict_complete"])
+        self.assertEqual(data["control"]["root_errno"], 80)
+        self.assertTrue(data["control"]["active_adt_identical"])
+        self.assertEqual(data["control"]["differing_adt_properties"], ["random-seed"])
+        self.assertEqual(data["control"]["differing_fdt_properties"], ["kaslr-seed", "rng-seed"])
+        runs = data["runs"]
+        self.assertEqual(set(runs), {"initial", "final"})
+        self.assertEqual(len({row["chain"] for row in [data["control"], *runs.values()]}), 3)
+        for row in runs.values():
+            for key in ("chain", "console", "result"):
+                self.assertRegex(row[key], "^[0-9a-f]{64}$")
+            self.assertEqual((row["status"], row["errno"], row["vfs_root"], row["volume_mounts"]), (1, 80, 0, [1, 1]))
+            self.assertEqual((row["init_attempts"], row["iokit_copies"], row["bsd_completed"], row["writes"]),
+                             (0, 279, 100, 0))
+            self.assertIsNone(row["ignition_errno"])
+            self.assertIsNone(row["dyld_entry_confirmed"])
+            self.assertIs(row["pid1"], False)
+            self.assertIs(row["launchd_at_el0"], False)
+            self.assertEqual(set(row["endpoints"]), {"OS", "SystemOS"})
+            for role, n in (("OS", 199), ("SystemOS", 82)):
+                endpoint = row["endpoints"][role]
+                self.assertEqual(endpoint["start"], dict(submitted=n, completed=n, bytes_read=n * 4096, in_use=0))
+                self.assertEqual(endpoint["end"], endpoint["start"])
+                self.assertEqual(endpoint["delta"], dict(submitted=0, completed=0, bytes_read=0))
+            counts = dict(native_virtio_read_requests=281, native_virtio_verified_blocks=281,
+                          native_virtio_integrity_failures=0, native_virtio_read_failures=0)
+            self.assertEqual(row["driver"], [counts, counts])
+        final = runs["final"]
+        self.assertEqual(final["audit_counts"], final["driver"][1])
+        self.assertEqual(final["audit_counts"], final["terminal_counts"])
+        self.assertTrue(final["audit_agrees_with_terminal"])
+        self.assertEqual(final["buffer_scope"], dict(through="ioctl_call", verified_blocks=281, later_blocks=0))
+
+    def test_later_strict_builds_are_not_guest_observations(self):
+        rows = json.loads((media.ROOT / "evidence/root-io.json").read_bytes())["host_strict"]
+        self.assertEqual({row["workflow"] for row in rows}, {52049259180, 52049489495})
+        self.assertEqual(len({row["source"] for row in rows}), 2)
+        self.assertEqual(len({row["storage_archive"] for row in rows}), 1)
+        self.assertEqual(len({v for row in rows for v in row["inputs"].values()}), 6)
+        for row in rows:
+            self.assertEqual(row["modules"], 24)
+            self.assertEqual(row["unresolved"], {"com.apple.security.Image4": 4})
+            self.assertEqual(row["generated_stubs"], 0)
+            self.assertFalse(row["boot_attempted"] or row["mapping_complete"] or row["candidate_written"])
+
+
 class PublishedTrace(unittest.TestCase):
     def test_one_endpoint_preserves_both_verified_volumes(self):
         folder = media.ROOT / "evidence"

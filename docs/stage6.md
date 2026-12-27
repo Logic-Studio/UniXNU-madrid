@@ -14,6 +14,25 @@
 - `result.json` 的 `root_io` 按物理端点记录调用期间新增的提交、完成和字节。增量包含同一时间窗内其他 CPU 的活动，不能从增量确定请求发起者。
 - 同时指定 `--observe-buffers` 时，描述符复制断点只覆盖调用之前。观测器用两个边界及终点的独立队列计数核对全程读范围，调用前按原有标准逐笔核对复制和 BSD 完成。入口前多块复制、漏采或未完成的复制仍会失败。`buffer_scope` 单列此后传输的块数，后续数据仅核验传输、范围和驱动验证计数。单用 `--observe-buffers` 时维持原有的全程覆盖要求。
 
+### 2026-12-27 双卷测量
+
+[脱敏记录](../evidence/root-io.json)对应 [D93AP 24A446 存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52042992421) 与 [先前的卷状态样本](../evidence/volume-format.json)。三次均使用已有诊断集合、相同的 Mu 固件和正式 ESP。未启用所有者根信任。该集合仍有四处 Image4 缺项，不能作为严格链接成功的依据。
+
+对照组使用 `--order both --observe-processes --observe-buffers --observe-mounts --observe-queues`。另两次使用 `--order both --observe-processes --observe-buffers --observe-root-io`。早先一次因 QMP 事件积压而中断，未计入。改在首次取样前发起 QMP 握手后，初次测量和增加独立终点核对后的复测如下。
+
+| 设备 | 调用前已完成 | 返回时已完成 | 两端未完成 | 区间新增读取 |
+| --- | ---: | ---: | ---: | ---: |
+| OS | 199 | 199 | 0 | 0 字节 |
+| SystemOS | 82 | 82 | 0 | 0 字节 |
+
+两次的驱动计数均为 281 笔成功请求、281 个验证块，零读取错误、零完整性错误、零写入。复测的根审计和最终计数相同。调用前已核对 279 次 IOKit 复制与 100 次 BSD 完成。对照与复测的 FDT 仅随机种子属性不同，暂存 ADT 仅 `random-seed` 不同，现场核对的 ADT 项相同。未保存种子值到仓库。
+
+三次都取得根 vnode 并挂载两个卷，原厂认证返回 `EAUTH 80`，工具以 1 退出。未观察到 `ignition_blob` 返回、init 尝试或 PID 1 进入用户态。此次认证窗口内两个观测端点均未发起新读取。内核仍可能使用已读入的块或其他启动输入，零增量无法说明具体的拒绝原因。
+
+### 独立的主机严格预链接
+
+对 [d0b7da5](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52049259180) 和 [35e6fb2](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52049489495) 分别配对同次构建的内核、包和 RELEASE 参考，使用 `collection.py --storage` 严格检查。两次均有 24 个模块，未解析的四个引用全部来自 `com.apple.security.Image4`，没有生成替代入口，工具均报告 `incomplete fileset` 并拒绝输出候选内核。这两个主分支构建没有进入上述 QEMU 实验。
+
 ## QEMU 日历与系统计时
 
 [ArmDTPlatform](https://github.com/UniXNU/ArmDTPlatform/blob/8491e9868afb0571385a875a9c1a4cb3f0dadd18/ArmDTPlatform.cpp#L119-L130) 取板级时钟的读数与内核构建时间减一天两者中的较大值。未注册实时时钟时只用这个下限。[XNU 日历](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/kern/clock.c#L1049-L1107)还单独查询 `kern.monotonicclock_usecs` 以估算休眠时间。该查询失败不说明调度计时器停止，也不能推断实时时钟状态。

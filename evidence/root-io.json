@@ -1,0 +1,240 @@
+{
+  "baseline_sha256": "80f7c2054e288fb6d49ed4cdcfb4007de26f35d3159a1b09998cd9d5540dc628",
+  "build": "D93AP 24A446",
+  "control": {
+    "active_adt_identical": true,
+    "chain": "1248f695552e1bd27b427db14517c32bc26ef8ee655a07bf4385be4b2ceb5fd2",
+    "console": "36e00b4c817a0367779731350c4b9f117d90502315cd89ea848368a843d62b67",
+    "differing_adt_properties": [
+      "random-seed"
+    ],
+    "differing_fdt_properties": [
+      "kaslr-seed",
+      "rng-seed"
+    ],
+    "result": "daa56bd74f71845592158f21a1c320170d3a1e8a0ed5ec98441d9f5bd564122a",
+    "root_errno": 80,
+    "source": "74611125dcc58d0aefa8bd6b1c92a384dac1d48a"
+  },
+  "host_strict": [
+    {
+      "boot_attempted": false,
+      "candidate_written": false,
+      "generated_stubs": 0,
+      "inputs": {
+        "kernel": 17952274707,
+        "package": 17952046890,
+        "reference": 17952373719
+      },
+      "mapping_complete": false,
+      "modules": 24,
+      "native": "ee254ffbe6f9e39b50722d64ef3c6e86b54945e60a5b1b15e590ef05eb8c32cf",
+      "prelink": "f57076e6788d0ef080f893c6be3d09de25f926a7b603b71d62f319b6d687162b",
+      "reference": "4ac009eedd955548b5f25954d481f8ef1770f015486727a63d6962e3ffa2f2f2",
+      "source": "35e6fb2fa5582049834fe97d666d28f211c9ffc1",
+      "storage_archive": "d58e9d4fc496a3d01a36f931976f54cad560e270ed844223d3fb682553898ea6",
+      "unresolved": {
+        "com.apple.security.Image4": 4
+      },
+      "workflow": 52049489495
+    },
+    {
+      "boot_attempted": false,
+      "candidate_written": false,
+      "generated_stubs": 0,
+      "inputs": {
+        "kernel": 17952407380,
+        "package": 17951349489,
+        "reference": 17952414100
+      },
+      "mapping_complete": false,
+      "modules": 24,
+      "native": "e80a259ae8e6bd32116985160acfcea86760a08e509ba834418bc76c9de393eb",
+      "prelink": "41f4716f987dec50d8a1a49a13a1cd09435406c2ab76427bf35cf27cd01a7d0f",
+      "reference": "cba79b7c58f98f4659c7d175bfffe302812451eddd09ff2acc8421fee30dea8c",
+      "source": "d0b7da5bbc7583e3ab67d3304decb1c162a14abb",
+      "storage_archive": "d58e9d4fc496a3d01a36f931976f54cad560e270ed844223d3fb682553898ea6",
+      "unresolved": {
+        "com.apple.security.Image4": 4
+      },
+      "workflow": 52049259180
+    }
+  ],
+  "instrumentation_base": "b9f0eddf0cf4b46827710aa3d71ebad63c806b3a",
+  "kernel_source": "264a9b7522c3800ddab60538da247fb8de4e58f3",
+  "owner_root_trust": false,
+  "runs": {
+    "final": {
+      "audit_agrees_with_terminal": true,
+      "audit_counts": {
+        "native_virtio_integrity_failures": 0,
+        "native_virtio_read_failures": 0,
+        "native_virtio_read_requests": 281,
+        "native_virtio_verified_blocks": 281
+      },
+      "bsd_completed": 100,
+      "buffer_scope": {
+        "later_blocks": 0,
+        "through": "ioctl_call",
+        "verified_blocks": 281
+      },
+      "chain": "16c04f2bc389f01f7b784b4c7f406582796eedd50aa8a128bc6ceeaaf9b15bc2",
+      "console": "129ba6b2c8013158ea2c78aedcd67d0ce8567e22ceb6ffa9d335844218da6354",
+      "driver": [
+        {
+          "native_virtio_integrity_failures": 0,
+          "native_virtio_read_failures": 0,
+          "native_virtio_read_requests": 281,
+          "native_virtio_verified_blocks": 281
+        },
+        {
+          "native_virtio_integrity_failures": 0,
+          "native_virtio_read_failures": 0,
+          "native_virtio_read_requests": 281,
+          "native_virtio_verified_blocks": 281
+        }
+      ],
+      "dyld_entry_confirmed": null,
+      "endpoints": {
+        "OS": {
+          "delta": {
+            "bytes_read": 0,
+            "completed": 0,
+            "submitted": 0
+          },
+          "end": {
+            "bytes_read": 815104,
+            "completed": 199,
+            "in_use": 0,
+            "submitted": 199
+          },
+          "start": {
+            "bytes_read": 815104,
+            "completed": 199,
+            "in_use": 0,
+            "submitted": 199
+          }
+        },
+        "SystemOS": {
+          "delta": {
+            "bytes_read": 0,
+            "completed": 0,
+            "submitted": 0
+          },
+          "end": {
+            "bytes_read": 335872,
+            "completed": 82,
+            "in_use": 0,
+            "submitted": 82
+          },
+          "start": {
+            "bytes_read": 335872,
+            "completed": 82,
+            "in_use": 0,
+            "submitted": 82
+          }
+        }
+      },
+      "errno": 80,
+      "ignition_errno": null,
+      "init_attempts": 0,
+      "iokit_copies": 279,
+      "launchd_at_el0": false,
+      "pid1": false,
+      "result": "5b0f03bdbfb05c570941fb759c83f8d197627318fcf6497a02a191693cbe83f0",
+      "scope": "queue samples, separate audit and buffer boundary",
+      "status": 1,
+      "terminal_counts": {
+        "native_virtio_integrity_failures": 0,
+        "native_virtio_read_failures": 0,
+        "native_virtio_read_requests": 281,
+        "native_virtio_verified_blocks": 281
+      },
+      "vfs_root": 0,
+      "volume_mounts": [
+        1,
+        1
+      ],
+      "writes": 0
+    },
+    "initial": {
+      "bsd_completed": 100,
+      "chain": "71b1dd8d2abf9a22447be450db4b8a0b30585ad26c27695bfd2826ad49e21933",
+      "console": "a2e3170cc6d0187f2f6fc898ef63b460f58404ee46e8ae9b7ee764aa5b6a458b",
+      "driver": [
+        {
+          "native_virtio_integrity_failures": 0,
+          "native_virtio_read_failures": 0,
+          "native_virtio_read_requests": 281,
+          "native_virtio_verified_blocks": 281
+        },
+        {
+          "native_virtio_integrity_failures": 0,
+          "native_virtio_read_failures": 0,
+          "native_virtio_read_requests": 281,
+          "native_virtio_verified_blocks": 281
+        }
+      ],
+      "dyld_entry_confirmed": null,
+      "endpoints": {
+        "OS": {
+          "delta": {
+            "bytes_read": 0,
+            "completed": 0,
+            "submitted": 0
+          },
+          "end": {
+            "bytes_read": 815104,
+            "completed": 199,
+            "in_use": 0,
+            "submitted": 199
+          },
+          "start": {
+            "bytes_read": 815104,
+            "completed": 199,
+            "in_use": 0,
+            "submitted": 199
+          }
+        },
+        "SystemOS": {
+          "delta": {
+            "bytes_read": 0,
+            "completed": 0,
+            "submitted": 0
+          },
+          "end": {
+            "bytes_read": 335872,
+            "completed": 82,
+            "in_use": 0,
+            "submitted": 82
+          },
+          "start": {
+            "bytes_read": 335872,
+            "completed": 82,
+            "in_use": 0,
+            "submitted": 82
+          }
+        }
+      },
+      "errno": 80,
+      "ignition_errno": null,
+      "init_attempts": 0,
+      "iokit_copies": 279,
+      "launchd_at_el0": false,
+      "pid1": false,
+      "result": "d43678e0bf56db8def3a14f89532479b3f7a6eef9d273e56e3031596332ad0e7",
+      "scope": "queue samples",
+      "status": 1,
+      "vfs_root": 0,
+      "volume_mounts": [
+        1,
+        1
+      ],
+      "writes": 0
+    }
+  },
+  "scope": "QEMU",
+  "strict_complete": false,
+  "upstream": "988d8affbe863b62a4101cef5164b8acfd1e555e",
+  "workflow": 52042992421
+}

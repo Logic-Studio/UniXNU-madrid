@@ -78,6 +78,20 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 每个控制器独立维护触点状态。驱动要求现场校准的坐标范围与 IC 信息一致，核对八字节帧头与触点长度，拒绝重复 ID、错误校验和、越界坐标和过期时间戳。仅处理标准手指事件，最多十点。手掌事件会释放活动触点。主屏使用原方向，背屏需明确指定顺时针或逆时针。未实测小米扩展帧、硬件供电、中断应答或 HID 发布。模拟数据不能用于设置实机坐标或方向。
 
+## 相机和闪光灯
+
+本次 OTA 的 9 个 QTI 模组文件使用相同的 V7 结构前缀。读取器核对区段边界、配置名、传感器记录、EEPROM 和可选配件。以下数据来自配置文件和板级设备树，无法据此判断某台设备实际装了哪个模组。
+
+| 插槽 | 模组 | GENI I²C 基址 | 7 位地址 | CSI PHY | ID 寄存器 | 配置中的 ID | 闪光灯 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 主摄 a、b | `0x1984000` | `0x10` | 3 | `0x3107` | `0xbf89` | 1 |
+| 0 | 主摄 c、d | `0x1984000` | `0x10` | 3 | `0x3107` | `0xbfa1` | 1 |
+| 1 | 前摄 a、b | `0x884000` | `0x10` | 4 | `0x300b` | `0x5144` | 无 |
+| 2 | 超广角 a | `0x880000` | `0x36` | 2 | `0x300b` | `0x5144` | 3 |
+| 3 | 长焦 a、b | `0x1988000` | `0x2d` | 1 | `0x0000` | `0x1b75` | 仅 a 使用 2 |
+
+提供方须从独立的校准信息确认模组后缀。驱动将后缀、总线、地址、CSI PHY、寄存器和传感器 ID 一同匹配。长焦 b 的模组配置没有声明 `flashName`，即使设备树中有相应连线也不会分配闪光灯。三路共用的 PMH0101 LED 只允许一个使用者，检查 500 mA 和 300 ms 的配置上限。实际限流、温控、关断、曝光同步和图像采集均未接通。Android 库和调校数据没有进入内核。
+
 ## 基带与 ADSP 通知
 
 驱动按 [SMP2P v1 数据结构](https://github.com/torvalds/linux/blob/v6.19/drivers/soc/qcom/smp2p.c#L41-L79) 读取内核提供方取得的稳定副本。原厂设备树指定 modem 入站 SMEM 435、ADSP 入站 SMEM 443，IPCC 消息分别为 `<2 2>` 和 `<3 2>`。每一端单独追踪 `slave-kernel` 的 fatal、ready、handover、stop-ack 和 shutdown-ack 位。首次采样或重启标志翻转时只记录当前电平。看门狗走独立中断。
@@ -117,6 +131,7 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 ```sh
 cargo build --locked --manifest-path tools/erofs/Cargo.toml
 python3 tools/firmware.py OTA.zip --reader tools/erofs/target/debug/inspect_erofs
+python3 tools/test_camera.py OTA.zip --reader tools/erofs/target/debug/inspect_erofs
 cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Cargo.toml -p native-metal-schema -p metal-plan --lib
 ```
 

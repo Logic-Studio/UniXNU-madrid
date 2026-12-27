@@ -58,6 +58,18 @@ video_candidates = [
     "odm/firmware/vpu33_4v.mbn", "odm/firmware/vpu35_4v.mbn",
     "odm/firmware/vpu40_1v.mbn", "odm/firmware/vpu40_2v.mbn", "odm/firmware/vpu50_2v.mbn",
 ]
+# Used only for board metadata. No Android camera library is linked into XNU.
+camera_modules = [
+    "odm/lib64/camera/com.qti.sensormodule.madrid_wide_a.bin",
+    "odm/lib64/camera/com.qti.sensormodule.madrid_wide_b.bin",
+    "odm/lib64/camera/com.qti.sensormodule.madrid_wide_c.bin",
+    "odm/lib64/camera/com.qti.sensormodule.madrid_wide_d.bin",
+    "odm/lib64/camera/com.qti.sensormodule.madrid_front_a.bin",
+    "odm/lib64/camera/com.qti.sensormodule.madrid_front_b.bin",
+    "odm/lib64/camera/com.qti.sensormodule.madrid_ultra_a.bin",
+    "odm/lib64/camera/com.qti.sensormodule.madrid_tele_a.bin",
+    "odm/lib64/camera/com.qti.sensormodule.madrid_tele_b.bin",
+]
 camera_candidates = [
     "odm/firmware/CAMERA_ICP.mbn", "odm/firmware/CAMERA_ICP_1.mbn",
     "vendor/firmware/CAMERA_ICP_970.mbn", "vendor/firmware/CAMERA_ICP_1_970.mbn",

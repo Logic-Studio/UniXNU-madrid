@@ -5,6 +5,7 @@ static const struct MadridPanel panels[] = MADRID_PANELS;
 static const struct MadridDsiTiming timings[] = MADRID_TIMINGS;
 static const struct MadridAudioNode audio[] = MADRID_AUDIO;
 static const struct MadridCamera cameras[] = MADRID_CAMERAS;
+static const struct MadridCameraModule modules[] = MADRID_CAMERA_MODULES;
 static const struct MadridVideoContext video[] = MADRID_VIDEO;
 
 const struct MadridPanel *madrid_panel(unsigned connector)
@@ -58,6 +59,20 @@ const struct MadridCamera *madrid_camera(unsigned index)
     return index < sizeof(cameras) / sizeof(*cameras) ? &cameras[index] : NULL;
 }
 
+const struct MadridCameraModule *madrid_camera_match(const struct MadridCameraIdentity *identity)
+{
+    if (!identity) return NULL;
+    for (size_t i = 0; i < sizeof(modules) / sizeof(*modules); ++i) {
+        const struct MadridCameraModule *module = &modules[i];
+        const struct MadridCamera *cam = madrid_camera(module->slot);
+        if (cam && cam->i2c == identity->i2c && cam->address == identity->address &&
+            cam->csiphy == identity->csiphy && module->variant == identity->variant &&
+            module->id_register == identity->id_register && module->sensor_id == identity->sensor_id)
+            return module;
+    }
+    return NULL;
+}
+
 bool madrid_flash_matches(unsigned index, unsigned flash)
 {
     const struct MadridCamera *cam = madrid_camera(index);
@@ -68,13 +83,16 @@ bool madrid_flash_matches(unsigned index, unsigned flash)
  * including against a delayed release after the same sensor starts a new request.
  * Thermal approval, hardware timeout and final power-off remain provider duties. */
 static uint64_t flash_lease;
-uint64_t madrid_flash_claim(unsigned index, unsigned flash, unsigned microamp, unsigned timeout_us)
+uint64_t madrid_flash_claim(const struct MadridCameraIdentity *identity, unsigned flash,
+                            unsigned microamp, unsigned timeout_us)
 {
-    if (!madrid_flash_matches(index, flash) || !microamp || microamp > 500000 ||
+    const struct MadridCameraModule *module = madrid_camera_match(identity);
+    if (!module || flash != module->flash || !madrid_flash_matches(module->slot, flash) ||
+        !microamp || microamp > 500000 ||
         !timeout_us || timeout_us > 300000) return 0;
     uint64_t old = __atomic_load_n(&flash_lease, __ATOMIC_ACQUIRE);
     if ((old & 7) || old > UINT64_MAX - 15) return 0;
-    uint64_t lease = (old + 8) | (index + 1);
+    uint64_t lease = (old + 8) | (module->slot + 1);
     return __atomic_compare_exchange_n(&flash_lease, &old, lease, false,
                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) ? lease : 0;
 }

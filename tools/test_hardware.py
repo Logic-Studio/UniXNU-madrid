@@ -21,7 +21,7 @@ import board_abi
 import platform_rpc
 from build_drivers import service_command
 from adt import adt_nodes
-from wiring import compile_tree, endpoints, header, index, read_tree
+from wiring import camera_modules, compile_tree, endpoints, header, index, read_tree
 
 sys.path.insert(0, str(DEVICE))
 sys.path.insert(0, str(UPSTREAM / "scripts"))
@@ -227,10 +227,26 @@ class Hardware(unittest.TestCase):
                                  ("THPC", 1, 16+thp["payload_bytes"]))
         self.assertEqual(sum(v["segment_count"] for v in report["pas"].values()), 86)
         files = [f for group in report["files"].values() for f in group.values()]
-        self.assertEqual(len(files), 42)
+        self.assertEqual(len(files), 51)
         for f in files + list(report["pas"].values()):
             self.assertGreater(f["bytes"], 0)
             self.assertEqual(len(bytes.fromhex(f["sha256"])), 32)
+
+    def test_camera_modules(self):
+        inventory = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["files"]
+        cams = endpoints(read_tree(self.data, UPSTREAM))["cameras"]
+        rows = camera_modules(inventory, cams)
+        self.assertEqual([r[0] for r in rows], [0, 0, 0, 0, 1, 1, 2, 3, 3])
+        self.assertEqual([r[3] for r in rows], [0xbf89]*2 + [0xbfa1]*2 + [0x5144]*3 + [0x1b75]*2)
+        self.assertEqual([r[5] for r in rows], [1]*4 + [0, 0, 3, 2, 0])
+        front = inventory["camera_modules"]["odm/lib64/camera/com.qti.sensormodule.madrid_front_a.bin"]
+        for key, value in (("i2c_7bit", 0x20), ("slot", 2), ("flash_name", "madrid_back_pmic_flash"),
+                           ("sensor_id", 65536), ("lane_assign", 0)):
+            original = front[key]
+            front[key] = value
+            with self.assertRaises(ValueError):
+                camera_modules(inventory, cams)
+            front[key] = original
 
     def test_ssc_registry(self):
         inventory = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["ssc"]

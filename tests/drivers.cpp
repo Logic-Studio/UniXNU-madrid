@@ -169,12 +169,47 @@ extern "C" int madrid_test() {
     const unsigned lamps[] = {1,0,3,2};
     for (unsigned cam = 0; cam < 4; ++cam) for (unsigned lamp = 0; lamp < 5; ++lamp)
         CHECK(madrid_flash_matches(cam, lamp) == (lamp && lamp == lamps[cam]));
-    CHECK(!madrid_flash_claim(1,0,1000,100) && !madrid_flash_claim(0,1,500001,100));
-    CHECK(!madrid_flash_claim(0,1,1000,300001) && !madrid_flash_release(0));
-    uint64_t lease = madrid_flash_claim(0,1,500000,300000);
-    CHECK(lease && !madrid_flash_claim(3,2,1000,100));
+    const MadridCameraIdentity samples[] = {
+        {0x1984000, 0x10, 3, 0x3107, 0xbf89, 'a'}, {0x1984000, 0x10, 3, 0x3107, 0xbf89, 'b'},
+        {0x1984000, 0x10, 3, 0x3107, 0xbfa1, 'c'}, {0x1984000, 0x10, 3, 0x3107, 0xbfa1, 'd'},
+        {0x0884000, 0x10, 4, 0x300b, 0x5144, 'a'}, {0x0884000, 0x10, 4, 0x300b, 0x5144, 'b'},
+        {0x0880000, 0x36, 2, 0x300b, 0x5144, 'a'}, {0x1988000, 0x2d, 1, 0, 0x1b75, 'a'},
+        {0x1988000, 0x2d, 1, 0, 0x1b75, 'b'}
+    };
+    const unsigned slots[] = {0,0,0,0,1,1,2,3,3};
+    CHECK(!madrid_camera_match(nullptr) && !madrid_flash_claim(nullptr,1,1000,100));
+    for (unsigned i=0; i<9; ++i) {
+        const auto *m = madrid_camera_match(samples+i);
+        const unsigned slot = slots[i], light = (i==8 ? 0 : lamps[slot]);
+        CHECK(m && m->slot == slot && m->flash == light);
+        CHECK(m->lane_assign == (slot==0 || slot==3 ? 0x210 : 0x3210));
+        for (unsigned flash=0; flash<=3; ++flash) {
+            uint64_t granted = madrid_flash_claim(samples+i,flash,1000,100);
+            CHECK((granted != 0) == (flash != 0 && flash == light));
+            if (granted) CHECK(madrid_flash_release(granted));
+        }
+        auto bad = samples[i];
+        bad.variant = 0;
+        CHECK(!madrid_camera_match(&bad) && !madrid_flash_claim(&bad,lamps[slot],1000,100));
+        bad = samples[i]; bad.id_register ^= 1;
+        CHECK(!madrid_camera_match(&bad));
+        bad = samples[i]; bad.sensor_id ^= 1;
+        CHECK(!madrid_camera_match(&bad));
+        bad = samples[i]; bad.i2c = madrid_camera((slot+1)%4)->i2c;
+        CHECK(!madrid_camera_match(&bad));
+        bad = samples[i]; bad.address <<= 1;
+        CHECK(!madrid_camera_match(&bad));
+        bad = samples[i]; bad.csiphy = 0;
+        CHECK(!madrid_camera_match(&bad));
+    }
+    auto swapped = samples[0]; swapped.variant = 'd';
+    CHECK(!madrid_camera_match(&swapped));
+    CHECK(!madrid_flash_claim(samples,1,500001,100) && !madrid_flash_claim(samples,1,1000,300001));
+    CHECK(!madrid_flash_claim(samples,1,0,100) && !madrid_flash_release(0));
+    uint64_t lease = madrid_flash_claim(samples,1,500000,300000);
+    CHECK(lease && !madrid_flash_claim(samples+7,2,1000,100));
     CHECK(!madrid_flash_release(lease+1) && madrid_flash_release(lease));
-    uint64_t next = madrid_flash_claim(0,1,1000,100);
+    uint64_t next = madrid_flash_claim(samples,1,1000,100);
     CHECK(next && !madrid_flash_release(lease) && madrid_flash_release(next));
     CHECK(madrid_video_buffer(MADRID_VIDEO_CONTROL, 5440, 0x32000000, 0x4000));
     CHECK(madrid_video_buffer(MADRID_VIDEO_CONTROL, 5664, 0xffbff000, 0x1000));

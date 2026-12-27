@@ -11,6 +11,7 @@ import subprocess
 import tomllib
 import zlib
 
+from camera import sensor_module
 from check_board import UPSTREAM
 from stock import fdt, fields, metadata, one, operation
 from wiring import DEVICE, read_tree, require
@@ -362,6 +363,10 @@ def scan(ota, reader):
                         "segment_index_sha256": sha256(json.dumps(chunks, sort_keys=True).encode()).hexdigest()}
         report["pas"] = split
         groups.update(inventory["files"])
+        configs = parts["odm"].erofs(reader, "/lib64/camera").split(b"\0")
+        actual = {"odm/lib64/camera/" + p.decode("ascii") for p in configs
+                  if p.startswith(b"com.qti.sensormodule.madrid_") and p.endswith(b".bin")}
+        require(actual == set(groups["camera_modules"]) and len(actual) == 9, "Madrid sensor module set")
         matches, sensors = {}, {}
         for group, files in groups.items():
             matches[group] = {}
@@ -375,6 +380,8 @@ def scan(ota, reader):
                     item.update(touch_header(data, *touch[name]))
                 elif group == "audio":
                     item.update(amplifier_container(data))
+                elif group == "camera_modules":
+                    item.update(sensor_module(data, Path(name).name))
                 elif group == "haptic_candidates" and Path(name).name.startswith("haptic_ram"):
                     item.update(haptic_ram(data))
                 elif group == "android_modules":

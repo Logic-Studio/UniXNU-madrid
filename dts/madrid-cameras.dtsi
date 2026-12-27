@@ -1,4 +1,5 @@
-// Only the electrical endpoints are known. Sensor model and power are board-specific.
+// Electrical routes are shared by multiple modules. Defer selection and power
+// to a provider that has matched the sensor ID and calibration identity.
 &spmi {
     pmh0101@1 {
         compatible = "qcom,spmi-pmic";

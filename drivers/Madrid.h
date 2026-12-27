@@ -54,6 +54,16 @@ struct MadridCamera {
     uint32_t i2c;
     uint16_t address, csiphy, flash, roll;
 };
+// Variant is the lowercase suffix of the module label independently verified
+// by the provider from calibration. Sensor IDs alone cannot choose the module.
+struct MadridCameraIdentity {
+    uint32_t i2c;
+    uint16_t address, csiphy, id_register, sensor_id;
+    char variant;
+};
+struct MadridCameraModule {
+    uint16_t slot, variant, id_register, sensor_id, lane_assign, flash;
+};
 struct MadridPoint { uint16_t x, y; };
 struct MadridSample {
     uint64_t ticks;
@@ -75,8 +85,10 @@ bool madrid_touch_identity(unsigned connector, unsigned chip, unsigned type, siz
 bool madrid_goodix_check(unsigned connector, unsigned chip, unsigned type, const void *data, size_t bytes);
 int madrid_spi_probe(unsigned connector, uint32_t controller, bool clocks_running, struct geni_spi *spi);
 const struct MadridCamera *madrid_camera(unsigned index);
+const struct MadridCameraModule *madrid_camera_match(const struct MadridCameraIdentity *identity);
 bool madrid_flash_matches(unsigned index, unsigned flash);
-uint64_t madrid_flash_claim(unsigned index, unsigned flash, unsigned microamp, unsigned timeout_us);
+uint64_t madrid_flash_claim(const struct MadridCameraIdentity *identity, unsigned flash,
+                            unsigned microamp, unsigned timeout_us);
 bool madrid_flash_release(uint64_t token);
 bool madrid_video_buffer(unsigned type, unsigned sid, uint64_t iova, uint64_t length);
 enum MadridRemoteEvent madrid_smp2p_event(unsigned processor, unsigned client, unsigned signal, unsigned bit);

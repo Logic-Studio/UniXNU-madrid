@@ -15,7 +15,7 @@ DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accep
            "madrid_goodix_bind", "madrid_goodix_contacts", "madrid_goodix_probe_fifo", "madrid_goodix_sample_fifo",
            "geni_spi_transfer",
            "madrid_board_matches", "madrid_board_properties",
-           "madrid_camera", "madrid_flash_claim", "madrid_flash_release", "madrid_video_buffer",
+           "madrid_camera", "madrid_camera_match", "madrid_flash_claim", "madrid_flash_release", "madrid_video_buffer",
            "madrid_smp2p_event", "madrid_smp2p_observe", "madrid_qsh_event", "madrid_gpu_tables", "madrid_metal_scanout",
            "madrid_scanout_tables", "madrid_sde_validate",
            "madrid_audio_publish", "madrid_audio_check", "madrid_tfa_route", "madrid_tfa_ready", "madrid_aw_waveform",

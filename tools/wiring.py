@@ -301,6 +301,30 @@ def file_record(record):
     return "{ " + str(record["bytes"]) + ", { " + ", ".join(map(str, digest)) + " } }"
 
 
+def camera_modules(inventory, endpoints):
+    rows = []
+    labels = ("wide", "front", "ultra", "tele")
+    catalog = inventory["camera_modules"]
+    for slot, suffixes in enumerate(("abcd", "ab", "a", "ab")):
+        _, address, _, lamp, _ = endpoints[slot]
+        for variant in suffixes:
+            name = "madrid_" + labels[slot] + "_" + variant
+            item = catalog["odm/lib64/camera/com.qti.sensormodule." + name + ".bin"]
+            require(item["name"] == name and item["slot"] == slot and item["i2c_7bit"] == address
+                    and item["eeprom"] == name + "_eeprom", "sensor module endpoint")
+            require(0 <= item["id_register"] < 65536 and 0 < item["sensor_id"] < 65536 and
+                    item["id_mask"] in (0xffff, 0xffffffff) and 0 < item["lane_assign"] < 65536,
+                    "sensor ID and CSI data")
+            flash = item["flash_name"]
+            if flash is not None:
+                expected = "madrid_uw_pmic_flash" if slot == 2 else "madrid_back_pmic_flash"
+                require(lamp != 0 and flash == expected, "unexpected camera flash")
+            rows.append([slot, ord(variant), item["id_register"], item["sensor_id"],
+                         item["lane_assign"], lamp if flash else 0])
+    require(len(rows) == len(catalog), "camera module count")
+    return rows
+
+
 def header(tree):
     def table(rows):
         return "{ " + ", ".join("{ " + ", ".join(map(str, row)) + " }" for row in rows) + " }"
@@ -308,6 +332,8 @@ def header(tree):
     wiring = "".join(f"#define MADRID_{name.upper()} {table(rows)}\n" for name, rows in resolved.items())
     firmware = json.loads((DEVICE / "evidence/firmware.json").read_bytes())
     inventory = firmware["files"]
+    modules = camera_modules(inventory, resolved["cameras"])
+    wiring += f"#define MADRID_CAMERA_MODULES {table(modules)}\n"
     spec = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
     touch = {item["node"]: item for item in spec["endpoint"] if "configuration" in item}
     records = []

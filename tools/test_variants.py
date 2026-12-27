@@ -11,6 +11,7 @@ import unittest
 from zipfile import ZipFile
 
 import check_variants as v
+import tablet_native as tablet
 
 
 def phone():
@@ -18,6 +19,46 @@ def phone():
 
 
 class Profile(unittest.TestCase):
+    def test_tablet_comparison_adds_only_the_fileset_build_setting(self):
+        source = v.ROOT / "configs" / v.CONFIG
+        before = source.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = tablet.stage(root)
+            expected = before.decode("utf8").replace("\r\n", "\n").rstrip() + "\nCONFIG_XNU_KERNEL_CHAINED_FIXUPS=y\n"
+            self.assertEqual((target / "configs" / v.CONFIG).read_text(encoding="utf8"), expected)
+            self.assertEqual((target / "unixnu.lock").read_bytes(), (v.ROOT / "unixnu.lock").read_bytes())
+            self.assertFalse((target / "os-profiles").exists())
+            self.assertFalse((target / "patches/xnu/d93-platform-rpc.patch").exists())
+            with self.assertRaises(ValueError):
+                tablet.stage(root)
+        self.assertEqual(source.read_bytes(), before)
+
+    def test_tablet_native_configuration(self):
+        config = dict(XNU_ARM64_16K_PAGES=True, XNU_KERNEL_CHAINED_FIXUPS=True,
+                      XNU_CRYPTO_BOOTSTRAP="prelinked", XNU_SOURCE_CORECRYPTO14=True)
+        tablet.verify_config(config)
+        for key in config:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                tablet.verify_config({k: v for k, v in config.items() if k != key})
+        for key in tablet.DISALLOWED:
+            with self.subTest(extra=key), self.assertRaises(ValueError):
+                tablet.verify_config({**config, key: True})
+        with self.assertRaises(ValueError):
+            tablet.verify_config(dict(config, XNU_CRYPTO_BOOTSTRAP="source"))
+
+    def test_only_explicit_tablet_workflow_selects_comparison(self):
+        workflows = v.ROOT / ".github/workflows"
+        child = (workflows / "components-23f84.yml").read_text("utf8")
+        self.assertEqual(child.count("profile: " + tablet.PROFILE), 1)
+        self.assertIn("uses: ./.github/workflows/components.yml", child)
+        self.assertIn("tools/tablet_native.py", child)
+        common = (workflows / "components.yml").read_text("utf8")
+        self.assertIn("inputs.profile || '" + v.PROFILE + "'", common)
+        self.assertIn('defconfig madrid_defconfig -D "$device" --os "$MADRID_OS"', common)
+        self.assertIn('build kernel --skip-prelink --os "$MADRID_OS"', common)
+        self.assertNotIn("build payload", common)
+
     def test_isolation(self):
         original = (v.ROOT / "board.toml").read_bytes()
         with tempfile.TemporaryDirectory() as tmp:

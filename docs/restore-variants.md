@@ -31,6 +31,14 @@ python3 tools/check_inputs.py --os ios-26.5-23F77 --upstream ../UniXNU --ipsw ..
 
 在 UniXNU 工作树里用 `./unixnu defconfig madrid_defconfig -D ../UniXNU-madrid --os ios-26.5-23F77` 选择该配置。上游的 `--os` 只对当前命令有效，后续 `fetch`、`status`、`tree` 和 `build` 都要传入同一参数。手机集合使用 T8140 的 XNU 12377.122.4，公开源码为 12377.121.6。历史 J820AP 23F84 集合使用 T8142 的 12377.122.8，不能充当同源 RELEASE 符号参考。历史单卷测试不计入当前双卷结果。版本对照尚须核对预链接、存储驱动和同次冷启动记录。
 
+## iPad17,3 的 23F84 原生对照
+
+[独立工作流](../.github/workflows/components-23f84.yml)在新目录复用上述平板配置。选取上游 [J820AP 的 23F84 配置](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/profiles/os/ipados-26.5.2-23F84/profile.toml#L13-L34)，保留原版 `ipados.config`、31 个起始模块和补丁顺序。按[上游内核构建要求](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/scripts/build-xnu-4k-baseline.sh#L162-L165)只在临时设备的 `madrid_defconfig` 中增加 `CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y`。主机在 988d8aff 上核对了有效配置的全部键。变化仅此一项，16 KiB 页、104 项补丁及两卷身份一致。设备的默认配置仍选 iPhone17,1。
+
+按[原版依赖解析](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/fileset_emit.py#L69-L86)对上游摘要固定的原厂 iPad17,3 集合检查元数据。23F84 和 24A446 均可找到全部 31 个起点，递归依赖分别为 38 和 39 项。两版均有 7 个 KPI 和仅提供匹配信息的 IOHIDEventDriver 没有独立文件集条目。这一步没有执行预链接或安装系统卷。
+
+工作流只生成原生内核、同轮 RELEASE 符号文件、菜单和加载器。设备配置、内核来源、所有归档摘要与同轮输入清单必须相符。D93AP 的内核或两份原盘均不得用于 J820AP 启动验证。
+
 ## 可复验范围
 
 从设备仓库运行下列命令。默认只读本地仓库，自动检查不访问苹果服务器。

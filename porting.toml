@@ -10,7 +10,7 @@ summary = "QEMU 通过 Stage 5。Stage 6 的 Mu 双屏菜单、DarwinBoot 和原
 id = "configuration"
 status = "host-verified"
 components = ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"]
-paths = ["board.toml", ".gitignore", ".gitattributes", ".github/**", "configs/**", "feeds.toml", "unixnu.lock", "os-profiles/**", "patches/**", "dts/madrid.dts", "local.toml.example", "tools/check_board.py", "tools/check_variants.py", "tools/test_variants.py", "evidence/restore-variants.json", "docs/restore-variants.md"]
+paths = ["board.toml", ".gitignore", ".gitattributes", ".github/**", "configs/**", "feeds.toml", "unixnu.lock", "os-profiles/**", "patches/**", "dts/madrid.dts", "local.toml.example", "tools/check_board.py", "tools/check_variants.py", "tools/test_variants.py", "evidence/restore-variants.json", "docs/restore-variants.md", "tools/tablet_native.py"]
 inputs = ["UniXNU main 988d8af，SM8975 公共树 36007f9，iPhone17,1 默认 24A446，另选 23F77 做原生构建对照"]
 configuration = ["Format 2，madrid_defconfig 为 16 KiB，madrid_4k_defconfig 为对照。madrid_virt_defconfig 单独使用上游 16 KiB 独立 arm64e 链接方式"]
 procedure = ["在临时导出的上游提交中解析三份配置，编译 DTB 并检查 ADT"]
@@ -70,6 +70,13 @@ result = "三份配置和五个 DTB 通过，缺失 DRAM 被拒绝，模拟 ADT 
 kind = "source"
 reference = "https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/build-sheng-source-storage.py#L228-L233"
 result = "QEMU 构建沿用本次 BSD kern_exec.o.json 的编译参数来导出进程字段。只生成单独的临时目标文件，不链接到内核。主机工作流独立检查原厂服务声明、静态文件完整性和进程身份采样。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/restore-variants.md"
+revision = "ca7962e4240c55309d46f46cc277b92aa3f0f825"
+command = "python3 tools/test_variants.py -v"
+result = "UniXNU 988d8aff 上核对独立的 J820AP 23F84 前后配置，唯一变化为启用链式重定位。16 KiB 和 104 项补丁相同。原版 31 个起始模块的元数据齐全，递归依赖为 38 项。此记录不代表严格预链接或启动通过。"
 
 [[area]]
 id = "firmware"

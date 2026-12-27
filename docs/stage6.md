@@ -14,6 +14,16 @@
 
 [主机](../tools/qemu_storage/clock.py)只从同一组 QEMU 参数生成的 FDT 接收唯一的 [PL031](https://github.com/qemu/qemu/blob/v11.2.0/hw/arm/virt.c#L201-L204)。检查整个 16 KiB 映射页与其他资源不重叠，向虚拟 ADT 传递 4 KiB 寄存器窗口。保留原有 IORTC 发布路径。来宾核对虚拟平台、窗口和[设备标识](https://github.com/qemu/qemu/blob/v11.2.0/hw/rtc/pl031.c#L83-L116)，只读八个标识寄存器和 RTC_DR，不使用中断或写入设备。新构建在启动时自动采样。先比较 PL031 读数和本次主机观测区间，再核对平台最终选择，保留上游时间下限。
 
+[新构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52041079227)与旧构建使用相同的 Mu 固件、UniXNU、DarwinBoot 和 D93AP 24A446 双卷。新诊断集合仍有四处未绑定的 Image4 接口。先用 EDK II 与正式 ESP 独立冷启动七次，SMP 启动后的第 9 次和第 17 次时钟中断均见 8 核在线。再由 Mu 启动三次，按下节 [读取内容](../evidence/read-buffers.json) 的参数复验。下表列出 [实际记录](../evidence/qemu-calendar.json) 中的 2026-12-27 UTC 时刻。
+
+| 介质 | 主机观测区间 | PL031 首次读取 | XNU 开机时间 | 原厂根认证 |
+| --- | --- | --- | --- | ---: |
+| 双盘 | 02:43:02 – 02:43:14 | 02:43:11 | 02:43:11 | 80 |
+| 反序双盘 | 02:44:33 – 02:44:45 | 02:44:43 | 02:44:43 | 80 |
+| 单盘 SHNGROOT | 02:48:09 – 02:48:21 | 02:48:18 | 02:48:18 | 80 |
+
+三轮均注册了读回调，写回调为空，首读在本轮主机区间内。每次核对 281 个卷内块、279 次 IOKit 复制和 100 次 BSD 读完成，没有写请求。单盘另读一次封装头。每次 `VFS_ROOT` 返回 0，原厂根认证均返回 80，随后内核 panic。未观察到 `ignition_blob` 返回、PID 1 或启动路径尝试。修正实时时钟足以消除本轮的日历偏差，仍不足以通过根认证。
+
 ## 2026-12-27 核对从块设备到 BSD 的读取内容
 
 [本轮数据](../evidence/read-buffers.json)来自 [Mu 固件](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51978865311)和[新的存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52030241472)。两者使用 UniXNU `988d8aff`。同一诊断 KC 通过 [Stage 5](stage5.md) 的七次独立冷启动，严格预链接仍缺四处 Image4 提供方，未达到发布条件。

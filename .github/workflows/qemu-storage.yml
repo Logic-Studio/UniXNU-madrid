@@ -103,6 +103,7 @@ jobs:
           cp "$WORK"/kernel/kernel.{macho,json} ../results/
           cp "$WORK/tree/build/madrid-qemu-storage/archive.json" ../results/
           cd ../results
+          shasum -a 256 kernel.macho kernel.json status.json > native-inputs.sha256
           shasum -a 256 * > ../kernel-sums && mv ../kernel-sums SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -120,7 +121,7 @@ jobs:
           python3 scripts/build-fileset-release-reference.py --lto --tree "$WORK/tree"
           mkdir ../reference
           cp "$WORK/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf" ../reference/
-          cp ../results/{device.txt,upstream.txt,modules.txt} ../reference/
+          cp ../results/{device.txt,upstream.txt,modules.txt,native-inputs.sha256} ../reference/
           cd ../reference
           shasum -a 256 * > ../reference-sums && mv ../reference-sums SHA256SUMS
       - uses: actions/upload-artifact@v4

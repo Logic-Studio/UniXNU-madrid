@@ -90,6 +90,48 @@ class Artifacts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong RELEASE file"):
                 check_reference(kernel, ref)
 
+    def test_reference_profile_pair(self):
+        from collection import check_reference
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kernel = root / "native"
+            kernel.mkdir()
+            ref = root / "mach.release.bcm2837.unstripped.noctf"
+            ref.write_bytes(b"RELEASE")
+            for name in ("device.txt", "upstream.txt", "modules.txt"):
+                for folder in (root, kernel):
+                    (folder / name).write_bytes(name.encode())
+            inputs = ("kernel.macho", "kernel.json", "status.json")
+            for name in inputs:
+                (kernel / name).write_bytes(name.encode())
+
+            def record(folder):
+                rows = [f"{s.sha(p)}  {p.name}\n" for p in folder.iterdir()
+                        if p.is_file() and p.name != "SHA256SUMS"]
+                (folder / "SHA256SUMS").write_text("".join(rows))
+
+            pair = "native-inputs.sha256"
+            for folder in (root, kernel):
+                (folder / pair).write_text("".join(f"{s.sha(kernel / name)}  {name}\n" for name in inputs))
+                record(folder)
+            check_reference(kernel, ref)
+            for name in inputs:
+                with self.subTest(name=name):
+                    (kernel / name).write_bytes(b"another build")
+                    record(kernel)
+                    with self.assertRaisesRegex(ValueError, "stale native"):
+                        check_reference(kernel, ref)
+                    (kernel / name).write_bytes(name.encode())
+                    record(kernel)
+            (root / pair).write_text("another OS")
+            record(root)
+            with self.assertRaisesRegex(ValueError, "mixed native"):
+                check_reference(kernel, ref)
+            (root / pair).unlink()
+            record(root)
+            with self.assertRaisesRegex(ValueError, "missing native"):
+                check_reference(kernel, ref)
+
     def test_console(self):
         report = {"memory": {"10:18": struct.pack("<IIIIQ", 0x63061, 16384, 4, 0, 0x1200).hex()},
                   "indirect_memory": {"20:0:1000": {"address": "0x1200", "bytes": b"XNU\n".hex()}}}

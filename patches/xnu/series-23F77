@@ -1,0 +1,4 @@
+# D93AP 23F77 uses the common ARM platform and QEMU console changes.
+arch:../../../patches/xnu/sheng-platform-power.patch
+virt-armcpu-optional.patch
+madrid-qemu-log.patch

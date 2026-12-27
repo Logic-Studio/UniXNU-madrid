@@ -1,0 +1,20 @@
+name: Madrid D93AP 23F77 native compatibility
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/components-23f77.yml
+      - .github/workflows/components.yml
+      - board.toml
+      - configs/madrid_defconfig
+      - feeds.toml
+      - unixnu.lock
+      - os-profiles/ios-26.5-23F77/**
+      - patches/xnu/**
+permissions:
+  contents: read
+jobs:
+  phone:
+    uses: ./.github/workflows/components.yml
+    with:
+      profile: ios-26.5-23F77

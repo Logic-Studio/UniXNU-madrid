@@ -33,7 +33,7 @@ def inspect(data, *, application=False):
     return hashlib.sha256(data).hexdigest()
 
 
-def screenshot(path, width, height):
+def screenshot(path, width, height, expected_rgb=None, *, reject_rgb=None):
     # Check the complete unfiltered RGB image emitted by the pinned QMP runner.
     data = path.read_bytes()
     require(data.startswith(b"\x89PNG\r\n\x1a\n"), "screendump format")
@@ -53,6 +53,10 @@ def screenshot(path, width, height):
                     and not any(raw[::stride]), "RGB scanlines")
             require(sum(raw[row*stride+1:(row+1)*stride] != raw[1:stride]
                         for row in range(height)) > 32, "blank display")
+            digest = hashlib.sha256(raw).hexdigest()
+            require(digest != reject_rgb, "unexpected scanout in the EFI menu")
+            if expected_rgb is not None:
+                require(digest == expected_rgb, "scanout RGB mismatch")
         else:
             require(size == 0, "trailing screen data")
         at += size + 12
@@ -61,6 +65,10 @@ def screenshot(path, width, height):
 
 
 PANELS = {"DSI-1": (1208, 2624), "DSI-2": (596, 976)}
+# Native host rendering of chart.c, SHA-256 of all RGB rows with zero PNG
+# filter bytes. The oracle is independent of the AArch64 blitter and QMP.
+CARDS = {"DSI-1": "d8697fa9cf6756cb8a38481be48bc708532d5949b8626267b1d898230bf8f980",
+         "DSI-2": "5c1d2a9fd2dfe3f082c31e3482b66bfee4fe4a3a464b5b7e9155af97ee0b9056"}
 RAMDISKS = ("chosen32", "chosen64")
 CASES = ("headless", "mmu16k", "GOP", *PANELS, "ufs", *RAMDISKS)
 UFS = ("MADRID-UFS QEMU PCI 1b36:0013 PASS", "MADRID-UFS LUN0 4096-byte primary and backup PASS",
@@ -84,7 +92,8 @@ def milestones(name):
     if name in PANELS:
         width, height = PANELS[name]
         expected.insert(3, f"row={width*4} width={width} height={height} depth=32")
-        expected += [f"MADRID-QEMU {name} geometry {width}x{height} PASS"]
+        expected += [f"MADRID-QEMU {name} geometry {width}x{height} PASS",
+                     f"MADRID-QEMU {name} BGRX scanout PASS"]
     elif gop:
         expected += ["MADRID-QEMU generic geometry PASS"]
     if name == "ufs":
@@ -112,6 +121,7 @@ def recorded_case(directory, name):
     translated = name == "mmu16k"
     gop = name not in ("headless", "mmu16k")
     require(serial.count("MADRID-UFS ") == (len(UFS) if name == "ufs" else 0), "unexpected UFS probe")
+    require(serial.count(" BGRX scanout PASS") == int(name in PANELS), "unexpected scanout")
     if name in RAMDISKS:
         require(serial.count("MADRID-RAMDISK ") == 6, "unexpected RAM disk test or handoff")
     require("ASSERT" not in serial and "FAIL" not in serial and
@@ -133,8 +143,13 @@ def recorded_case(directory, name):
         width, height = PANELS[name]
         require(f"UNIXNU: ui: graphics {width}x{height}," in serial, "menu resolution")
         shot = directory / f"qemu-{name.lower()}.png"
+        card = directory / f"qemu-{name.lower()}-scanout.png"
         case.update(width=width, height=height, row_bytes=width*4,
-                    screenshot_sha256=screenshot(shot, width, height))
+                    screenshot_sha256=screenshot(shot, width, height, reject_rgb=CARDS[name]),
+                    visible_pixels=width*height,
+                    scanout_sha256=screenshot(card, width, height, CARDS[name]),
+                    scanout_rgb_sha256=CARDS[name])
+        require(case["screenshot_sha256"] != case["scanout_sha256"], "unchanged menu")
     if name == "ufs":
         case.update(virtual_media=True, logical_units=[0, 4], block_bytes=4096, read_page_bytes=16384,
                     tail_bytes=12288, slot_count=6)

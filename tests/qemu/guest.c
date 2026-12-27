@@ -2,13 +2,14 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "MadridPlatform.h"
+#include "chart.h"
 
 extern int madrid_test(void);
 extern int madrid_test_translation(uint64_t start, uint64_t args);
 
 static void uart(const char *s)
 {
-    /* PL011 on QEMU virt. This is the only peripheral used by this test. */
+    /* PL011 on QEMU virt. */
     volatile uint32_t *p = (volatile uint32_t *)0x09000000;
     while (*s) {
         while (p[6] & (1u << 5)) {}
@@ -112,6 +113,30 @@ void madrid_qemu_test(const uint8_t *args)
             uart("MADRID-QEMU DSI-2 geometry 596x976 PASS\n");
         } else {
             uart("MADRID-QEMU generic geometry PASS\n");
+        }
+        if (match) {
+            // The disposable PanelSelect application verifies BGRX, size
+            // and stride before the loader runs. This identity mapping is
+            // exclusive to the bounded QEMU virt fixture with its MMU off.
+            const uint64_t count = pitch * height;
+            CHECK(fb >= 0x40000000 && fb < 0x80000000 && count <= 0x80000000 - fb);
+            CHECK(fb >= limit || fb+count <= pa);
+            struct MadridFramebuffer dst = {
+                console, (volatile uint32_t *)fb, fb, count, 1, match, MADRID_BGRX8888
+            };
+            uint32_t row[1208+2];
+            row[0] = row[width+1] = 0xaabbccddu;
+            struct MadridBlit line = {row+1, pitch, pitch, 0, 0, (uint32_t)width, 1};
+            CHECK(!madrid_fb_blit(&dst, 2, &line));
+            for (line.y = 0; line.y < height; ++line.y) {
+                CHECK(madrid_chart_row(row+1, (unsigned)width, (unsigned)height, line.y));
+                CHECK(row[0] == 0xaabbccddu && row[width+1] == 0xaabbccddu);
+                CHECK(madrid_fb_blit(&dst, 1, &line));
+            }
+            CHECK(!madrid_fb_blit(&dst, 1, &line));
+            __asm__ volatile ("dsb sy" ::: "memory");
+            uart(match == 1 ? "MADRID-QEMU DSI-1 BGRX scanout PASS\n" :
+                              "MADRID-QEMU DSI-2 BGRX scanout PASS\n");
         }
     } else {
         CHECK(!pitch && !width && !height && !load64(args+0x30) && !load64(args+0x50));

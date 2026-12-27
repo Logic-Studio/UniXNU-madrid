@@ -49,7 +49,7 @@ def sparse_lun_scan(work):
     # UfsRwDeviceDesc clears its in/out size on an absent unit. Restore
     # capacity on each request in this private edk2-stable202502 copy so
     # missing LUNs 1..3 cannot truncate the descriptor for LUN 4.
-    path = work / Path(UFS[1]).with_suffix(".c")
+    path = work / Path(UFS[1]).with_name("UfsPassThru.c")
     original = path.read_text("utf8")
     capacity = "UnitDescriptorSize = sizeof (UFS_UNIT_DESC);"
     loop = "  for (Index = 0; Index < 8; Index++) {\n"

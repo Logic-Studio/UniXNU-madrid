@@ -3,6 +3,7 @@ from hashlib import sha256
 from io import BytesIO
 import gzip
 import json
+import runpy
 from pathlib import Path
 import struct
 import sys
@@ -740,6 +741,52 @@ class Packaging(unittest.TestCase):
                              steps+["ASSERT"], steps+["FAIL"], steps[:2] + steps[3:]):
                 with self.assertRaises(ValueError):
                     replay(messages)
+
+    def test_scanout_samples(self):
+        # A PNG with valid chunk CRCs can still have the wrong colors.
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind+data))
+        header = chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 40, 8, 2, 0, 0, 0))
+        original = b"".join(bytes([0, i, 0x02, 0x03, 0x04, 0x05, 0xff]) for i in range(40))
+        expected = sha256(original).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "sample.png"
+            def write(raw):
+                image.write_bytes(b"\x89PNG\r\n\x1a\n" + header +
+                                  chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+            write(original)
+            self.assertEqual(verify_efi.screenshot(image, 2, 40, expected), sha256(image.read_bytes()).hexdigest())
+            with self.assertRaises(ValueError):
+                verify_efi.screenshot(image, 2, 40, reject_rgb=expected)
+            for bad in (original[:-1] + b"\xfe", original[:7] + original[:-7],
+                        original[:-3] + original[-3:][::-1], original + b"\0"):
+                write(bad)
+                with self.assertRaises(ValueError):
+                    verify_efi.screenshot(image, 2, 40, expected)
+        self.assertEqual(set(verify_efi.PANELS), set(verify_efi.CARDS))
+        self.assertEqual(sum(w*h for w, h in verify_efi.PANELS.values()), 3751488)
+        for name in verify_efi.PANELS:
+            self.assertIn(f"qemu-{name.lower()}-scanout.png", bundle.EFI)
+            self.assertIn(f"MADRID-QEMU {name} BGRX scanout PASS", verify_efi.milestones(name))
+
+    def test_sparse_lun_descriptor_capacity(self):
+        stage = runpy.run_path(str(DEVICE / "tests/qemu/firmware.py"))["sparse_lun_scan"]
+        capacity = "UnitDescriptorSize = sizeof (UFS_UNIT_DESC);"
+        loop = "  for (Index = 0; Index < 8; Index++) {\n"
+        read = "    Status = UfsRwDeviceDesc (Private, TRUE, UfsUnitDesc,"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThru.c"
+            source.parent.mkdir(parents=True)
+            original = "  " + capacity + "\n" + loop + read
+            source.write_text(original, encoding="utf8")
+            stage(root)
+            self.assertEqual(source.read_text("utf8"), loop + "    " + capacity + "\n" + read)
+            with self.assertRaises(ValueError):
+                stage(root)
+            source.write_text(original*2, encoding="utf8")
+            with self.assertRaises(ValueError):
+                stage(root)
 
     def test_ufs_probe_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:

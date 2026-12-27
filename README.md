@@ -126,6 +126,7 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 - 无显示和普通 GOP 由 Cortex-A72 运行。此 CPU 不支持 16 KiB 页。
 - `mmu16k` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
 - CI 另用一份临时构建的 [ArmVirtQemu 固件](https://github.com/tianocore/edk2/tree/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg)，向 [ramfb](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/OvmfPkg/QemuRamfbDxe/QemuRamfb.c) 追加两种分辨率。测试选择器调用 GOP 切换模式后运行同一份应用，核对菜单截图、行跨度和交接结果。可按 [工作流](.github/workflows/uefi.yml) 构建测试固件并为 `bash tools/build.sh qemu` 指定 `MADRID_QEMU_FIRMWARE`。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
+- 每种分辨率都从同一台虚拟机取得两帧。第一帧是菜单，第二帧是退出启动服务后由 EL1 测试程序经 `madrid_fb_blit` 写入的[校准图](tests/qemu/chart.c)。[检查程序](tools/verify_efi.py) 对 QMP 截图解压、核对 RGB 行数据和预先固定的主机参考散列。两屏共检查 3,751,488 个像素，包括单像素边框、灰阶、颜色顺序、细线和棋盘格。两个场景独立运行。
 - `chosen32`、`chosen64` 在 1.5 GiB 的 ArmVirt 上无盘启动。主机把 16 MiB 的测试卷压缩后载入虚拟内存，分别用一格或两格大端整数传入 [FDT 的 /chosen](https://www.kernel.org/doc/Documentation/devicetree/bindings/chosen.txt)。测试 PEI 模拟载荷分配，运行板级 DXE。[VolumeProbe](tests/qemu/VolumeProbe.c) 用同一份校验代码测试越界、重叠、损坏索引和分配不匹配，再核对只读卷上跨越 1 MiB 边界的两个扇区，从同卷启动 UniXNU。测试地址仅用于 ArmVirt。
 
 ### Madrid 固件的内存卷交接
@@ -190,6 +191,8 @@ python3 tools/test_drivers.py --hid
 `madrid_dsi_transfer` 接收屏幕坐标中的非空受损矩形，主屏按全宽和 16 行对齐，背屏按整帧处理。参考 [MDSS 区域参数的读取顺序](https://android.googlesource.com/kernel/msm/+/254332cac02452764e4f8a7757dd5d3e64e8d84e/drivers/video/msm/mdss/mdss_dsi_panel.c#1415) 和 [DRM 的 DSC 块长算法](https://github.com/torvalds/linux/blob/v6.18/drivers/gpu/drm/display/drm_dsc_helper.c#L1334-L1340)。返回值只统计压缩像素载荷，未计入包头、指令和链路切换时间。驱动不发出面板命令。
 
 板级接口使用上游 NativeMetal 纹理描述符和 NativeGOPWire 模式。内核提供方须保证页面归属、缓存一致性、纹理与生产者完成序号的对应关系，并在显示释放前保留缓冲区。检查通过后，`madrid_scanout_tables` 为一到两块屏幕生成未安装的只读 GPU 页表。像素格式限制为线性 BGRA8，映射长度为单帧向上对齐至 16 KiB。主机测试穷举两屏的 25 种刷新率组合，逐页核对 932 个 CPU 页对应的 3,728 个 4 KiB 叶项，以及映射前后的空页。
+
+`madrid_fb_blit` 在现有 CPU 映射上复制矩形。它检查目标物理范围、映射代次、源和目标行跨度、尺寸、对齐和虚拟地址重叠。越界时整次拒绝，行尾填充保持不变。`madrid_fb_present` 还要求纹理身份、GPU 地址、地址空间代次与完成序号匹配。两者均由调用者保证底层物理内存不重叠并持有相应的锁。该接口不自行映射启动参数中的物理地址，不提交 GPU 命令，也不修改面板状态。
 
 原厂 SDE 非安全上下文通过 APPS SMMU 的 `<0x400 2>` 接口连接。显示侧需单独提供映射。`madrid_sde_validate` 校验纹理代次、时序、长度和两路地址是否重叠。当前只接受 32 位地址窗口，排除 `[0, 0x20000)` 与 `[0xf8c94000, 0xfb75c000)`。
 

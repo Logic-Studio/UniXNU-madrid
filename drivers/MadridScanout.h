@@ -1,5 +1,6 @@
 #pragma once
 #include "Madrid.h"
+#include "MadridPlatform.h"
 #include "NativeGOPWire.h"
 #include "native_metal/resource_contract.h"
 
@@ -11,6 +12,19 @@ struct MadridScanout {
     uint64_t panel_id, producer_sequence, completed_sequence;
     const NmResourceDescriptor *texture;
 };
+
+// The provider binds this coherent CPU mapping to a completed texture.
+// Its CPU address is independent of the GPU VA and display IOVA.
+struct MadridTextureView {
+    NmResourceToken token;
+    uint64_t gpu_address, address_generation, producer_sequence;
+    const uint32_t *pixels;
+    size_t bytes;
+};
+
+extern "C" bool madrid_fb_present(const MadridFramebuffer *dst, uint64_t generation,
+                                   uint32_t chip, const MadridScanout *frame,
+                                   const MadridTextureView *view);
 
 struct MadridScanoutPlan {
     ArmSmmu4KResult translation;

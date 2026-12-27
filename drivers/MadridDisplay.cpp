@@ -1,6 +1,8 @@
 #include "MadridScanout.h"
 #include "MadridWiring.inc"
 
+static_assert((unsigned)MADRID_BGRX8888 == (unsigned)NGP_BGRX8888, "GOP pixel format");
+
 extern "C" bool madrid_gop_accept(unsigned connector, const NGPMode *mode, unsigned hz)
 {
     const auto *p = madrid_panel(connector);
@@ -36,6 +38,58 @@ extern "C" bool madrid_metal_scanout(unsigned connector, uint64_t panel_id, unsi
     if (!madrid_gop_accept(connector, &candidate, hz)) return false;
     *mode = candidate;
     return true;
+}
+
+extern "C" bool madrid_fb_blit(const MadridFramebuffer *dst, uint64_t generation,
+                               const MadridBlit *src)
+{
+    if (!dst || !src || !generation || generation != dst->generation || !dst->pixels ||
+        !src->pixels || !dst->connector || dst->format != NGP_BGRX8888 ||
+        dst->physical != dst->video.base || madrid_console_geometry(&dst->video) != dst->connector)
+        return false;
+    // Geometry caps width, height and pitch before the products below.
+    const auto &v = dst->video;
+    if (v.stride * v.height > dst->bytes || dst->bytes > UINT64_MAX - dst->physical ||
+        (v.length && dst->bytes > v.length) || !src->width || !src->height ||
+        src->x >= v.width || src->y >= v.height ||
+        src->width > v.width - src->x || src->height > v.height - src->y)
+        return false;
+    const size_t row = 4u * src->width;
+    const auto from = (uintptr_t)src->pixels, to = (uintptr_t)dst->pixels;
+    if (((from | to | src->stride) & 3) || src->stride < row || src->bytes < row ||
+        src->height - 1 > (src->bytes - row) / src->stride ||
+        src->bytes > UINTPTR_MAX - from || dst->bytes > UINTPTR_MAX - to ||
+        (from < to + dst->bytes && to < from + src->bytes)) return false;
+
+    // Snapshot all loop bounds before writing. Neither padding nor adjacent
+    // pixels are part of the transfer, including on the final scanline.
+    const auto copy = *src;
+    const size_t pitch = v.stride / 4;
+    volatile uint32_t *const base = dst->pixels + copy.y * pitch + copy.x;
+    for (uint32_t y = 0; y < copy.height; ++y) {
+        const uint32_t *line = copy.pixels + y * (copy.stride / 4);
+        for (uint32_t x = 0; x < copy.width; ++x) base[y * pitch + x] = line[x];
+    }
+    return true;
+}
+
+extern "C" bool madrid_fb_present(const MadridFramebuffer *dst, uint64_t generation,
+                                  uint32_t chip, const MadridScanout *frame,
+                                  const MadridTextureView *view)
+{
+    if (!dst || !frame || !view || dst->connector != frame->connector ||
+        !frame->producer_sequence || frame->completed_sequence < frame->producer_sequence ||
+        frame->producer_sequence != view->producer_sequence) return false;
+    NGPMode mode{};
+    if (!madrid_metal_scanout(frame->connector, frame->panel_id, frame->hz, chip,
+                              view->address_generation, frame->texture, &mode)) return false;
+    const auto &f = *frame->texture;
+    if (f.token.id != view->token.id || f.token.generation != view->token.generation ||
+        f.token.kind != view->token.kind || f.token.flags != view->token.flags ||
+        f.gpu_addr.va != view->gpu_address || view->bytes != mode.bytes ||
+        mode.bytes != ((mode.stride * mode.height + 16383) & ~UINT64_C(16383))) return false;
+    const MadridBlit copy{view->pixels, view->bytes, f.stride_bytes, 0, 0, f.width, f.height};
+    return madrid_fb_blit(dst, generation, &copy);
 }
 
 extern "C" ArmSmmu4KStatus madrid_scanout_tables(

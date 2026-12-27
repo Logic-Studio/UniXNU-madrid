@@ -40,7 +40,92 @@ uint64_t walk(uint64_t va, size_t pages, const uint64_t *data = tables, uint64_t
 }
 }
 
+#ifndef MADRID_QEMU
+// Full simulated CPU mappings are confined to the host test. The QEMU
+// test uses real GOP memory and a single source row after ExitBootServices.
+static int test_present() {
+    constexpr size_t words = 1280 * 2624;
+    static uint32_t input[words], output[words];
+    for (unsigned id = 1; id <= 2; ++id) {
+        auto f = texture(id, 0x40000000);
+        MadridScanout frame{id, 60, id == 1 ? 0x51325042020aULL : 0x51325342060aULL, 3, 4, &f};
+        MadridTextureView view{f.token, f.gpu_addr.va, 21, 3, input, f.gpu_addr.size_bytes};
+        const size_t width = f.width, height = f.height, pitch = width + 5;
+        const size_t bytes = 4 * pitch * height;
+        VERIFY(pitch * height + 2 <= words && view.bytes <= sizeof(input));
+        const MadridBootVideo video{0x10000000, 1, pitch*4, width, height, 32, 0, 0, bytes};
+        MadridFramebuffer surface{video, output+1, video.base, bytes, 5, id, NGP_BGRX8888};
+        for (size_t i = 0; i < view.bytes/4; ++i) input[i] = (uint32_t)(0xa5000000u | i);
+        for (size_t i = 0; i < pitch * height+2; ++i) output[i] = 0x11223344;
+        auto present = [&]() { return madrid_fb_present(&surface, 5, chip, &frame, &view); };
+        --view.token.generation;
+        VERIFY(!present());
+        ++view.token.generation;
+        --view.producer_sequence;
+        VERIFY(!present());
+        ++view.producer_sequence;
+        frame.completed_sequence = 2;
+        VERIFY(!present());
+        frame.completed_sequence = 3;
+        ++view.address_generation;
+        VERIFY(!present());
+        --view.address_generation;
+        view.gpu_address += 4096;
+        VERIFY(!present());
+        view.gpu_address -= 4096;
+        --view.bytes;
+        VERIFY(!present());
+        ++view.bytes;
+        view.pixels = output;
+        VERIFY(!present());
+        view.pixels = input;
+        surface.physical += 4;
+        VERIFY(!present());
+        surface.physical -= 4;
+        --surface.bytes;
+        VERIFY(!present());
+        ++surface.bytes;
+        surface.format = NGP_RGBA16F_LINEAR;
+        VERIFY(!present());
+        surface.format = NGP_BGRX8888;
+        surface.connector = 3-id;
+        VERIFY(!present());
+        surface.connector = id;
+        VERIFY(!madrid_fb_present(&surface, 4, chip, &frame, &view));
+        MadridBlit box{input, 20, 12, f.width-2, f.height-2, 2, 2};
+        auto blit = [&]() { return madrid_fb_blit(&surface, 5, &box); };
+        ++box.y;
+        VERIFY(!blit());
+        --box.y;
+        ++box.x;
+        VERIFY(!blit());
+        --box.x;
+        --box.bytes;
+        VERIFY(!blit());
+        ++box.bytes;
+        box.stride = SIZE_MAX-3;
+        VERIFY(!blit());
+        box.stride = 12;
+        for (size_t i = 0; i < pitch * height+2; ++i) VERIFY(output[i] == 0x11223344);
+        VERIFY(blit());
+        for (size_t y = 0; y < height; ++y)
+            for (size_t x = 0; x < pitch; ++x)
+                VERIFY(output[1+y*pitch+x] == (y >= height-2 && x >= width-2 && x < width ?
+                       input[3*(y-(height-2))+(x-(width-2))] : 0x11223344));
+        VERIFY(present());
+        for (size_t y = 0; y < height; ++y)
+            for (size_t x = 0; x < pitch; ++x)
+                VERIFY(output[1+y*pitch+x] == (x < width ? input[y*(f.stride_bytes/4)+x] : 0x11223344));
+        VERIFY(output[0] == 0x11223344 && output[1+pitch*height] == 0x11223344);
+    }
+    return 0;
+}
+#endif
+
 int madrid_scanout_test() {
+#ifndef MADRID_QEMU
+    if (int fail = test_present()) return fail;
+#endif
     auto front = texture(1, 0x3fffd000); // Cross a 1 GiB boundary within the first CPU page.
     auto rear = texture(2, UINT64_C(0x180002000));
     MadridScanout frames[] = {{2, 30, 0x51325342060aULL, 6, 7, &rear},

@@ -1,5 +1,6 @@
 """QEMU virt only. Exercise the release EFI loader and portable Madrid code without a donor."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -55,7 +56,7 @@ def build(work, dtb):
              "-fpie", "-fno-stack-protector", "-ffreestanding", "-fvisibility=hidden", "-DMADRID_QEMU=1"]
     objects = compile_tests(UPSTREAM, DEVICE.parent/"QcomQshSensors", work, flags)
     include, _ = inputs(UPSTREAM, DEVICE.parent/"QcomQshSensors")
-    for source in ("entry.S", "guest.c", "mmu.c"):
+    for source in ("entry.S", "guest.c", "chart.c", "mmu.c"):
         obj = work / (source + ".o")
         subprocess.run(["clang", *flags, "-O2", "-Wall", "-Wextra", "-Werror", *[f"-I{p}" for p in include],
                         f"-DMADRID_DTB_SIZE={len(dtb)}u",
@@ -162,14 +163,37 @@ def translated_guest(esp, log, target):
     observe(cmd, log, target, runner)
 
 
-def observe(cmd, log, target, runner):
+def observe(cmd, log, target, runner, *, qmp_path=None):
     log.unlink(missing_ok=True)
+    if qmp_path:
+        menu = log.with_suffix(".png")
+        final = log.with_name(log.stem + "-scanout.png")
+        menu.unlink(missing_ok=True)
+        final.unlink(missing_ok=True)
+        cmd += ["-qmp", f"unix:{qmp_path},server=on,wait=off"]
     deadline = time.monotonic() + 75
-    with subprocess.Popen(cmd) as vm:
+    with subprocess.Popen(cmd) as vm, ExitStack() as cleanup:
         try:
+            if qmp_path:
+                monitor = runner["Qmp"](str(qmp_path))
+                cleanup.callback(monitor.sock.close)
+                cleanup.callback(monitor.file.close)
+                monitor.sock.settimeout(10)
+                def capture(dest):
+                    ppm = qmp_path.with_suffix(".ppm")
+                    ppm.unlink(missing_ok=True)
+                    reply = monitor.command("screendump", filename=str(ppm))
+                    require("return" in reply, f"QMP screendump failed: {reply}")
+                    runner["ppm_to_png"](ppm, dest)
             while time.monotonic() < deadline and vm.poll() is None:
                 if log.is_file():
                     text = log.read_text("utf8", errors="replace")
+                    if qmp_path and "UNIXNU: menu: shown" in text and not menu.exists():
+                        require("exiting boot services" not in text, "missed the EFI menu")
+                        capture(menu)
+                    if qmp_path and target in text:
+                        require(menu.exists(), "no firmware frame")
+                        capture(final)
                     if target in text or "FAIL" in text or "ASSERT" in text:
                         break
                 time.sleep(0.2)
@@ -299,13 +323,19 @@ def exercise(esp, output, name, panels=None):
         # DTB and synthetic guest identical to the stock firmware control.
         directory = esp.parent / name
         shutil.copytree(esp, directory)
-        cmd[2] = directory
         boot = directory / "EFI/BOOT"
         (boot/"BOOTAA64.EFI").rename(boot / (name.replace("-", "") + ".EFI"))
         shutil.copyfile(panels/"PanelSelect.efi", boot/"BOOTAA64.EFI")
-        shot = output / f"qemu-{name.lower()}.png"
-        shot.unlink(missing_ok=True)
-        cmd += ["--firmware", panels/"QEMU_EFI.fd", "--screenshot", shot]
+        runner = runpy.run_path(str(UPSTREAM / "package/Scripts/qemu-run.py"))
+        command = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
+                   "-smp", "1", "-m", "1024",
+                   "-drive", f"if=pflash,format=raw,readonly=on,file={panels/'QEMU_EFI.fd'}",
+                   "-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{directory.resolve()}",
+                   "-device", "virtio-blk-pci,drive=esp", "-device", "ramfb", "-device", "qemu-xhci",
+                   "-device", "usb-kbd", "-nic", "none", "-display", "none", "-no-reboot",
+                   "-monitor", "none", "-serial", f"file:{log}"]
+        observe(command, log, expected[-1], runner, qmp_path=esp.parent / (name + ".sock"))
+        return recorded_case(output, name)
     source = log.with_suffix(".clean.log")
     if translated:
         translated_guest(esp, log, expected[-1])

@@ -23,6 +23,7 @@ import phone_prelink26 as pre26
 import storage_imports26 as imports26
 from check_inputs import volume_pins
 from collection import IMAGE4_IMPORTS, validate_report
+from qemu_storage import clock as rtc
 from qemu_storage import policy
 import root_handoff as live
 import root_media as media
@@ -1981,6 +1982,61 @@ class StrictPhonePrelink(unittest.TestCase):
         self.assertEqual(len(storage["owners"]), 4)
         self.assertNotIn(imports26.STORAGE, storage["owners"])
         self.assertNotIn("com.apple.filesystems.apfs", storage["owners"])
+
+
+class Calendar(unittest.TestCase):
+    def test_exclusive_pl031_mapping(self):
+        node = ("pl031@9010000", rtc.DEVICE, None, [(rtc.BASE, 4096)])
+        adjacent = [(rtc.BASE - 65536, 4096), (rtc.BASE + 16384, 4096)]
+        self.assertEqual(rtc.validate(rtc.VIRT, [node], adjacent), struct.pack("<QQ", 0x09010000, 4096))
+        for other in ([(rtc.BASE, 4)], [(rtc.BASE + 4096, 4)], [(rtc.BASE + 16383, 3)],
+                      [(rtc.BASE - 4, 8)], [(rtc.BASE - 4, 0)], [((1 << 64) - 1, 2)]):
+            with self.assertRaises(ValueError):
+                rtc.validate(rtc.VIRT, [node], other)
+
+    def test_non_virt_or_malformed_pl031_rejected(self):
+        node = ("pl031@9010000", rtc.DEVICE, None, [(rtc.BASE, rtc.SIZE)])
+        for platform, nodes in ((b"other", [node]), (rtc.VIRT, []), (rtc.VIRT, [node, node])):
+            with self.assertRaises(ValueError):
+                rtc.validate(platform, nodes, [])
+        for i, val in ((0, "rtc"), (1, b"arm,pl061"), (2, b"disabled\0"),
+                       (3, [(rtc.BASE, 16384)]), (3, [(rtc.BASE + 4, 4096)]),
+                       (3, [(rtc.BASE, rtc.SIZE)] * 2)):
+            wrong = list(node)
+            wrong[i] = val
+            with self.assertRaises(ValueError):
+                rtc.validate(rtc.VIRT, [wrong], [])
+
+    def setUp(self):
+        self.data = dict(armdt_platform_clock_floor=1000, clock_boottime=2001, clock_boottime_usec=0,
+                         has_monotonic_clock=0, _ZL10gClockRead=1, _ZL9gClockSet=0, ticks_per_sec=62500000,
+                         madrid_rtc_first=2001, madrid_rtc_registered=1, madrid_rtc_error=0, madrid_rtc_reads=1)
+
+    def sample(self, enabled=True, **extra):
+        data = self.data | extra
+        return rtc.calendar(lambda v, n: v.to_bytes(n, "little"), data, 2000, 2004, enabled)
+
+    def test_rtc_sample_and_platform_lower_bound(self):
+        result = self.sample()
+        self.assertEqual((result["source"], result["sleep_clock"]), ("pl031", 0))
+        below = self.sample(armdt_platform_clock_floor=2010, clock_boottime=2010)
+        self.assertEqual(below["source"], "platform_floor")
+        self.assertEqual(below["first"], 2001)
+        old = self.sample(False, _ZL10gClockRead=0, clock_boottime=1000)
+        self.assertNotIn("first", old)
+        self.assertEqual(old["source"], "platform_floor")
+        with self.assertRaises(ValueError):
+            self.sample(False)
+
+    def test_bad_clock_is_never_counted_as_verified(self):
+        for key, value in (("madrid_rtc_first", 1996), ("madrid_rtc_first", 2012), ("madrid_rtc_reads", 0),
+                           ("madrid_rtc_registered", 0), ("madrid_rtc_error", 5), ("_ZL9gClockSet", 1),
+                           ("_ZL10gClockRead", 0), ("ticks_per_sec", 100), ("clock_boottime", 1000),
+                           ("clock_boottime_usec", 1), ("has_monotonic_clock", 22)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.sample(**{key: value})
+        with self.assertRaises(ValueError):
+            rtc.calendar(lambda key, size: b"", self.data, 2000, 2004, True)
 
 
 if __name__ == "__main__":

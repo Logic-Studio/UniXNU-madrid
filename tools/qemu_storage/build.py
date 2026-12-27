@@ -130,6 +130,7 @@ def build(tree):
     driver, extra, media = compile_verified(verified, tree, record, driver, out)
     _, _, imports = object_info(driver.read_bytes(), DRIVER)
     objects = [defer(base, BASE), defer(driver, DRIVER), bridge, compile_cpp(HERE / "MadridQemuAes.cpp")]
+    objects.append(compile_cpp(HERE / "MadridQemuClock.cpp"))
     objects.extend(extra)
     objects.extend(archive_objects(tree, record, out, defer))
     definitions = subprocess.check_output(["llvm-nm", "--defined-only", "--extern-only", objects[0]], text=True)
@@ -155,7 +156,18 @@ def check(work):
     path = work / "kernel/kernel.macho"
     image = Image(path.read_bytes())
     labels = {n: pc for pc, names in image.symbols().items() for n in names}
-    require(image.fixups(), "missing chained fixups")
+    pointers = image.fixups()
+    require(pointers, "missing chained fixups")
+    # The calendar is initialized before the late storage code runs.
+    # This initializer must survive the final kernel link exactly once.
+    init = labels["__GLOBAL__sub_I_MadridQemuClock.cpp"]
+    table = [pointers[pc][0] for sec in image.sections if sec["name"] == "__mod_init_func"
+             for pc in range(sec["va"], sec["va"] + sec["size"], 8) if pc in pointers]
+    require(table.count(init) == 1 and init in image.function_starts()
+            and "MadridQemuClock.o" in manifest["inputs"]
+            and {"_armdt_platform_clock_register", "_armdt_platform_clock_floor",
+                 "_madrid_rtc_registered", "_madrid_rtc_reads", "_madrid_rtc_error", "_madrid_rtc_first"}
+            <= labels.keys(), "missing QEMU calendar registration")
     require(validate(Path(os.environ["MADRID_QEMU_ROOT"])) == manifest["verified_root"]
                 and {"_native_source_root_policies_load", "_verified_root_policy_count", "_vr_open",
                      "_verified_root_key", "_native_virtio_verified_devices", "_native_virtio_integrity_failures",

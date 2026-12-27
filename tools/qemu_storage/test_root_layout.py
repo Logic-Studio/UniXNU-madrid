@@ -52,6 +52,11 @@ def main():
         subprocess.run([*compiler, "-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra",
                         "-Werror", "-O2", "-I", out, HERE / "test_root_layout.cpp", "-o", exe], cwd=out, check=True)
         subprocess.run([exe, data], cwd=out, check=True)
+        clock = exe.with_name("pl031" + exe.suffix)
+        subprocess.run([*compiler, "-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra",
+                        "-Werror", "-O2", HERE / "test_pl031.cpp", "-o", clock], cwd=out, check=True)
+        subprocess.run([clock], cwd=out, check=True)
+        print("Checked PL031 identification, offsets and unsigned time")
 
 
 if __name__ == "__main__":

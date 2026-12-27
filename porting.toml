@@ -156,7 +156,7 @@ next_action = ["核对带名称的动态保留区基址和固件占用"]
 id = "storage"
 status = "host-verified"
 components = []
-paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json", "evidence/pre-root.json", "evidence/userdata-cache.json", "tools/apfs_checkpoint.py", "evidence/active-checkpoints.json", "tools/root_vfs.py", "evidence/vfs-root.json", "tools/read_buffers.py", "evidence/read-buffers.json", "tools/storage_imports26.py", "evidence/23f77-imports.json"]
+paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json", "evidence/pre-root.json", "evidence/userdata-cache.json", "tools/apfs_checkpoint.py", "evidence/active-checkpoints.json", "tools/root_vfs.py", "evidence/vfs-root.json", "tools/read_buffers.py", "evidence/read-buffers.json", "tools/storage_imports26.py", "evidence/23f77-imports.json", "evidence/qemu-calendar.json"]
 inputs = ["D93AP 24A446 原厂 IPSW、23F77 独立主机输入、正常 Erase 和 Upgrade 身份、OS 与 SystemOS 原始只读卷，策略归档 17823885469，Madrid 31 与 36 的 DTBO 和八份基础树"]
 configuration = ["按上游成员名绑定 KernelCache、DeviceTree 和两份信任缓存。仅在独立 QEMU 配置接入只读 VirtioMmioBlock、VerifiedRoot 和 SoftwareAES，不启用 UFS 或 owner 根信任"]
 procedure = ["核对归档、卷名配对、每项 SHA-256 与清单 SHA-384。按对象映射读取卷头，解出 isys 原始载荷，重跑 5 次标准 ESP 和一次 Mu 同链双盘。比对审计参数与全局变量。另做 SystemOS 优先发布对照，按卷 UUID 及其 VirtIO 祖先核对窗口，再发布 OS。校验本地 DTB 摘要并重放两组覆盖层，按提供方而非 phandle 数值核对 UFS"]
@@ -255,6 +255,20 @@ reference = "evidence/23f77-imports.json"
 revision = "92fb0f16c4f2143687e793bff77ca9e37b99149f"
 command = "python3 tools/test_stage6.py StrictPhonePrelink -v"
 result = "核对 25 个普通函数和 6 项数据的来源，原厂 190 项方法表的继承方法和指针属性均与既有记录吻合。复核后存储闭包仍缺 32 个目标。未更改 24A446 启动链。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/qemu_storage/clock.py"
+revision = "384cae7cd60c2b7971c2c2e4e7f5c02bcb281abf"
+command = "python3 tools/test_stage6.py Calendar -v"
+result = "从 73 份既有 QEMU FDT 中核对 PL031 窗口和 16 KiB 页边界。主机通过设备识别、寄存器范围和日历来源判断。两次 24A446 旧内核读取均为构建时间减一天，未注册板级回调。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-calendar.json"
+revision = "eda5efacfc06a292f88c49b9e88d6e804b2cae8e"
+command = "python3 tools/stage6.py --observe-buffers --observe-processes --observe-mounts --observe-publication --observe-queues"
+result = "D93AP 24A446 的 QEMU 内核通过七轮 ESP 冷启动。Mu 的双盘、反序双盘和单盘三次冷启动中，PL031 首次读数与 XNU 开机时间相等，没有写回调，原厂根认证均为 80，未见 ignition_blob 返回或 PID 1。"
 
 [[area]]
 id = "display"

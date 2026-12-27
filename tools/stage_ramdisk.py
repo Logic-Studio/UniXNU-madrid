@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 
 from check_board import DEVICE, SOC, UPSTREAM
-from memory import mailbox_conflict, reserved
+from memory import mailbox_conflict, requests, reserved
 from wiring import compile_tree, read_tree, require
 
 MODULE = "UniXNUPkg/Driver/UniXNURamDiskDxe"
@@ -15,7 +15,7 @@ PIN = {
     "UniXNURamDiskDxe.inf": "844b6538f609a43a4f3ec5c8f927feb13f588854054eb6a4f13a855653dbb76f",
     "LICENSE": "2b031880c646006165194888f9814806719ab4c91c26d330c4eb71e1983f0187",
 }
-HEADERS = ("MadridHandoff.h", "MadridReserved.h", "MadridPayload.h")
+HEADERS = ("MadridHandoff.h", "MadridReserved.h", "MadridLiveMemory.h", "MadridPayload.h")
 
 PUBLISH = """  Chosen = FdtPathOffset (Fdt, "/chosen");
   if (Chosen < 0) {
@@ -47,11 +47,15 @@ def adapt(source):
     includes = "#include <Protocol/Decompress.h>"
     source = source.replace(includes, includes + '\n#include "MadridPayload.h"')
     # Check the entry argument before even consulting the platform FDT header.
-    source = source.replace("(Dtb == 0)", "(!MadridOutsideReserved (Dtb, 40))")
+    source = source.replace("(Dtb == 0)",
+                            "(!MadridOutsideReserved (Dtb, 40)) || !MadridLiveRange (Dtb, 40, FALSE)")
     call = "  PublishInitrd ((VOID *)(UINTN)Dtb);"
-    source = source.replace(call, """  if (MadridOutsideReserved (Dtb, FdtTotalSize ((VOID *)(UINTN)Dtb))) {
+    source = source.replace(call, """  if ((FdtTotalSize ((VOID *)(UINTN)Dtb) <= SIZE_16MB) &&
+      MadridOutsideReserved (Dtb, FdtTotalSize ((VOID *)(UINTN)Dtb)) &&
+      MadridLiveRange (Dtb, FdtTotalSize ((VOID *)(UINTN)Dtb), FALSE)) {
   """ + call + "\n  }")
-    require(source.count("MadridOutsideReserved") == 2 and source.count("MadridPayload (") == 1
+    require(source.count("MadridOutsideReserved") == source.count("MadridLiveRange") == 2
+            and source.count("MadridPayload (") == 1
             and source.count('#include "MadridPayload.h"') == 1 and source.count(PUBLISH) == 1
             and not any(x in source.lower() for x in ("mailbox", "a70ff000", "314b44524e584e55", "unxnrdk1")),
             "RAM disk handoff conversion")
@@ -69,8 +73,14 @@ def stage(dest, board=None, source=UPSTREAM / "package" / MODULE):
     require(len(fixed) == 64 and len(dynamic) == 12
             and all(x[1] <= y[0] for x, y in zip(fixed, fixed[1:])), "recheck Madrid memory reservations")
     entries = "".join(f"  {{ 0x{lo:x}ULL, 0x{hi:x}ULL }},\n" for lo, hi in fixed)
+    specs = requests(board)
+    require(set(specs) == dynamic, "reservation constraints")
+    rows = "".join(f'  {{ "{name}", 0x{size:x}ULL, 0x{align:x}ULL, 0x{lo:x}ULL, 0x{hi:x}ULL }},\n'
+                   for name, (size, align, lo, hi) in sorted(specs.items()))
     generated = ("// Generated from the Madrid DTB. End addresses are exclusive.\n"
-                 "STATIC CONST UINT64 mMadridReserved[][2] = {\n" + entries + "};\n")
+                 "STATIC CONST UINT64 mMadridReserved[][2] = {\n" + entries + "};\n"
+                 "STATIC CONST struct { CONST CHAR8 *Name; UINT64 Size, Alignment, Low, End; }\n"
+                 "  mMadridRequests[] = {\n" + rows + "};\n")
     files = {name: normalized(source / name) for name in PIN}
     require({k: sha256(v).hexdigest() for k, v in files.items()} == PIN, "unreviewed upstream RAM disk")
     c, inf = "UniXNURamDiskDxe.c", "UniXNURamDiskDxe.inf"
@@ -84,6 +94,7 @@ def stage(dest, board=None, source=UPSTREAM / "package" / MODULE):
     return {"source": MODULE, "upstream_sha256": PIN, "fixed_mailbox_conflict": conflict,
             "fixed_reservations": len(fixed), "unresolved_dynamic_requests": len(dynamic),
             "handoff": "chosen+dedicated-hob+reserved-pages", "hardware_tested": False,
+            "live_map_required": True, "resolved_fdt_required": True,
             "staged_sha256": {k: sha256(v).hexdigest() for k, v in files.items()}}
 
 

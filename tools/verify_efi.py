@@ -100,6 +100,9 @@ def milestones(name):
         expected[:0] = UFS
     if name in RAMDISKS:
         expected[:0] = ["MADRID-RAMDISK ownership, overlap and overflow PASS",
+                        "MADRID-RAMDISK live EFI descriptor and reserved pages PASS",
+                        "MADRID-RAMDISK FDT bank and reservation boundaries PASS",
+                        "MADRID-RAMDISK twelve resolved dynamic allocations PASS",
                         "MADRID-RAMDISK packed table rejection PASS",
                         "MADRID-RAMDISK vendor block 32768 x 512 read-only PASS",
                         "MADRID-RAMDISK LBA 2047+2 CRC and bounds PASS",
@@ -122,8 +125,8 @@ def recorded_case(directory, name):
     gop = name not in ("headless", "mmu16k")
     require(serial.count("MADRID-UFS ") == (len(UFS) if name == "ufs" else 0), "unexpected UFS probe")
     require(serial.count(" BGRX scanout PASS") == int(name in PANELS), "unexpected scanout")
-    if name in RAMDISKS:
-        require(serial.count("MADRID-RAMDISK ") == 6, "unexpected RAM disk test or handoff")
+    require(serial.count("MADRID-RAMDISK ") == sum(m.startswith("MADRID-RAMDISK ") for m in expected),
+            "unexpected RAM disk test or handoff")
     require("ASSERT" not in serial and "FAIL" not in serial and
             all(serial.count(f"{driver}.efi (config): started") == 1
                 for driver in ("DarwinBoot", "DarwinBootValidation")), "firmware or guest failure")
@@ -156,7 +159,8 @@ def recorded_case(directory, name):
     if name in RAMDISKS:
         case.update(read_only=True, block_bytes=512, blocks=32768, chunk_bytes=1 << 20,
                     boundary_lba=2047, boundary_blocks=2, initrd_cell_bits=int(name[-2:]),
-                    vm_ram_mib=1536, explicit_ownership=True)
+                    vm_ram_mib=1536, explicit_ownership=True, live_efi_map=True, fdt_reservations=True,
+                    resolved_dynamic_requests=12)
     return case
 
 

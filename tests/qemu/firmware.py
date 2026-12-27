@@ -97,7 +97,11 @@ def configure(work):
                     shutil.copyfile(work / RAMDISK / header, dest / header)
             if app == "UfsProbe":
                 storage(dest)
-            f.write(f"  ArmVirtPkg/{app}/{app}.inf\n")
+            f.write(f"  ArmVirtPkg/{app}/{app}.inf")
+            if app == "VolumeProbe":
+                f.write(" {\n    <LibraryClasses>\n"
+                        "      FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf\n  }")
+            f.write("\n")
         for module in UFS:
             f.write("  " + module + "\n")
         f.write("  " + INF + " {\n    <LibraryClasses>\n"

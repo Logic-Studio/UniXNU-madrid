@@ -21,6 +21,9 @@ BLOCK, DEFAULT = 32 << 20, 256 << 20
 EFI_PAGE, CPU_PAGE = 4096, 16384
 LIMIT = (1 << 64) - 1
 RUNTIME = 1 << 63
+# Do not count write-protected, read-protected or read-only regions as
+# possible kernel staging space, even if the type is conventional memory.
+PROTECTED = RUNTIME | 0x1000 | 0x2000 | 0x20000
 
 
 def bounds(base, length):
@@ -42,7 +45,7 @@ def descriptors(raw, stride, version):
         kind, base, _, pages, attributes = struct.unpack_from("<I4xQQQQ", raw, offset)
         require(base % EFI_PAGE == 0, "UEFI page alignment")
         lo, hi = bounds(base, pages * EFI_PAGE)
-        rows.append((lo, hi, kind == 7 and not (attributes & RUNTIME)))
+        rows.append((lo, hi, kind == 7 and not (attributes & PROTECTED)))
     rows.sort()
     require(all(a[1] <= b[0] for a, b in zip(rows, rows[1:])), "overlapping UEFI descriptors")
     return rows
@@ -64,6 +67,64 @@ def fdt_reservations(data):
     raise ValueError("unterminated FDT memory reservations")
 
 
+def region_name(node):
+    return node.name.partition("@")[0].replace("_", "-")
+
+
+def requests(board):
+    """Derive constraints, never addresses, from the locked board DT."""
+    parent, = [n for n in board.children if n.name == "reserved-memory"]
+    result = {}
+    for n in parent.children:
+        if not n.enabled() or "size" not in n.properties or "reg" in n.properties:
+            continue
+        name = region_name(n)
+        size = n.properties["size"]
+        align = n.properties.get("alignment", EFI_PAGE.to_bytes(8, "big"))
+        cells = n.properties["alloc-ranges"]
+        require(len(size) == len(align) == 8 and len(cells) == 16 and name not in result,
+                "invalid or ambiguous dynamic reservation")
+        count = int.from_bytes(size, "big")
+        alignment = int.from_bytes(align, "big")
+        start, limit = bounds(*struct.unpack(">QQ", cells))
+        require(count and not count % EFI_PAGE and EFI_PAGE <= alignment <= (1 << 32)
+                and not alignment & (alignment - 1) and count <= limit - start, "dynamic reservation geometry")
+        result[name] = (count, alignment, start, limit)
+    return result
+
+
+def outstanding(tree, board, banks):
+    pending = requests(board)
+    parent, = [n for n in tree.children if n.name == "reserved-memory"]
+    fixed, _ = reserved(board)
+    resolved, others = [], []
+    seen = set()
+    for n in parent.children:
+        if not n.enabled():
+            continue
+        name = region_name(n)
+        if name in pending:
+            require(name not in seen, "duplicate dynamic reservation " + name)
+            seen.add(name)
+            if "reg" not in n.properties:
+                continue
+            size, alignment, low, end = pending[name]
+            regs = registers(n)
+            require(len(regs) == 1, "dynamic reservation range count " + name)
+            start, length = regs[0]
+            require(start and not start % alignment and length == size and low <= start <= end-size and
+                    any(lo <= start and start+size <= hi for lo, hi in banks), "dynamic placement " + name)
+            resolved.append((start, start+size))
+        elif "reg" in n.properties:
+            others.extend(bounds(*r) for r in registers(n))
+    for i, (lo, hi) in enumerate(resolved):
+        require(not any(lo < b and a < hi for a, b in fixed + others + resolved[:i]),
+                "overlapping dynamic placement")
+    _, dynamic = reserved(tree)
+    # Missing and disabled requests remain unresolved even without a size property.
+    return sorted((set(pending) - seen) | dynamic)
+
+
 def reserved(tree):
     parent, = [n for n in tree.children if n.name == "reserved-memory"]
     require(parent.cells("#address-cells") == [2] and parent.cells("#size-cells") == [2]
@@ -79,7 +140,7 @@ def reserved(tree):
         elif "size" in child.properties:
             size = child.cells("size")
             require(len(size) == 2 and any(size), "dynamic reservation size")
-            dynamic.add(child.name.replace("_", "-").partition("@")[0])
+            dynamic.add(region_name(child))
         else:
             require(child.name == "fastrpc_far_region", "unknown reservation without bounds")
     return fixed, dynamic
@@ -122,10 +183,10 @@ def hardware(data, board):
             banks.extend(bounds(base, size) for base, size in ranges)
     banks.sort()
     require(banks and all(a[1] <= b[0] for a, b in zip(banks, banks[1:])), "missing or overlapping DRAM")
-    fixed, dynamic = reserved(tree)
+    fixed, _ = reserved(tree)
     baseline, _ = reserved(board)
     # A reservation in either source excludes the region, even if omitted in the other.
-    return banks, sorted(set(protected + fixed + baseline)), sorted(dynamic)
+    return banks, sorted(set(protected + fixed + baseline)), outstanding(tree, board, banks)
 
 
 def windows(rows, banks, fixed, kernel_va, window):

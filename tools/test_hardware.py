@@ -550,6 +550,7 @@ class Hardware(unittest.TestCase):
         self.assertFalse(report["hardware_tested"])
         self.assertEqual(report["fixed_reservations"], 64)
         self.assertEqual(report["unresolved_dynamic_requests"], 12)
+        self.assertTrue(report["live_map_required"] and report["resolved_fdt_required"])
         self.assertEqual(report["fixed_mailbox_conflict"], conflict)
         for name, digest in report["staged_sha256"].items():
             data = (module / name).read_bytes()
@@ -558,6 +559,11 @@ class Hardware(unittest.TestCase):
                 self.assertNotIn(literal, data.lower())
         source = (module / "UniXNURamDiskDxe.c").read_text("utf8")
         self.assertLess(source.index("MadridPayload ("), source.index("mRamBase = (UINT8 *)(UINTN)Start"))
+        self.assertLess(source.index("MadridLiveRange (Dtb, 40"), source.index("FdtCheckHeader ("))
+        code = (module / "MadridPayload.h").read_text("utf8")
+        last = code[code.index("MadridPayload (UINT64"):]
+        self.assertLess(last.index("MadridTreeRange ("), last.index("MadridPacked ("))
+        self.assertLess(last.index("MadridLiveMap (Start"), last.index("MadridPacked ("))
         self.assertIn("StartLength != EndLength", source)
         self.assertIn("0xa1400000ULL, 0xa7300000ULL", (module / "MadridReserved.h").read_text("utf8"))
         with self.assertRaises(FileExistsError):
@@ -568,6 +574,47 @@ class Hardware(unittest.TestCase):
         nodes[conflict["node"]].properties.pop("no-map")
         with self.assertRaisesRegex(ValueError, "ADSP/SLPI"):
             stage_ramdisk.stage(self.work / "bad", board)
+
+    def test_dynamic_reservation_coverage(self):
+        board = read_tree(self.data, UPSTREAM)
+        fixture = read_tree(self.data, UPSTREAM)
+        specs = memory.requests(board)
+        self.assertEqual((len(specs), sum(v[0] for v in specs.values())), (12, 459608064))
+        parent, = [n for n in fixture.children if n.name == "reserved-memory"]
+        by_name = {memory.region_name(n): n for n in parent.children}
+        bank = [(0x40000000, 0xa0000000)]
+        def pending():
+            return memory.outstanding(fixture, board, bank)
+        self.assertEqual(pending(), sorted(specs))
+        cursor = 0x42000000
+        for name, (size, alignment, _, _) in sorted(specs.items()):
+            start = (cursor + alignment - 1) & -alignment
+            cursor = start + size
+            by_name[name].properties["reg"] = struct.pack(">QQ", start, size)
+        self.assertLessEqual(cursor, 0x5e000000)
+        self.assertFalse(pending())
+        for name in specs:
+            node = by_name[name]
+            orig = node.properties["reg"]
+            start, size = struct.unpack(">QQ", orig)
+            node.properties["status"] = b"disabled\0"
+            self.assertEqual(pending(), [name])
+            del node.properties["status"]
+            parent.children.remove(node)
+            self.assertEqual(pending(), [name])
+            parent.children.append(node)
+            parent.children.append(node)
+            with self.assertRaisesRegex(ValueError, "duplicate dynamic"):
+                pending()
+            parent.children.pop()
+            for address, length in ((start+1, size), (start, size-1),
+                                    (0x42000000 if start != 0x42000000 else 0x42c00000, size),
+                                    ((1 << 64)-4096, size)):
+                node.properties["reg"] = struct.pack(">QQ", address, length)
+                with self.assertRaises(ValueError):
+                    pending()
+            node.properties["reg"] = orig
+        self.assertFalse(pending())
 
     def test_memory_capture(self):
         # Fixture outside every physical range in the board DTS. Keep it in the temporary test tree.
@@ -600,6 +647,8 @@ class Hardware(unittest.TestCase):
             rows = memory.descriptors(data, 48, 1)
             return memory.windows(rows, [(base, base + (512 << 20))], protected, memory.BASE, memory.DEFAULT)
         self.assertEqual(count(row(base, length)), 1)
+        for bit in (0x1000, 0x2000, 0x20000, memory.RUNTIME):
+            self.assertEqual(count(row(base, length, 7, 8 | bit)), 0)
         self.assertEqual(count(row(base, length - 1)), 0)
         self.assertEqual(count(row(base, length), [(base, start)]), 1)
         self.assertEqual(count(row(base, length), [(start, start+1)]), 0)
@@ -857,7 +906,9 @@ class Packaging(unittest.TestCase):
                 self.assertEqual((case["boundary_lba"] + 1) * case["block_bytes"], case["chunk_bytes"])
                 self.assertEqual(case["initrd_cell_bits"], int(name[-2:]))
                 self.assertLess(0x40000000 + (case["vm_ram_mib"] << 20), 0xa70ff000)
-                for index in range(3, 9):
+                self.assertTrue(case["live_efi_map"] and case["fdt_reservations"])
+                self.assertEqual(case["resolved_dynamic_requests"], 12)
+                for index in range(3, 3 + sum(s.startswith("MADRID-RAMDISK ") for s in trace)):
                     with self.assertRaises(ValueError):
                         replay(trace[:index] + trace[index+1:])
                 other = next(k for k in verify_efi.RAMDISKS if k != name)

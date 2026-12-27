@@ -62,6 +62,9 @@ MadridTestPayloadHob (VOID *Fdt)
   }
   Metadata[0] = StartLength * 8;
   Metadata[1] = (UINT32)MadridTestCell (Data, Size);
+  // Private QEMU reservation space used by the host's synthetic FDT.
+  // The test never touches its contents or uses it for the packed volume.
+  BuildMemoryAllocationHob (0x42000000, 0x1c000000, EfiReservedMemoryType);
   BuildMemoryAllocationHob (Payload.Start, EFI_PAGES_TO_SIZE (EFI_SIZE_TO_PAGES (Payload.End - Payload.Start)),
                             EfiReservedMemoryType);
   BuildGuidDataHob (&mMadridPayloadGuid, &Payload, sizeof (Payload));

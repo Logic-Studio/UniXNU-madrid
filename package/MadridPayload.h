@@ -10,23 +10,7 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/HobLib.h>
 #include "MadridHandoff.h"
-#include "MadridReserved.h"
-
-STATIC BOOLEAN
-MadridOutsideReserved (UINT64 Base, UINT64 Bytes)
-{
-  UINTN Index;
-
-  if ((Base == 0) || (Bytes == 0) || (Base > MAX_UINT64 - Bytes)) {
-    return FALSE;
-  }
-  for (Index = 0; Index < ARRAY_SIZE (mMadridReserved); ++Index) {
-    if ((Base < mMadridReserved[Index][1]) && (Base + Bytes > mMadridReserved[Index][0])) {
-      return FALSE;
-    }
-  }
-  return TRUE;
-}
+#include "MadridLiveMemory.h"
 
 STATIC BOOLEAN
 MadridRange (UINT64 Start, UINT64 End, UINT64 Tree, UINT64 TreeSize)
@@ -135,8 +119,16 @@ MadridPacked (CONST UINT8 *Data, UINT64 Bytes)
 STATIC BOOLEAN
 MadridPayload (UINT64 Start, UINT64 End, UINT64 Tree, UINT64 TreeSize)
 {
-  return MadridRange (Start, End, Tree, TreeSize) &&
-         MadridAllocation (Start, End) &&
+  UINT64 Limit, Leases[ARRAY_SIZE (mMadridRequests)];
+  CONST VOID *Fdt = (CONST VOID *)(UINTN)Tree;
+
+  if (!MadridRange (Start, End, Tree, TreeSize) || !MadridAllocation (Start, End)) {
+    return FALSE;
+  }
+  Limit = (End + EFI_PAGE_SIZE - 1) & ~((UINT64)EFI_PAGE_SIZE - 1);
+  return MadridLiveRange (Tree, TreeSize, FALSE) &&
+         (FdtTotalSize (Fdt) == TreeSize) && MadridTreeRange (Fdt, Start, Limit, Leases) &&
+         MadridLiveMap (Start, Limit - Start, TRUE, Leases) &&
          MadridPacked ((CONST UINT8 *)(UINTN)Start, End - Start);
 }
 

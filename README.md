@@ -135,7 +135,8 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 
 1. 用 `python3 tools/stage_ramdisk.py --check` 核对固定版上游、DTB 和驱动源码散列。使用 `--output <新目录>` 可生成待集成的 DXE 副本。只有副本会移除固定邮箱访问。镜像检查另会拒绝在 BootShim 或固件中直接发现的已知字面值，无法借此排除压缩固件或分段生成的地址。
 2. 真实固件须在确认完整 DDR、动态保留区和实际分配后，给出独立的、页对齐的载荷分配，写入 [PI 内存分配 HOB](https://uefi.org/specs/PI/1.8/V3_HOB_Code_Definitions.html) 和 [载荷 HOB](package/MadridHandoff.h)。前者必须为 `EfiReservedMemoryType`，长度向上取整到 4 KiB。后者必须给出与 `linux,initrd-start`、`linux,initrd-end` 相同的原始边界，结束地址不含在内。固件必须从自己掌握的分配记录取得边界。
-3. [板级检查](package/MadridPayload.h) 在首次读取载荷前核对上述信息和 DTB 中 64 个固定保留区，拒绝与 FDT 本身重叠。检查通过后，逐项核对 `UNXNFAT1` 的偏移、长度、解压大小和填充。QEMU 的内存上限低于旧邮箱地址。此测试仍无法证明实机已解决 12 项动态内存申请，也没有给 Madrid 指定替代物理地址。
+3. [板级检查](package/MadridPayload.h) 在首次读取载荷前，核对上述信息和 DTB 中 64 个固定保留区，拒绝与 FDT 本身重叠。[运行时检查](package/MadridLiveMemory.h) 还会检查 FDT 所在页、载荷的完整 DRAM 范围、内存保留表和 `/reserved-memory`。载荷和 12 项动态申请必须各自由同一次 EFI 内存快照中的保留页覆盖。驱动拒绝重叠、缺项、重复、运行时页和禁止读取的页。检查通过后才会验证 `UNXNFAT1` 索引与填充。
+4. 动态申请总计 459,608,064 字节。固件须在交接前解析每一项，在实时树中提供唯一的 `reg`，并保留原有大小、对齐和允许范围。模板仅生成约束，无实机分配地址。两项无盘 QEMU 测试在虚拟机专有的 448 MiB 保留池内布置这 12 项，验证缺项、错误对齐、越界、页属性不符等情况。测试不会将此内存布局用于手机。
 
 上游的 `WindowSize.h` 和 `Test/window-size.c` 将内存窗口上限定为 16 GiB。随附生成器仍把 8 GiB 加 2 MiB 当作超限输入。本测试按当前上限生成 16 GiB 加 2 MiB 的越界样本，并保留原值作为格式正确但虚拟机没有足够内存的样本。两种错误必须由原始验证驱动分别判定。未修改加载器和验证驱动。
 
@@ -245,7 +246,7 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 
 运行 `python3 tools/memory.py` 会按 [DarwinBoot 的连续窗口分配规则](https://github.com/UniXNU/DarwinBoot/blob/e27fa7b0708023282b7bc9850e2b913efe96b51c/DarwinBootPkg/Driver/DarwinBoot.c#L565-L601) 检查本地固件清单。加 `--kernel ../private/check/kernel.macho` 可量出实际 Mach-O 映射跨度。256 MiB 默认窗口还需扣除加载器的 32 MiB 余量、其他输入和对齐。原厂 UEFI 表的 `Kernel` 行是静态模板。若仅有这一段可用，按 32 MiB 对齐并加上 V57AP 内核的低位偏移，会短 25,182,208 字节，向后延伸还会覆盖 `TAGS`。
 
-离线复核同一次启动保存的文件时，除 `--kernel` 外提供 `--fdt boot-fixed.dtb --map GetMemoryMap.bin --stride SIZE --version VERSION`。后两个参数必须来自该次 [GetMemoryMap 调用](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)。工具检查实际 DDR 边界，合并相邻的普通可用页，排除运行时内存、[FDT 保留表](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html)、板级和实机的固定保留区。结果只给可能的起点数。动态分配、实际 AllocatePages 结果和退出固件服务前的所有权仍需另行验证。多段 DRAM 还需解决上游 ADT 的单范围限制。程序不填写物理地址或生成启动参数。
+离线复核同一次启动保存的文件时，除 `--kernel` 外提供 `--fdt boot-fixed.dtb --map GetMemoryMap.bin --stride SIZE --version VERSION`。后两个参数必须来自该次 [GetMemoryMap 调用](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)。工具检查实际 DDR 边界，合并相邻的普通可用页，排除运行时内存、读写受限的页、[FDT 保留表](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html)、板级和实机的固定保留区。结果只给可能的起点数，并把缺失、禁用或仍待分配的动态申请列为未解决。动态分配、实际 AllocatePages 结果和退出固件服务前的所有权仍需另行验证。多段 DRAM 还需解决上游 ADT 的单范围限制。程序不填写物理地址或生成启动参数。
 
 ## 无线与蓝牙资源
 

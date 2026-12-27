@@ -234,7 +234,34 @@ def ufs_guest(esp, output, firmware):
     return recorded_case(output, "ufs")
 
 
-def packed_guests(esp, output, firmware):
+def reserve_fixture(dtb, board):
+    from memory import requests, outstanding
+    # The disposable PEI owns [0x42000000,0x5e000000) below the packed disk.
+    # Only this virtual machine uses these addresses.
+    root = "/reserved-memory"
+    for node, prop, cells in [(root, "#address-cells", ["2"]), (root, "#size-cells", ["2"]),
+                              (root, "ranges", []), (root + "/test@66000000", "reg",
+                                                     ["0", "66000000", "0", "1000"])]:
+        subprocess.run(["fdtput", "-p", "-t", "x", dtb, node, prop, *cells], check=True)
+    cursor = 0x42000000
+    specs = requests(board)
+    require(len(specs) == 12, "virtual DRAM reservation count")
+    for name, (size, alignment, low, high) in sorted(specs.items()):
+        start = (cursor + alignment - 1) & -alignment
+        cursor = start + size
+        require(low <= start < cursor <= min(0x5e000000, high), "virtual DRAM pool")
+        node = root + "/" + name.replace("-", "_") + f"@{start:x}"
+        subprocess.run(["fdtput", "-p", "-t", "x", dtb, node, "reg", "0", f"{start:x}",
+                        "0", f"{size:x}"], check=True)
+    fixture = read_tree(dtb.read_bytes(), UPSTREAM)
+    require(not outstanding(fixture, board, [(0x40000000, 0xa0000000)]), "missing fixture reservation")
+    nodes, _ = index(fixture)
+    require(nodes[root].properties["ranges"] == b"" and
+            nodes[root + "/test@66000000"].cells("reg") == [0, 0x66000000, 0, 4096],
+            "ArmVirt resolved reservation")
+
+
+def packed_guests(esp, output, firmware, board):
     """Boot the test guest from the packed FAT alone. No host disk or virtio block device."""
     sys.path.insert(0, str(UPSTREAM / "scripts"))
     from unixnu import ramdisk
@@ -287,6 +314,7 @@ def packed_guests(esp, output, firmware):
     for name in RAMDISKS:
         dtb = work / (name + ".dtb")
         shutil.copyfile(natural, dtb)
+        reserve_fixture(dtb, board)
         width = int(name[-2:]) // 8
         props = {"linux,initrd-start": start.to_bytes(width, "big"),
                  "linux,initrd-end": (start + size).to_bytes(width, "big"),
@@ -369,7 +397,7 @@ def main():
             if args.panels:
                 cases += [exercise(esp, args.efi, mode, args.panels) for mode in PANELS]
                 cases.append(ufs_guest(esp, args.efi, args.panels))
-                cases += packed_guests(esp, args.efi, args.panels)
+                cases += packed_guests(esp, args.efi, args.panels, read_tree(dtb, UPSTREAM))
             report = {"machine": "QEMU virt", "efi_sha256": identities,
                       "guest_sha256": hashlib.sha256(image).hexdigest(), "guest_bytes": len(image),
                       "dtb_sha256": hashlib.sha256(dtb).hexdigest(), "dtb_bytes": len(dtb),

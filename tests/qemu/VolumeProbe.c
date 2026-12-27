@@ -22,6 +22,9 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   STATIC CONST EFI_GUID TestGuid = {
     0xd5787131, 0xe172, 0x4b67, { 0x88, 0x9f, 0x26, 0x6f, 0x63, 0xf1, 0xfd, 0x21 }
   };
+  STATIC CONST EFI_GUID EntryArg = {
+    0xdaee82e6, 0x8090, 0x4e72, { 0xbf, 0xb9, 0x78, 0xc1, 0x3c, 0xd4, 0xe3, 0x59 }
+  };
   EFI_LOADED_IMAGE_PROTOCOL *Loaded;
   EFI_DEVICE_PATH_PROTOCOL *Device, *Path;
   EFI_BLOCK_IO_PROTOCOL *Io;
@@ -33,6 +36,12 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   EFI_HOB_GUID_TYPE *Proof;
   MADRID_PAYLOAD_HOB Payload;
   UINT32 Metadata[2];
+  UINT64 Tree, Limit, Cells[2];
+  UINT64 Leases[ARRAY_SIZE (mMadridRequests)];
+  UINTN TreeBytes;
+  VOID *Copy;
+  INT32 Node;
+  EFI_MEMORY_DESCRIPTOR Map[2];
   UINT8 Sample[48] = { 'U', 'N', 'X', 'N', 'F', 'A', 'T', '1' };
 
   Proof = GetFirstGuidHob (&TestGuid);
@@ -42,9 +51,15 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   CHECK (Proof != NULL && GET_GUID_HOB_DATA_SIZE (Proof) == sizeof (Payload));
   CopyMem (&Payload, GET_GUID_HOB_DATA (Proof), sizeof (Payload));
   CHECK (Payload.Start == 0x60000000 && Payload.End > Payload.Start);
-  CHECK (MadridPayload (Payload.Start, Payload.End, 0x40000000, 4096));
-  CHECK (!MadridPayload (Payload.Start, Payload.End - 8, 0x40000000, 4096));
-  CHECK (!MadridPayload (0x60001000, 0x60002000, 0x40000000, 4096));
+  Proof = GetFirstGuidHob (&EntryArg);
+  CHECK (Proof != NULL && GET_GUID_HOB_DATA_SIZE (Proof) == sizeof (Tree));
+  CopyMem (&Tree, GET_GUID_HOB_DATA (Proof), sizeof (Tree));
+  CHECK (MadridLiveRange (Tree, 40, FALSE));
+  TreeBytes = FdtTotalSize ((VOID *)(UINTN)Tree);
+  CHECK (TreeBytes <= SIZE_16MB && MadridLiveRange (Tree, TreeBytes, FALSE));
+  CHECK (MadridPayload (Payload.Start, Payload.End, Tree, TreeBytes));
+  CHECK (!MadridPayload (Payload.Start, Payload.End - 8, Tree, TreeBytes));
+  CHECK (!MadridPayload (0x60001000, 0x60002000, Tree, TreeBytes));
   // Pure arithmetic. The legacy address is outside the VM's RAM.
   CHECK (!MadridRange (0xa70ff000, 0xa7100000, 0x40000000, 4096));
   CHECK (!MadridRange (0xa13ff000, 0xa1400001, 0x40000000, 4096));
@@ -55,6 +70,60 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   CHECK (!MadridRange (0x60000000, 0x60001000, MAX_UINT64 - 39, 4096));
   CHECK (MadridRange (0x160000000ULL, 0x160001000ULL, 0x40000000, 4096));
   LOG ("MADRID-RAMDISK ownership, overlap and overflow PASS");
+
+  Limit = (Payload.End + 4095) & ~4095ULL;
+  CHECK (MadridLiveRange (Payload.Start, Limit - Payload.Start, TRUE));
+  ZeroMem (Map, sizeof (Map));
+  Map[0].Type = EfiReservedMemoryType;
+  Map[0].PhysicalStart = Payload.Start;
+  Map[0].NumberOfPages = (Limit - Payload.Start) / EFI_PAGE_SIZE;
+  Map[1] = Map[0];
+  Map[1].PhysicalStart = Limit;
+  CHECK (MadridMapCovers (Map, sizeof (Map), sizeof (Map[0]), 1, Payload.Start, Limit - Payload.Start, TRUE));
+  CHECK (!MadridMapCovers (Map, sizeof (Map), sizeof (Map[0]), 1, Payload.Start, Limit - Payload.Start + 1, TRUE));
+  Map[1].PhysicalStart -= EFI_PAGE_SIZE;
+  CHECK (!MadridMapCovers (Map, sizeof (Map), sizeof (Map[0]), 1, Payload.Start, Limit - Payload.Start, TRUE));
+  Map[0].Attribute = EFI_MEMORY_RUNTIME;
+  CHECK (!MadridMapCovers (Map, sizeof (Map[0]), sizeof (Map[0]), 1, Payload.Start, 4096, TRUE));
+  Map[0].Attribute = 0;
+  Map[0].Type = EfiBootServicesData;
+  CHECK (!MadridMapCovers (Map, sizeof (Map[0]), sizeof (Map[0]), 1, Payload.Start, 4096, TRUE));
+  CHECK (MadridMapCovers (Map, sizeof (Map[0]), sizeof (Map[0]), 1, Payload.Start, 4096, FALSE));
+  CHECK (!MadridMapCovers (Map, sizeof (Map[0]), 0, 1, Payload.Start, 4096, FALSE));
+  CHECK (!MadridMapCovers (Map, sizeof (Map[0]), sizeof (Map[0]), 2, Payload.Start, 4096, FALSE));
+  LOG ("MADRID-RAMDISK live EFI descriptor and reserved pages PASS");
+
+  // Negative FDT cases are confined to a private copy in the test application.
+  Copy = AllocatePool (TreeBytes + 4096);
+  CHECK (Copy != NULL && FdtOpenInto ((VOID *)(UINTN)Tree, Copy, (UINT32)TreeBytes + 4096) == 0);
+  CHECK (MadridTreeRange (Copy, Payload.Start, Limit, Leases));
+  CHECK (ARRAY_SIZE (mMadridRequests) == 12);
+  CHECK (MadridLiveMap (Payload.Start, Limit - Payload.Start, TRUE, Leases));
+  CHECK (!MadridTreeRange (Copy, 0x9ffff000, 0xa0000001, Leases));
+  Node = FdtPathOffset (Copy, "/reserved-memory/test@66000000");
+  CHECK (Node >= 0);
+  Cells[0] = SwapBytes64 (Limit - 1);
+  Cells[1] = SwapBytes64 (4096);
+  CHECK (FdtSetProperty (Copy, Node, "reg", Cells, sizeof (Cells)) == 0);
+  CHECK (!MadridTreeRange (Copy, Payload.Start, Limit, Leases));
+  Cells[0] = SwapBytes64 (Limit);
+  CHECK (FdtSetProperty (Copy, Node, "reg", Cells, sizeof (Cells)) == 0);
+  CHECK (MadridTreeRange (Copy, Payload.Start, Limit, Leases));
+  CHECK (FdtDelProp (Copy, Node, "reg") == 0);
+  CHECK (FdtSetProperty (Copy, Node, "size", &Cells[1], sizeof (UINT64)) == 0);
+  CHECK (!MadridTreeRange (Copy, Payload.Start, Limit, Leases));
+  CHECK (FdtOpenInto ((VOID *)(UINTN)Tree, Copy, (UINT32)TreeBytes + 4096) == 0);
+  Node = FdtPathOffset (Copy, "/reserved-memory/adsp_heap_region@42000000");
+  CHECK (Node >= 0 && FdtSetProperty (Copy, Node, "status", "disabled", sizeof ("disabled")) == 0);
+  CHECK (!MadridTreeRange (Copy, Payload.Start, Limit, Leases));
+  CHECK (FdtDelProp (Copy, Node, "status") == 0);
+  Cells[0] = SwapBytes64 (0x42001000);
+  Cells[1] = SwapBytes64 (0xc00000);
+  CHECK (FdtSetProperty (Copy, Node, "reg", Cells, sizeof (Cells)) == 0);
+  CHECK (!MadridTreeRange (Copy, Payload.Start, Limit, Leases));
+  FreePool (Copy);
+  LOG ("MADRID-RAMDISK FDT bank and reservation boundaries PASS");
+  LOG ("MADRID-RAMDISK twelve resolved dynamic allocations PASS");
 
   // A one-chunk index with 1 byte of compressed data and 7 padding bytes.
   // Only test the table here. The real volume exercises the decompressor.

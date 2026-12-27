@@ -9,6 +9,7 @@
 [Sources]
   VolumeProbe.c
   MadridHandoff.h
+  MadridLiveMemory.h
   MadridReserved.h
   MadridPayload.h
 
@@ -19,6 +20,7 @@
   UefiApplicationEntryPoint
   UefiBootServicesTableLib
   BaseLib
+  FdtLib
   HobLib
   BaseMemoryLib
   DevicePathLib

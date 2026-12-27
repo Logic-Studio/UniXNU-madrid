@@ -42,6 +42,14 @@ def configure(work):
     # same UniXNU package as the application. DiskIo and FAT are part of ArmVirt.
     source = HERE.parents[2] / "UniXNU/package" / RAMDISK
     shutil.copytree(source, work / RAMDISK)
+    # edk2-stable202502 has FdtGetProperty but lacks the newer FdtGetProp.
+    # Compile the unmodified DXE through a private shim in the disposable tree.
+    desc = work / INF
+    text = desc.read_text("utf8")
+    if text.count("UniXNURamDiskDxe.c") != 1:
+        raise ValueError("unexpected RAM disk sources")
+    desc.write_text(text.replace("UniXNURamDiskDxe.c", "ArmVirtRamDisk.c"), encoding="utf8")
+    shutil.copyfile(HERE / "ArmVirtRamDisk.c", desc.with_name("ArmVirtRamDisk.c"))
     platform = work / DSC
     with platform.open("a", encoding="utf8") as f:
         f.write("\n[Components.AARCH64]\n")

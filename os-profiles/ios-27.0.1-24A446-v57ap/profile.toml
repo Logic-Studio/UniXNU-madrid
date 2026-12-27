@@ -30,7 +30,8 @@ fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustC
 "043-69319-711.dmg.aea.trustcache" = "1bb552ef361fb5f0613da65a9a069cfbd19b61edd59b26a18f2a6d6c3897e0e4"
 
 [kernel.prelink]
-tool = "kits/XnuPrelink/emit_prelink.py"
+# Private copy of the pinned emitter with the board's verified export identities.
+tool = "build/madrid/abi/kits/XnuPrelink/emit_prelink.py"
 kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
 kernelcache_sha256 = "349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3"
 roots = [

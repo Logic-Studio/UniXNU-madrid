@@ -1,12 +1,12 @@
 """Compare a new board DTB with the same revision of the original Madrid full OTA."""
 import argparse
-from hashlib import sha256
 import json
 from pathlib import Path
 
 from check_board import UPSTREAM
 from reservations import render
-from stock import merge
+import power
+from stock import checked_merge
 from wiring import DEVICE, header, index, read_tree, require
 
 
@@ -45,6 +45,9 @@ def compare(board, stock, overlay):
 
     require(header(board) == (DEVICE / "drivers/MadridWiring.inc").read_text("utf8"), "stale header")
     require(render(stock) == (DEVICE / "dts/madrid-reserved.dtsi").read_text("utf8"), "stock reservations")
+    supplies = power.graph(board)
+    require(supplies == power.graph(stock, stock=True), "regulators or supply links")
+    counts["regulators"] = len(supplies[0])
     match("board", board, stock, "qcom,msm-id")
     match("board", board, overlay, "qcom,board-id xiaomi,miboard-id")
     group = "display"
@@ -162,12 +165,6 @@ if __name__ == "__main__":
     parser.add_argument("dtb", type=Path)
     parser.add_argument("stock", type=Path, help="directory created by stock.py")
     args = parser.parse_args()
-    paths = [args.dtb, args.stock / "merged-0.dtb", args.stock / "madrid.dtbo"]
-    blobs = [path.read_bytes() for path in paths]
-    pins = json.loads((DEVICE / "evidence/stock.json").read_bytes())
-    require(sha256(blobs[-1]).hexdigest() == pins["overlay_sha256"], "stock overlay")
-    base = (args.stock / "base-0.dtb").read_bytes()
-    require(sha256(base).hexdigest() == pins["bases"][0], "stock FDT")
-    require(merge(base, blobs[-1]) == blobs[1], "stale or modified merged FDT")
+    blobs = [args.dtb.read_bytes(), *checked_merge(args.stock)]
     counts = compare(*(read_tree(data, UPSTREAM) for data in blobs))
     print(json.dumps(counts, indent=2))

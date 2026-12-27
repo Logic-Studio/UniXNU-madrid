@@ -15,6 +15,8 @@ import stock
 import runtime
 import firmware
 import verify_prelink
+import power
+import board_abi
 from wiring import compile_tree, endpoints, header, index, read_tree
 
 sys.path.insert(0, str(DEVICE))
@@ -89,9 +91,20 @@ class Hardware(unittest.TestCase):
             self.assertEqual(len(bytes.fromhex(digest)), 32)
         prelink = self.board["kernel"]["prelink"]
         self.assertEqual(len(set(prelink["roots"])), 12)
+        self.assertEqual(prelink["tool"], "build/madrid/abi/kits/XnuPrelink/emit_prelink.py")
+        self.assertIn(Path("emit_prelink.py"), board_abi.sources(UPSTREAM))
         self.assertEqual(prelink["extra_args"], ["--fileset-reference",
                          "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"])
         self.assertEqual(self.board["root"]["os_volume_uuid"], self.board["payload"]["adt"]["root_match_volume_uuid"])
+
+    def test_platform_exports(self):
+        symbol = board_abi.RESET_NAME
+        self.assertEqual(board_abi.unique({11: [symbol]}, symbol), 11)
+        for table in ({}, {11: [symbol], 12: [symbol]}):
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                board_abi.unique(table, symbol)
+        with self.assertRaisesRegex(ValueError, "V57AP donor"):
+            board_abi.reviewed(b"unrelated", self.work)
 
     def test_fileset_report(self):
         inputs = {"kernelcache_sha256": self.board["kernel"]["prelink"]["kernelcache_sha256"]}
@@ -188,6 +201,36 @@ class Hardware(unittest.TestCase):
                 nodes[path].properties[prop] = struct.pack(f">{len(cells)}I", *cells)
                 with self.assertRaises((KeyError, ValueError)):
                     endpoints(tree)
+
+    def test_power_graph(self):
+        tree = read_tree(self.data, UPSTREAM)
+        self.assertEqual(power.render(tree), power.TARGET.read_text("utf8"))
+        rails, consumers = power.graph(tree)
+        self.assertEqual((len(rails), len(consumers)), (41, 15))
+        ufs = consumers["/soc/ufshc@1d84000"]
+        self.assertEqual(ufs["vccq-supply"], ufs["qcom,vccq-proxy-vote-supply"])
+        self.assertEqual(rails[ufs["vcc-supply"]]["vin-supply"], "pmh0101_l17")
+        for name, pin in (("touch_avdd_vreg", ("tlmm", 159, 0)),
+                          ("touch_avdd_vreg_second", ("pmh3_pins", 9, 0)),
+                          ("touch_iovdd_vreg_second", ("tlmm", 172, 0))):
+            self.assertEqual(rails[name]["gpio"], pin)
+            self.assertNotIn("regulator-min-microvolt", rails[name])
+        for addr in (34, 35, 36):
+            node = consumers[f"/soc/i2c@a8c000/amplifier@{addr}"]
+            self.assertEqual(node["cdc-vdd-1p8-supply"], "pmh0101_l15")
+
+    def test_reject_supply_cycle_and_startup_vote(self):
+        tree = read_tree(self.data, UPSTREAM)
+        nodes, ids = index(tree)
+        ufs = nodes["/soc/ufshc@1d84000"]
+        regulator = ids[ufs.scalar("vcc-supply")]
+        regulator.properties["regulator-boot-on"] = b""
+        with self.assertRaisesRegex(ValueError, "passive"):
+            power.graph(tree)
+        del regulator.properties["regulator-boot-on"]
+        regulator.properties["vin-supply"] = ufs.properties["vcc-supply"]
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            power.graph(tree)
 
     def test_swapped_providers_with_valid_phandles(self):
         tree = read_tree(self.data, UPSTREAM)

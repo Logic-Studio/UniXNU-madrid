@@ -189,6 +189,17 @@ def merge(base, overlay):
     return fdt(dest.raw)
 
 
+def checked_merge(folder):
+    pins = json.loads((Path(__file__).resolve().parents[1] / "evidence/stock.json").read_bytes())
+    base = (folder / "base-0.dtb").read_bytes()
+    overlay = (folder / "madrid.dtbo").read_bytes()
+    require(sha256(overlay).hexdigest() == pins["overlay_sha256"], "stock overlay")
+    require(sha256(base).hexdigest() == pins["bases"][0], "stock FDT")
+    merged = merge(base, overlay)
+    require(merged == (folder / "merged-0.dtb").read_bytes(), "stale or modified merged FDT")
+    return merged, overlay
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("ota", type=Path)

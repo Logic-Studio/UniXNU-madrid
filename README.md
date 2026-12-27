@@ -41,7 +41,7 @@ bash tools/build.sh frameworks
 
 `native` 生成 DEVELOPMENT 内核和板级归档。`reference` 单独构建 RELEASE LTO 参考。严格预链接使用 12 个根组件，保留上游完整性和匹配检查。签名测试仅对新编译的测试文件使用 `--pagesize 16384`，并核对实际 CodeDirectory。两份原厂信任缓存按原内容组合。固件、原厂内核集合和预链接产物不在 CI 上传清单内。
 
-`out/prelink.json` 对照两份内核、原厂集合和完整的依赖列表。发现缺失引用时构建失败，不输出预链接镜像。`frameworks` 在内存中单独链接 IOStorageFamily、IOAudio2Family、IOSurface 及其依赖，只记录 `out/frameworks.json`。这个测试不改变系统构建的结果。
+`prelink` 会在本次构建目录校验并复制上游 XnuPrelink，再加入两条板级符号记录。它核对 ApplePMGR 的时钟接口、看门狗的调试钩子，以及 DEVELOPMENT 和 RELEASE 的不同初始化方式。不会修改上游子模块。`out/prelink.json` 对照两份内核、原厂集合和完整的依赖列表。发现缺失引用时构建失败，不输出预链接镜像。`frameworks` 在内存中单独链接 IOStorageFamily、IOAudio2Family、IOSurface 及其依赖，只记录 `out/frameworks.json`。这个测试不改变系统构建的结果。
 
 ## 离线复核固件
 
@@ -56,6 +56,7 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 ## 固件与实机边界
 
 - [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/compare_stock.py out/madrid.dtb ../stock-new` 重做 overlay 并比对 35 条显示时序、硬件端点和保留区。也可单独运行 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check`。
+- `python3 tools/power.py ../stock-new` 重新推导 15 个用电端到 41 个稳压器的 49 条连接。加 `--emit` 可更新供电设备树。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息。生成器不发起电源请求。
 - `python3 tools/verify_ipsw.py --ipsw RESTORE.ipsw --kernelcache kernelcache.decompressed` 检查整包、两种安装身份、六个成员和原厂 fileset。加密 AEA 成员的摘要与解包后的卷摘要相互独立。
 - 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。三路闪光灯共享一个物理 LED，驱动仅仲裁占用。VIDC 校验非安全缓冲区，基带和 ADSP 分开解析 SMP2P 事件。功放、触觉、摄像头和传感器均未验证硬件启动。
 - CPU 使用 16 KiB 页。GPU 用 4 KiB 非活动三级页表验证四个叶项。板级接口校验 Adreno 850 v2 的芯片 ID、NativeMetal 线性 BGRA8 描述符、地址空间代次和双屏扫描尺寸。上游硬件后端依赖 Adreno 740，当前未启动该运行时或挂接 GPU 上下文。

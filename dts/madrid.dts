@@ -177,3 +177,5 @@
     resets = <&gcc 31>;
     reset-gpios = <&tlmm 226 1>;
 };
+
+/include/ "madrid-power.dtsi"

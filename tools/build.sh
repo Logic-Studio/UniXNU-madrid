@@ -78,6 +78,7 @@ PY
         ;;
     prelink)
         cache="$PWD/out/ipsw/24A446/kernelcache.decompressed"
+        python3 "$device/tools/board_abi.py" "$cache" "$out" "$tree/build/madrid/abi"
         unixnu build prelink --kernelcache "$cache" || {
             status=$?
             if [[ -s "$work/kernel/kernel.failed.json" ]]; then
@@ -94,7 +95,7 @@ PY
     frameworks)
         cache="$PWD/out/ipsw/24A446/kernelcache.decompressed"
         python3 "$device/tools/verify_prelink.py" "$cache" "$out" "$work/kernel/kernel.map.json" \
-            --libraries | tee "$out/frameworks.json"
+            --libraries --upstream "$tree/build/madrid/abi" | tee "$out/frameworks.json"
         ;;
     signing)
         # Test an unsigned local fixture larger than 16 KiB. Never modify IPSW members.

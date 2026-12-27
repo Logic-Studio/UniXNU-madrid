@@ -44,7 +44,7 @@ bash tools/build.sh frameworks
 
 `native` 生成 DEVELOPMENT 内核和板级归档。`reference` 单独构建 RELEASE LTO 参考。严格预链接使用 12 个根组件，保留上游完整性和匹配检查。签名测试仅对新编译的测试文件使用 `--pagesize 16384`，并核对实际 CodeDirectory。两份原厂信任缓存按原内容组合。固件、原厂内核集合和预链接产物不在 CI 上传清单内。
 
-`prelink` 会在本次构建目录校验并复制上游 XnuPrelink，再加入两条板级符号记录。它核对 ApplePMGR 的时钟接口、看门狗的调试钩子，以及 DEVELOPMENT 和 RELEASE 的不同初始化方式。不会修改上游子模块。`out/prelink.json` 对照两份内核、原厂集合和完整的依赖列表。发现缺失引用时构建失败，不输出预链接镜像。`frameworks` 在内存中单独链接 IOStorageFamily、IOAudio2Family、IOSurface 及其依赖，只记录 `out/frameworks.json`。这个测试不改变系统构建的结果。
+`prelink` 会在本次构建目录校验并复制上游 XnuPrelink，再加入四条经过来源核验的符号记录。它核对 ApplePMGR 的时钟接口、看门狗的调试钩子、AppleARMPlatform 的字典调用与 AppleImage4 使用的现有存储接口。不会修改上游子模块。`out/prelink.json` 对照两份内核、原厂集合和完整的依赖列表。发现缺失引用时构建失败，不输出预链接镜像。`frameworks` 在内存中单独链接 IOStorageFamily、IOAudio2Family、IOSurface 及其依赖，只记录 `out/frameworks.json`。这个测试不改变系统构建的结果。
 
 在 Windows 或 Linux 上复核同一份内核产物时，先将本次构建的 `madrid-xnu` 解压到独立目录。指定原始 V57AP 解压内核集合、产物目录和一个尚不存在的私有输出目录。脚本检查两个内核、静态库和预链接工具，依次生成 `prelink.json` 和 `frameworks.json`。任一检查失败都会返回非零状态。
 
@@ -53,6 +53,18 @@ python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xn
 ```
 
 `volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。目录退出时清理，只保留 `volume.json` 报告。该测试不构造 Android 启动镜像。
+
+## 平台接口核验
+
+[DriverKit 的公开定义](https://developer.apple.com/documentation/driverkit/ioservice/callplatformfunction)提供了 `CallPlatformFunction` 的字典参数。补丁让 IIG 生成这条消息。内核仅向已注册、活跃且使用同一类型接口的服务转发请求。来自用户服务的转发请求会被拒绝。缺少对应服务时没有成功返回值。
+
+`tools/platform_rpc.py` 以 UniXNU 固定的 `macos-27.3-26C5035r` 内核为符号对照，核实 V57AP 中的调用和 XNU 已有的 `kernel_image4_storage_data` 接口。[核对结果](evidence/platform-function.json)只包含摘要、导出名及比较位置。若要在本地复核，可执行以下命令。
+
+```sh
+python3 tools/platform_rpc.py ../private/v57ap.decompressed ../private/mac17j.decompressed
+```
+
+构建输入仍为 `iPhone18,3` 的 24A446。对照内核不参与链接。Image4 V2 中的四个导入仅供检查，不能按表中顺序或函数长度直接绑定。
 
 ## 传感器
 

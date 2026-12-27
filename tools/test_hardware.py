@@ -18,6 +18,7 @@ import firmware
 import verify_prelink
 import power
 import board_abi
+import platform_rpc
 from build_drivers import service_command
 from adt import adt_nodes
 from wiring import compile_tree, endpoints, header, index, read_tree
@@ -48,7 +49,7 @@ class Hardware(unittest.TestCase):
         self.assertFalse(board["payload"]["runtime"]["enabled"])
         self.assertEqual(board["arch"]["page_size"], 16384)
         self.assertEqual(board["kernel"]["defconfig"], "madrid_defconfig")
-        self.assertEqual(len(self.patches), 109)
+        self.assertEqual(len(self.patches), 110)
 
     def test_pinned_feeds(self):
         sources = tomllib.loads((DEVICE / "feeds.toml").read_text("utf8"))["source"]
@@ -92,6 +93,34 @@ class Hardware(unittest.TestCase):
         for invalid in (args[:-2], args + ["-o", "bad"], args + [source], [s for s in args if s != "-c"]):
             with self.assertRaisesRegex(ValueError, "compile recipe"):
                 recipe(invalid)
+
+    def test_platform_rpc(self):
+        record = json.loads(platform_rpc.RECORD.read_bytes())
+        self.assertEqual(record["symbol"], platform_rpc.SYMBOL)
+        self.assertEqual(int(record["selector"], 16), platform_rpc.METHOD)
+        self.assertEqual(record["v57ap_sha256"], platform_rpc.DIGEST)
+        self.assertEqual(len(record["address_operands"]), 11)
+        self.assertEqual(record["bytes"], 480)
+        imports = record["other_imports"]
+        self.assertEqual(imports["storage_sha256"], platform_rpc.STORAGE_PIN)
+        self.assertEqual(imports["companion_v2_imports"], list(platform_rpc.V2_REQUIRED))
+        self.assertEqual(imports["v2_mappings_added"], 0)
+        reference = UPSTREAM / "profiles/os" / record["reference_profile"] / "profile.toml"
+        profile = tomllib.loads(reference.read_text("utf8"))
+        self.assertEqual(record["reference_kernelcache_sha256"], profile["kernel"]["prelink"]["kernelcache_sha256"])
+        patch = self.patches[-1].read_text("utf8")
+        self.assertIn("+" + record["symbol"] + "\n", patch)
+        self.assertIn("target->CallPlatformFunction(", patch)
+        self.assertNotIn("->callPlatformFunction(", patch)
+        ops = [((0xd2800000 if i == 0 else 0xf2800000) | (i << 21) |
+                ((platform_rpc.METHOD >> (16*i)) & 0xffff) << 5 | 12) for i in range(4)]
+        self.assertTrue(platform_rpc.literal(struct.pack("<4I", *ops), platform_rpc.METHOD))
+        for index in range(4):
+            changed = ops.copy()
+            changed[index] ^= 32
+            self.assertFalse(platform_rpc.literal(struct.pack("<4I", *changed), platform_rpc.METHOD))
+        ops[1] ^= 1
+        self.assertFalse(platform_rpc.literal(struct.pack("<4I", *ops), platform_rpc.METHOD))
 
     def test_platform_exports(self):
         symbol = board_abi.RESET_NAME

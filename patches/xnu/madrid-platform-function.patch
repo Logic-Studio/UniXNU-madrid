@@ -1,0 +1,74 @@
+--- a/iokit/DriverKit/IOService.iig
++++ b/iokit/DriverKit/IOService.iig
+@@ -591,6 +591,11 @@
+ 	virtual kern_return_t
+ 	ReleasePMAssertion(uint64_t assertionID);
+ 
++	// DriverKit 27 dictionary RPC used by AppleARMPlatform on V57AP.
++	virtual kern_return_t
++	CallPlatformFunction(OSString * functionName, bool waitForFunction,
++	    OSDictionary * inParam, OSDictionary ** outParam);
++
+ private:
+ 	virtual void
+ 	Stop_async(
+--- a/iokit/Kernel/IOUserServer.cpp
++++ b/iokit/Kernel/IOUserServer.cpp
+@@ -501,6 +501,47 @@
+ 	return getProvider();
+ }
+ 
++// Forward a kernel-originated dictionary request only through the typed
++// IIG path. The legacy callPlatformFunction accepts untyped arguments
++// with selector-specific layouts and is not a generic DriverKit endpoint.
++kern_return_t
++IOService::CallPlatformFunction_Impl(OSString * functionName, bool waitForFunction,
++    OSDictionary * inParam, OSDictionary ** outParam)
++{
++	if (!outParam) {
++		return kIOReturnBadArgument;
++	}
++	*outParam = NULL;
++	if (thread_iokit_tls_get(0)) {
++		return kIOReturnNotPrivileged;
++	}
++	if (!OSDynamicCast(OSString, functionName) || !functionName->getLength() ||
++	    (inParam && !OSDynamicCast(OSDictionary, inParam))) {
++		return kIOReturnBadArgument;
++	}
++
++	IOService * resources = getResourceService();
++	if (waitForFunction) {
++		OSDictionary * matching = resourceMatching(functionName);
++		if (!matching) {
++			return kIOReturnNoMemory;
++		}
++		resources = waitForService(matching);
++	}
++	if (!resources) {
++		return kIOReturnUnsupported;
++	}
++	OSObject * object = resources->copyProperty(functionName);
++	IOService * target = OSDynamicCast(IOService, object);
++	kern_return_t result = kIOReturnUnsupported;
++	if (target && target != this && !target->isInactive() && target->reserved &&
++	    target->reserved->uvars && target->reserved->uvars->userServer) {
++		result = target->CallPlatformFunction(functionName, waitForFunction, inParam, outParam);
++	}
++	OSSafeReleaseNULL(object);
++	return result;
++}
++
+ kern_return_t
+ IOService::SetProperties_Impl(
+ 	OSDictionary * properties)
+--- a/config/IOKit.exports
++++ b/config/IOKit.exports
+@@ -191,6 +191,7 @@
+ __ZN9IOService21RemoveProperty_InvokeE5IORPCP15OSMetaClassBasePFiS2_P8OSStringE
+ 
+ __ZN9IOService25StateNotificationItemCopyEP8OSStringPP12OSDictionaryPFiP15OSMetaClassBase5IORPCE
++__ZN9IOService20CallPlatformFunctionEP8OSStringbP12OSDictionaryPS3_PFiP15OSMetaClassBase5IORPCE
+ __ZN9IOService24StateNotificationItemSetEP8OSStringP12OSDictionaryPFiP15OSMetaClassBase5IORPCE
+ __ZN9IOService27StateNotificationItemCreateEP8OSStringP12OSDictionaryPFiP15OSMetaClassBase5IORPCE
+ __ZN9IOService12GetBusyStateEPjPFiP15OSMetaClassBase5IORPCE

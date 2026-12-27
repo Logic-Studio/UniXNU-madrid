@@ -52,8 +52,10 @@ def resolved(upstream, soc, work):
                                       ("script", "device:tools/build_drivers.py")], "board archive order")
     patches = [Path(p) for p in state["patch_order"]]
     require(len(patches) == len(set(patches)) and all(p.is_file() for p in patches), "patch series")
-    require([p.name for p in patches[-3:]] == ["madrid-armcpu.patch", "madrid-stack-shift.patch", "madrid-board.patch"]
-            and len(patches) == 109, "XNU patch baseline")
+    local = ["madrid-armcpu.patch", "madrid-stack-shift.patch", "madrid-board.patch",
+             "madrid-platform-function.patch"]
+    require([p.name for p in patches[-len(local):]] == local and len(patches) == 106 + len(local),
+            "XNU patch baseline")
     return board, patches
 
 

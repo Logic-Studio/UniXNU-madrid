@@ -1,4 +1,4 @@
-"""Stage the unmodified XnuPrelink sources and two source-backed V57AP ABI identities."""
+"""Stage unmodified XnuPrelink sources and verified V57AP platform ABI identities."""
 import argparse
 from hashlib import sha256
 import json
@@ -8,6 +8,7 @@ import tomllib
 
 from check_board import DEVICE, PROFILE, UPSTREAM
 from wiring import require
+import platform_rpc
 
 TOOL_PIN = "d4ab8036538ff00e29e1ba99d7ee65d4cdd72f3cece4dce46d2b52ae67be9891"
 WATCHDOG = 0xfffffe00070446b8
@@ -90,6 +91,15 @@ def reviewed(cache, products):
         require(module.section(site)["name"] == section and fixups[site][0] == target, client + " import")
     check_watchdog(original, release, native)
     check_reset(original, release, native)
+    platform = Image(cache, collection.entries["com.apple.driver.AppleARMPlatform"][1])
+    require(platform.section(platform_rpc.IMPORT)["name"] == "__auth_got" and
+            fixups[platform_rpc.IMPORT][0] == platform_rpc.V57, "AppleARMPlatform import")
+    platform_rpc.original(original)
+    platform_rpc.storage(collection, original)
+    for image in (native, release):
+        platform_rpc.named(image)
+        export = unique(image.symbols(), platform_rpc.STORAGE)
+        require(export in image.function_starts(), "native storage API")
     return {
         "inputs": {"kernelcache_sha256": digest, "entry": "com.apple.kernel"},
         "functions": [{
@@ -100,6 +110,20 @@ def reviewed(cache, products):
                         "osfmk/arm/machine_routines.h names ApplePMGR as its caller. The definition in "
                         "machine_routines_common.c uses wake_conttime on continuous-clock targets and specifies "
                         "no action otherwise. Both Madrid kernels export the original XNU API."
+        }, {
+            "original": hex(platform_rpc.V57), "original_size": 480,
+            "original_sha256": platform_rpc.DIGEST, "native_symbol": platform_rpc.SYMBOL,
+            "evidence": "AppleARMPlatform imports IOService::CallPlatformFunction. The named 26C5035r "
+                        "wrapper matches all 120 V57AP instructions after normalizing only address operands. "
+                        "The IORPC ID, request lengths, OSMetaClassBase::Invoke and OSDictionary reply agree. "
+                        "Both native builds export the matching IIG method. See evidence/platform-function.json."
+        }, {
+            "original": hex(platform_rpc.STORAGE_ADDR), "original_size": 16,
+            "original_sha256": platform_rpc.STORAGE_PIN, "native_symbol": platform_rpc.STORAGE,
+            "evidence": "AppleImage4 imports kernel_image4_storage_data. The complete 16-byte function "
+                        "is identical to the named function in the 26C5035r kernel. Both new kernels "
+                        "export the Apple API declared in bsd/sys/code_signing.h and implemented by "
+                        "bsd/kern/kern_codesigning.c. No change to the native implementation."
         }],
         "data": [{
             "original": hex(WATCHDOG), "native_symbol": WATCHDOG_NAME,
@@ -130,7 +154,7 @@ def stage(upstream, cache, products, destination):
             with outfile.open("xb") as stream:
                 stream.write(blob)
         require(outfile.read_bytes() == blob, "stale staging file " + str(name))
-    print("Verified two Madrid platform imports against the donor and both XNU builds")
+    print("Verified four V57AP imports against the donor and both XNU builds")
 
 
 if __name__ == "__main__":

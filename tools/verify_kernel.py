@@ -8,6 +8,7 @@ import sys
 
 from check_board import UPSTREAM
 from wiring import require
+import platform_rpc
 
 DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accept", "madrid_dsi_timing",
            "madrid_goodix_check", "madrid_touch_identity", "ccsha256_di", "ccdigest",
@@ -33,6 +34,7 @@ def audit(path, release=False):
     required = list(COMMON) if release else [*COMMON, *DRIVERS]
     missing = sorted(name for name in required if "_" + name not in symbols)
     require(not missing, "unlinked kernel inputs " + str(missing))
+    rpc, _, _ = platform_rpc.named(image)
     if not release:
         for name in ("__ZN11MadridBoard5probeE", "__ZN11MadridBoard5startE", "__ZTV11MadridBoard"):
             require(any(s.startswith(name) for s in symbols), "MadridBoard IOKit symbol " + name)
@@ -50,7 +52,9 @@ def audit(path, release=False):
                     "stack alignment must reside in read-only-late storage")
         segments[name] = seg["size"]
     return {"file": path.name, "sha256": sha256(data).hexdigest(), "bytes": len(data),
-            "segments": segments, "required_symbols": required, "debug_counter": not release}
+            "segments": segments, "required_symbols": required, "debug_counter": not release,
+            "platform_function": {"symbol": platform_rpc.SYMBOL, "selector": hex(platform_rpc.METHOD),
+                                  "bytes": len(rpc)}}
 
 
 if __name__ == "__main__":

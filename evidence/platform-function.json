@@ -1,0 +1,38 @@
+{
+  "interface": "https://developer.apple.com/documentation/driverkit/ioservice/callplatformfunction",
+  "symbol": "__ZN9IOService20CallPlatformFunctionEP8OSStringbP12OSDictionaryPS3_PFiP15OSMetaClassBase5IORPCE",
+  "selector": "0xbf66f4287c60ef85",
+  "bytes": 480,
+  "v57ap_sha256": "830925cf73ce371842fbd3e3c01157a4730719902ade1ee51e9bd3addd3f4f2c",
+  "reference_profile": "macos-27.3-26C5035r",
+  "reference_kernelcache_sha256": "d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9",
+  "reference_sha256": "881c25e377e8f8039c1ac16788044c451a89ee7cafd40d137fa59b373b3f58ed",
+  "address_operands": [
+    68,
+    72,
+    92,
+    96,
+    176,
+    180,
+    216,
+    220,
+    236,
+    356,
+    360
+  ],
+  "normalized_sha256": "6e10469b7fdc62e5652af719f7e5e99567ffce3c54574356b167e2751ce59d80",
+  "callee": "__ZN15OSMetaClassBase6InvokeE5IORPC",
+  "reply_type": "__ZN12OSDictionary10gMetaClassE",
+  "other_imports": {
+    "storage_export": "_kernel_image4_storage_data",
+    "storage_sha256": "270e3f8691f72932d5b54c15ba75782fa0a900b4afe6ad4133552961da730434",
+    "storage_bytes": 16,
+    "companion_v2_imports": [
+      "_image4_v2_load_diavlo_root_ca",
+      "_image4_v2_load_local_policy",
+      "_image4_v2_roll_nonce",
+      "_image4_v2_set_nonce_digest"
+    ],
+    "v2_mappings_added": 0
+  }
+}

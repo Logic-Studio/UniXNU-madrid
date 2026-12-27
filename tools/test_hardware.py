@@ -67,7 +67,7 @@ class Hardware(unittest.TestCase):
         self.assertFalse(board["payload"]["runtime"]["enabled"])
         self.assertEqual(board["arch"]["page_size"], 16384)
         self.assertEqual(board["kernel"]["defconfig"], "madrid_defconfig")
-        self.assertEqual(len(self.patches), 107)
+        self.assertEqual(len(self.patches), 108)
 
     def test_pinned_feeds(self):
         sources = tomllib.loads((DEVICE / "feeds.toml").read_text("utf8"))["source"]

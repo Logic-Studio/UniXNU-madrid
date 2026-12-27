@@ -52,7 +52,8 @@ def resolved(upstream, soc, work):
                                       ("script", "device:tools/build_drivers.py")], "board archive order")
     patches = [Path(p) for p in state["patch_order"]]
     require(len(patches) == len(set(patches)) and all(p.is_file() for p in patches), "patch series")
-    require(patches[-1].name == "madrid-armcpu.patch" and len(patches) == 107, "XNU patch baseline")
+    require([p.name for p in patches[-2:]] == ["madrid-armcpu.patch", "madrid-stack-shift.patch"]
+            and len(patches) == 108, "XNU patch baseline")
     return board, patches
 
 

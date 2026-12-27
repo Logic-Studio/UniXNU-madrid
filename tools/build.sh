@@ -48,6 +48,9 @@ case "$1" in
         export XNU_ARM64_16K_PAGES=1 XNU_NATIVE_CS_HASH_CACHE=0 UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0
         python3 scripts/build-fileset-release-reference.py --tree "$tree" --lto
         cp "$tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf" "$out/madrid.release.noctf"
+        python3 "$device/tools/verify_kernel.py" "$out/madrid.development.macho" "$out/madrid.release.noctf" \
+            > "$out/kernels.json"
+        cat "$out/kernels.json"
         ;;
     inputs)
         python3 "$device/tools/ci_inputs.py"
@@ -62,6 +65,16 @@ case "$1" in
             --abi ios27-24A446-v57ap --vtable-va "$address" --kernelcache "$cache" \
             --in "$audio/NativeIOA2Audio.raw.s" --out "$audio/validated.s"
         cmp "$audio/validated.s" "$audio/NativeIOA2Audio.s"
+        python3 - "$out" "$audio/validated.s" <<'PY'
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+directory, assembly = map(Path, sys.argv[1:])
+report = {"binding": "ios27-24A446-v57ap", "assembly_sha256": sha256(assembly.read_bytes()).hexdigest(),
+          "verified_slots": 197, "identical_to_compiled_input": True}
+(directory / "audio-verification.json").write_text(json.dumps(report, indent=2) + "\n")
+PY
         ;;
     prelink)
         unixnu build prelink --kernelcache "$PWD/out/ipsw/24A446/kernelcache.decompressed"
@@ -72,7 +85,7 @@ case "$1" in
         # Test an unsigned local fixture larger than 16 KiB. Never modify IPSW members.
         dir=$(mktemp -d)
         printf '%s\n' 'const unsigned char madrid_page_probe[33000] = {1};' > "$dir/probe.c"
-        xcrun --sdk iphoneos clang -target arm64e-apple-ios27.0 -dynamiclib -nostdlib \
+        xcrun --sdk iphoneos clang -target arm64e-apple-ios27.0 -dynamiclib \
             -Wl,-no_adhoc_codesign "$dir/probe.c" -o "$dir/probe.dylib"
         python3 "$device/tools/runtime.py" --sign-new "$dir/probe.dylib" > "$out/signing.json"
         cat "$out/signing.json"

@@ -1,0 +1,54 @@
+"""Inspect actual DEVELOPMENT and RELEASE arm64e kernels with the selected XnuPrelink reader."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import struct
+import sys
+
+from check_board import UPSTREAM
+from wiring import require
+
+DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accept", "madrid_dsi_timing",
+           "madrid_camera", "madrid_flash_claim", "madrid_flash_release", "madrid_video_buffer",
+           "madrid_smp2p_event", "madrid_qsh_event", "madrid_gpu_tables", "madrid_audio_publish",
+           "native_ioa2_audio_publish_into", "geni_spi_read_info", "ArmSmmu4KBuild",
+           "ssc_parse_proximity_event", "ssc_parse_sensor_event")
+COMMON = ("kernel_stack_mask", "kernel_stack_size", "unixnu_kernel_stack_shift",
+          "arm64_platform_idle_enter_hook", "madrid_gpu_inflight")
+
+
+def audit(path, release=False):
+    from kc_image import Image
+    data = path.read_bytes()
+    magic, cpu, subtype, filetype = struct.unpack_from("<4I", data)
+    require((magic, cpu, subtype & 0xffffff, filetype) == (0xfeedfacf, 0x100000c, 2, 2),
+            "expected arm64e MH_EXECUTE")
+    image = Image(data)
+    symbols = {s: address for address, names in image.symbols().items() for s in names}
+    required = list(COMMON) if release else [*COMMON, *DRIVERS]
+    missing = sorted(name for name in required if "_" + name not in symbols)
+    require(not missing, "unlinked kernel inputs " + str(missing))
+    require(("_madrid_gpu_idle_queries" in symbols) == (not release), "development counter scope")
+    require(image.base == 0xfffffff007004000, "V57AP audio link base")
+    segments = {}
+    for name in ("__TEXT", "__TEXT_EXEC", "__DATA_CONST", "__DATA"):
+        seg, = [s for s in image.segments if s["name"] == name]
+        require(seg["va"] % 16384 == 0 and seg["size"] and seg["size"] % 16384 == 0
+                and seg["fileoff"] + seg["filesize"] <= len(data), name + " alignment and bounds")
+        if name == "__DATA_CONST":
+            require(seg["va"] <= symbols["_unixnu_kernel_stack_shift"] < seg["va"] + seg["size"],
+                    "stack alignment must reside in read-only-late storage")
+        segments[name] = seg["size"]
+    return {"file": path.name, "sha256": sha256(data).hexdigest(), "bytes": len(data),
+            "segments": segments, "required_symbols": required, "debug_counter": not release}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("development", type=Path)
+    parser.add_argument("release", type=Path)
+    parser.add_argument("--upstream", type=Path, default=UPSTREAM)
+    args = parser.parse_args()
+    sys.path.insert(0, str(args.upstream / "kits/XnuPrelink"))
+    print(json.dumps({"development": audit(args.development), "release": audit(args.release, True)}, indent=2))

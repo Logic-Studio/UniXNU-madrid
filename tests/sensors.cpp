@@ -1,6 +1,6 @@
 // Exercise the real QcomQshSensors manager with a deterministic QRTR peer.
 #include "MadridQrtr.h"
-#include "GlinkFixture.h"
+#include "GlinkSender.h"
 #include "MadridSensorHid.h"
 #define EXPECT(expr) do { if (!(expr)) return __LINE__; } while (0)
 
@@ -32,6 +32,14 @@ int send_packet(void *ctx, unsigned conn, uint32_t node, uint32_t port, const ui
         le32(frame+20) != length || le32(frame+24) != 7 || le32(frame+28) != 19) return -1;
     for (size_t j = 32; j < size; ++j)
         if (frame[j] != (j-32 < length ? data[j-32] : 0)) return -1;
+    static GlinkSender sender;
+    __builtin_memset(&sender, 0, sizeof(sender));
+    if (!sender.open(generation, true) || !sender.grant()) return -1;
+    auto stage = [&](unsigned epoch) {
+        return madrid_glink_tx_qsh(&sender.tx, epoch, p.hub, &p.route, conn, data, length, true);
+    };
+    if (stage(generation-1) || !stage(generation) || stage(generation) ||
+        !sender.transfer(frame, (unsigned)size)) return -1;
     if (madrid_qsh_request(p.hub, &p.route, generation, conn, data, length, false, frame, size-1) ||
         madrid_qsh_request(p.hub, &p.route, generation-1, conn, data, length, false, frame, 1064)) return -1;
     // A jumbo request would change the manager's report contract.

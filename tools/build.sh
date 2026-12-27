@@ -26,9 +26,24 @@ PY
 }
 trap diagnose EXIT
 unixnu() { python3 ./unixnu "$@" -D "$device"; }
+fetch_locked() {
+    mkdir -p "$work"
+    local delay log="$work/madrid-fetch-$1.log"
+    local transient='Could not resolve host:|Temporary failure in name resolution|Failed to connect to |Connection (reset by peer|timed out)|The requested URL returned error: (502|503|504)'
+    for delay in 0 5 15; do
+        if ((delay)); then sleep "$delay"; fi
+        if unixnu fetch "$1" 2>&1 | tee "$log"; then
+            git -C "$device" diff --exit-code -- unixnu.lock
+            return
+        fi
+        if ! grep -Eq "$transient" "$log"; then return 1; fi
+    done
+    return 1
+}
 case "$1" in
     package)
         unixnu defconfig madrid_defconfig
+        fetch_locked edk2
         package_source="$(python3 "$device/tools/stage_ramdisk.py" --package-parent "$work")"
         unixnu build package --target RELEASE -j 4 --local-package "$package_source"
         test "$(realpath "$tree/package")" = "$package_source"
@@ -50,8 +65,7 @@ case "$1" in
         ;;
     native)
         unixnu defconfig madrid_defconfig
-        unixnu fetch QcomQshSensors
-        git -C "$device" diff --exit-code -- unixnu.lock
+        fetch_locked QcomQshSensors
         unixnu build kernel --skip-prelink -j "$(sysctl -n hw.ncpu)"
         cp "$work/kernel/kernel.macho" "$out/madrid.development.macho"
         cp "$tree/build/madrid/"{libMadrid.a,objects.json} "$out/"
@@ -93,8 +107,7 @@ report = {"binding": "ios27-24A446-v57ap", "assembly_sha256": sha256(assembly.re
 PY
         ;;
     volume)
-        unixnu fetch edk2
-        git -C "$device" diff --exit-code -- unixnu.lock
+        fetch_locked edk2
         unixnu status --json > "$work/volume-status.json"
         edk=("$PWD"/out/feeds/mu_basecore-*)
         test "${#edk[@]}" = 1

@@ -35,6 +35,8 @@ DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accep
            "ssc_parse_proximity_event", "ssc_parse_sensor_event", "sns_core_init", "sns_core_receive",
            "madrid_ipcrtr", "madrid_qsh_datagram", "madrid_qsh_request",
            "madrid_glink_pool", "madrid_glink_arm", "madrid_glink_receive", "madrid_glink_take",
+           "madrid_glink_tx_open", "madrid_glink_tx_control", "madrid_glink_tx_pump",
+           "madrid_glink_tx_pcm", "madrid_glink_tx_qsh",
            "madrid_modem_service", "madrid_pcm_glink", "madrid_qsh_glink",
            "madrid_sensor_hid_bind", "madrid_sensor_hid_descriptor", "madrid_sensor_hid_demand",
            "madrid_sensor_hid_event", "sns_hid_event", "sns_hid_descriptor",

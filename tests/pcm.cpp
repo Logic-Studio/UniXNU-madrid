@@ -1,5 +1,5 @@
 #include "MadridPcm.h"
-#include "GlinkFixture.h"
+#include "GlinkSender.h"
 
 #define VERIFY(test) do { if (!(test)) return __LINE__; } while (0)
 
@@ -116,7 +116,12 @@ int madrid_pcm_test() {
     VERIFY(!madrid_pcm_prepare(&s, 14, pool, sizeof(packet)));
     VERIFY(!madrid_pcm_prepare(&s, 14, ring, sizeof(packet)));
     VERIFY(!s.sequence && s.cursor == initial && pool[0] == -1);
-    VERIFY(stage() && s.sequence == 1);
+    static GlinkSender sender;
+    VERIFY(sender.open(14, false, false));
+    VERIFY(!madrid_glink_tx_pcm(&sender.tx, 14, &s) && !s.sequence && pool[0] == -1);
+    VERIFY(sender.grant() && !madrid_glink_tx_pcm(&sender.tx, 15, &s));
+    VERIFY(madrid_glink_tx_pcm(&sender.tx, 14, &s) && s.sequence == 1);
+    VERIFY(!madrid_glink_tx_pcm(&sender.tx, 14, &s));
     VERIFY(pool[0] == -32768 && pool[1] == 2147418112 && pool[2] == INT32_MAX);
     VERIFY(pool[3] == -32768 && pool[4] == INT32_MIN && pool[5] == -2147418112);
     for (int i = 2; i < MADRID_PCM_FRAMES; ++i) {
@@ -129,7 +134,8 @@ int madrid_pcm_test() {
         0x60,68,0,0, 2,3,0,0, 4,3,2,1, 5,4,3,2, 1,0,0,0, 10,16,0,4,
         0,0,0,0x18, 0,0,0,0, 0x60,0x70,0x80,0x90, 0x80,0x16,0,0
     };
-    for (unsigned i = 0; i < 68; ++i) VERIFY(packet[i] == expected[i]);
+    VERIFY(sender.transfer(expected, sizeof(expected), false));
+    VERIFY(s.pending[0] == 1 && !s.pending[1] && !calls); // Transport ACK is not GPR WRITE_DONE.
     produced += 480;
     io.speaker_volume = 0;
     VERIFY(stage() && packet[16] == 2 && packet[25] == 0x40);

@@ -1,4 +1,4 @@
-#include "GlinkFixture.h"
+#include "GlinkSender.h"
 #include "MadridQrtr.h"
 #define CHECK(ok) do { if (!(ok)) return __LINE__; } while (0)
 
@@ -128,8 +128,78 @@ static int full_intent(unsigned peer, unsigned size)
     return 0;
 }
 
+static int control_path()
+{
+    static GlinkSender f;
+    auto &tx = f.tx;
+    MadridGlinkChannel modem{madrid_glink_pool(1, 2, 0, "IPCRTR", 7, 2048), 21, 23, 500, 1, 2, true};
+    CHECK(!madrid_glink_tx_open(&tx, &modem) && !tx.channel.pool);
+    CHECK(f.open(23, true) && !f.open(23, false));
+    auto &s = f.snapshot;
+    f.notice(5, 2, 24);
+    f.item(0, 96, 7);
+    f.item(1, 128, 7);
+    CHECK(f.control() == MADRID_GLINK_REJECT && !tx.count && !tx.sequence);
+    f.item(1, 0, 8);
+    CHECK(f.control() == MADRID_GLINK_REJECT && !tx.count);
+    f.item(1, 128, 0);
+    CHECK(f.control() == MADRID_GLINK_REJECT && !tx.count);
+    f.item(1, 128, 8);
+    f.notice(5, 2, 16);
+    CHECK(f.control() == MADRID_GLINK_WAIT && !tx.sequence);
+    f.notice(5, UINT32_MAX);
+    CHECK(f.control() == MADRID_GLINK_REJECT);
+    f.notice(5, 0);
+    CHECK(f.control() == MADRID_GLINK_REJECT);
+    f.notice(5, 15);
+    CHECK(f.control() == MADRID_GLINK_REJECT);
+    f.notice(9, 2, 24);
+    CHECK(f.control() == MADRID_GLINK_OTHER);
+    f.notice(5, 2, 24);
+    f.ring[123] ^= 1;
+    CHECK(f.control() == MADRID_GLINK_OTHER);
+    f.ring[123] ^= 1;
+    CHECK(madrid_glink_tx_control(&tx, 24, &s) == MADRID_GLINK_REJECT);
+    auto good = s;
+    auto reject = [&]() {
+        auto rc = f.control();
+        s = good;
+        return rc == MADRID_GLINK_REJECT && !tx.count && !tx.sequence;
+    };
+    s.link_epoch++; CHECK(reject());
+    s.sequence--; CHECK(reject());
+    s.fifo_bytes--; CHECK(reject());
+    s.fifo_item = 479; CHECK(reject());
+    s.peer = 1; CHECK(reject());
+    s.client = 2; CHECK(reject());
+    s.signal = 2; CHECK(reject());
+    s.descriptor = s.fifo; CHECK(reject());
+    s.descriptor = nullptr; CHECK(reject());
+    s.fifo = tx.storage; CHECK(reject());
+    s.descriptor_bytes++; CHECK(reject());
+    ++f.desc[13]; CHECK(reject()); --f.desc[13];
+    CHECK(f.control() == MADRID_GLINK_COMPLETE && tx.count == 2 && tx.sequence == 500 && tx.next_tail == 16);
+    CHECK(f.control() == MADRID_GLINK_REJECT && tx.count == 2);
+    ++s.sequence;
+    f.item(0, 240, 10);
+    CHECK(f.control() == MADRID_GLINK_REJECT && tx.count == 2 && tx.intents[1].bytes == 128);
+    for (unsigned n = 0; n < 30; n += 10) {
+        f.notice(5, 10, 88);
+        for (unsigned i = 0; i < 10; ++i) f.item(i, 2048, 100+n+i);
+        CHECK(f.control() == MADRID_GLINK_COMPLETE && tx.count == n+12);
+        ++s.sequence;
+    }
+    f.notice(5, 1, 16);
+    f.item(0, 2048, 150);
+    CHECK(f.control() == MADRID_GLINK_REJECT && tx.count == MADRID_TX_INTENTS);
+    f.notice(6, 7);
+    CHECK(f.control() == MADRID_GLINK_REJECT && tx.count == MADRID_TX_INTENTS);
+    return 0;
+}
+
 int madrid_glink_test()
 {
+    if (int error = control_path()) return error;
     const unsigned capacity[] = {2048,8192,17408}, slots[] = {5,3,2};
     for (unsigned peer = 1; peer <= 2; ++peer) {
         for (unsigned i = 0; i < 3; ++i) {

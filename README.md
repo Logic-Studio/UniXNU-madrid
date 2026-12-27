@@ -212,6 +212,14 @@ python3 tools/test_drivers.py --hid
 
 数量来自本次 OTA，不能据此推断运行时分配的通道和缓冲编号。提供方还需完成通道协商、分配接收缓冲、同步共享内存和发送确认。链路重启后须废弃未完成的数据并更换代次。此路径不写 SMEM，不处理无接收缓冲的传输模式，不会启动远端处理器。
 
+### ADSP 发送
+
+[内核发送端](drivers/MadridGlinkTx.c) 仅接收 [QSH 请求](drivers/MadridQrtr.c) 和[已校准音频图的写入请求](drivers/MadridPcm.c)。每条已协商的通道由一个串行工作队列持有。对端用 [GLINK INTENT](https://github.com/torvalds/linux/blob/v6.19/drivers/rpmsg/qcom_glink_native.c#L962-L1028) 公布可用缓冲区，整批通过后才加入列表。本地最多同时记录 32 个远端编号。发送时为完整请求保留一个足够大的空闲缓冲区，优先使用最小的合适项。MPSS 不接受发送绑定。
+
+发送端按 [SMEM](https://github.com/torvalds/linux/blob/v6.19/drivers/rpmsg/qcom_glink_smem.c#L121-L181) 条目 478 的 TX 游标和条目 479 的实际长度计算剩余空间。为满队列状态和读取通知各保留 8 字节，按 [v1 数据格式](https://github.com/torvalds/linux/blob/v6.19/drivers/rpmsg/qcom_glink_native.c#L1389-L1459) 生成首段和续段。发布回调必须在同一锁下检查游标及代次，复制数据并完成内存排序后才能更新头指针并通知对端。明确未提交时可重试。提交状态不明时必须静止传输并重新建立会话。
+
+只有匹配的 `RX_DONE` 才能移除已提交的编号，协商允许时 `RX_DONE_W_REUSE` 可将它归还列表。音频页仍须等 GPR 完成通知。主机和虚拟机测试在独立缓冲区执行回环，未向实体 ADSP 发布数据。
+
 ## Adreno 850 v2
 
 [GPU 接线](dts/madrid-adreno.dtsi) 连接 GPUCC、GX、GMU、GEM 到 MC 的互连、QFPROM 分组字段、共享同步区和 GPU SMMU。部分寄存器窗口是同一硬件的不同视图。QMP 时钟参数个数为零，原厂时钟数组末尾的额外零不代表第四个时钟。只描述 user、LPAC 和 GMU 的流 ID 0、1、5。双端口 TBU 声明 49 位 IOVA，三级 4 KiB 页表仅接受 32 至 39 位输入。设备树保持禁用。

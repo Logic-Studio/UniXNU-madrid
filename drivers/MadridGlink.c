@@ -1,13 +1,9 @@
 // Read-only GLINK native v1 data path. Wire definitions follow the Qualcomm
 // SMEM transport and native framing. No shared-memory writes or allocations.
-#include "MadridGlink.h"
+#include "MadridGlinkWire.h"
 #include "MadridWiring.inc"
 
 static const struct MadridGlinkPool pools[] = MADRID_GLINK;
-enum {
-    DESCRIPTOR = 478, RX_FIFO = 480, DESCRIPTOR_BYTES = 32,
-    DATA = 9, CONTINUATION = 12, HEADER = 16, ALIGNMENT = 8
-};
 
 static bool equals(const char *name, size_t length, const char *expected, size_t bytes)
 {
@@ -31,12 +27,6 @@ const struct MadridGlinkPool *madrid_glink_pool(unsigned peer, unsigned client, 
     return NULL;
 }
 
-static bool separate(const void *one, size_t n, const void *two, size_t m)
-{
-    const uintptr_t a = (uintptr_t)one, b = (uintptr_t)two;
-    return a && b && n <= UINTPTR_MAX-a && m <= UINTPTR_MAX-b && (a+n <= b || b+m <= a);
-}
-
 static bool valid(const struct MadridGlinkGrant *g, size_t capacity)
 {
     if (!g || !g->link_epoch || !g->client_epoch || !g->first_sequence ||
@@ -58,24 +48,6 @@ bool madrid_glink_arm(struct MadridGlinkRx *rx, const struct MadridGlinkGrant *g
         .buffer = buffer, .capacity = capacity
     };
     return true;
-}
-
-static uint16_t little16(const uint8_t *p)
-{
-    return (uint16_t)(p[0] | (uint16_t)p[1] << 8);
-}
-
-static uint32_t little32(const uint8_t *p)
-{
-    return little16(p) | (uint32_t)little16(p+2) << 16;
-}
-
-// Called only for lengths strictly smaller than the FIFO. Avoid overflowing
-// a 32-bit offset when the record is split across the end of a long ring.
-static uint32_t advance(uint32_t offset, uint32_t count, uint32_t bytes)
-{
-    const uint32_t end = bytes - offset;
-    return count < end ? offset + count : count - end;
 }
 
 static void copy_ring(const uint8_t *fifo, uint32_t bytes, uint32_t at, uint8_t *dest, uint32_t n)

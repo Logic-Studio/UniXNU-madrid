@@ -1,0 +1,179 @@
+{
+  "build": "23F77",
+  "cache": {
+    "dependency_files": {
+      "/usr/lib/libCoreEntitlements.dylib": ".75",
+      "/usr/lib/libSystem.B.dylib": ".75",
+      "/usr/lib/libcryptex_trampoline.dylib": ".77",
+      "/usr/lib/libobjc.A.dylib": ".01",
+      "/usr/lib/libsandbox.1.dylib": ".77",
+      "/usr/lib/swift/libswiftCore.dylib": ".01",
+      "/usr/lib/swift/libswiftDarwin.dylib": ".77",
+      "/usr/lib/swift/libswiftDispatch.dylib": ".05",
+      "/usr/lib/swift/libswiftObjectiveC.dylib": ".48",
+      "/usr/lib/swift/libswift_Builtin_float.dylib": ".77",
+      "/usr/lib/swift/libswift_DarwinFoundation1.dylib": ".21"
+    },
+    "images": 4313,
+    "index_sha256": "e5289d9d39b713b0bb5095d69697cfd5fac43d362f6c48e2f10f659fc105e494",
+    "subcache_bytes": 5204967424,
+    "subcaches": 83,
+    "suffix_uuid_size_sha256": "01ba3ff1ee7c0ed4cddc8a68a4966621a0c591edd2e63e5ab51ac2e959d6dc8f",
+    "uuid": "3a7adba0-a6d8-3a33-998b-8597461bf5c3"
+  },
+  "closure": {
+    "cached_images": 4313,
+    "dyld_uuid": "41de795b928337fd917ed674bb73f541",
+    "graph_sha256": "57839391083e3e28e6c35eff4a50e740aa392bf0125f76280049e0c768e6c038",
+    "groups": {
+      "/sbin/launchd": {
+        "including_weak": {
+          "delayed_init": 99,
+          "libraries": 637,
+          "missing_weak_names": [
+            "/System/Library/PrivateFrameworks/Darwinup.framework/Darwinup",
+            "/System/Library/PrivateFrameworks/IntelligencePlatformLibrary_AppleInternal.framework/IntelligencePlatformLibrary_AppleInternal",
+            "/System/Library/PrivateFrameworks/MLCompilerRuntime.framework/Libraries/libmlc_rt.dylib",
+            "/System/Library/PrivateFrameworks/RemoteProcessingBlock.framework/RemoteProcessingBlock",
+            "/usr/lib/libobjc-env.dylib"
+          ],
+          "missing_weak_references": 8,
+          "paths_sha256": "4628b743996d8e7698a8ca5a4297db9be5d40a226583c6b67ff9d5042e61d451",
+          "programs": 1,
+          "reexports": 96,
+          "required": 6751,
+          "upward": 204,
+          "weak": 1529
+        },
+        "required_only": {
+          "delayed_init": 17,
+          "libraries": 124,
+          "missing_weak_names": [],
+          "missing_weak_references": 0,
+          "paths_sha256": "99b9a17d855d45cb676d0aacd285718d884f2621a6795c63631bf12da019fe7c",
+          "programs": 1,
+          "reexports": 46,
+          "required": 938,
+          "upward": 91,
+          "weak": 0
+        }
+      },
+      "/usr/libexec/xpcproxy": {
+        "including_weak": {
+          "delayed_init": 99,
+          "libraries": 639,
+          "missing_weak_names": [
+            "/System/Library/PrivateFrameworks/Darwinup.framework/Darwinup",
+            "/System/Library/PrivateFrameworks/IntelligencePlatformLibrary_AppleInternal.framework/IntelligencePlatformLibrary_AppleInternal",
+            "/System/Library/PrivateFrameworks/MLCompilerRuntime.framework/Libraries/libmlc_rt.dylib",
+            "/System/Library/PrivateFrameworks/RemoteProcessingBlock.framework/RemoteProcessingBlock",
+            "/usr/lib/libobjc-env.dylib"
+          ],
+          "missing_weak_references": 8,
+          "paths_sha256": "dcd46c385d19ad01418c408c172fc54168644ff0712e7c5420c50f634c014ef7",
+          "programs": 1,
+          "reexports": 96,
+          "required": 6755,
+          "upward": 204,
+          "weak": 1528
+        },
+        "required_only": {
+          "delayed_init": 17,
+          "libraries": 124,
+          "missing_weak_names": [],
+          "missing_weak_references": 0,
+          "paths_sha256": "e906d87fb4a246e876cdbcbd3dbf06fc39f0145a62962950419fcb05cd01acb6",
+          "programs": 1,
+          "reexports": 46,
+          "required": 935,
+          "upward": 91,
+          "weak": 0
+        }
+      },
+      "selected": {
+        "including_weak": {
+          "delayed_init": 99,
+          "libraries": 639,
+          "missing_weak_names": [
+            "/System/Library/PrivateFrameworks/Darwinup.framework/Darwinup",
+            "/System/Library/PrivateFrameworks/IntelligencePlatformLibrary_AppleInternal.framework/IntelligencePlatformLibrary_AppleInternal",
+            "/System/Library/PrivateFrameworks/MLCompilerRuntime.framework/Libraries/libmlc_rt.dylib",
+            "/System/Library/PrivateFrameworks/RemoteProcessingBlock.framework/RemoteProcessingBlock",
+            "/usr/lib/libobjc-env.dylib"
+          ],
+          "missing_weak_references": 8,
+          "paths_sha256": "6fc1693642019063021c901346d1599d42910ad6596483d89c125df72a11101a",
+          "programs": 2,
+          "reexports": 96,
+          "required": 6761,
+          "upward": 204,
+          "weak": 1531
+        },
+        "required_only": {
+          "delayed_init": 17,
+          "libraries": 124,
+          "missing_weak_names": [],
+          "missing_weak_references": 0,
+          "paths_sha256": "e31dd2eddd2282f1b566b299bf6046f3a11e675068ee07acbcb3df58d5fce2be",
+          "programs": 2,
+          "reexports": 46,
+          "required": 941,
+          "upward": 91,
+          "weak": 0
+        }
+      }
+    },
+    "linkedit": [
+      ".35.dyldlinkedit",
+      ".72.dyldlinkedit",
+      ".83.dyldlinkedit"
+    ]
+  },
+  "dyld": {
+    "bytes": 1333168,
+    "dependencies": {},
+    "entry_offset": 12528,
+    "entry_sha256": "b6909d699f1bbdbe07c918a6d20397404cc985bb65e2898a12b6836f8740eb90",
+    "header_sha256": "14dcb5c043a41389daf86ef0f561431786da5f2a69c3519c15b3a1a0f5b6881d",
+    "sha256": "83103974ee59d7da0ed6cc1c5abd11732856b94f7bfd4db01b81d01262a331c2"
+  },
+  "inspection": "offline",
+  "launchd": {
+    "bytes": 620432,
+    "dependencies": {
+      "/usr/lib/libSystem.B.dylib": "required",
+      "/usr/lib/libobjc.A.dylib": "required",
+      "/usr/lib/libsandbox.1.dylib": "weak",
+      "/usr/lib/swift/libswiftCore.dylib": "required",
+      "/usr/lib/swift/libswiftDarwin.dylib": "required",
+      "/usr/lib/swift/libswiftDispatch.dylib": "required",
+      "/usr/lib/swift/libswiftObjectiveC.dylib": "weak",
+      "/usr/lib/swift/libswift_Builtin_float.dylib": "weak",
+      "/usr/lib/swift/libswift_DarwinFoundation1.dylib": "required"
+    },
+    "entry_offset": 98392,
+    "entry_sha256": "f1ff2aaa4880467963209c7ce51ffcdde60fb62670d0cf9bbf38071a0286239d",
+    "header_sha256": "25f4f907ada257be57d1b1b3f8988ac59194bc9b9a3386626a94b6b2ff0e8a45",
+    "sha256": "afa827bb21169d1aff45aef0692df217650b1f3ee5ead6f963863bf96ddd5e00"
+  },
+  "system_version_sha256": "46b3b6d2abcc1942d44bbe755b9d2e52c1e84be24a20cef174193858090e583d",
+  "version": "26.5",
+  "volumes": {
+    "OS": "556ec69cdd5a0d5bb1f18c0045f24f3e94d6eb38be04710c144ddacdeb5ce25b",
+    "SystemOS": "48fd64c9214ecd4d081a3b1bb1ba6329192def58912f7c1becc7f8449414c6db"
+  },
+  "xpcproxy": {
+    "bytes": 116800,
+    "dependencies": {
+      "/usr/lib/libCoreEntitlements.dylib": "required",
+      "/usr/lib/libSystem.B.dylib": "required",
+      "/usr/lib/libcryptex_trampoline.dylib": "weak",
+      "/usr/lib/libobjc.A.dylib": "required",
+      "/usr/lib/libsandbox.1.dylib": "weak"
+    },
+    "entry_offset": 2376,
+    "entry_sha256": "f171219eb3e6a4ee77dfaa60053d32641ebb003f3696cb0f8d984a710f0452e1",
+    "header_sha256": "dbd61130b43775d35ad3ab3dfc06afe105c126ba5bfc426a3760e49cfa28319f",
+    "sha256": "d35100f4e5a2596984136ba88d2916d1939b25b45848d4e41a9830ee6de2e6c3"
+  }
+}

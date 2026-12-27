@@ -11,6 +11,7 @@ from unittest.mock import patch
 import launchd_integrity as integrity
 import launchd_jobs as jobs
 import launchd_closure as closure
+import launchd_media as media
 import launchd_exec as launch
 import launchd_symbols as sym
 import process_layout as layout
@@ -18,6 +19,66 @@ import process_trace as trace
 import root_vfs as vfs
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
+
+
+class StartupPair(unittest.TestCase):
+    def test_release_selection(self):
+        current, previous = (media.release_inputs(p) for p in media.PHONES)
+        self.assertEqual((current["build"], previous["build"]), ("24A446", "23F77"))
+        for role in ("OS", "SystemOS"):
+            self.assertNotEqual(current["volumes"][role]["sha256"], previous["volumes"][role]["sha256"])
+        with self.assertRaisesRegex(ValueError, "unsupported D93AP"):
+            media.release_inputs("ipados-26.5.2-23F84")
+
+    def test_reject_mixed_pair(self):
+        records = json.loads((EVIDENCE / "active-checkpoints.json").read_bytes())
+        records["offline"]["volumes"]["SystemOS"] = records["guest"]["volumes"]["SystemOS"]
+        with patch.object(media.json, "loads", return_value=records):
+            with self.assertRaisesRegex(ValueError, "different volume identity"):
+                media.release_inputs(media.PHONES[1])
+        with self.assertRaisesRegex(ValueError, "both original"):
+            media.collect({"OS": Path("unused")}, None, None)
+
+    def test_each_indexed_linkedit_uses_its_own_fork(self):
+        get = media.system_reader("tool", "disk", "library")
+        with patch.object(media, "read_file", side_effect=lambda _, __, path, field=None: (path, field)), \
+                patch.object(media, "unpack_linkedit", side_effect=lambda meta, data, lib: (meta, data)):
+            for suffix in (".35", ".72", ".83", ".77"):
+                name = media.CACHE + suffix + ".dyldlinkedit"
+                self.assertEqual(get(name), ((name, "decmpfs"), (name, "ResourceFork")))
+            for name in (media.CACHE, media.CACHE + ".34.dyldreadonly", "other.77.dyldlinkedit"):
+                self.assertEqual(get(name), (name, None))
+
+    def test_offline_pair_evidence(self):
+        cases = {"24A446": (4697, 77, 1, 446, 1), "23F77": (4313, 83, 3, 941, 8)}
+        for profile in media.PHONES:
+            spec = media.release_inputs(profile)
+            build = spec["build"]
+            data = json.loads((EVIDENCE / f"launchd-pair-{build}.json").read_bytes())
+            with self.subTest(build=build):
+                self.assertEqual((data["inspection"], data["version"], data["build"]),
+                                 ("offline", spec["version"], build))
+                self.assertEqual(data["volumes"], {k: v["sha256"] for k, v in spec["volumes"].items()})
+                index, detail = data["cache"], data["closure"]
+                selected = detail["groups"]["selected"]
+                self.assertEqual(detail["cached_images"], index["images"])
+                self.assertEqual((index["images"], index["subcaches"], len(detail["linkedit"]),
+                                  selected["required_only"]["required"],
+                                  selected["including_weak"]["missing_weak_references"]), cases[build])
+                deps = data["launchd"]["dependencies"].keys() | data["xpcproxy"]["dependencies"].keys()
+                self.assertEqual(index["dependency_files"].keys(), deps)
+                for group in detail["groups"].values():
+                    self.assertEqual(group["required_only"]["missing_weak_references"], 0)
+                    self.assertEqual(group["required_only"]["missing_weak_names"], [])
+                if build == "24A446":
+                    original = json.loads((EVIDENCE / "launchd-media.json").read_bytes())
+                    for key in ("launchd", "dyld", "system_version_sha256", "volumes"):
+                        self.assertEqual(original[key], data[key])
+                    earlier = json.loads((EVIDENCE / "launchd-closure.json").read_bytes())
+                    self.assertEqual(detail["dyld_uuid"], earlier["dyld_uuid"])
+                    for path in closure.SUPPORT:
+                        self.assertEqual(detail["groups"][path]["required_only"]["paths_sha256"],
+                                         earlier["groups"][path]["required_only"]["paths_sha256"])
 
 
 class Jobs(unittest.TestCase):

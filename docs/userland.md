@@ -2,6 +2,27 @@
 
 [Stage 6](stage6.md) 的验收条件仍包括原厂根认证、`ignition_blob` 正常返回与真实的 `/sbin/launchd` 执行。本页分开记录离线文件、BSD 初始化和 EL0 指令。真机未参与。iPhone17,1 24A446 是系统配置，模拟平台仍使用 Madrid QEMU virt。
 
+## 两版原厂启动程序的依赖对照
+
+从只读 OS 中读取 `SystemVersion.plist`、`/sbin/launchd`、`/usr/lib/dyld` 和 `/usr/libexec/xpcproxy`，再按该版本 SystemOS 的共享缓存索引追踪两个程序的依赖。每份磁盘先与[设备系统配置](../os-profiles/)及[独立检查点记录](../evidence/active-checkpoints.json)核对。读取期间检查原文件的身份、大小和修改时间。两版均核对了 OS 中 dyld 的 UUID 和 SystemOS 缓存头关联的 UUID。
+
+| 原厂版本 | 缓存映像 / 子缓存 | 两个程序直接依赖的不同库 | 仅沿必需依赖追踪的库数，launchd / xpcproxy | 合并后的必需引用数 | 扩展到弱依赖后缺失的弱引用 / 名称 |
+| --- | --- | --- | --- | --- | --- |
+| [26.5 · 23F77](../evidence/launchd-pair-23F77.json) | 4313 / 83 | 11 | 124 / 124 | 941 | 8 / 5 |
+| [27.0.1 · 24A446](../evidence/launchd-pair-24A446.json) | 4697 / 77 | 10 | 50 / 41 | 446 | 1 / 1 |
+
+两版都找到了全部必需库。两个程序共享的依赖在合并图中只计一次。23F77 的链接编辑数据分布在 `.35`、`.72`、`.83` 三个子缓存，24A446 在 `.77`。读取器从各自的已核对索引取文件后缀。表中只统计这两个程序可达的库，下面的 52 个起点另作统计。
+
+在本仓库目录运行下列命令。使用与选定配置相符的一对原始逻辑盘。检查另一组时同时更换配置和两份原盘。依赖工具版本见下文。
+
+```sh
+python3 tools/launchd_media.py --profile ios-26.5-23F77 --startup-pair \
+  --upstream "$UP" --os "$OS_RAW" --systemos "$SYSTEMOS_RAW" \
+  --sevenzip "$SEVENZIP" --libzbitmap "$LIBZBITMAP"
+```
+
+默认配置仍为 `ios-27.0.1-24A446`。省略 `--startup-pair` 保留原先的 launchd 直接依赖报告。离线解析确认文件和依赖路径可定位，未运行 dyld，也不证明内核已通过根认证或执行 PID 1。
+
 ## 原厂启动文件
 
 [离线报告](../evidence/launchd-jobs.json)取自匹配整包摘要的原厂 IPSW 和两份完整只读磁盘。IPSW 中的 AppOS 另在临时目录按 Erase 和 Upgrade 两份清单比对原始 16 MiB 成员，并未将其接入 QEMU。

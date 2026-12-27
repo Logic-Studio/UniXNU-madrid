@@ -9,9 +9,13 @@ import re
 import struct
 import subprocess
 import sys
+import tomllib
 import uuid
 
+from check_board import PROFILE, ROOT
+from check_variants import PHONES
 from extract import check
+import launchd_closure as closure
 from root_media import WINDOWS
 from stage5 import sha
 
@@ -171,7 +175,8 @@ def read_file(tool, disk, path, stream=None):
 
 def system_reader(tool, disk, library):
     def system(path):
-        if path.endswith(".77.dyldlinkedit"):
+        # The 23F77 index names multiple linkedit subcaches. Each has its own fork.
+        if re.fullmatch(re.escape(CACHE) + r"\.[0-9]{2}\.dyldlinkedit", path):
             return unpack_linkedit(read_file(tool, disk, path, "decmpfs"),
                                    read_file(tool, disk, path, "ResourceFork"), library)
         return read_file(tool, disk, path)
@@ -179,10 +184,59 @@ def system_reader(tool, disk, library):
     return system
 
 
-def collect(disks, tool, library):
+def release_inputs(profile):
+    check(profile in PHONES, "unsupported D93AP release")
+    source = tomllib.loads((ROOT / "os-profiles" / profile / "profile.toml").read_text("utf8"))
+    spec = source["ipsw"]
+    evidence = json.loads((ROOT / "evidence/active-checkpoints.json").read_bytes())
+    records = [evidence[name] for name in ("guest", "offline") if evidence[name]["build"] == spec["build"]]
+    check(len(records) == 1, "ambiguous disk evidence")
+    record = records[0]
+    check(source["os"]["name"] == profile and spec["product"] == record["product"] == "iPhone17,1"
+          and record["version"] == spec["version"] and record["archive"] == spec["archive_sha256"],
+          "different restore identity")
+    volumes = record["volumes"]
+    check(set(volumes) == {"OS", "SystemOS"}, "missing volume")
+    for role, volume in volumes.items():
+        check(volume["sha256"] == source["root"][role.lower() + "_image_sha256"]
+              and volume["apfs"]["uuid"] == source["root"][role.lower() + "_volume_uuid"],
+              "different volume identity")
+        if profile == PROFILE:
+            check(all(volume[field] == WINDOWS[role][field] for field in ("size", "sha256")),
+                  "different QEMU window")
+    return record
+
+
+def startup_pair(disks, tool, system, files, launchd):
+    graph = closure.Graph(closure.checked_path)
+    proxy = closure.SUPPORT[1]
+    files[proxy] = read_file(tool, disks["OS"], proxy[1:])
+    for path, raw in files.items():
+        graph.file(path, raw, 7 if path == closure.DYLD else 2)
+    programs = {closure.SUPPORT[0]: launchd, proxy: inspect_macho(files[proxy])}
+    deps = set().union(*(info["dependencies"] for info in programs.values()))
+    index = system(CACHE)
+    lookup, parts = index_cache(index)
+    cache = inspect_cache(lambda path: index if path == CACHE else system(path), deps, visit=graph.mapped)
+    result = graph.report(programs, lookup, closure.SUPPORT)
+    # Store counts and names once. The graph may include the same weak edge from both programs.
+    for group in result["groups"].values():
+        for mode in group.values():
+            edges = mode.pop("unresolved")
+            check(all(edge["weak"] for edge in edges), "missing required startup library")
+            mode["missing_weak_references"] = len(edges)
+            mode["missing_weak_names"] = sorted({edge["chain"][-1] for edge in edges})
+    result["linkedit"] = sorted(suffix for suffix in parts if suffix.endswith(".dyldlinkedit"))
+    return dict(cache=cache, xpcproxy=programs[proxy], closure=result)
+
+
+def collect(disks, tool, library, *, profile=PROFILE, startup=False):
+    record = release_inputs(profile)
+    pins = record["volumes"]
+    check(disks.keys() == pins.keys(), "expected both original volumes")
     before = {}
     for role, path in disks.items():
-        pin = WINDOWS[role]
+        pin = pins[role]
         check(path.is_file() and path.stat().st_size == pin["size"], "expected a regular volume image")
         before[role] = path.stat()
         check(sha(path) == pin["sha256"], "wrong original " + role + " bytes")
@@ -190,25 +244,30 @@ def collect(disks, tool, library):
     system = system_reader(tool, disks["SystemOS"], library)
     version = read_file(tool, disks["OS"], "System/Library/CoreServices/SystemVersion.plist")
     info = plistlib.loads(version)
-    check((info["ProductVersion"], info["ProductBuildVersion"]) == ("27.0.1", "24A446"), "wrong OS")
-    launchd = inspect_macho(read_file(tool, disks["OS"], "sbin/launchd"))
-    loader = inspect_macho(read_file(tool, disks["OS"], "usr/lib/dyld"), loader=True)
-    cache = inspect_cache(system, launchd["dependencies"])
+    check((info["ProductVersion"], info["ProductBuildVersion"]) == (record["version"], record["build"]), "wrong OS")
+    files = {path: read_file(tool, disks["OS"], path[1:]) for path in (closure.SUPPORT[0], closure.DYLD)}
+    launchd = inspect_macho(files[closure.SUPPORT[0]])
+    loader = inspect_macho(files[closure.DYLD], loader=True)
+    detail = (startup_pair(disks, tool, system, files, launchd) if startup
+              else dict(cache=inspect_cache(system, launchd["dependencies"])))
     for role, path in disks.items():
         now = path.stat()
         check(os.path.samestat(before[role], now) and before[role].st_mtime_ns == now.st_mtime_ns
               and before[role].st_size == now.st_size, "volume changed while reading")
-    return dict(inspection="offline", volumes={k: WINDOWS[k]["sha256"] for k in disks},
+    return dict(inspection="offline", volumes={k: pins[k]["sha256"] for k in disks},
                 build=info["ProductBuildVersion"], version=info["ProductVersion"],
-                system_version_sha256=digest(version), launchd=launchd, dyld=loader, cache=cache)
+                system_version_sha256=digest(version), launchd=launchd, dyld=loader, **detail)
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--profile", choices=PHONES, default=PROFILE)
+    cli.add_argument("--startup-pair", action="store_true", help="trace launchd and xpcproxy dependencies offline")
     for option in ("upstream", "os", "systemos", "sevenzip", "libzbitmap"):
         cli.add_argument("--" + option, type=Path, required=True)
     args = cli.parse_args()
     sys.path.insert(0, str(args.upstream.resolve(strict=True) / "kits/XnuPrelink"))
     inputs = {"OS": args.os.resolve(strict=True), "SystemOS": args.systemos.resolve(strict=True)}
-    report = collect(inputs, args.sevenzip.resolve(strict=True), args.libzbitmap)
+    report = collect(inputs, args.sevenzip.resolve(strict=True), args.libzbitmap,
+                     profile=args.profile, startup=args.startup_pair)
     print(json.dumps(report, indent=2, sort_keys=True))

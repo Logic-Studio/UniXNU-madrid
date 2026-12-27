@@ -365,7 +365,7 @@ result = "主机编译实际客户端并验证调度、返回值与错误。D93A
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json", "tools/launchd_exec.py", "evidence/launchd-exec.json"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json", "tools/launchd_exec.py", "evidence/launchd-exec.json", "evidence/launchd-pair-23F77.json", "evidence/launchd-pair-24A446.json"]
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属", "运行 test_stage5.py，验证同一提交下更换配置、内核或仅一端缺少配对记录时拒绝组装"]
@@ -463,3 +463,17 @@ reference = "evidence/launchd-jobs.json"
 revision = "300235c7bee30ea38ea9589e406658c888ef5d5a"
 command = "python3 tools/test_userland.py -v"
 result = "729 条原厂服务声明与对应 plist 的身份和程序相符。选取 50 个候选程序及 launchd、xpcproxy，1371 项必需直接引用均可定位。连同 dyld 共核对 53 个文件的 31814 个原始代码槽和静态缓存条目。只验证文件完整性。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/launchd-pair-23F77.json"
+revision = "38fb688209f2b0771f17d8c9283424d25dbab346"
+command = "python3 tools/test_userland.py -v"
+result = "23F77 独立校验两卷，launchd、xpcproxy 各可达 124 个必需库，合并图 941 条必需引用均可定位。展开弱依赖后有 8 条弱引用未找到。仅离线检查。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/launchd-pair-24A446.json"
+revision = "38fb688209f2b0771f17d8c9283424d25dbab346"
+command = "python3 tools/test_userland.py -v"
+result = "24A446 同范围对照分别可达 50 和 41 个必需库，合并图 446 条必需引用均可定位。展开后有 1 条弱引用未找到。原有单程序报告复验一致，未执行来宾程序。"

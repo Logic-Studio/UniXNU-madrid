@@ -30,6 +30,7 @@ import stage6
 import transport
 import volume_publication as publication
 import virtio_queues as queues
+import read_buffers as rb
 
 
 class Manifest(unittest.TestCase):
@@ -999,14 +1000,20 @@ class VirtioQueues(unittest.TestCase):
             plain = event("A", 0) + event("A", 8) + event("B", 0) * 2
             path.write_text(plain)
             observed = {}
-            original = queues.read_ranges(path, sample(False), observed=observed)
+            transfers = []
+            original = queues.read_ranges(path, sample(False), observed=observed, transfers=transfers)
+            self.assertEqual(transfers, [("SystemOS", 0, 4096), ("SystemOS", 4096, 4096),
+                                         ("OS", 0, 4096), ("OS", 0, 4096)])
             self.assertEqual(observed, {"SystemOS": {0, 1}, "OS": {0}})
             self.assertEqual(original["OS"]["unique_ranges"], 1)
             self.assertEqual(original["SystemOS"]["unique_ranges"], 2)
             trace = event("F", 0) + event("F", sys_base) + event("F", sys_base + 8) + event("F", os_base) * 2
             path.write_text(trace)
             packed_reads = {}
-            self.assertEqual(queues.read_ranges(path, single, observed=packed_reads), original)
+            packed_transfers = []
+            self.assertEqual(queues.read_ranges(path, single, observed=packed_reads,
+                                                transfers=packed_transfers), original)
+            self.assertEqual(packed_transfers, transfers)
             self.assertEqual(packed_reads, observed)
             path.write_text(trace.replace(event("F", sys_base + 8), event("F", sys_base + 16)))
             self.assertNotEqual(queues.read_ranges(path, single), original)
@@ -1084,6 +1091,206 @@ class VirtioQueues(unittest.TestCase):
         fields = trace.container_record(read, names)
         self.assertEqual(fields["manifest_sha256"], (b"H" * 32).hex())
         self.assertEqual(fields["windows"][1], dict(name="SystemOS", offset=10 << 30, reads=199, bytes=199 * 4096))
+
+
+class ReadBuffers(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.disks, self.volumes, self.copies, self.buffers = {}, {}, {}, {}
+        self.events, self.trace = [], []
+        for role, byte in (("SystemOS", 51), ("OS", 97)):
+            path = Path(directory.name) / role
+            self.disks[role] = path
+            data = b"".join(bytes([byte + b]) * 4096 for b in range(7))
+            path.write_bytes(data)
+            cp = dict(map_block=1, nx_block=2, ephemeral=[3], omap=4, tree=5, apsb=6)
+            self.volumes[role] = dict(apfs=dict(checkpoint=cp))
+            self.trace.append((role, 0, 4096))
+            self.events.append(dict(event="first_read", reads=len(self.trace), role=role))
+            for block in range(7):
+                pos = block * 4096
+                self.trace.append((role, pos, 4096))
+                digest = hashlib.sha256(data[pos:pos + 4096]).digest()
+                self.copies[len(self.trace)] = (role, pos, 4096, digest, 1, False)
+                if role == "OS":
+                    self.buffers[len(self.trace)] = (23, block, digest.hex())
+
+    def compare(self):
+        return rb.reconcile(self.trace, self.events, self.copies, self.buffers, self.disks, self.volumes)
+
+    def test_complete_reads_and_short_window(self):
+        self.trace.append(("OS", 0, 4096))
+        short = self.disks["OS"].read_bytes()[512:2048]
+        self.copies[17] = ("OS", 512, 1536, hashlib.sha256(short).digest(), 2, True)
+        report = self.compare()
+        self.assertEqual(report["OS"]["lengths"], {"4096": 7, "1536": 1})
+        self.assertEqual(report["OS"]["cross_page"], 1)
+        self.assertEqual(report["OS"]["bsd_completed"], 7)
+        self.assertEqual(report["SystemOS"]["bsd_completed"], 0)
+        self.assertEqual(report["SystemOS"]["metadata_blocks"], 7)
+        self.assertNotIn(self.copies[17][3].hex(), json.dumps(report))
+
+    def test_checks_exact_ordinal_and_disk(self):
+        for change in (("OS", 0, 4096), ("SystemOS", 4096, 4096), ("SystemOS", 0, 8192)):
+            self.trace[1] = change
+            with self.assertRaisesRegex(ValueError, "trace and copy"):
+                self.compare()
+        self.trace[1] = ("SystemOS", 0, 4096)
+        with patch.dict(self.events[1], reads=10), self.assertRaises(ValueError):
+            self.compare()
+        del self.copies[2]
+        with self.assertRaises(ValueError):
+            self.compare()
+
+    def test_guest_and_raw_bytes_are_checked(self):
+        with patch.dict(self.disks, OS=self.disks["SystemOS"]), self.assertRaisesRegex(ValueError, "raw disk"):
+            self.compare()
+        for index in (2, 13):
+            item = list(self.copies[index])
+            item[3] = bytes(32)
+            with patch.dict(self.copies, {index: item}), self.assertRaisesRegex(ValueError, "raw disk"):
+                self.compare()
+
+    def test_mismatched_or_unobserved_bsd_blocks(self):
+        device, block, content = self.buffers[11]
+        for changed in ((device + 1, block, content), (device, block + 1, content), (device, block, "bad")):
+            with patch.dict(self.buffers, {11: changed}), self.assertRaises(ValueError):
+                self.compare()
+        del self.buffers[11]
+        with self.assertRaisesRegex(ValueError, "checkpoint contents"):
+            self.compare()
+
+    def test_rejects_ambiguous_or_incomplete_copy(self):
+        obs = rb.Observer()
+        obs.trace = self.trace
+        info = dict(counts=dict(native_virtio_verified_blocks=16))
+        obs.pending[1] = {}
+        with self.assertRaises(ValueError):
+            obs.confirm(info, self.disks, {})
+        obs.pending.clear()
+        info["counts"]["native_virtio_verified_blocks"] += 1
+        with self.assertRaises(ValueError):
+            obs.confirm(info, self.disks, {})
+
+    def test_physical_read_always_restores_virtual_view(self):
+        for reply in ("E14", "00", "a5" * 2048):
+            commands = []
+
+            def request(packet):
+                commands.append(packet)
+                if packet == "qqemu.PhyMemMode":
+                    return "0"
+                if packet.startswith("Qqemu.PhyMemMode:"):
+                    return "OK"
+                self.assertTrue(packet.startswith("m"))
+                return reply
+
+            if len(reply) == 4096:
+                self.assertEqual(rb.physical(request, [(0x40004000, 4096)]), b"\xa5" * 4096)
+                self.assertEqual(commands[2:4], ["m40004000,800", "m40004800,800"])
+            else:
+                with self.assertRaises(ValueError):
+                    rb.physical(request, [(0x40004000, 4096)])
+            self.assertEqual(commands[-2:], ["Qqemu.PhyMemMode:0", "qqemu.PhyMemMode"])
+
+    def test_wrong_view_and_mmio_refused(self):
+        for spans in ([], [(0x02003e00, 512)], [(0xbfffffff, 2)], [(0x40000000, 4096)] * 2):
+            with self.assertRaises(ValueError):
+                rb.physical(self.fail, spans)
+        with self.assertRaises(ValueError):
+            rb.physical(lambda packet: "1", [(0x41000000, 512)])
+
+    def test_buf_accessors_and_completion(self):
+        offsets = dict(size=88, count=92, resid=96, device=100, blkno=120, lblkno=112, dataptr=104, error=84)
+        routines = {"buf_flags": bytes.fromhex("5f2403d5 084c40b9 69ff9b52 0001090a c0035fd6")}
+        for name, offset in offsets.items():
+            width = 8 if name in ("blkno", "lblkno", "dataptr") else 4
+            load = (0xf9400000 if width == 8 else 0xb9400000) | (offset // width << 10)
+            routines["buf_" + name] = struct.pack("<III", 0xd503245f, load, 0xd65f03c0)
+        labels = {name: name for name in routines}
+        fields = rb.layout(lambda key, n: routines[key][:n], labels)
+        buf = bytearray(128)
+        base = live.MIN_VA
+        struct.pack_into("<I", buf, 76, 1)
+        struct.pack_into("<IIIIQQQ", buf, 88, 4096, 4096, 0, 7, base + 128, 11, 11)
+
+        def read(addr, count):
+            return buf if addr == base else b"A" * count
+
+        self.assertEqual(rb.completed(read, fields, base), (7, 11, hashlib.sha256(b"A" * 4096).hexdigest()))
+        for at in (76, 84, 88, 92, 96, 120):
+            buf[at] ^= 1
+            with self.assertRaises(ValueError):
+                rb.completed(read, fields, base)
+            buf[at] ^= 1
+        for blob in (bytes(12), routines["buf_error"]):
+            with patch.dict(routines, buf_size=blob), self.assertRaises(ValueError):
+                rb.layout(lambda key, n: routines[key][:n], labels)
+
+    def test_descriptor_stack_and_segments(self):
+        obs = rb.Observer()
+        obs.driver, obs.write, obs.copy, obs.done, obs.bsd = 1, 2, 3, 4, 5
+        obs.sites = set(range(1, 6))
+        obs.blocks = [70, 80]
+        obs.read = lambda addr, size: bytes(size)
+        obs.request = self.fail
+        stack = live.MIN_VA + 4096
+
+        def hit(site, *args, sp=stack):
+            regs = [0] * 33
+            regs[:len(args)] = args
+            regs[31:33] = [sp, site]
+            obs.visit(regs, 2)
+
+        with self.assertRaises(ValueError):
+            hit(1, 70, 1, 4096)
+        hit(1, 70, 8, 4096)
+        hit(2, 12, 0, live.MIN_VA, 4096)
+        with self.assertRaises(ValueError):
+            hit(3, live.MIN_VA, 0x41000000, 2048, sp=stack + 16)
+        hit(3, live.MIN_VA + 16, 0x41000120, 512, sp=stack - 160)
+        hit(3, live.MIN_VA, 0x41003c00, 1024, sp=stack - 160)
+        hit(3, live.MIN_VA + 1024, 0x41004000, 3072, sp=stack - 160)
+        with patch.object(rb, "physical", return_value=bytes(4096)):
+            hit(4, 4096)
+        self.assertEqual(obs.copies[2], ("SystemOS", 4096, 4096, hashlib.sha256(bytes(4096)).digest(), 2, True))
+        with self.assertRaises(ValueError):
+            hit(4, 4096)
+
+    def test_three_cold_boot_buffer_reports(self):
+        path = Path(__file__).resolve().parents[1] / "evidence/read-buffers.json"
+        proof = json.loads(path.read_bytes())
+        self.assertEqual(proof["strict_missing"], 4)
+        self.assertFalse(proof["runtime_qualified"])
+        self.assertEqual(proof["esp"]["cold_boots"], 7)
+        for vector in proof["esp"]["sgi"]:
+            self.assertEqual(len(vector), 8)
+            self.assertGreater(min(vector), 0)
+        for role, count, distinct, bsd in [("OS", 198, 98, 100), ("SystemOS", 81, 70, 0)]:
+            row = proof["read_buffers"][role]
+            self.assertEqual(row["descriptors"], count)
+            self.assertEqual(row["segments"], count)
+            self.assertEqual(row["cross_page"], 0)
+            self.assertEqual(row["bsd_completed"], bsd)
+            self.assertEqual(row["metadata_blocks"], 11)
+            self.assertEqual(row["distinct_whole_blocks"], distinct)
+            self.assertEqual(row["bytes"], sum(int(n) * v for n, v in row["lengths"].items()))
+            self.assertEqual(row["lengths"], {"512": 4, "1536": 1, "4096": count - 5})
+            self.assertEqual(proof["read_ranges"][role]["reads"], count + 1)
+        self.assertEqual(set(proof["runs"]), {"ordered", "reverse", "packed"})
+        self.assertEqual(len({r["chain"] for r in proof["runs"].values()}), 3)
+        for kind, row in proof["runs"].items():
+            self.assertEqual(row["order"], ["SystemOS", "OS"] if kind == "reverse" else ["OS", "SystemOS"])
+            self.assertEqual(row["first_sectors"], ["SystemOS", "OS"])
+            self.assertEqual(row["single_device"], kind == "packed")
+            self.assertEqual(row["requests"], 281 + int(kind == "packed"))
+            self.assertEqual((row["verified"], row["writes"], row["vfs_root"]), (281, 0, 0))
+            self.assertEqual(row["mounts"], [1, 1])
+            self.assertEqual(row["root_errno"], 80)
+            self.assertTrue(row["panic"])
+            self.assertIsNone(row["ignition_errno"])
+            self.assertFalse(row["launchd"] or row["pid1"] or row["attempts"])
 
 
 class SystemOSFirst(unittest.TestCase):

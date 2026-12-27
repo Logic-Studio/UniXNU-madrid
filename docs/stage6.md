@@ -2,6 +2,25 @@
 
 [UniXNU 的阶段验收](https://unixnu.com/porting/bring-up#stage-6-storage-and-root)要求内核能从系统卷启动 launchd。本页把存储链、原厂根认证、Image4 的 `ignition_blob` 返回和用户态入口分别记录。所有运行均在主机 QEMU 内，禁止将本页的内存窗口、VirtIO 地址或载荷用于手机。
 
+## 2026-12-27 核对从块设备到 BSD 的读取内容
+
+[本轮数据](../evidence/read-buffers.json)来自 [Mu 固件](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51978865311)和[新的存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52030241472)。两者使用 UniXNU `988d8aff`。同一诊断 KC 通过 [Stage 5](stage5.md) 的七次独立冷启动，严格预链接仍缺四处 Image4 提供方，未达到发布条件。
+
+在本页复验的 `stage6.py` 命令后加 `--observe-buffers --observe-mounts --observe-processes`。第一项自动使用 SystemOS 先发布、QMP 计数和逐笔 QEMU 读取跟踪。对照组另加 `--order reverse` 或 `--guest-userdata`。每次使用新输出目录。只用 2 GiB 的 QEMU virt、单个请求只涉及一个 4 KiB 校验块的路径。工具遇到其他布局或多余读请求即停止核对。
+
+[驱动](https://github.com/UniXNU/VirtioMmioBlock/blob/4e1013eb8c45077b57f8d38d61b389fe899ea1c3/NativeVirtioBlock.cpp#L417-L447)先校验 DMA 完成后的副本，再调用 [writeBytes](https://github.com/UniXNU/VirtioMmioBlock/blob/4e1013eb8c45077b57f8d38d61b389fe899ea1c3/NativeVirtioBlock.cpp#L530-L558)。[主机观察器](../tools/read_buffers.py)在驱动仍持有锁时，按同一调用栈核对读偏移、源缓冲区、[目标物理段](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/Kernel/IOMemoryDescriptor.cpp#L2896-L2949)及返回的复制长度。仅读取来宾 RAM，使用 [QEMU 的调试器物理内存视图](https://www.qemu.org/docs/master/system/gdb.html)，在恢复来宾之前切回虚拟地址。随后按读序号匹配 QEMU 的卷和扇区，并比较源、目标与原盘对应字节的 SHA-256。
+
+在 [buf_biodone](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/vfs/vfs_bio.c#L4343) 入口，读取同轮 XNU 的 `buf_*` 访问器，核对字段位置、读标志、错误、剩余长度和数据。依靠前述请求序号及内容核对块号。单凭[逻辑块号与物理块号相同](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/buf.h#L411-L421)不能得出盘上位置。工具只输出统计值，不记录缓冲区原文、地址或单块摘要。
+
+| 每次冷启动 | 原盘 4 KiB 读取 | IOKit 复制 | 复制字节数 | 复制覆盖的不同完整块 | BSD 完成 / 不同块 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SystemOS | 82 | 81 | 314880 | 70 | 0 / 0 |
+| OS | 199 | 198 | 794112 | 98 | 100 / 97 |
+
+每卷有一次启动首扇区单独比对。其余 279 次目标内容与原盘一致，均为单物理段，没有跨 16 KiB 页的样本。每卷的 11 个活动检查点元数据块均在 IOKit 完整读取中。OS 的 11 个块也经 BSD 完成观察。SystemOS 未见 BSD 完成事件。单盘模式另读取一次 SHNGROOT 头块。
+
+每次 `VFS_ROOT` 成功，写请求为零，原厂根认证仍返回 80 并进入 panic。没有观察到 `ignition_blob` 返回和 PID 1。结果可排除本轮已核对的卷内数据错配，不能证明恢复盘满足安装授权条件。日志另有 magazine 写入报 30 及 NVRAM 同步失败。上游提供 [CHRP 代理](https://unixnu.com/porting/device-tree#nvram-proxy)，[XNU 的同步分支](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/Kernel/IONVRAMCHRPHandler.cpp#L627-L636)在缺少控制器时返回 `kIOReturnNotReady`。现有证据无法确定这两条日志和根认证 80 的因果关系。
+
 ## 2026-12-27 认证前后的实际挂载表
 
 [本轮记录](../evidence/vfs-root.json)使用 [Mu 构建 51978865311](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51978865311) 与 [Madrid 构建 52022648810](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52022648810)。二者锁定 [UniXNU 988d8aff](https://github.com/UniXNU/UniXNU/tree/988d8affbe863b62a4101cef5164b8acfd1e555e) 和 DarwinBoot `e27fa7b0`。使用 24A446 的 D93AP 原始卷，保留原厂认证。Stage 5 在 EDK II 上独立检查同一 KC。四组存储实验各自从 Mu 进入 UniXNU 菜单、DarwinBoot 和 XNU，使用[新版 ArmCpu 的 QEMU SGI 设置](stage5.md)。

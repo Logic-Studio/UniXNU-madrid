@@ -52,6 +52,36 @@
 
 在下方命令中使用 `--observe-mounts`。以同次编译的 `vfs_subr.c` 测量字段位置，观测 [vfs_mountroot 的自然查询](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/vfs/vfs_subr.c#L1315-L1336)。检查请求、挂载对象、CPU、栈和调用返回点。仅当查询成功、[能力字段受支持](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/mount.h#L200-L268)且相应格式位有效时，分别解析[卷组与封印标志](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/attr.h#L259-L299)。无有效值时保留 `null`。旧布局没有 `vfs_attr` 时只记录两次挂载采样中的 `MNT_SNAPSHOT`。这些标志描述文件系统，原厂根认证的返回值另行观察。
 
+[主机复验工具](../tools/restore_format.py)只读两个普通文件，按发布版本检查长度、完整 SHA-256、卷 UUID 和活动检查点，再输出本版的两个卷头摘要。将下列路径换成相应版本的原始逻辑盘。每条命令的输出可逐字段与 [归档中的 restore](../evidence/volume-format.json) 对照。
+
+```sh
+python3 tools/restore_format.py --profile ios-27.0.1-24A446 --os "$OS24" --systemos "$SYSTEMOS24"
+python3 tools/restore_format.py --profile ios-26.5-23F77 --os "$OS23" --systemos "$SYSTEMOS23"
+```
+
+| 版本 | 卷 | 活动 APSB 块号 | 事务号 | 角色 | 不兼容特性 | 封印标志 |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| 24A446 | OS | 65536 | 497 | 0x1 | 0x8 | 无 |
+| 24A446 | SystemOS | 98195 | 15 | 0x0 | 0x28 | 有 |
+| 23F77 | OS | 65539 | 465 | 0x1 | 0x8 | 无 |
+| 23F77 | SystemOS | 103047 | 16 | 0x0 | 0x28 | 有 |
+
+[Apple 的说明](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)区分系统更新时准备签名系统卷和开机时验证封印。此处检查原始恢复卷上记录的格式位，无法据此判断设备安装阶段完成了哪些工作。
+
+[本次构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52042992421)的布局来自同一份 `vfs_subr.c` 编译记录。已在 EDK II 和正式 ESP 上完成七次冷启动。该诊断内核仍有四处 Image4 接口未绑定。复验下表时使用本次构建的三个归档，在本页末尾的 Stage 6 命令附加 `--observe-buffers --observe-processes --observe-mounts --observe-queues --observe-publication`。第二轮另加 `--order reverse`，第三轮另加 `--guest-userdata`。
+
+三轮 D93AP 24A446 均从 Mu、UniXNU 和 DarwinBoot 进入 XNU。下表只列格式字段中与卷组及封印相关的两位。[XNU 头文件](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/attr.h#L259-L266)给出了它们的含义。按 [getattrlist 的说明](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/man/man2/getattrlist.2#L1425-L1448)，仅在有效掩码包含相应位时才判断取值。
+
+| 介质 | vfs_getattr 返回 | 有效掩码 | 返回位 | 属于卷组 | 已封印 | 原厂根认证 |
+| --- | ---: | --- | --- | --- | --- | ---: |
+| 双盘 | 0 | 0x03000000 | 0x00000000 | 否 | 否 | 80 |
+| 反序双盘 | 0 | 0x03000000 | 0x00000000 | 否 | 否 | 80 |
+| 单盘 SHNGROOT | 0 | 0x03000000 | 0x00000000 | 否 | 否 | 80 |
+
+三次均核对 281 个卷内块，写入为零。`VFS_ROOT` 返回 0，根认证前后的两次挂载采样均未置 `MNT_SNAPSHOT`。每次都在根认证返回 80 后进入 panic。没有看到 `ignition_blob` 返回或 PID 1。
+
+当前挂载的 OS 已向 XNU 明确报告未加入卷组且未封印，两项均有有效返回值。该结果和主机检查到的 OS 卷头一致。它只描述本轮根卷，不涵盖未挂载的 SystemOS，不能单凭此将 80 归因为某一项标志。23F77 只检查了原始恢复介质，没有相同的运行时观测。
+
 ## 2026-12-27 核对 APFS 活动检查点
 
 [三次冷启动记录](../evidence/active-checkpoints.json)采用同一组 [51977619912 产物](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51977619912)。这是固定旧版本的对照，固件与内核使用 UniXNU `ef97191`，主机观察工具单独记录。对照目标是核实来宾实际读取的卷是否与主机选择的 APFS 事务一致。

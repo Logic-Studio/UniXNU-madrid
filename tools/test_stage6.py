@@ -26,6 +26,7 @@ from collection import IMAGE4_IMPORTS, validate_report
 from qemu_storage import policy
 import root_handoff as live
 import root_media as media
+import restore_format
 import root_trace as trace
 import stage5
 import stage6
@@ -200,6 +201,32 @@ class Container(unittest.TestCase):
         if corrupt is not None:
             self.data[corrupt * 4096 + 102] ^= 1
         return media.inspect_apfs(io.BytesIO(self.data), self.profile)
+
+    def test_restore_summary_rechecks_pinned_active_volume(self):
+        self.write(4, 40, "Q", 0x12)
+        self.write(4, 968, "Q", 7)
+        row = self.inspect()
+        pin = dict(size=len(self.data), sha256=hashlib.sha256(self.data).hexdigest(),
+                   apfs={k: row[k] for k in ("uuid", "xid", "checkpoint", "role")})
+        with tempfile.TemporaryDirectory() as work:
+            disk = Path(work) / "os.raw"
+            disk.write_bytes(self.data)
+            report = restore_format.inspect(disk, pin)
+            self.assertEqual((report["apsb"], report["features"], report["root_to_xid"]), (4, "0x12", 7))
+            self.assertNotIn("uuid", report)
+            self.assertNotIn("checkpoint", report)
+            with self.assertRaisesRegex(ValueError, "active checkpoint"):
+                restore_format.inspect(disk, dict(pin, apfs={**pin["apfs"], "xid": 41}))
+            # A change outside the selected metadata must also be detected.
+            self.data[-1] ^= 1
+            disk.write_bytes(self.data)
+            with self.assertRaisesRegex(ValueError, "volume hash"):
+                restore_format.inspect(disk, pin)
+            disk.write_bytes(self.data[:-1])
+            with self.assertRaisesRegex(ValueError, "length"):
+                restore_format.inspect(disk, pin)
+            with self.assertRaisesRegex(ValueError, "regular raw"):
+                restore_format.inspect(disk.parent, pin)
 
     def test_active_ring_supersedes_locator(self):
         state = self.inspect()

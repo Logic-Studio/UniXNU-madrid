@@ -12,6 +12,29 @@
 
 两条路径分别冷启动。Mu 测试由 MadridDxe 从卷中加载菜单，未验证 UniXNUDxe 设置持久 BootOrder 或手机 Advanced Logger。没有把 XNU 在 EDK II 上的运行归给 Mu。没有调用 fastboot 或连接手机。SM8975 的 CPU 微架构、19.2 MHz 时钟、DRAM、动态保留区、物理面板、UFS、SMMU 和电源管理都不能由这些检查确认。
 
+## 2026-12-27 在 QEMU virt 上选择 SGI
+
+[UniXNU 988d8aff](https://github.com/UniXNU/UniXNU/tree/988d8affbe863b62a4101cef5164b8acfd1e555e) 使用 [ArmCpu 3c8744fc](https://github.com/UniXNU/ArmCpu/blob/3c8744fc103254033712706f8c45d31d4e386a72/ArmCpu.cpp#L683-L692)。该版本默认用 [1004 加逻辑核号](https://github.com/UniXNU/ArmCpu/blob/3c8744fc103254033712706f8c45d31d4e386a72/ArmCpu.cpp#L205-L210) 投递 IPI。当前八核虚拟机的 GICv3 只提供普通 INTID 0–287。用相同的 virt、GICv3、TCG 和 CPU 配置暂停一台无盘实例，QEMU 监视器的 `info qtree` 显示 `num-irq = 288`，`xp /1wx 0x08000004` 读到 GICD_TYPER 为 `0x037a0008`。这与 [QEMU virt 源码](https://github.com/qemu/qemu/blob/88504569ca0b866453260fbc01f7990bbbf40b47/hw/arm/virt.c#L1372-L1375) 一致。
+
+[同一内核集合](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52022648810)在沿用旧参数时连续两次停在每核 IPI 验收。再复制第一份 ESP 做成对冷启动，保持 ADT 及随机种子完全相同，只在 QEMU 菜单追加 `armcpu-spi-ipi=0`。另行复跑配对实验，每组记录六个 ESP 文件的运行前后摘要、固件摘要、随机种子摘要和对应的停止点。除菜单外的五个文件逐项相同。第 9 次 `rtclock_intr` 的只读采样如下。
+
+| 模式 | gSelfIpi | gSpiIpi | 每核接收数 |
+| --- | --- | --- | --- |
+| 驱动默认 | 1 | 1 | 0、0、0、0、0、0、0、0 |
+| virt 显式选择 SGI | 1 | 0 | 10、1、9、2、1、1、1、1 |
+
+[两个接收分支都累加同一计数器](https://github.com/UniXNU/ArmCpu/blob/3c8744fc103254033712706f8c45d31d4e386a72/ArmCpu.cpp#L1331-L1346)。新采样同时检查 ArmCpu 实际模式和每核投递。两次完整的 `--extended` 验证各含 5 次冷启动，八核上线、PPI 27、第 17 次时钟中断和不同线程间的上下文切换均通过。[运行记录](../evidence/qemu-ipi.json)区分固定 ADT 的成对采样和重新生成 ADT 的全流程运行。每核均收到 SGI，尚未跟踪单次跨核消息的源和目标。
+
+此参数由 `tools/stage5.py` 生成，Stage 6 的虚拟机菜单继承该设置。手机板级启动参数和上游驱动保持原样。独立的 Stage 5 使用 QEMU 自带 EDK II，Mu 的存储测试另行记录。
+
+### 并发负载下的早期采样
+
+运行存储实验的同时，另一次冷启动在第 9 次全局时钟中断处只有 4 核在线，前四核都收到了 SGI，后四核的启动步骤仍为 1。该次结果是 `incomplete CPU online set`，未通过。按 [ArmCpu 处理副核队列的顺序](https://github.com/UniXNU/ArmCpu/blob/3c8744fc103254033712706f8c45d31d4e386a72/ArmCpu.cpp#L811-L843)，步骤 1 尚不足以证明已完成 CPU 注册。并发本身是否导致这次差异仍待确认。
+
+在相同 ESP 上另做两次冷启动。用最终 KC 中 [startThread 最后一个辅助线程](https://github.com/UniXNU/ArmCpu/blob/3c8744fc103254033712706f8c45d31d4e386a72/ArmCpu.cpp#L943-L966)内直接调用 [spiSelectAffinity](https://github.com/UniXNU/ArmCpu/blob/3c8744fc103254033712706f8c45d31d4e386a72/ArmCpu.cpp#L878-L888) 的位置启动计数。此版本调用点在函数内偏移 256 字节，脚本按函数边界和 BL 目标重新定位。汇合后第 9 和 17 次命中时，全局时钟计数分别为 17 和 25，启动线程计数均为 7，预期与实际在线位图均为 `0xff`。两次均通过逐核、PSCI、自中断和调度时钟检查。不同冷启动的记录无法重建原失败样本此后的在线状态。
+
+运行下方 Stage 5 命令时可加 `--observe-smp`。它通过[上游一次性起始断点](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/scripts/qemu-entry/gdb-stop.py#L571-L577)追加两次冷启动，在 `report.json` 的 `after_smp` 项保存结果。开机起第 9 次采样仍须独立通过，`--extended` 继续要求开机起第 17 次采样。再用这两个参数联合运行，7 次冷启动全部通过。两次汇合后采样时的全局计数分别为 18 和 24。
+
 ## 重新构建
 
 [组件工作流](../.github/workflows/components.yml)记录编译器、工具安装和输出目录。在两个新的 UniXNU main 工作区中分别检出同一提交，设备仓库置于相邻的 madrid 目录。两端先运行以下命令。

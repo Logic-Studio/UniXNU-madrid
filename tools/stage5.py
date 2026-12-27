@@ -15,12 +15,15 @@ from check_board import ROOT, PROFILE, unpack_adt
 from check_inputs import check_profile, verify
 from extract import check
 
-BOOT_ARGS = "-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 madrid-log-args=1 armcpu-self-ipi=1"
+# virt does not implement the board-specific SPI range starting at INTID 1004.
+BOOT_ARGS = ("-v serial=3 debug=0x14e kt_fixed_zones=120 smp=1 ml-timeout-global-scale=100 "
+             "madrid-log-args=1 armcpu-self-ipi=1 armcpu-spi-ipi=0")
 GIB = 1 << 30
 COUNTERS = {
     "armdt_platform_configured": 4, "armdt_platform_cpu_count": 4,
     "armdt_platform_bus_count": 4, "armdt_platform_device_count": 4,
     "armdt_platform_defaults_count": 4, "armdt_platform_nvram_proxy": 4,
+    "_ZL8gSelfIpi": 1, "_ZL7gSpiIpi": 1,
     "_ZL15gCoreOnlineMask": 4, "armcpu_ipi_sent": 8,
     "processor_avail_count": 4, "sched_tick": 4,
     "armcpu_registered": 4, "armcpu_gic_ready": 4, "armcpu_timer_interrupts": 8,
@@ -29,6 +32,10 @@ COUNTERS = {
     "armcpu_smp_conduit": 4, "armcpu_smp_step": 32, "armcpu_smp_fail": 32,
     "armcpu_smp_seen_mpidr": 32, "armcpu_smp_psci_rc": 32, "armcpu_core_timer": 32,
 }
+
+
+SMP_COUNTERS = {"_ZL12gSmpSpiReady": 4, "_ZL19gExpectedOnlineMask": 4,
+                "_ZZN6ArmCpu11startThreadEPviE7started": 4}
 
 
 PROVIDERS = {"img4_interface_register": "img4if", "image4_v2_interface_register": "_image4_v2_interface",
@@ -190,7 +197,9 @@ def console(report, address):
 
 def observe(a, names, function, skip=0, start=None):
     direct = function == "arm_init"
-    folder = a.out / f"{function}-{skip}"
+    after_smp = start == "smp_ready_site"
+    prefix = "smp-" if after_smp else ""
+    folder = a.out / f"{prefix}{function}-{skip}"
     folder.mkdir()
     kernel = a.out / "esp/EFI/UniXNU/Payloads/kernel.macho"
     cmd = [sys.executable, "-B", a.upstream / "scripts/qemu-entry/gdb-stop.py", hex(names[function]),
@@ -206,7 +215,8 @@ def observe(a, names, function, skip=0, start=None):
     else:
         if function == "machine_switch_context":
             cmd.extend(["--read-entry-region", "0:0:10", "--read-entry-region", "2:0:10"])
-        for name, length in COUNTERS.items():
+        fields = COUNTERS | SMP_COUNTERS if after_smp else COUNTERS
+        for name, length in fields.items():
             cmd.extend(["--read-memory", f"{names[name]:x}:{length:x}"])
         trace = [*PROVIDERS, "trust_cache_runtime_init"]
         if function == "rtclock_intr":
@@ -236,9 +246,9 @@ def observe(a, names, function, skip=0, start=None):
     return report
 
 
-def counters(report, names):
+def counters(report, names, fields=COUNTERS):
     result = {}
-    for name, size in COUNTERS.items():
+    for name, size in fields.items():
         data = bytes.fromhex(report["memory"][f"{names[name]:x}:{size:x}"])
         check(len(data) == size, f"truncated {name}")
         result[name] = list(struct.unpack("<8I", data)) if size == 32 else int.from_bytes(data, "little")
@@ -275,6 +285,8 @@ def parse():
     parser.add_argument("--collection", type=Path, required=True)
     parser.add_argument("--extended", action="store_true",
                         help="also require a separate cold boot to reach timer hit 17")
+    parser.add_argument("--observe-smp", action="store_true",
+                        help="also sample timers on two cold boots after the secondary startup threads converge")
     args = parser.parse_args()
     check(args.firmware.is_file() and args.ipsw.is_file(), "regular firmware and IPSW files required")
     args.out.mkdir(parents=True, exist_ok=False)
@@ -381,6 +393,54 @@ def context_switch(report, names):
                 argument_registers=["x0", "x2"], readable_bytes=16, pc=report["pc"])
 
 
+def validate_sgi_mode(state):
+    # ArmCpu counts both SPI and SGI in armcpu_core_sgi. Verify the live mode too.
+    check(state.get("_ZL8gSelfIpi") == 1 and state.get("_ZL7gSpiIpi") == 0,
+          "expected QEMU SGI self-IPI mode")
+
+
+def validate_ipi_delivery(state, cpus):
+    received = state["armcpu_core_sgi"][:cpus]
+    check(len(received) == cpus and all(received) and state["armcpu_ipi_sent"] >= cpus,
+          "missing per-core self-IPI")
+
+
+def validate_convergence(state, cpus, hits):
+    validate_platform(state, cpus)
+    validate_sgi_mode(state)
+    validate_ipi_delivery(state, cpus)
+    check(state["_ZZN6ArmCpu11startThreadEPviE7started"] == cpus - 1
+          and state["_ZL12gSmpSpiReady"] == 1
+          and state["_ZL19gExpectedOnlineMask"] == (1 << cpus) - 1,
+          "incomplete secondary startup at SPI retarget")
+    check(hits in (9, 17) and state["armcpu_irq_id"] == 27 and state["armcpu_irq_phase"] == 2
+          and state["sched_tick"] > 1 and state["armcpu_timer_interrupts"] >= hits
+          and sum(state["armcpu_core_timer"]) >= hits, "missing post-startup timer activity")
+
+
+def observe_smp(a, names, image):
+    from root_handoff import direct_call
+    caller = "_ZN6ArmCpu11startThreadEPvi"
+    target = "_ZL17spiSelectAffinityjPj"
+    check(all(k in names for k in (caller, target, *SMP_COUNTERS)), "missing ArmCpu SMP symbols")
+    # ArmCpu also calls spiSelectAffinity outside this path. Arm the timer at
+    # the direct call inside the last starter, never at the shared function.
+    site = direct_call(image, names, caller, target)
+    probes = dict(names, smp_ready_site=site)
+    summary = {"start_offset": site - names[caller], "samples": []}
+    for hits in (9, 17):
+        stop = observe(a, probes, "rtclock_intr", hits - 1, "smp_ready_site")
+        registrations(stop, names)
+        kernel_log(console(stop, names["msgbuf"]))
+        state = counters(stop, names, COUNTERS | SMP_COUNTERS)
+        validate_convergence(state, a.cpus, hits)
+        folder = a.out / f"smp-rtclock_intr-{hits - 1}"
+        summary["samples"].append({"hits": hits, "state": state,
+                                   "elapsed_seconds": stop["primary_start_event"]["elapsed_seconds"],
+                                   "stop": sha(folder / "gdb-stop.json"), "uart": sha(folder / "gdb-uart.log")})
+    return summary
+
+
 def validate_runtime(result):
     timer = result["timer"]
     validate_platform(timer, result["cpus"])
@@ -393,8 +453,7 @@ def validate_runtime(result):
           timer["armcpu_timer_interrupts"] > 1,
           "timer did not repeat")
     check(timer["armcpu_irq_id"] == 27 and timer["armcpu_irq_phase"] == 2, "expected virtual timer")
-    check(all(timer["armcpu_core_sgi"][:result["cpus"]]) and timer["armcpu_ipi_sent"] >= result["cpus"],
-          "missing per-core self-IPI")
+    validate_ipi_delivery(timer, result["cpus"])
     check(timer["sched_tick"] > 1, "scheduler ticks did not advance")
     check(result["distinct_threads"], "no distinct scheduler threads")
 
@@ -471,7 +530,11 @@ def main():
     kernel_log(console(switch, names["msgbuf"]))
     check("thread_dispatch" in result["observed"], "missing independent dispatch event")
     save()
+    if a.observe_smp:
+        result["after_smp"] = observe_smp(a, names, image)
+        save()
     validate_runtime(result)
+    validate_sgi_mode(result["timer"])
     for folder in ["arm_init-0", "IOFindBSDRoot-0", "rtclock_intr-8", "machine_switch_context-0"]:
         result.setdefault("traces", {})[folder] = {
             name: sha(a.out / folder / name) for name in ["gdb-uart.log", "gdb-stop.json"]}
@@ -487,6 +550,8 @@ def main():
         extended = observe(a, names, "rtclock_intr", skip=16)
         state = counters(extended, names)
         validate_platform(state, a.cpus)
+        validate_sgi_mode(state)
+        validate_ipi_delivery(state, a.cpus)
         check(sum(state["armcpu_core_timer"]) >= 17 and state["armcpu_irq_id"] == 27
               and state["armcpu_timer_interrupts"] >= 17 and state["sched_tick"] > 1,
               "extended timer observation failed")

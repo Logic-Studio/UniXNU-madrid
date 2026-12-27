@@ -8,11 +8,29 @@ import tempfile
 from build_drivers import DEVICE, inputs, toolchain
 
 
+def no_monitor_source(out):
+    # Compile the actual error-only implementation. A monitored configuration
+    # must be rejected at preprocessing even if NO_MONITOR was left defined.
+    patch = (DEVICE / "patches/xnu/madrid-no-monitor.patch").read_text("utf8")
+    block = patch.split("+#include <pexpert/arm64/board_config.h>\n", 1)[1]
+    code = "\n".join(line[1:] for line in block.splitlines() if line.startswith("+"))
+    for monitor in ("", "CONFIG_SPTM", "XNU_MONITOR", "PMAP_CS"):
+        options = ["-DNO_MONITOR=1", "-D" + monitor + "=1"] if monitor else []
+        result = subprocess.run(["clang", "-x", "c", "-E", *options, "-"], input=code, text=True, capture_output=True)
+        if not result.returncode or "Madrid requires a real Image4 V2 provider" not in result.stderr:
+            raise ValueError("monitor guard accepted " + (monitor or "unknown configuration"))
+    source = out / "unsupported.c"
+    source.write_text("#include <stddef.h>\n#define NO_MONITOR 1\n"
+                      "#ifndef __unused\n#define __unused __attribute__((unused))\n#endif\n" + code + "\n"
+                      + (DEVICE / "tests/no_monitor.c").read_text("utf8"), encoding="utf8")
+    return source
+
+
 def run(tree, qsh, out):
     toolchain(qsh)
     include, sources = inputs(tree, qsh)
     sources.extend([tree / "drivers/NativeIOA2Audio/src/NativeIOA2Core.c", DEVICE / "tests/drivers.cpp",
-                    DEVICE / "tests/sensors.cpp"])
+                    DEVICE / "tests/sensors.cpp", no_monitor_source(out)])
     win = sys.platform == "win32"
     flags = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-stack-protector"] if win else [
         "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
@@ -36,7 +54,7 @@ def run(tree, qsh, out):
         result = subprocess.run([exe]).returncode
     if result:
         raise SystemExit(f"driver test failed (tests/drivers.cpp line or process status {result})")
-    print("Madrid host tests passed: IOKit matching, DSI, SPI, Goodix, CCI, IOAudio2, QSH service and 4 KiB SMMU")
+    print("Madrid host tests passed for IOKit, DSI, SPI, Goodix, CCI, IOAudio2, QSH, 4 KiB SMMU and monitor errors")
 
 
 if __name__ == "__main__":

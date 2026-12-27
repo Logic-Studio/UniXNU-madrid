@@ -49,7 +49,7 @@ class Hardware(unittest.TestCase):
         self.assertFalse(board["payload"]["runtime"]["enabled"])
         self.assertEqual(board["arch"]["page_size"], 16384)
         self.assertEqual(board["kernel"]["defconfig"], "madrid_defconfig")
-        self.assertEqual(len(self.patches), 110)
+        self.assertEqual(len(self.patches), 111)
 
     def test_pinned_feeds(self):
         sources = tomllib.loads((DEVICE / "feeds.toml").read_text("utf8"))["source"]
@@ -94,6 +94,23 @@ class Hardware(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "compile recipe"):
                 recipe(invalid)
 
+    def test_no_monitor_contract(self):
+        upstream = UPSTREAM / "profiles/os" / platform_rpc.REFERENCE / "patches/xnu-12377/macos-darwin26-kpi.patch"
+        source = upstream.read_text("utf8")
+        self.assertEqual(sha256(source.encode()).hexdigest(),
+                         "329377813816cefb7546b7e3f79933dffe24ea5e75a4f4df569453137ee01781")
+        patch = self.patches[-2].read_text("utf8")
+        self.assertEqual(patch.count("\n--- a/"), 2)
+        exports, body = patch.split("--- a/libkern/image4/image4_v2.c")
+        self.assertEqual([line[1:] for line in exports.splitlines() if line.startswith("+_")],
+                         list(platform_rpc.V2_REQUIRED))
+        self.assertIn("+#if !NO_MONITOR || CONFIG_SPTM || XNU_MONITOR || PMAP_CS\n+#error ", body)
+        marker = "+#define IMAGE4_V2_INVALID "
+        self.assertEqual(body.split(marker, 1)[1], source.split(marker, 1)[1].split("diff --git ", 1)[0])
+        self.assertEqual(body.count("return IMAGE4_V2_MONITOR_FAILED;"), 4)
+        self.assertEqual(body.count("return IMAGE4_V2_INVALID;"), 2)
+        self.assertEqual(body.count("return "), 6)
+
     def test_platform_rpc(self):
         record = json.loads(platform_rpc.RECORD.read_bytes())
         self.assertEqual(record["symbol"], platform_rpc.SYMBOL)
@@ -103,14 +120,19 @@ class Hardware(unittest.TestCase):
         self.assertEqual(record["bytes"], 480)
         imports = record["other_imports"]
         self.assertEqual(imports["storage_sha256"], platform_rpc.STORAGE_PIN)
-        self.assertEqual(imports["companion_v2_imports"], list(platform_rpc.V2_REQUIRED))
-        self.assertEqual(imports["v2_mappings_added"], 0)
+        methods = imports["v2_methods"]
+        self.assertEqual([m["native_symbol"] for m in methods], list(platform_rpc.V2_REQUIRED))
+        self.assertEqual([m["normalized_sha256"] for m in methods], imports["companion_v2_normalized_sha256"])
+        self.assertEqual([m["original_sha256"] for m in methods[2:]], imports["companion_v2_sha256"][2:])
+        self.assertEqual([m["tail_operand"] for m in methods], [20, 12, None, None])
         reference = UPSTREAM / "profiles/os" / record["reference_profile"] / "profile.toml"
         profile = tomllib.loads(reference.read_text("utf8"))
         self.assertEqual(record["reference_kernelcache_sha256"], profile["kernel"]["prelink"]["kernelcache_sha256"])
         patch = self.patches[-1].read_text("utf8")
         self.assertIn("+" + record["symbol"] + "\n", patch)
-        self.assertIn("target->CallPlatformFunction(", patch)
+        self.assertIn("LOCAL SERIALIZABLE", patch)
+        self.assertIn("return kIOReturnUnsupported", patch)
+        self.assertNotIn("->CallPlatformFunction(", patch)
         self.assertNotIn("->callPlatformFunction(", patch)
         ops = [((0xd2800000 if i == 0 else 0xf2800000) | (i << 21) |
                 ((platform_rpc.METHOD >> (16*i)) & 0xffff) << 5 | 12) for i in range(4)]

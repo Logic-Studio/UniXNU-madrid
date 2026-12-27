@@ -44,7 +44,7 @@ bash tools/build.sh frameworks
 
 `native` 生成 DEVELOPMENT 内核和板级归档。`reference` 单独构建 RELEASE LTO 参考。严格预链接使用 12 个根组件，保留上游完整性和匹配检查。签名测试仅对新编译的测试文件使用 `--pagesize 16384`，并核对实际 CodeDirectory。两份原厂信任缓存按原内容组合。固件、原厂内核集合和预链接产物不在 CI 上传清单内。
 
-`prelink` 会在本次构建目录校验并复制上游 XnuPrelink，再加入四条经过来源核验的符号记录。它核对 ApplePMGR 的时钟接口、看门狗的调试钩子、AppleARMPlatform 的字典调用与 AppleImage4 使用的现有存储接口。不会修改上游子模块。`out/prelink.json` 对照两份内核、原厂集合和完整的依赖列表。发现缺失引用时构建失败，不输出预链接镜像。`frameworks` 在内存中单独链接 IOStorageFamily、IOAudio2Family、IOSurface 及其依赖，只记录 `out/frameworks.json`。这个测试不改变系统构建的结果。
+`prelink` 会在本次构建目录校验并复制上游 XnuPrelink，再加入八条经过来源核验的符号记录。它核对 ApplePMGR 的时钟接口、看门狗的调试钩子、AppleARMPlatform 的字典调用、AppleImage4 的存储接口和 Image4 的四个监控器接口。不会修改上游子模块。`out/prelink.json` 对照两份内核、原厂集合和全部 35 个依赖组件。发现缺失引用时构建失败，不输出预链接镜像。`frameworks` 在内存中单独链接 IOStorageFamily、IOAudio2Family、IOSurface 及其依赖，只记录 `out/frameworks.json`。这个测试不改变系统构建的结果。
 
 在 Windows 或 Linux 上复核同一份内核产物时，先将本次构建的 `madrid-xnu` 解压到独立目录。指定原始 V57AP 解压内核集合、产物目录和一个尚不存在的私有输出目录。脚本检查两个内核、静态库和预链接工具，依次生成 `prelink.json` 和 `frameworks.json`。任一检查失败都会返回非零状态。
 
@@ -56,7 +56,7 @@ python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xn
 
 ## 平台接口核验
 
-[DriverKit 的公开定义](https://developer.apple.com/documentation/driverkit/ioservice/callplatformfunction)提供了 `CallPlatformFunction` 的字典参数。补丁让 IIG 生成这条消息。内核仅向已注册、活跃且使用同一类型接口的服务转发请求。来自用户服务的转发请求会被拒绝。缺少对应服务时没有成功返回值。
+[DriverKit 的公开定义](https://developer.apple.com/documentation/driverkit/ioservice/callplatformfunction)提供了 `CallPlatformFunction` 的字典参数。IIG 按 `LOCAL SERIALIZABLE` 生成这条消息。Madrid 没有注册用户态平台函数处理器。参数为空时返回参数错误，其余请求返回不支持，不转发给其他进程。
 
 `tools/platform_rpc.py` 以 UniXNU 固定的 `macos-27.3-26C5035r` 内核为符号对照，核实 V57AP 中的调用和 XNU 已有的 `kernel_image4_storage_data` 接口。[核对结果](evidence/platform-function.json)只包含摘要、导出名及比较位置。若要在本地复核，可执行以下命令。
 
@@ -64,7 +64,9 @@ python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xn
 python3 tools/platform_rpc.py ../private/v57ap.decompressed ../private/mac17j.decompressed
 ```
 
-构建输入仍为 `iPhone18,3` 的 24A446。对照内核不参与链接。Image4 V2 中的四个导入仅供检查，不能按表中顺序或函数长度直接绑定。
+构建输入仍为 `iPhone18,3` 的 24A446。对照内核不参与链接。Image4 V2 的四个导入均检查入口、大小和完整摘要。两段代码逐字节一致，另两段各只消去一条尾跳转的地址操作数。对照结果及原始摘要保存在仓库中。
+
+Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU 对无监控器平台的错误处理](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)。四个接口只会返回参数错误或监控器失败。配置未知或启用了监控器时会阻止编译。主机测试核对来源和实际返回值。即使全部符号完成绑定，产物仍仅供离线检查，不代表策略装载成功、系统通过认证或能在手机上运行。
 
 ## 传感器
 

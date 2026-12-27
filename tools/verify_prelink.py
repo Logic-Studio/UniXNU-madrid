@@ -46,6 +46,8 @@ def check(cache, products, report, libraries):
     roots = LIBRARIES if libraries else spec["roots"]
     require(all(name.startswith("com.apple.") for name in roots), "excluded dependency")
     closure = dependency_closure(Image(data), roots)
+    require(len(roots) == (3 if libraries else 12) and len(closure) == (9 if libraries else 35),
+            "unexpected V57AP dependency count")
     src = json.loads(report.read_bytes())
     if libraries:
         require(src["reference_sha256"] == reference, "reference kernel")
@@ -58,6 +60,7 @@ def check(cache, products, report, libraries):
     result["scope"] = "framework ABI test" if libraries else PROFILE
     result["roots"] = roots
     if not libraries:
+        result.update(monitor_available=False, loadable=False)
         require(record["candidate_written"] is result["mapping_complete"], "candidate publication")
         if record["candidate_written"]:
             output = report.with_suffix(".macho").read_bytes()

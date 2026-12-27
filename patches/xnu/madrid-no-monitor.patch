@@ -1,0 +1,71 @@
+Adapted from UniXNU/UniXNU@1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb
+profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch
+
+--- a/config/Libkern.exports
++++ b/config/Libkern.exports
+@@ -713,6 +713,10 @@ _img4_interface_register
+ _image4_dlxk_link
+ _image4_dlxk_get
+ _image4_v2_interface_register
++_image4_v2_load_diavlo_root_ca
++_image4_v2_load_local_policy
++_image4_v2_roll_nonce
++_image4_v2_set_nonce_digest
+ _inet_ntop
+ _inflate
+ _inflateEnd
+--- a/libkern/image4/image4_v2.c
++++ b/libkern/image4/image4_v2.c
+@@ -21,3 +21,52 @@ image4_v2_interface_register(const void *interface)
+ 	}
+ 	_image4_v2_interface = interface;
+ }
++
++#include <pexpert/arm64/board_config.h>
++#if !NO_MONITOR || CONFIG_SPTM || XNU_MONITOR || PMAP_CS
++#error "Madrid requires a real Image4 V2 provider on a monitored platform"
++#endif
++
++/*
++ * macOS 27 nonce and policy calls. Each is a command to the code signing
++ * monitor; this kernel has none, so each fails as the macOS kernel does when
++ * the monitor call fails without a monitor error: 3 for a NULL argument (the
++ * policy loaders), 0xffff otherwise.
++ */
++#define IMAGE4_V2_INVALID 3
++#define IMAGE4_V2_MONITOR_FAILED 0xffff
++
++int image4_v2_set_nonce_digest(const void *domain, const void *digest, size_t length);
++int image4_v2_roll_nonce(const void *domain);
++int image4_v2_load_diavlo_root_ca(const void *a, size_t a_length, const void *b, size_t b_length);
++int image4_v2_load_local_policy(const void *policy, size_t length);
++
++int
++image4_v2_set_nonce_digest(__unused const void *domain, __unused const void *digest, __unused size_t length)
++{
++	return IMAGE4_V2_MONITOR_FAILED;
++}
++
++int
++image4_v2_roll_nonce(__unused const void *domain)
++{
++	return IMAGE4_V2_MONITOR_FAILED;
++}
++
++int
++image4_v2_load_diavlo_root_ca(const void *a, size_t a_length, const void *b, size_t b_length)
++{
++	if (a == NULL || a_length == 0 || b == NULL || b_length == 0) {
++		return IMAGE4_V2_INVALID;
++	}
++	return IMAGE4_V2_MONITOR_FAILED;
++}
++
++int
++image4_v2_load_local_policy(const void *policy, size_t length)
++{
++	if (policy == NULL || length == 0) {
++		return IMAGE4_V2_INVALID;
++	}
++	return IMAGE4_V2_MONITOR_FAILED;
++}

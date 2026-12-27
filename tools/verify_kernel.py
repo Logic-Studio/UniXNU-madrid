@@ -35,6 +35,9 @@ def audit(path, release=False):
     missing = sorted(name for name in required if "_" + name not in symbols)
     require(not missing, "unlinked kernel inputs " + str(missing))
     rpc, _, _ = platform_rpc.named(image)
+    starts = set(image.function_starts())
+    for api in (platform_rpc.STORAGE, *platform_rpc.V2_REQUIRED):
+        require(symbols.get(api) in starts, "missing native Image4 interface " + api)
     if not release:
         for name in ("__ZN11MadridBoard5probeE", "__ZN11MadridBoard5startE", "__ZTV11MadridBoard"):
             require(any(s.startswith(name) for s in symbols), "MadridBoard IOKit symbol " + name)
@@ -53,6 +56,8 @@ def audit(path, release=False):
         segments[name] = seg["size"]
     return {"file": path.name, "sha256": sha256(data).hexdigest(), "bytes": len(data),
             "segments": segments, "required_symbols": required, "debug_counter": not release,
+            "image4": {"monitor_available": False, "error_only_exports": list(platform_rpc.V2_REQUIRED),
+                       "storage": platform_rpc.STORAGE},
             "platform_function": {"symbol": platform_rpc.SYMBOL, "selector": hex(platform_rpc.METHOD),
                                   "bytes": len(rpc)}}
 

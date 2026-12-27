@@ -96,10 +96,12 @@ def reviewed(cache, products):
             fixups[platform_rpc.IMPORT][0] == platform_rpc.V57, "AppleARMPlatform import")
     platform_rpc.original(original)
     platform_rpc.storage(collection, original)
+    v2 = platform_rpc.checked_v2(collection, original)
     for image in (native, release):
         platform_rpc.named(image)
-        export = unique(image.symbols(), platform_rpc.STORAGE)
-        require(export in image.function_starts(), "native storage API")
+        symbols, starts = image.symbols(), set(image.function_starts())
+        for symbol in (platform_rpc.STORAGE, *platform_rpc.V2_REQUIRED):
+            require(unique(symbols, symbol) in starts, "native Image4 API " + symbol)
     return {
         "inputs": {"kernelcache_sha256": digest, "entry": "com.apple.kernel"},
         "functions": [{
@@ -124,7 +126,7 @@ def reviewed(cache, products):
                         "is identical to the named function in the 26C5035r kernel. Both new kernels "
                         "export the Apple API declared in bsd/sys/code_signing.h and implemented by "
                         "bsd/kern/kern_codesigning.c. No change to the native implementation."
-        }],
+        }, *v2],
         "data": [{
             "original": hex(WATCHDOG), "native_symbol": WATCHDOG_NAME,
             "evidence": "AppleARMWatchdogTimer GOT points at the null hook within a unique 136-byte "
@@ -154,7 +156,7 @@ def stage(upstream, cache, products, destination):
             with outfile.open("xb") as stream:
                 stream.write(blob)
         require(outfile.read_bytes() == blob, "stale staging file " + str(name))
-    print("Verified four V57AP imports against the donor and both XNU builds")
+    print("Verified eight V57AP imports against the donor and both XNU builds. No signing monitor.")
 
 
 if __name__ == "__main__":

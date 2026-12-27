@@ -8,4 +8,5 @@ arch:../../../patches/xnu-12377/darwin26-shared-region.patch
 madrid-armcpu.patch
 madrid-stack-shift.patch
 madrid-board.patch
+madrid-no-monitor.patch
 madrid-platform-function.patch

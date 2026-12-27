@@ -1,67 +1,74 @@
+Adapted from UniXNU/UniXNU@1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb
+profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch
+
 --- a/iokit/DriverKit/IOService.iig
 +++ b/iokit/DriverKit/IOService.iig
-@@ -591,6 +591,11 @@
+@@ -38,6 +38,7 @@
+ #include <DriverKit/OSObject.iig>
+ 
+ class IOMemoryDescriptor;
++class OSString;
+ class IOBufferMemoryDescriptor;
+ class IOUserClient;
+ class OSAction;
+@@ -591,6 +592,22 @@ public:
  	virtual kern_return_t
  	ReleasePMAssertion(uint64_t assertionID);
  
-+	// DriverKit 27 dictionary RPC used by AppleARMPlatform on V57AP.
++   /*!
++    * @function CallPlatformFunction
++    * @abstract Calls the platform function with the given name.
++    * @param    functionName Name of the function to be called.
++    * @param    waitForFunction If <code>true</code>, <code>CallPlatformFunction</code> will not
++    *           return until the function has been called.
++    * @param    inParam Dictionary containing the input parameters.
++    * @param    outParam Pointer to a storage that will contain the output parameters.
++    * @result   An IOReturn code; <code>kIOReturnSuccess</code> if the function was successfully
++    *           executed, <code>kIOReturnUnsupported</code> if a service to execute the function
++    *           could not be found. Other return codes may be returned by the function.
++	*/
 +	virtual kern_return_t
 +	CallPlatformFunction(OSString * functionName, bool waitForFunction,
-+	    OSDictionary * inParam, OSDictionary ** outParam);
++		OSDictionary * inParam, OSDictionary ** outParam) LOCAL SERIALIZABLE;
 +
  private:
  	virtual void
  	Stop_async(
+--- a/iokit/DriverKit/OSObject.iig
++++ b/iokit/DriverKit/OSObject.iig
+@@ -82,6 +82,7 @@ typedef OSObject * OSObjectPtr;
+ #define NATIVE					IIG_NATIVE
+ #define LOCAL					IIG_LOCAL
+ #define LOCALONLY				IIG_LOCALONLY
++#define SERIALIZABLE			IIG_SERIALIZABLE
+ #define REMOTE					IIG_REMOTE
+ #define LOCALHOST				IIG_LOCALHOST
+ #define INVOKEREPLY				IIG_INVOKEREPLY
 --- a/iokit/Kernel/IOUserServer.cpp
 +++ b/iokit/Kernel/IOUserServer.cpp
-@@ -501,6 +501,47 @@
- 	return getProvider();
+@@ -5639,6 +5639,22 @@ IOService::ReleasePMAssertion_Impl(uint64_t assertionID)
+ 	return reserved->uvars->userServer->serviceReleasePMAssertion(this, assertionID);
  }
  
-+// Forward a kernel-originated dictionary request only through the typed
-+// IIG path. The legacy callPlatformFunction accepts untyped arguments
-+// with selector-specific layouts and is not a generic DriverKit endpoint.
++/*
++ * A DriverKit call of a kernel platform function (macOS 27). A kernel service
++ * answers it through a user platform function handler it registers; this
++ * kernel registers none, so the call is unsupported, as for a service without
++ * a handler. Calls are not forwarded to other DriverKit processes.
++ */
 +kern_return_t
-+IOService::CallPlatformFunction_Impl(OSString * functionName, bool waitForFunction,
-+    OSDictionary * inParam, OSDictionary ** outParam)
++IOService::CallPlatformFunction_Impl(OSString * functionName, bool waitForFunction __unused,
++    OSDictionary * inParam __unused, OSDictionary ** outParam __unused)
 +{
-+	if (!outParam) {
++	if (functionName == NULL) {
 +		return kIOReturnBadArgument;
 +	}
-+	*outParam = NULL;
-+	if (thread_iokit_tls_get(0)) {
-+		return kIOReturnNotPrivileged;
-+	}
-+	if (!OSDynamicCast(OSString, functionName) || !functionName->getLength() ||
-+	    (inParam && !OSDynamicCast(OSDictionary, inParam))) {
-+		return kIOReturnBadArgument;
-+	}
-+
-+	IOService * resources = getResourceService();
-+	if (waitForFunction) {
-+		OSDictionary * matching = resourceMatching(functionName);
-+		if (!matching) {
-+			return kIOReturnNoMemory;
-+		}
-+		resources = waitForService(matching);
-+	}
-+	if (!resources) {
-+		return kIOReturnUnsupported;
-+	}
-+	OSObject * object = resources->copyProperty(functionName);
-+	IOService * target = OSDynamicCast(IOService, object);
-+	kern_return_t result = kIOReturnUnsupported;
-+	if (target && target != this && !target->isInactive() && target->reserved &&
-+	    target->reserved->uvars && target->reserved->uvars->userServer) {
-+		result = target->CallPlatformFunction(functionName, waitForFunction, inParam, outParam);
-+	}
-+	OSSafeReleaseNULL(object);
-+	return result;
++	return kIOReturnUnsupported;
 +}
 +
- kern_return_t
- IOService::SetProperties_Impl(
- 	OSDictionary * properties)
+ void
+ IOUserServer::serverAck(void)
+ {
 --- a/config/IOKit.exports
 +++ b/config/IOKit.exports
 @@ -191,6 +191,7 @@

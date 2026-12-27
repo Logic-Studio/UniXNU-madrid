@@ -27,12 +27,55 @@
     "storage_export": "_kernel_image4_storage_data",
     "storage_sha256": "270e3f8691f72932d5b54c15ba75782fa0a900b4afe6ad4133552961da730434",
     "storage_bytes": 16,
-    "companion_v2_imports": [
-      "_image4_v2_load_diavlo_root_ca",
-      "_image4_v2_load_local_policy",
-      "_image4_v2_roll_nonce",
-      "_image4_v2_set_nonce_digest"
+    "v2_methods": [
+      {
+        "native_symbol": "_image4_v2_load_diavlo_root_ca",
+        "original": "0xfffffe000b132acc",
+        "original_size": 32,
+        "original_sha256": "28b3358a70b9ddef3ef5040b8f95a92951f3cdf3029eb0a3c1aa29bf435545f8",
+        "normalized_sha256": "a17c1eaf5db6f2d94e605a4abb7715767caff798dc64bbe94672f7956d8a4d22",
+        "tail_operand": 20,
+        "import_index": 55
+      },
+      {
+        "native_symbol": "_image4_v2_load_local_policy",
+        "original": "0xfffffe000b132aec",
+        "original_size": 24,
+        "original_sha256": "0772b1e875229d91a0e882040a0e3bba3ebebc9050e0a0c49f9bc476f521be32",
+        "normalized_sha256": "bb577cb67f1393401f331fe42f6601f716b753026d37fc201f2c0f7747cc7bae",
+        "tail_operand": 12,
+        "import_index": 56
+      },
+      {
+        "native_symbol": "_image4_v2_roll_nonce",
+        "original": "0xfffffe000b132a60",
+        "original_size": 108,
+        "original_sha256": "72abaa8d166a02ed91abdb764de5358615cc43a6144af1530a34805e4b37726b",
+        "normalized_sha256": "72abaa8d166a02ed91abdb764de5358615cc43a6144af1530a34805e4b37726b",
+        "tail_operand": null,
+        "import_index": 57
+      },
+      {
+        "native_symbol": "_image4_v2_set_nonce_digest",
+        "original": "0xfffffe000b1329e8",
+        "original_size": 120,
+        "original_sha256": "69c79bbdc700d2f455f9d929843b25f8c0833633985a4f2d6ec2bccea2a5125c",
+        "normalized_sha256": "69c79bbdc700d2f455f9d929843b25f8c0833633985a4f2d6ec2bccea2a5125c",
+        "tail_operand": null,
+        "import_index": 58
+      }
     ],
-    "v2_mappings_added": 0
+    "companion_v2_normalized_sha256": [
+      "a17c1eaf5db6f2d94e605a4abb7715767caff798dc64bbe94672f7956d8a4d22",
+      "bb577cb67f1393401f331fe42f6601f716b753026d37fc201f2c0f7747cc7bae",
+      "72abaa8d166a02ed91abdb764de5358615cc43a6144af1530a34805e4b37726b",
+      "69c79bbdc700d2f455f9d929843b25f8c0833633985a4f2d6ec2bccea2a5125c"
+    ],
+    "companion_v2_sha256": [
+      "7130d62d8f31a2aa6404d2901c5990485517b9b346a852756d71b8c66545fde3",
+      "1f25178d043a04e9b04c38fd31b9edbd7f01a21ddab42a1833039c35684c369a",
+      "72abaa8d166a02ed91abdb764de5358615cc43a6144af1530a34805e4b37726b",
+      "69c79bbdc700d2f455f9d929843b25f8c0833633985a4f2d6ec2bccea2a5125c"
+    ]
   }
 }

@@ -90,6 +90,53 @@ def storage(collection, kernel):
             and sha256(kernel.read(start, 16)).hexdigest() == STORAGE_PIN, "V57AP storage API")
 
 
+def v2_method(image, start, nbytes, operand):
+    starts = image.function_starts()
+    require(start in starts and image.section(start)["name"] == "__text"
+            and starts[starts.index(start)+1] - start == nbytes, "Image4 exported entry")
+    raw = image.read(start, nbytes)
+    # The two loaders use a tail call. Keep the B opcode and normalize only
+    # the relocation at that site. The other two entries are byte identical.
+    normalized = bytearray(raw)
+    if operand is not None:
+        word, = struct.unpack_from("<I", raw, operand)
+        require(word & 0xfc000000 == 0x14000000, "Image4 tail relocation")
+        struct.pack_into("<I", normalized, operand, 0x14000000)
+    return sha256(raw).hexdigest(), sha256(normalized).hexdigest()
+
+
+def v2_imports(collection, kernel, reference=None):
+    table = import_table(collection, V2_CLIENT)
+    require(len(table) == 79 and len(set(table[55:59])) == 4, "Image4 V2 imports")
+    result = []
+    for i, (symbol, size, offset) in enumerate(zip(V2_REQUIRED, (32, 24, 108, 120),
+                                                    (20, 12, None, None), strict=True), 55):
+        addr = table[i]
+        digest, normalized = v2_method(kernel, addr, size, offset)
+        result.append({"native_symbol": symbol, "original": hex(addr), "original_size": size,
+                       "original_sha256": digest, "normalized_sha256": normalized,
+                       "tail_operand": offset, "import_index": i})
+    if reference is not None:
+        require(result == reference and len({e["normalized_sha256"] for e in result}) == 4,
+                "Image4 V2 ABI evidence")
+    return result
+
+
+def checked_v2(collection, kernel):
+    evidence = json.loads(RECORD.read_bytes())
+    require(evidence["reference_profile"] == REFERENCE and evidence["symbol"] == SYMBOL,
+            "wrong named kernel reference")
+    items = evidence["other_imports"]
+    entries = v2_imports(collection, kernel, items["v2_methods"])
+    require([e["normalized_sha256"] for e in entries] == items["companion_v2_normalized_sha256"],
+            "unconfirmed Image4 V2 identities")
+    return [{k: e[k] for k in ("original", "original_size", "original_sha256", "native_symbol")} |
+            {"evidence": "Image4 imports this API by the same arm64e interface as 26C5035r. "
+                         "Both signed inputs are pinned. All non-relocation bytes agree with the "
+                         "named entry. See evidence/platform-function.json. Madrid uses the upstream "
+                         "no-monitor error result only. No monitor or authorization is provided."} for e in entries]
+
+
 def imports(v57, mac, left, right, names):
     storage(v57, left)
     apple = import_table(mac, STORAGE_CLIENT)
@@ -99,17 +146,16 @@ def imports(v57, mac, left, right, names):
     starts = right.function_starts()
     require(starts[starts.index(addr)+1] - addr == 16 and right.read(addr, 16) == left.read(STORAGE_ADDR, 16),
             "storage function identity")
-    # These are import names only. Never create mappings from table position or function size.
     abi = import_table(mac, V2_CLIENT)
-    client = import_table(v57, V2_CLIENT)
-    require(len(abi) == len(client) == 79 and abi[55:59] == [names[n] for n in V2_REQUIRED],
-            "Image4 V2 reference import set")
-    def spans(image, targets):
-        starts = image.function_starts()
-        return [starts[starts.index(p)+1] - p for p in targets]
-    require(spans(left, client[55:59]) == spans(right, abi[55:59]), "Image4 dependency sizes")
+    require(abi[55:59] == [names[n] for n in V2_REQUIRED], "Image4 V2 reference import set")
+    entries = v2_imports(v57, left)
+    companion = v2_imports(mac, right)
+    normalized = [e["normalized_sha256"] for e in companion]
+    require([e["normalized_sha256"] for e in entries] == normalized and len(set(normalized)) == 4,
+            "Image4 V2 reference mismatch")
     return {"storage_export": STORAGE, "storage_sha256": STORAGE_PIN, "storage_bytes": 16,
-            "companion_v2_imports": list(V2_REQUIRED), "v2_mappings_added": 0}
+            "v2_methods": entries, "companion_v2_normalized_sha256": normalized,
+            "companion_v2_sha256": [e["original_sha256"] for e in companion]}
 
 
 def compare(cache, companion):

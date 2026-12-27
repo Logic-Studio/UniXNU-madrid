@@ -1,5 +1,6 @@
 """Offline Madrid image and GPT checks. No device or disk writes."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import struct
@@ -61,10 +62,99 @@ def android_v4(header, size):
     version, = struct.unpack_from("<I", header, 40)
     signature, = struct.unpack_from("<I", header, 1580)
     check(kernel > 0 and version == 4 and used == 1584, "Android v4 geometry")
+    check(not any(header[24:40]) and not any(header[used:]), "Android reserved fields or padding")
+    cmdline, _, tail = header[44:1580].partition(b"\0")
+    check(not any(tail) and all(32 <= c < 127 for c in cmdline), "Android command line")
     check(ramdisk == 0, "Madrid embeds the payload in the kernel section")
     padded = 4096 + sum((n + 4095) // 4096 * 4096 for n in (kernel, ramdisk, signature))
     check(size >= padded, "file shorter than declared sections including padding")
     return padded
+
+
+def sections(raw):
+    """Read the Android wrapper independently of the executable inside it."""
+    padded = android_v4(raw[:4096], len(raw))
+    kernel, = struct.unpack_from("<I", raw, 8)
+    signature, = struct.unpack_from("<I", raw, 1580)
+    boundary = 4096 + ((kernel + 4095) & ~4095)
+    check(not any(raw[4096+kernel:boundary]) and not any(raw[boundary+signature:padded]),
+          "nonzero Android section padding")
+    return raw[4096:4096+kernel], {"padded_sections": padded, "signature_bytes": signature,
+                                  "included_trailer_bytes": len(raw)-padded}
+
+
+def unpack(kernel):
+    # Refuse unbounded expansion. This board uses a 192 MiB FAT encoded in
+    # chunks. The compressed kernel must have exactly one trailing FDT.
+    try:
+        decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        span = decoder.decompress(kernel, (256 << 20) + 1)
+        check(decoder.eof and not decoder.unconsumed_tail and 0 < len(span) <= 256 << 20,
+              "kernel gzip bounds or termination")
+    except zlib.error as exc:
+        raise ValueError("invalid gzip stream") from exc
+    dtb = decoder.unused_data
+    check(40 <= len(dtb) <= 16 << 20 and dtb[:8] == struct.pack(">II", 0xd00dfeed, len(dtb)),
+          "single appended DTB required")
+    return span, dtb
+
+
+def embedded(span, fat_bytes):
+    """Find the single end-aligned UNXNFAT1 table, ignoring literal strings inside a firmware driver."""
+    check(0 < fat_bytes <= 1 << 30 and fat_bytes % 512 == 0, "FAT length")
+    count = (fat_bytes + (1 << 20) - 1) >> 20
+    header = struct.pack("<8sQII", b"UNXNFAT1", fat_bytes, 1 << 20, count)
+    found, pos = [], len(span) % 4096
+    # The packed file is padded to a multiple of 4096 *relative to its own start*.
+    for at in range(pos, len(span) - len(header) - count*8, 4096):
+        if not span.startswith(header, at):
+            continue
+        index, size = struct.unpack_from("<II", span, at+24+(count-1)*8)
+        end = (index + size + 7) & ~7
+        if at + ((end + 4095) & ~4095) != len(span) or any(span[at+end:]):
+            continue
+        found.append((at, at+end))
+    check(len(found) == 1, "missing or ambiguous embedded FAT")
+    start, stop = found[0]
+    packed = span[start:stop]
+    chunk_table(packed, fat_bytes)
+    return start, packed
+
+
+def inspect_boot(raw, payload, build=None):
+    budget(len(raw))
+    kernel, out = sections(raw)
+    span, dtb = unpack(kernel)
+    start, packed = embedded(span, payload["payload_bytes"])
+    check(start >= 64 and span[56:60] == b"ARM\x64"
+          and struct.unpack_from("<Q", span, 16)[0] == len(span), "ARM64 image span")
+    if build is not None:
+        shim = build["shim_bytes"]
+        check(64 <= shim < start and build["header_version"] == 4 and build["ramdisk_bytes"] == 0
+              and build["ramdisk_encoding"] == "uefi-chunks"
+              and build["ramdisk_decoded_bytes"] == payload["payload_bytes"]
+              and build["image_bytes"] == len(raw) and build["image_sha256"] == sha256(raw).hexdigest()
+              and build["selected_fd_sha256"] == sha256(span[shim:start]).hexdigest()
+              and build["kernel_sha256"] == sha256(kernel).hexdigest()
+              and build["dtb_sha256"] == sha256(dtb).hexdigest(), "boot.json fields disagree")
+    out.update(kernel_bytes=len(kernel), decoded_bytes=len(span), appended_dtb_bytes=len(dtb),
+               shim_plus_firmware_bytes=start, encoded_bytes=len(packed), encoded_sha256=sha256(packed).hexdigest(),
+               boot_report_checked=build is not None, fat_digest_checked=False)
+    return out, packed
+
+
+def decode_fat(packed, tree, digest):
+    # Use the same pinned EDK II BaseTools implementation as the builder.
+    import sys
+    import tempfile
+    sys.path.insert(0, str(HERE.parents[1] / "UniXNU/scripts"))
+    from unixnu import ramdisk
+    from unixnu.util import sha256_file
+    with tempfile.TemporaryDirectory(prefix="madrid-readback-") as temp:
+        source, restored = Path(temp) / "packed", Path(temp) / "decoded"
+        source.write_bytes(packed)
+        ramdisk.decode(source, restored, tree)
+        check(sha256_file(restored) == digest, "decoded FAT digest mismatch")
 
 
 def gpt(data, backup):
@@ -129,6 +219,8 @@ def capture(path):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--boot", type=Path)
+    cli.add_argument("--boot-report", type=Path, help="Cross-check the corresponding UniXNU boot.json")
+    cli.add_argument("--edk", type=Path, help="BaseTools checkout for decoded FAT digest validation")
     cli.add_argument("--trailer", type=Path, help="extra bytes stored in the same slot")
     cli.add_argument("--payload", type=Path, help="UniXNU payload.json containing final kernel_args")
     cli.add_argument("--gpt", type=Path, help="directory of compact GPT captures for the reference variant")
@@ -136,7 +228,8 @@ def main():
     args = cli.parse_args()
     line = " ".join(BOARD["payload"]["kernel_args"])
     if args.payload:
-        line = json.loads(args.payload.read_bytes())["kernel_args"]
+        payload = json.loads(args.payload.read_bytes())
+        line = payload["kernel_args"]
     report = {"command_bytes": command_size(line), "command_limit": COMMAND_LIMIT,
               "boot_limit": BOARD["bootimg"]["max_image_bytes"], "gpt_checked": False}
     if args.boot:
@@ -145,11 +238,15 @@ def main():
         length = args.boot.stat().st_size
         extra = args.trailer.stat().st_size if args.trailer else 0
         report["slot_bytes_remaining"] = budget(length, extra)
-        with args.boot.open("rb") as stream:
-            report["padded_sections"] = android_v4(stream.read(4096), length)
+        build = json.loads(args.boot_report.read_bytes()) if args.boot_report else None
+        details, packed = inspect_boot(args.boot.read_bytes(), payload, build)
+        if args.edk:
+            decode_fat(packed, args.edk, payload["payload_sha256"])
+            details["fat_digest_checked"] = True
+        report.update(details)
         report.update(image_bytes=length, trailer_bytes=extra)
     else:
-        check(not args.trailer, "trailer requires boot image")
+        check(not (args.trailer or args.boot_report or args.edk), "trailer, boot report or EDK require boot image")
     if args.gpt:
         check(args.variant == "madrid-16gb-1tb", "select the reference device explicitly")
         for lun in (0, 4):

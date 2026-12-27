@@ -1,0 +1,117 @@
+name: Madrid verified offline package
+on:
+  workflow_call:
+    inputs:
+      kernel_run:
+        required: false
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      kernel_run:
+        description: Successful Madrid V57AP run on the selected commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: UniXNU-madrid
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Require matching repository, SHA and successful Linux builds
+        id: inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KERNEL_RUN: ${{ inputs.kernel_run }}
+        run: python3 UniXNU-madrid/tools/package_runs.py
+      - name: Download madrid-hardware
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: madrid-hardware
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.inputs.outputs.hardware }}
+          digest-mismatch: error
+          path: artifacts/x86
+      - name: Download madrid-hardware-arm64
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: madrid-hardware-arm64
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.inputs.outputs.hardware }}
+          digest-mismatch: error
+          path: artifacts/arm
+      - name: Download madrid-darwinboot
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: madrid-darwinboot
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.inputs.outputs.efi }}
+          digest-mismatch: error
+          path: artifacts/efi
+      - name: Download madrid-xnu
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: madrid-xnu
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.inputs.outputs.xnu }}
+          digest-mismatch: error
+          path: artifacts/xnu
+      - name: Download madrid-standalone
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: madrid-standalone
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.inputs.outputs.xnu }}
+          digest-mismatch: error
+          path: artifacts/standalone
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb
+          path: UniXNU
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Logic-Studio/UniXNU-sm8975-common
+          ref: 36007f910e32fad4331ccf1e4f435aaaa4af3a2c
+          path: UniXNU-sm8975-common
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/QcomQshSensors
+          ref: 6fd6328913a59247ad386d10496faa49011738b8
+          path: QcomQshSensors
+          persist-credentials: false
+      - name: Resolve the pinned drivers and verify the canonical release plan
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y device-tree-compiler llvm
+          git -C UniXNU submodule update --init --jobs 4 -- drivers/ArmCpu drivers/ArmDTPlatform \
+            drivers/DarwinBoot drivers/GopFramebuffer drivers/QcomGeniSpi drivers/NativeIOA2Audio \
+            drivers/NativeMetal kits/ArmSmmu4K kits/XnuPrelink
+          cmp UniXNU/templates/package.sh UniXNU-madrid/scripts/package.sh
+          UniXNU-madrid/scripts/package.sh --no-deps --check --out "$RUNNER_TEMP/release-check" \
+            --local-module "soc:sm8975=$GITHUB_WORKSPACE/UniXNU-sm8975-common"
+      - name: Verify and collect only redistributable source build outputs
+        run: |
+          python3 UniXNU-madrid/tools/bundle.py --out verified --runs runs.json \
+            --x86 artifacts/x86 --arm artifacts/arm --efi artifacts/efi \
+            --xnu artifacts/xnu --standalone artifacts/standalone
+          (cd verified && sha256sum --quiet -c SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: madrid-v57ap-offline
+          path: verified/
+          if-no-files-found: error
+          retention-days: 14

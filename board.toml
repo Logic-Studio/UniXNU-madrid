@@ -39,6 +39,7 @@ archives = [
 NativeIOA2Audio = "build-native-ioa2-audio.py --abi ios27-24A446-v57ap"
 
 [package]
+unixnu = "../UniXNU"
 boot_partition_bytes = 100663296
 
 [package.defconfig]

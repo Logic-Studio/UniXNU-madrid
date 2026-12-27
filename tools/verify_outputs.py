@@ -95,6 +95,13 @@ def verify_volume(data, size, kernel_hash, fileset):
             and data["encoded_padded_bytes"] == (encoded+4095) & ~4095, "compressed FAT dimensions")
     for key in ("adt_sha256", "fat_sha256", "encoded_sha256"):
         require(re.fullmatch("[0-9a-f]{64}", data[key]), "missing volume digest")
+    wrapper = data["v4_transport"]
+    require(wrapper["executable"] is False and wrapper["firmware_included"] is False
+            and re.fullmatch("[0-9a-f]{64}", wrapper["dtb_sha256"])
+            and 0 < wrapper["gzip_bytes"] <= data["payload_bytes"] and 40 <= wrapper["dtb_bytes"] <= 16 << 20
+            and wrapper["padded_bytes"] == 4096 + ((wrapper["gzip_bytes"] + wrapper["dtb_bytes"] + 4095) & ~4095),
+            "v4 transport report")
+    check.budget(wrapper["padded_bytes"])
     # A consistency check on one test component. A real boot image has independent headers,
     # firmware, compression and alignment and must still pass package/check.py in its entirety.
     check.budget(data["encoded_padded_bytes"] + 4096)
@@ -147,30 +154,38 @@ def kernels(directory, linked=None):
     verify_volume(report(directory, "volume"), development.stat().st_size, native, False)
     padded = verify_volume(report(directory, "fileset-volume"), data["bytes"], data["sha256"], True)
     return {"archive": archive(directory, False), "development": native, "release": reference,
+            "v4_data_only": report(directory, "fileset-volume")["v4_transport"],
             "offline_fileset": data["sha256"], "fileset_bytes": data["bytes"],
             "collection": data["collection"],
             "independent_relink_compared": linked is not None, "test_fat_padded_bytes": padded,
             "boot_limit": check.BOARD["bootimg"]["max_image_bytes"]}
 
 
-def main():
-    cli = argparse.ArgumentParser(description=__doc__)
+def arguments(cli):
     for flag in ("x86", "arm", "efi", "xnu"):
         cli.add_argument("--" + flag, type=Path, required=True, help="Extracted artifact directory")
     cli.add_argument("--linked", type=Path, help="Private independent output of tools/relink.py")
     cli.add_argument("--standalone", type=Path, help="madrid-standalone from the same XNU build")
-    args = cli.parse_args()
+
+
+def inspect_outputs(args):
     summary = {"profile": PROFILE, "portable": linux(args.x86, args.arm),
                "firmware": firmware(args.efi, args.x86 / "madrid.dtb"),
                "kernels": kernels(args.xnu, args.linked), "boot_image_created": False,
                "hardware_tested": False, "runtime_qualified": False}
     summary["standalone"] = None
+    for name in ("volume", "fileset-volume"):
+        wrapper = report(args.xnu, name)["v4_transport"]
+        require(wrapper["dtb_sha256"] == summary["firmware"]["dtb_sha256"]
+                and wrapper["dtb_bytes"] == (args.x86 / "madrid.dtb").stat().st_size, "transport DTB")
     if args.standalone:
         from standalone import verified_input
         _, info = verified_input(args.standalone, args.xnu)
         summary["standalone"] = {k: info[k] for k in ("sha256", "thread_starts_bytes", "fileset_input_sha256")}
-    print(json.dumps(summary, indent=2))
+    return summary
 
 
 if __name__ == "__main__":
-    main()
+    cli = argparse.ArgumentParser(description=__doc__)
+    arguments(cli)
+    print(json.dumps(inspect_outputs(cli.parse_args()), indent=2))

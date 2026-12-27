@@ -1,0 +1,62 @@
+# Madrid OS4.0.31.0.XEOCNXM. Offline reference inventory only. No binaries distributed.
+# Path | source | SHA-256 | inspection group. Android modules are never linked into XNU.
+# MDT companion segments are checked together using the index digests in evidence/firmware.json.
+odm/firmware/goodix9926_cfg_group_madrid.bin | OS4.0.31.0.XEOCNXM | 592cd6ab000fc4369e15c21f464417609d4494614b4f1f317f84148abbd4136e | /soc/spi@1a80000/touchscreen@0
+odm/firmware/goodix9926_firmware_madrid.bin | OS4.0.31.0.XEOCNXM | cb83515097980aee6c026d89e1e4be23cf636c0f3fdbc5cf6f847f2734ef9dd6 | /soc/spi@1a80000/touchscreen@0
+odm/firmware/madrid_goodix9926_thp_config.cfg | OS4.0.31.0.XEOCNXM | e4f643962fb439512fae9e5e1fb365b268c3a8486d8d529d62e762e9ae10f155 | /soc/spi@1a80000/touchscreen@0
+odm/firmware/goodix_cfg_group_madrid_csot.bin | OS4.0.31.0.XEOCNXM | 456e484af52d28410ae8fd1de9892e97624b8f3845fbd3a96522c2b887914590 | /soc/spi@1a84000/touchscreen@0
+odm/firmware/goodix_firmware_madrid_csot.bin | OS4.0.31.0.XEOCNXM | 0bcf5e74358b3e901669eea0f969284db78165e1395de355828632afffb71234 | /soc/spi@1a84000/touchscreen@0
+odm/firmware/madrid_goodix_thp_config.cfg | OS4.0.31.0.XEOCNXM | f08e6f35484862b6fd9504c7c076090edf038ecf8d847bbb7aa674b8867b5520 | /soc/spi@1a84000/touchscreen@0
+vendor_dlkm/lib/modules/aw8693xs-i2c.ko | OS4.0.31.0.XEOCNXM | 40e7386a9846003967c67290715fdab33953b688efbe45bebb1310699f015654 | android_modules
+vendor_dlkm/lib/modules/camera.ko | OS4.0.31.0.XEOCNXM | 8c11464d6690ac39bf7685abb751b3d9bf77be8dc7b9358f73847df58d394cc0 | android_modules
+vendor_dlkm/lib/modules/goodix_core.ko | OS4.0.31.0.XEOCNXM | 668e2bcf21d7586328b5d6f894df71037d53cc2fd51378ac10e40a6007f1ff72 | android_modules
+vendor_dlkm/lib/modules/goodix_core_9926.ko | OS4.0.31.0.XEOCNXM | 61344b29481f58b2ea0b860ff4aa9d379713c61fba3d16e672f1212c9397e3cb | android_modules
+vendor_dlkm/lib/modules/msm_kgsl.ko | OS4.0.31.0.XEOCNXM | 7e0dc882bbfcd68cc568f230ac849ead0090bb21c9b5ded22d3fa1e5d139a801 | android_modules
+vendor_dlkm/lib/modules/msm_video.ko | OS4.0.31.0.XEOCNXM | a72eb627ffc2774cda19544079404d9696dcd99ee1bee18b8c1fe9bdd13df121 | android_modules
+vendor_dlkm/lib/modules/tfa98xx_dlkm.ko | OS4.0.31.0.XEOCNXM | 30173cd4b3b626ad2cd8e1d91ae5513e3bb51dc229b47f3b537b2023a632e953 | android_modules
+vendor_dlkm/lib/modules/xiaomi_touch.ko | OS4.0.31.0.XEOCNXM | 919bcfc60a28df9d993e255f4fff89562219ad436804c6edada36d4fb802b380 | android_modules
+odm/firmware/tfa98xx.cnt | OS4.0.31.0.XEOCNXM | dce57ce7925d84a3cc244e9bba196948608c9a01518afb9b3850e6014180c202 | audio
+odm/firmware/CAMERA_ICP.mbn | OS4.0.31.0.XEOCNXM | d43c22a859356f19c9429bb4de2012733bc1153ed03466d880df15e7018a8bd6 | camera_candidates
+odm/firmware/CAMERA_ICP_1.mbn | OS4.0.31.0.XEOCNXM | 2709fd778f4789514f6331fb88875bbb40e98697ea4325185f45d592d6e7354c | camera_candidates
+vendor/firmware/CAMERA_ICP_1_970.mbn | OS4.0.31.0.XEOCNXM | 888856fe2cd1f2440003586671b23ad2237f5891b1d48515e57b50ce406e8146 | camera_candidates
+vendor/firmware/CAMERA_ICP_970.mbn | OS4.0.31.0.XEOCNXM | 114b859ca9371fd9b52ef6317947ddf9a049fca1d8d90ac49259054e4e6af3e0 | camera_candidates
+odm/lib64/camera/com.qti.sensormodule.madrid_front_a.bin | OS4.0.31.0.XEOCNXM | 5d220dc738886c3ef824638effbe590ba1fe5e0e9ef5d713ca80bde2b93b60b0 | camera_modules
+odm/lib64/camera/com.qti.sensormodule.madrid_front_b.bin | OS4.0.31.0.XEOCNXM | 8c7f535af647138760365add36dc80c663ef10d4a612b94a617a0fa35db502f8 | camera_modules
+odm/lib64/camera/com.qti.sensormodule.madrid_tele_a.bin | OS4.0.31.0.XEOCNXM | e38e2b51a2fd4c09281823dfe0e3245327087bae7f3673ca04b1fc94a69e5c7d | camera_modules
+odm/lib64/camera/com.qti.sensormodule.madrid_tele_b.bin | OS4.0.31.0.XEOCNXM | 70724512a85b4686d674e0fbaeb0cff4284a80f091c43b4ed9be4ee1a8ca6b6b | camera_modules
+odm/lib64/camera/com.qti.sensormodule.madrid_ultra_a.bin | OS4.0.31.0.XEOCNXM | 006aa9262608d39709caa74502d28def4d571cf7ef5ac8251cd76f01dae19fab | camera_modules
+odm/lib64/camera/com.qti.sensormodule.madrid_wide_a.bin | OS4.0.31.0.XEOCNXM | f1af2968e7d0c8856c0c76ee7b3c3a891bf5e20bbb15f93526e99253b9f795eb | camera_modules
+odm/lib64/camera/com.qti.sensormodule.madrid_wide_b.bin | OS4.0.31.0.XEOCNXM | a4ae2ab4d814e74ea32e8a75439e6223631db4ec49d91344431e032b12a180d1 | camera_modules
+odm/lib64/camera/com.qti.sensormodule.madrid_wide_c.bin | OS4.0.31.0.XEOCNXM | 1dd9ec19fe863af7c0ad86b47a37420ac7c20c72d09d3591a721904c16e2b625 | camera_modules
+odm/lib64/camera/com.qti.sensormodule.madrid_wide_d.bin | OS4.0.31.0.XEOCNXM | 8a0b6cf8872f1b6c0ba6c89509215178331b449c3b7262be8f964df8f8198c05 | camera_modules
+odm/firmware/gen81100_zap.mbn | OS4.0.31.0.XEOCNXM | 06d58265e67f4dc858ccd7f55e705ecd7ee7afb3106080b3aad59f9f08736517 | gpu_candidates
+vendor/firmware/gen81100_aqe.fw | OS4.0.31.0.XEOCNXM | 68a90f9499b48a92cd4e17844151fb7f997a7936c7d6b44080df2df878118367 | gpu_candidates
+vendor/firmware/gen81100_gmu.bin | OS4.0.31.0.XEOCNXM | 5d463b509e305f4859ca42336c58c3f239155556c47d03e5bbb2d98dd82eea2a | gpu_candidates
+vendor/firmware/gen81100_sqe.fw | OS4.0.31.0.XEOCNXM | 995d5d02292d93d6dd200e9af62c4c033c0ba55f24175e978fcf040666656615 | gpu_candidates
+vendor/firmware/gen81400_gmu.bin | OS4.0.31.0.XEOCNXM | 5d463b509e305f4859ca42336c58c3f239155556c47d03e5bbb2d98dd82eea2a | gpu_candidates
+odm/firmware/aw_rtp_f0_config.txt | OS4.0.31.0.XEOCNXM | 16d8ce1bbeb4c78be39a5b51c7892c386d77e8548f0195eee8d6fa7baab57b17 | haptic_candidates
+odm/firmware/aw_rtp_f0_params.bin | OS4.0.31.0.XEOCNXM | 145ad125481ae059a32d04eef8bef4393ba38f2a11f9ab9115b0e157cf8e5005 | haptic_candidates
+odm/firmware/haptic_ram.bin | OS4.0.31.0.XEOCNXM | 902554f0bd40bbd4944123cf29889df1509c7058440c0189026a2177741a48b8 | haptic_candidates
+odm/firmware/haptic_ram_0832_205.bin | OS4.0.31.0.XEOCNXM | 7606a7c34cec2ada7af40397c5de30f62ee26df5a4736d66306ac13fd4367edf | haptic_candidates
+odm/etc/sensors/config/hawi_default_sensors.json | OS4.0.31.0.XEOCNXM | e0147d9207e2ba352410a37dc287f9abb4992dee9aa700752dd1a45c052434e1 | sensor_registry
+odm/etc/sensors/config/json.lst | OS4.0.31.0.XEOCNXM | 2f168a192f1a31429f0abc0a7380a1254cee3e32ad8661e71afa9cf2ceb12221 | sensor_registry
+odm/etc/sensors/config/oem_proximity.json | OS4.0.31.0.XEOCNXM | f55306510374b6faf58723ac9518b78a23ba5e45e24b93b7ec1caa2bb3a3d66a | sensor_registry
+odm/etc/sensors/config/sm8950_icm4x6xx_0.json | OS4.0.31.0.XEOCNXM | 788c92217ffd30e999e0f062dbe224d79e764fcaa214dd00c5879995eb27f569 | sensor_registry
+odm/etc/sensors/config/sm8950_qmc6309_0.json | OS4.0.31.0.XEOCNXM | 9c09ce3284548dd686fb94b0ae8454ea6c3f142d925ac3c8bf73aa70d3f79603 | sensor_registry
+odm/etc/sensors/config/sm8950_spl07_0.json | OS4.0.31.0.XEOCNXM | 2798c4914cea172f0606db03ae2931d3ce31ed9da2d57c64ae0d8339d5035540 | sensor_registry
+odm/etc/sensors/config/sm8950_tcs3760_als.json | OS4.0.31.0.XEOCNXM | 77142c4533c1d39606b1d1a8ce1e6746d371ec7d42bfbbf99c7d70fdfe63098a | sensor_registry
+odm/etc/sensors/config/sm8950_tcs3760_als_sec_back.json | OS4.0.31.0.XEOCNXM | 4d46fc4c919884e2efe88737f38acc67e6b793a53eec396d7b9139d37bfd9b5c | sensor_registry
+odm/etc/sensors/config/sm8950_vl53lx_tof_0.json | OS4.0.31.0.XEOCNXM | 1fe57ca5a0821631e611ed2eec15a8e097969c2f4f3956c0288c60a9ac9773d2 | sensor_registry
+odm/firmware/vpu33_4v.mbn | OS4.0.31.0.XEOCNXM | c2a9dcbdf9ef7ef10bc198e1117e1274aab2aa0002de0dfaa653e38ad3b01524 | video_candidates
+odm/firmware/vpu35_4v.mbn | OS4.0.31.0.XEOCNXM | fc3b1ee7704969697f9b23dfd36d9646f5a55a1bc7f42379fee503cb235c78bf | video_candidates
+odm/firmware/vpu40_1v.mbn | OS4.0.31.0.XEOCNXM | 61861cbb29a00aad5f7babfc8172bc6d423efb6c9b809ef54fd96d3841f150bb | video_candidates
+odm/firmware/vpu40_2v.mbn | OS4.0.31.0.XEOCNXM | 71fc018dce43a27bc86eeaac20e6df097104a2ae3de11b66955521c75ec49f2c | video_candidates
+odm/firmware/vpu50_2v.mbn | OS4.0.31.0.XEOCNXM | e134f28f67ccdbc531ef174b3de27c39bab474f339e412c6ac58644f2aa7cdd3 | video_candidates
+vendor/etc/media_codecs_art_v2.xml | OS4.0.31.0.XEOCNXM | 6ae5461520de63343da054dc3b782e13e6bda05eb34eeac517ae81edbe8931bb | video_limits
+vendor/etc/media_codecs_art_v2_no_vvc.xml | OS4.0.31.0.XEOCNXM | b8cccf840e26a8f96a2f38f0626298eb19806e1ab21924692118f7147e579450 | video_limits
+vendor/etc/media_codecs_art_v2_no_vvc_vendor.xml | OS4.0.31.0.XEOCNXM | bfec30251c0178c071da41564f7531d9797a9650c1f8e705c859d72cf1fe6d78 | video_limits
+vendor/etc/media_codecs_art_v2_vendor.xml | OS4.0.31.0.XEOCNXM | 7ce84f1f524d2397af5eb2e6b38a0591bee864afd49f79083c6fe45daf077a39 | video_limits
+modem/image/adsp.mdt | OS4.0.31.0.XEOCNXM | ec49f5d6a52083258bc3799df39ba58bc0b70b069b5f0d21aac1a068e8a6f1dc | PAS metadata
+modem/image/adsp_dtb.mdt | OS4.0.31.0.XEOCNXM | 37294fc7247de88641c9002bb3ef0d18021dd16c4725bcdcf217392f31ac23c8 | PAS metadata
+modemfirmware/image/modem.mdt | OS4.0.31.0.XEOCNXM | 02662a7b2f55b7c4ae654a1398aeffca199cedf1f7275366452f86878ce2faf7 | PAS metadata
+modemfirmware/image/modem_dtb.mdt | OS4.0.31.0.XEOCNXM | cdf66d1a6a01168d30c4b9c40d5c05e8e71b03ba2da67127f9772050389b7303 | PAS metadata

@@ -110,3 +110,11 @@ jobs:
             UniXNU-madrid/out/prelinked.sha256
           if-no-files-found: warn
           retention-days: 14
+
+  collect:
+    if: github.event_name == 'push'
+    needs: kernel
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/package.yml

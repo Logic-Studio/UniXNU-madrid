@@ -1,0 +1,5 @@
+# Optional local override. Use complete checkouts of the revisions in unixnu.lock.
+# Copy to the ignored local.toml and adjust paths for the current machine.
+[local]
+# drivers = "/full/path/to/UniXNU/drivers"
+# kits = "/full/path/to/UniXNU/kits"

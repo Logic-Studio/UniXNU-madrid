@@ -4,6 +4,17 @@
 
 **当前仅用于主机开发。** 真实内存范围、主备 GPT、固件交接和板级电源时序未确认。设备树保留 CPU0、计时器和中断控制器，其他控制器等待硬件核验。仓库不提供刷写或分区修改操作。
 
+## 离线构建包
+
+完整构建成功后，可从 [Madrid V57AP build](https://github.com/Logic-Studio/UniXNU-madrid/actions/workflows/build.yml) 的 Artifacts 下载 `madrid-v57ap-offline`。打包任务只接收同仓库、同一提交的双架构主机产物、EFI、XNU 和独立内核。解压后执行 `sha256sum -c SHA256SUMS`，查看 `build.json` 和 `verification.json`。归档含源码、设备树、静态库、EFI、独立内核、两个预链接输入及测试报告，不包含可刷写的镜像。
+
+主机上的本地路径设置可参照 [local.toml.example](local.toml.example)。[原厂文件索引](proprietary-files.txt)仅用于本地 OTA 对照。Android 内核模块不进入 XNU。上游统一打包入口由 `UniXNU/templates/package.sh` 原样提供。下列预检不会创建 Data 或任何设备镜像。保留默认完整配置名，简写 `27` 指向上游的 iPadOS 配置。
+
+```sh
+bash scripts/package.sh --dry-run
+bash scripts/package.sh --no-deps --check --local-module "soc:sm8975=$PWD/../UniXNU-sm8975-common"
+```
+
 ## 从干净目录验证
 
 将本仓库、[UniXNU](https://github.com/UniXNU/UniXNU)、[SM8975 公共配置](https://github.com/Logic-Studio/UniXNU-sm8975-common) 和 [QcomQshSensors](https://github.com/UniXNU/QcomQshSensors) 放到同一上级目录。上游提交固定为 `1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb`。SoC 和 SSC 编解码器的提交见 [unixnu.lock](unixnu.lock)。使用 Python 3.11 及以上、dtc、libfdt、Clang 和 LLVM 工具。以下命令从本仓库执行。
@@ -71,6 +82,8 @@ python3 tools/verify_outputs.py --x86 ../private/madrid-hardware \
 `volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。
 
 `fileset-volume` 在严格预链接通过后，核验完整集合的来源、依赖、长度与摘要，再执行相同的打包和读回。两轮均在解压前检查 UNXNFAT1 的所有分块、长度、偏移和填充。临时目录退出时清理，分别保留 `volume.json` 与 `fileset-volume.json`。报告中的压缩体积只涵盖 FAT 部分，未计入 BootShim、UEFI 固件或 Android 头部。两项测试都不会构造启动镜像。
+
+两次测试还使用真实压缩载荷和未加入虚拟 DRAM 的板级 DTB 在临时目录试验 [Android v4 数据布局](https://source.android.com/docs/core/architecture/bootloader/boot-image-header)。内核段只包含 gzip 封装的分块表和追加的 DTB，不含 BootShim 或 FD。上游读回程序和独立解析器均须逐字节还原。正式检查还要求存在 [ARM64 头](https://docs.kernel.org/arch/arm64/booting.html)及准确的 `image_size`，必须拒绝这份测试数据。报告中 `v4_transport.padded_bytes` 只代表临时容器的长度。
 
 ## 平台接口核验
 
@@ -212,6 +225,6 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 - 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。三路闪光灯共享一个物理 LED，驱动仅仲裁占用。VIDC 校验非安全缓冲区，基带和 ADSP 分开解析 SMP2P 事件。功放、触觉、摄像头和传感器均未验证硬件启动。
 - CPU 使用 16 KiB 页，GPU 使用 4 KiB 三级页表。板级接口校验 Adreno 850 v2 的芯片 ID、NativeMetal 线性 BGRA8 描述符、地址空间代次和双屏扫描尺寸。上游硬件后端依赖 Adreno 740，当前未启动该运行时或挂接 GPU 上下文。
 - 仅 16 GB + 1 TB 型号使用 [参考布局](package/layout.toml)。离线执行 `python3 package/check.py --variant madrid-16gb-1tb --gpt DIR`。每个 LUN 提供 `lun0-primary.bin`、`lun0-backup.bin` 和对应的 `lun4-*.bin`。主副本从 LBA 1 开始，含头和紧随的分区表。备份含分区表和最后一扇区的头。检查只读文件，不自动写回板级配置。
-- `python3 package/check.py --boot boot.img --payload payload.json` 核对最终 ASCII 参数、v4 头和填充。可加 `--trailer FILE` 计入槽内尾部数据。完整镜像上限 100597760 字节，为 96 MiB 槽预留 64 KiB。缺少实机 DRAM 时，正式 ADT 生成应当停止。测试内存仅存在于临时目录。
+- `python3 package/check.py --boot boot.img --payload payload.json` 核对最终 ASCII 参数、v4 头、分段填充、gzip 完整性、附加 DTB 和嵌入载荷的分块表。提供 `--boot-report boot.json` 可核对 FD、内核、DTB 与整包摘要。加 `--edk PATH` 可用 EDK II BaseTools 读回 FAT 并与 `payload.json` 的摘要比对。可加 `--trailer FILE` 计入槽内尾部数据。完整镜像上限 100597760 字节，为 96 MiB 槽预留 64 KiB。缺少实机 DRAM 时，正式 ADT 生成应当停止。测试内存仅存在于临时目录。
 
 参考 [UniXNU 移植指南](https://unixnu.com/porting/) 和 [V57AP 配置来源](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)。

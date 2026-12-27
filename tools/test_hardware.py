@@ -1,6 +1,7 @@
 """Mandatory offline checks. No USB connection, firmware downloads or block-device writes."""
 from hashlib import sha256
 from io import BytesIO
+import gzip
 import json
 from pathlib import Path
 import struct
@@ -19,6 +20,8 @@ import verify_prelink
 import verify_outputs
 import verify_efi
 import memory
+import bundle
+import package_runs
 import power
 import board_abi
 import platform_rpc
@@ -62,6 +65,20 @@ class Hardware(unittest.TestCase):
         for src in sources + self.board["source"]:
             self.assertEqual(src["commit"], lock[src["name"]]["commit"])
         self.assertEqual(self.board["os"]["xnu_revision"], lock["xnu"]["commit"])
+
+    def test_package_sources(self):
+        self.assertEqual(self.board["package"]["unixnu"], "../UniXNU")
+        self.assertEqual((DEVICE / "scripts/package.sh").read_bytes(),
+                         (UPSTREAM / "templates/package.sh").read_bytes())
+        audit = json.loads((DEVICE / "evidence/firmware.json").read_bytes())
+        source = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))["reference"]["ota"]
+        expected = {path: [source, row["sha256"], group]
+                    for group, files in [*audit["files"].items(), ("PAS metadata", audit["pas"])]
+                    for path, row in files.items()}
+        lines = (DEVICE / "proprietary-files.txt").read_text("ascii").splitlines()
+        rows = [line.split(" | ") for line in lines if line and not line.startswith("#")]
+        self.assertEqual(len(rows), 59)
+        self.assertEqual({name: fields for name, *fields in rows}, expected)
 
     def test_v57ap_profile(self):
         spec = self.board["ipsw"]
@@ -533,6 +550,41 @@ def synthetic_gpt(parts, disk=257824766, guid=b"D" * 16):
 
 
 class Packaging(unittest.TestCase):
+    def test_bundle_scope(self):
+        sha, repo = "1"*40, "Logic-Studio/UniXNU-madrid"
+        run = dict(id=12001, head_sha=sha, head_repository={"full_name": repo}, status="completed",
+                   conclusion="success", event="push", path=".github/workflows/uefi.yml")
+        for key, val in dict(head_sha="f"*40, head_repository={"full_name": "other/fork"},
+                             status="queued", conclusion="failure", path="wrong.yml",
+                             event="pull_request", id=0).items():
+            invalid = {**run, key: val}
+            with self.assertRaises(ValueError):
+                package_runs.select_run([invalid], repo, sha, "uefi.yml")
+            self.assertEqual(package_runs.select_run([invalid, run], repo, sha, "uefi.yml"), 12001)
+        meta = dict(repository=repo, revision=sha, runs=dict(hardware=31, efi=32, xnu=33))
+        self.assertEqual(bundle.build_id(meta, sha)["revision"], sha)
+        with self.assertRaises(ValueError):
+            bundle.build_id(meta, "2"*40)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "results"
+            out.mkdir()
+            args = SimpleNamespace(linked=root / "private")
+            for label, names in bundle.FILES.items():
+                folder = root / label
+                folder.mkdir()
+                setattr(args, label, folder)
+                for name in (*names, "kernel.macho", "root.trustcache", "boot.img", "donor.ipsw"):
+                    (folder / name).write_bytes(b"sample")
+            bundle.copy_products(out, args)
+            index = bundle.checksums(out)
+            self.assertIn("xnu/madrid.development.macho", index)
+            self.assertIn("standalone/madrid.qemu.macho", index)
+            for name in ("kernel.macho", ".trustcache", "boot.img", ".ipsw"):
+                self.assertNotIn(name, index)
+            (out / "arm/madrid.dtb").write_bytes(b"changed")
+            self.assertNotEqual(index, bundle.checksums(out))
+
     def test_archived_object(self):
         # One deployment load command, without any code.
         raw = struct.pack("<14I", 0xfeedfacf, 0x100000c, 2, 1, 1, 24, 0, 0,
@@ -555,10 +607,16 @@ class Packaging(unittest.TestCase):
                     trust_cache_sha256=verify_outputs.OS["payload"]["trust_cache_sha256"][0],
                     command_bytes=2, command_limit=999, payload_bytes=192 << 20, uefi_chunks=192,
                     adt_bytes=64, encoded_bytes=40968, encoded_padded_bytes=45056,
-                    adt_sha256="b"*64, fat_sha256="c"*64, encoded_sha256="d"*64)
+                    adt_sha256="b"*64, fat_sha256="c"*64, encoded_sha256="d"*64,
+                    v4_transport=dict(executable=False, firmware_included=False, dtb_sha256="a"*64,
+                                      gzip_bytes=32012, dtb_bytes=2022, padded_bytes=40960))
         def validate(d):
             return verify_outputs.verify_volume(d, 16384, "a"*64, True)
         self.assertEqual(validate(data), 45056)
+        for key, value in (("executable", True), ("firmware_included", True), ("dtb_sha256", ""),
+                           ("gzip_bytes", 0), ("padded_bytes", 40959)):
+            with self.assertRaises(ValueError):
+                validate({**data, "v4_transport": {**data["v4_transport"], key: value}})
         for key, value in dict(test_geometry=False, runtime_qualified=True, hardware_tested=True,
                                boot_image_created=True, adt_sha256="none", trust_cache_sha256="e"*64,
                                command_bytes=1, kernel_bytes=16383, kernel_sha256="f"*64, command_limit=1000,
@@ -676,6 +734,62 @@ class Packaging(unittest.TestCase):
                 check.chunk_table(truncated, size)
         with self.assertRaises(ValueError):
             check.chunk_table(encoded, size - 512)
+
+    def test_v4_transport_readback(self):
+        from test_volume import transport
+        # Opaque bytes exercise the Android and chunk boundaries only.
+        encoded = struct.pack("<8sQIIIIII", b"UNXNFAT1", 512, 1 << 20, 1, 32, 11, 3, 512) + b"abc" + bytes(5)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            tree = compile_tree(DEVICE / "dts/madrid.dts", SOC, work / "madrid.dtb")
+            item = transport(work, encoded, tree, 512)
+            self.assertEqual(item["dtb_sha256"], sha256(tree).hexdigest())
+            self.assertFalse(item["executable"] or item["firmware_included"])
+        # This non-executable buffer models section sizes and a firmware
+        # containing a second copy of the literal transport magic.
+        prefix = bytearray(128)
+        prefix[56:60] = b"ARM\x64"
+        prefix[80:88] = b"UNXNFAT1"
+        struct.pack_into("<Q", prefix, 16, len(prefix)+4096)
+        span = bytes(prefix) + encoded + bytes(4096-len(encoded))
+        kernel = gzip.compress(span, mtime=0) + tree
+        header = bytearray(4096)
+        struct.pack_into("<8s4I", header, 0, b"ANDROID!", len(kernel), 0, 0, 1584)
+        struct.pack_into("<I", header, 40, 4)
+        struct.pack_into("<I", header, 1580, 31)
+        raw = bytes(header) + kernel + bytes(-len(kernel) % 4096) + b"x"*31 + bytes(4096-31) + b"tail"
+        meta = {"payload_bytes": 512}
+        build = dict(header_version=4, ramdisk_bytes=0, ramdisk_encoding="uefi-chunks", shim_bytes=64,
+                     selected_fd_sha256=sha256(prefix[64:]).hexdigest(), ramdisk_decoded_bytes=512,
+                     kernel_sha256=sha256(kernel).hexdigest(), dtb_sha256=sha256(tree).hexdigest(),
+                     image_sha256=sha256(raw).hexdigest(), image_bytes=len(raw))
+        layout, packed = check.inspect_boot(raw, meta, build)
+        self.assertEqual(packed, encoded)
+        self.assertEqual(layout["included_trailer_bytes"], 4)
+        self.assertEqual(layout["signature_bytes"], 31)
+        self.assertTrue(layout["boot_report_checked"])
+        self.assertFalse(layout["fat_digest_checked"])
+        for key in build:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check.inspect_boot(raw, meta, {**build, key: 1})
+        for pos in (24, 45, 1584, 4096, 4100+12, 4096+len(kernel)-len(tree), len(raw)-5):
+            bad = bytearray(raw)
+            bad[pos] ^= 1
+            with self.subTest(pos=pos), self.assertRaises(ValueError):
+                check.inspect_boot(bad, meta)
+        for payload in (span[:-1], span[:-1]+b"x", span + bytes(4096), span.replace(encoded, bytes(len(encoded)))):
+            with self.assertRaises(ValueError):
+                check.embedded(payload, 512)
+        # Two apparently end-aligned tables inside one file must never be chosen by position alone.
+        second = span[128:]
+        wide = bytearray(second + second)
+        struct.pack_into("<I", wide, 28, 4096+11)
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            check.embedded(wide, 512)
+        with self.assertRaises(ValueError):
+            check.unpack(kernel + tree)
+        with self.assertRaises(ValueError):
+            check.inspect_boot(raw, {"payload_bytes": 1024})
 
     def test_padded_v4_size(self):
         header = bytearray(4096)

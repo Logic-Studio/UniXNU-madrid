@@ -1,5 +1,6 @@
 """Temporary native or strict fileset round-trip with the unmodified trust bundle and an isolated ADT."""
 import argparse
+import gzip
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -18,7 +19,7 @@ sys.path.insert(0, str(DEVICE))
 sys.path.insert(0, str(UPSTREAM / "scripts"))
 sys.path.insert(0, str(UPSTREAM / "kits/XnuPrelink"))
 from package import check
-from unixnu import payload, ramdisk
+from unixnu import bootimg, payload, ramdisk
 from unixnu.config import parse_config
 from unixnu.devicetree import compile_hardware, generate
 from unixnu.util import Error, sha256_file
@@ -40,8 +41,10 @@ def prepare(status, work, trust):
                           config_path=config, config=parse_config(config.read_text("utf8")), board=board,
                           profile_roots=roots, schema_version=2)
     # Require the actual tree to fail closed before adding the impossible test-only DRAM bank.
+    board_dtb = compile_hardware(ctx)
+    ctx.transport_dtb = board_dtb.read_bytes()
     try:
-        generate(compile_hardware(ctx), board, unique_chip_id="1", trust=True)
+        generate(board_dtb, board, unique_chip_id="1", trust=True)
     except Error as exc:
         if "contiguous DRAM" not in str(exc):
             raise
@@ -84,6 +87,37 @@ def contents(folder, report, kernel, trust):
             "command_limit": check.COMMAND_LIMIT}
 
 
+def transport(scratch, encoded, tree, fat_size):
+    """Exercise a v4 data envelope. No ARM entry, BootShim, FD or boot target."""
+    span = encoded + bytes(-len(encoded) % 4096)
+    kernel = gzip.compress(span, mtime=0) + tree
+    header = bytearray(4096)
+    struct.pack_into("<8s4I", header, 0, b"ANDROID!", len(kernel), 0, 0, 1584)
+    struct.pack_into("<I", header, 40, 4)
+    blob = bytes(header) + kernel + bytes(-len(kernel) % 4096)
+    check.budget(len(blob))
+    body, layout = check.sections(blob)
+    actual, appended = check.unpack(body)
+    offset, recovered = check.embedded(actual, fat_size)
+    require(actual == span and tree == appended and not offset and recovered == encoded
+            and layout["padded_sections"] == len(blob), "embedded v4 round trip")
+    try:
+        check.inspect_boot(blob, {"payload_bytes": fat_size})
+    except ValueError as exc:
+        if "ARM64 image span" not in str(exc):
+            raise
+    else:
+        raise ValueError("non-executable envelope accepted as a boot image")
+    empty, path = scratch / "empty", scratch / "transport.bin"
+    empty.write_bytes(b"")
+    path.write_bytes(blob)
+    upstream = bootimg.verify(path, span, tree, empty, {"header_version": 4, "pagesize": 4096})
+    require(upstream["kernel_sha256"] == sha256(kernel).hexdigest() and upstream["ramdisk_bytes"] == 0,
+            "upstream v4 verification")
+    return {"dtb_sha256": sha256(tree).hexdigest(), "dtb_bytes": len(tree), "gzip_bytes": len(body)-len(tree),
+            "padded_bytes": len(blob), "executable": False, "firmware_included": False}
+
+
 def run(ctx, kernel, trust, edk, scope):
     scratch = ctx.work
     image = payload.build(ctx, kernel=kernel)
@@ -92,7 +126,9 @@ def run(ctx, kernel, trust, edk, scope):
                  or report["panic_screen"] or report["hardware_tested"]), "unexpected payload option")
     packed, restored = scratch / "packed", scratch / "decoded.fat"
     ramdisk.encode(image, packed, edk)
-    chunks = check.chunk_table(packed.read_bytes(), report["payload_bytes"])
+    encoded = packed.read_bytes()
+    chunks = check.chunk_table(encoded, report["payload_bytes"])
+    wrapper = transport(scratch, encoded, ctx.transport_dtb, report["payload_bytes"])
     ramdisk.decode(packed, restored, edk)
     require(sha256_file(restored) == sha256_file(image) == report["payload_sha256"], "UEFI FAT round trip")
     output = scratch / "files"
@@ -102,7 +138,7 @@ def run(ctx, kernel, trust, edk, scope):
     payload_cost = (packed.stat().st_size + 4095) & ~4095
     # Only this component is measured. The final gzip stream includes real firmware and a DTB.
     require(payload_cost + 4096 < ctx.board["bootimg"]["max_image_bytes"], "component size")
-    return dict(result, scope=scope, test_geometry=True, runtime_qualified=False,
+    return dict(result, scope=scope, test_geometry=True, runtime_qualified=False, v4_transport=wrapper,
                 kernel_sha256=report["kernel_sha256"], trust_cache_sha256=report["trust_cache_sha256"],
                 payload_bytes=report["payload_bytes"], uefi_chunks=chunks, adt_sha256=report["adt_sha256"],
                 fat_sha256=report["payload_sha256"], encoded_sha256=sha256_file(packed),

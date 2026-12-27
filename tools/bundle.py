@@ -1,0 +1,112 @@
+"""Bundle only Madrid sources, source-built artifacts and their verified reports."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import zipfile
+
+from check_board import DEVICE, PROFILE
+from package_runs import WORKFLOWS
+from verify_efi import CASES, PANELS
+from verify_outputs import arguments, digest, inspect_outputs
+from wiring import require
+
+
+PORTABLE = ("madrid.dtb", "libMadridPortable.a", "objects.json")
+EFI = ("DarwinBoot.efi", "UniXNU.efi", "uefi-test.json",
+       *[f"qemu-{name.lower()}.clean.log" for name in CASES], *[f"qemu-{name.lower()}.png" for name in PANELS])
+KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "prelinked.sha256",
+          *[name + ".json" for name in ("kernels", "objects", "standalone", "signing", "prelink", "frameworks",
+                                         "audio-verification", "ioaudio2", "donor", "volume", "fileset-volume")])
+STANDALONE = ("madrid.qemu.macho", "standalone.json")
+FILES = {"x86": PORTABLE, "arm": PORTABLE, "efi": EFI, "xnu": KERNEL, "standalone": STANDALONE}
+
+
+def build_id(manifest, revision):
+    repo, runs = manifest["repository"], manifest["runs"]
+    require(re.fullmatch(r"[\w.-]+/[\w.-]+", repo) and re.fullmatch("[a-f0-9]{40}", revision)
+            and manifest["revision"] == revision and set(runs) == set(WORKFLOWS)
+            and all(type(value) is int and value > 0 for value in runs.values())
+            and len(set(runs.values())) == 3, "inconsistent release identity")
+    return {"repository": repo, "revision": revision,
+            "workflows": {k: f"https://github.com/{repo}/actions/runs/{value}" for k, value in sorted(runs.items())}}
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf8", newline="\n")
+
+
+def copy_products(target, args):
+    # Enumerate the files. Never upload a working directory, donor, compressed
+    # FAT, candidate kernel.macho, raw disk snapshot, trust bundle or debug trace.
+    for label, names in FILES.items():
+        dest = target / label
+        dest.mkdir()
+        for name in names:
+            f = getattr(args, label) / name
+            require(f.is_file() and not f.is_symlink() and f.stat().st_size, "missing artifact " + name)
+            shutil.copyfile(f, dest / name)
+    return argparse.Namespace(**{label: target / label for label in FILES}, linked=args.linked)
+
+
+def checksums(folder):
+    paths = sorted(p for p in folder.rglob("*") if p.is_file())
+    for p in paths:
+        require(not p.is_symlink(), "unexpected symlink")
+    return "".join(f"{digest(p)}  {p.relative_to(folder).as_posix()}\n" for p in paths if p.name != "SHA256SUMS")
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    arguments(cli)
+    cli.add_argument("--runs", type=Path, required=True)
+    cli.add_argument("--out", type=Path, required=True, help="New output directory")
+    args = cli.parse_args()
+    require(args.standalone and not args.out.exists(), "standalone and new output directory required")
+    rev = subprocess.check_output(["git", "-C", DEVICE, "rev-parse", "HEAD"], text=True).strip()
+    require(not subprocess.check_output(["git", "-C", DEVICE, "status", "--porcelain", "--untracked-files=no"]),
+            "tracked sources have changed")
+    origin = build_id(json.loads(args.runs.read_bytes()), rev)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=".madrid-") as temp:
+        stage = Path(temp) / "results"
+        stage.mkdir()
+        checked = inspect_outputs(copy_products(stage, args))
+        write_json(stage / "verification.json", checked)
+        write_json(stage / "build.json", origin)
+        archive = stage / "UniXNU-madrid.zip"
+        subprocess.run(["git", "-C", DEVICE, "archive", "--format=zip", "--prefix=UniXNU-madrid/",
+                        "--output", archive.resolve(), rev], check=True)
+        with zipfile.ZipFile(archive) as source:
+            require(source.testzip() is None and source.comment.decode("ascii") == rev
+                    and source.read("UniXNU-madrid/AGENTS.md") == (DEVICE / "AGENTS.md").read_bytes(),
+                    "source archive mismatch")
+        summary = f"""# Madrid · {PROFILE}
+
+源码版本 [`{rev[:12]}`](https://github.com/{origin['repository']}/commit/{rev})。
+
+**仅供离线检查，不能刷机。** 主机验证不代表手机已启动。没有附带 boot.img、原厂固件、信任缓存、用户数据或预链接的 kernel.macho。
+
+- 解压 UniXNU-madrid.zip 后查看 README.md、AGENTS.md 和 porting.toml。
+- build.json 记录三个构建任务。verification.json 汇总交叉核验结果。可在此目录执行 `sha256sum -c SHA256SUMS`。
+- x86 和 arm 包含两种 Linux 主机编译的同一设备树和 arm64e 库。
+- efi 包含 UniXNU.efi、DarwinBoot.efi 及五组虚拟交接测试记录。两张截图由虚拟 GOP 输出。
+- xnu 包含预链接输入、RELEASE 参考内核、板级库和报告。prelinked.sha256 指向未随包发布的本地文件。
+- standalone 仅供断网 QEMU 测试。独立源码内核没有原厂 AppleImage4 提供方。内核测试与五组 EFI 交接测试相互独立。
+
+实机仍需确认 DDR 和保留区、专用 BootShim 与 UEFI FD、平台身份、两份 LUN 的主备 GPT 以及各外设。请勿据此写入任何分区。
+"""
+        (stage / "README.md").write_text(summary, encoding="utf8", newline="\n")
+        manifest = checksums(stage)
+        (stage / "SHA256SUMS").write_text(manifest, encoding="ascii", newline="\n")
+        require(checksums(stage) == manifest, "staged file digest mismatch")
+        stage.rename(args.out)
+    print("Offline package", rev, len(manifest.splitlines()), "checksums", sha256(manifest.encode()).hexdigest())
+
+
+if __name__ == "__main__":
+    main()

@@ -11,19 +11,24 @@ from extract import check
 
 PROFILE = "ipados-26.5.2-23F84"
 FIXUPS = "CONFIG_XNU_KERNEL_CHAINED_FIXUPS"
-DISALLOWED = ("XNU_NATIVE_UFS", "XNU_NATIVE_ADRENO", "XNU_SHENG_PMGR", "XNU_OWNER_ROOT_TRUST")
+BOOTSTRAP = "CONFIG_XNU_CRYPTO_BOOTSTRAP"
+DISALLOWED = ("XNU_NATIVE_UFS", "XNU_NATIVE_ADRENO", "XNU_SHENG_PMGR", "XNU_OWNER_ROOT_TRUST",
+              "XNU_NATIVE_AES", "XNU_VERIFIED_ROOT_PROBE")
 
 
 def stage(parent):
     """Keep the real device configuration and upstream OS patches untouched."""
     check(parent.is_dir() and not (parent / "comparison").exists(), "fresh comparison directory required")
     original = (ROOT / "configs" / CONFIG).read_text("utf8")
-    check(FIXUPS not in original, "review the device's native fileset settings")
+    check(FIXUPS not in original and BOOTSTRAP not in original, "review the device's native fileset settings")
     device = temporary_board(parent)
     shutil.copyfile(ROOT / "unixnu.lock", device / "unixnu.lock")
     # The upstream build defaults to 0. Its fileset linker requires chained
     # pointers and split-segment records in the source-built MH_EXECUTE.
-    (device / "configs" / CONFIG).write_text(original.rstrip() + "\n" + FIXUPS + "=y\n", "utf8", newline="\n")
+    # The prelinked bootstrap produced a native Mach-O that the upstream
+    # fileset writer rejects. Use its 16 KiB source configuration example.
+    settings = f'{FIXUPS}=y\n{BOOTSTRAP}="source"\n'
+    (device / "configs" / CONFIG).write_text(original.rstrip() + "\n" + settings, "utf8", newline="\n")
     return device
 
 
@@ -52,7 +57,7 @@ def verify_status(state, spec):
 
 def verify_config(config):
     check(config.get("XNU_ARM64_16K_PAGES") is True and config.get("XNU_KERNEL_CHAINED_FIXUPS") is True
-          and config.get("XNU_CRYPTO_BOOTSTRAP") == "prelinked" and config.get("XNU_SOURCE_CORECRYPTO14") is True
+          and config.get("XNU_CRYPTO_BOOTSTRAP") == "source" and config.get("XNU_SOURCE_CORECRYPTO14") is True
           and not any(config.get(key) for key in DISALLOWED), "unexpected tablet build settings")
 
 

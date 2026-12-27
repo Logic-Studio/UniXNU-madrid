@@ -33,7 +33,11 @@ python3 tools/check_inputs.py --os ios-26.5-23F77 --upstream ../UniXNU --ipsw ..
 
 ## iPad17,3 的 23F84 原生对照
 
-[独立工作流](../.github/workflows/components-23f84.yml)在新目录复用上述平板配置。选取上游 [J820AP 的 23F84 配置](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/profiles/os/ipados-26.5.2-23F84/profile.toml#L13-L34)，保留原版 `ipados.config`、31 个起始模块和补丁顺序。按[上游内核构建要求](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/scripts/build-xnu-4k-baseline.sh#L162-L165)只在临时设备的 `madrid_defconfig` 中增加 `CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y`。主机在 988d8aff 上核对了有效配置的全部键。变化仅此一项，16 KiB 页、104 项补丁及两卷身份一致。设备的默认配置仍选 iPhone17,1。
+[独立工作流](../.github/workflows/components-23f84.yml)在新目录复用上述平板配置。选取上游 [J820AP 的 23F84 配置](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/profiles/os/ipados-26.5.2-23F84/profile.toml#L13-L34)，保留原版 `ipados.config`、31 个起始模块和补丁顺序。首次构建按[上游内核构建要求](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/scripts/build-xnu-4k-baseline.sh#L162-L165)只在临时设备的 `madrid_defconfig` 中增加 `CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y`。主机在 988d8aff 上核对了有效配置的全部键。变化仅此一项，16 KiB 页、104 项补丁及两卷身份一致。设备的默认配置仍选 iPhone17,1。
+
+[首轮原生构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52044434996)使用了 iPadOS 配置的默认 `prelinked` 启动提供方。16 KiB 的 arm64e 内核含 102276 项链式修正，RELEASE 符号与内核清单一致。两次 31 起点严格预链接均在[上游文件集头检查](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/fileset_segmented.py#L322-L325)中止，原生内核缺少生成器要求的 32 字节校验字段。工具尚未写出映射报告，缺失引用数未知。没有保留候选镜像。
+
+后续对照按[上游 16 KiB 设备示例](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/examples/device/configs/example_defconfig#L3-L7)仅在临时设备配置增加 `CONFIG_XNU_CRYPTO_BOOTSTRAP="source"`，从源码构建启动提供方，使用新的同轮内核和参考。保留上游原生校验与全部 31 个起点。[NativeAES](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/scripts/build-xnu-4k-baseline.sh#L200-L205)及[专用探针](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/scripts/build-xnu-4k-baseline.sh#L305-L313)要求 prelinked，若选择这两个选项之一则停止此项主机对照。该工作流不生成供启动使用的存储内核。
 
 按[原版依赖解析](https://github.com/UniXNU/XnuPrelink/blob/0ac4483f0ae82dda136c6fb831e43ddeb7924c30/fileset_emit.py#L69-L86)对上游摘要固定的原厂 iPad17,3 集合检查元数据。23F84 和 24A446 均可找到全部 31 个起点，递归依赖分别为 38 和 39 项。两版均有 7 个 KPI 和仅提供匹配信息的 IOHIDEventDriver 没有独立文件集条目。这一步没有执行预链接或安装系统卷。
 

@@ -66,13 +66,14 @@ class TabletPrelink(unittest.TestCase):
 
 
 class Profile(unittest.TestCase):
-    def test_tablet_comparison_adds_only_the_fileset_build_setting(self):
+    def test_tablet_comparison_keeps_source_and_fixups_local(self):
         source = v.ROOT / "configs" / v.CONFIG
         before = source.read_bytes()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             target = tablet.stage(root)
-            expected = before.decode("utf8").replace("\r\n", "\n").rstrip() + "\nCONFIG_XNU_KERNEL_CHAINED_FIXUPS=y\n"
+            expected = before.decode("utf8").replace("\r\n", "\n").rstrip()
+            expected += '\nCONFIG_XNU_KERNEL_CHAINED_FIXUPS=y\nCONFIG_XNU_CRYPTO_BOOTSTRAP="source"\n'
             self.assertEqual((target / "configs" / v.CONFIG).read_text(encoding="utf8"), expected)
             self.assertEqual((target / "unixnu.lock").read_bytes(), (v.ROOT / "unixnu.lock").read_bytes())
             self.assertFalse((target / "os-profiles").exists())
@@ -83,7 +84,7 @@ class Profile(unittest.TestCase):
 
     def test_tablet_native_configuration(self):
         config = dict(XNU_ARM64_16K_PAGES=True, XNU_KERNEL_CHAINED_FIXUPS=True,
-                      XNU_CRYPTO_BOOTSTRAP="prelinked", XNU_SOURCE_CORECRYPTO14=True)
+                      XNU_CRYPTO_BOOTSTRAP="source", XNU_SOURCE_CORECRYPTO14=True)
         tablet.verify_config(config)
         for key in config:
             with self.subTest(missing=key), self.assertRaises(ValueError):
@@ -92,7 +93,7 @@ class Profile(unittest.TestCase):
             with self.subTest(extra=key), self.assertRaises(ValueError):
                 tablet.verify_config({**config, key: True})
         with self.assertRaises(ValueError):
-            tablet.verify_config(dict(config, XNU_CRYPTO_BOOTSTRAP="source"))
+            tablet.verify_config(dict(config, XNU_CRYPTO_BOOTSTRAP="prelinked"))
 
     def test_only_explicit_tablet_workflow_selects_comparison(self):
         workflows = v.ROOT / ".github/workflows"

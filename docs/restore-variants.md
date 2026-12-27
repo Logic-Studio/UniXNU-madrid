@@ -43,6 +43,10 @@ python3 tools/check_inputs.py --os ios-26.5-23F77 --upstream ../UniXNU --ipsw ..
 
 工作流只生成原生内核、同轮 RELEASE 符号文件、菜单和加载器。设备配置、内核来源、所有归档摘要与同轮输入清单必须相符。D93AP 的内核或两份原盘均不得用于 J820AP 启动验证。
 
+### 编译时限与同轮配对
+
+[一次 23F77 构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52044434938/job/160920580289)在运行约 60 分钟时被取消。原生内核已上传，RELEASE-LTO 参考仍在构建。该内核不作为预链接输入，也不从其他轮次补配参考。共享组件工作流将原生内核及其同轮参考的合计时限调至 90 分钟，菜单和 DarwinBoot 的任务仍为 60 分钟。两个构建阶段保留原有检查。
+
 ### 用同轮参考核对 J820AP 的链接输入
 
 [检查工具](../tools/tablet_prelink.py)在主机运行未经修改的 [XnuPrelink](https://github.com/UniXNU/XnuPrelink/tree/0ac4483f0ae82dda136c6fb831e43ddeb7924c30)，只接受本次平板配置的原生内核和同轮生成的 RELEASE 符号。以 16 KiB 页分别检查官方配置的 31 个起点及与 D93AP 对照的 8 个存储起点。后一组只复用包名，仍使用原厂 J820AP 文件集、平板配置和本次匹配结果。两组分别展开为 38 项和 23 项依赖。

@@ -106,6 +106,13 @@ revision = "5a0d6647e78e388493d265e0b3ff3d151023f20c"
 command = "python3 tools/test_variants.py -v"
 result = "J820AP 23F84 首轮生成器在写出正式报告前因原生文件布局中止。用上游 defconfig、status 与 xnu_env 对比新旧配置，104 项补丁、两卷、16 KiB 页和链式指针设置相同，仅 XNU_CRYPTO_BOOTSTRAP 从 prelinked 变为 source。未启用 NativeAES、根探针或所有者根信任。"
 
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52044434938/job/160920580289"
+revision = "f3a61f223cbc2ecacde79c71bda2626233492493"
+command = "python3 tools/test_variants.py -v"
+result = "原生内核已上传，同轮 RELEASE-LTO 仍在运行时达到一小时，任务被取消。未将该轮内核用于预链接。只增加原生构建时限，保持同轮输入核对、产物摘要和独立的打包任务时限。"
+
 [[area]]
 id = "firmware"
 status = "host-verified"

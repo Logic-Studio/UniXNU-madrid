@@ -17,6 +17,7 @@ from zipfile import ZipFile
 from check_board import CONFIG, PROFILE, ROOT, resolve, run
 from extract import check
 
+PHONES = (PROFILE, "ios-26.5-23F77")
 TABLETS = ("ipados-27.0.1-24A446", "ipados-26.5.2-23F84")
 WINDOWS = ("OS", "Cryptex1,SystemOS")
 CACHES = ("StaticTrustCache", "Cryptex1,SystemTrustCache")
@@ -43,7 +44,8 @@ def temporary_board(tmp):
 
     raw = (ROOT / "board.toml").read_text(encoding="utf8")
     marker = "[package.defconfig]\n"
-    check(raw.count(marker) == 1 and "os_overrides" not in tomllib.loads(raw), "review the Madrid board format")
+    overrides = tomllib.loads(raw).get("os_overrides", {})
+    check(raw.count(marker) == 1 and set(overrides) <= set(PHONES), "review the Madrid board format")
     before, after = raw.split(marker)
     mappings = "".join(f'"{name}" = "{CONFIG}"\n' for name in TABLETS)
     board = before + marker + mappings + after
@@ -63,7 +65,7 @@ chip_id = "8142"
 def selection(board, profile):
     """Reject an inherited phone identity or another release's root match."""
     name, spec = profile["os"]["name"], profile["ipsw"]
-    check(name in (PROFILE, *TABLETS) and board["board"]["name"] == "madrid"
+    check(name in (*PHONES, *TABLETS) and board["board"]["name"] == "madrid"
           and board["board"]["os_profile"] == board["os"]["name"] == name
           and board["soc"]["name"] == "sm8975" and board["os"]["arch"] == "arm64e", "wrong platform")
     check(board["ipsw"] == spec and board["os"]["xnu_revision"] == profile["os"]["xnu_revision"]
@@ -71,7 +73,7 @@ def selection(board, profile):
           "profile and effective build disagree")
     check(board["package"]["defconfig"][name] == CONFIG and board["arch"]["page_size"] == 16384,
           "wrong OS configuration")
-    expected = ("iPhone17,1", "d93ap", 0x8140) if name == PROFILE else ("iPad17,3", "j820ap", 0x8142)
+    expected = ("iPhone17,1", "d93ap", 0x8140) if name in PHONES else ("iPad17,3", "j820ap", 0x8142)
     check((spec["product"], spec["device_class"], spec["chip_id"]) == expected and spec["board_id"] == 12
           and name.endswith("-" + spec["version"] + "-" + spec["build"]), "unexpected restore target")
     platform = board["adt"]["root"]["string"]
@@ -97,7 +99,7 @@ def selection(board, profile):
 
 def compare(tmp, stage, device, soc, name):
     from unixnu.config import active_page_size, parse_config
-    source = (ROOT / "os-profiles" if name == PROFILE else stage / "profiles/os") / name / "profile.toml"
+    source = (ROOT / "os-profiles" if name in PHONES else stage / "profiles/os") / name / "profile.toml"
     profile = tomllib.loads(source.read_text(encoding="utf8"))
     args = ["-D", device, "--out", tmp / ("check-" + name), "--local-module", f"soc:sm8975={soc}", "--os", name]
     cli = [sys.executable, stage / "unixnu"]
@@ -189,8 +191,8 @@ def inspect(upstream, soc, *, fetch=False):
         sys.path.insert(0, str(stage / "scripts"))
         device = temporary_board(tmp)
         results = {}
-        for name in (PROFILE, *TABLETS):
-            probe, profile = compare(tmp, stage, ROOT if name == PROFILE else device, soc, name)
+        for name in (*PHONES, *TABLETS):
+            probe, profile = compare(tmp, stage, ROOT if name in PHONES else device, soc, name)
             if fetch:
                 probe["release"] = inspect_release(profile["ipsw"])
             results[name] = probe

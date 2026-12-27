@@ -29,7 +29,8 @@ class Profile(unittest.TestCase):
                 self.assertEqual(item["kernel"]["config_fragments"][-1], "os:configs/ipados.config")
                 self.assertEqual(item["kernel"]["patch_series"][-1], "os:patches/xnu/series")
                 self.assertEqual(item["payload"]["adt"], {"chip_id": "8142"})
-            self.assertEqual(set(board.pop("os_overrides")), set(v.TABLETS))
+            for name in v.TABLETS:
+                del board["os_overrides"][name]
             self.assertEqual(board, tomllib.loads(original.decode("utf8")))
             self.assertFalse((target / "patches/xnu/d93-platform-rpc.patch").exists())
         self.assertEqual((v.ROOT / "board.toml").read_bytes(), original)
@@ -54,18 +55,55 @@ class Profile(unittest.TestCase):
                 v.selection(board, profile)
             row[key] = previous
 
+    def test_two_phone_profiles_have_separate_inputs(self):
+        default = phone()
+        base = tomllib.loads((v.ROOT / "board.toml").read_text(encoding="utf8"))
+        self.assertEqual(base["board"]["os_profile"], v.PROFILE)
+        old = tomllib.loads((v.ROOT / "os-profiles" / v.PHONES[1] / "profile.toml").read_text("utf8"))
+        self.assertEqual((old["ipsw"]["product"], old["ipsw"]["build"], old["os"]["ios_version"]),
+                         ("iPhone17,1", "23F77", "26.0"))
+        self.assertNotEqual(old["kernel"]["prelink"]["kernelcache_sha256"],
+                            default["kernel"]["prelink"]["kernelcache_sha256"])
+        self.assertNotEqual(old["ipsw"]["archive_sha256"], default["ipsw"]["archive_sha256"])
+        self.assertTrue(set(old["ipsw"]["sha256"].values()).isdisjoint(default["ipsw"]["sha256"].values()))
+        self.assertEqual(len(old["ipsw"]["sha256"]), 6)
+        evidence = json.loads((v.ROOT / "evidence/active-checkpoints.json").read_bytes())["offline"]
+        self.assertEqual(evidence["archive"], old["ipsw"]["archive_sha256"])
+        releases = json.loads((v.ROOT / "evidence/restore-variants.json").read_bytes())["profiles"]
+        for role, key in zip(("OS", "SystemOS"), v.WINDOWS, strict=True):
+            volume = evidence["volumes"][role]
+            self.assertEqual(old["root"][role.lower() + "_volume_uuid"], volume["apfs"]["uuid"])
+            self.assertEqual(releases[v.PHONES[1]]["release"]["members"][key]["manifest_sha384"],
+                             volume["raw_sha384"])
+        self.assertEqual(old["payload"]["adt"]["root_match_volume_uuid"], old["root"]["os_volume_uuid"])
+        self.assertEqual(set(base["os_overrides"]), {v.PHONES[1]})
+        override = base["os_overrides"][v.PHONES[1]]
+        self.assertEqual(set(override), {"kernel"})
+        self.assertEqual(set(override["kernel"]), {"patch_series"})
+
+    def test_ci_keeps_the_selected_os_on_each_command(self):
+        workflow = (v.ROOT / ".github/workflows/components.yml").read_text(encoding="utf8")
+        calls = [line.strip() for line in workflow.splitlines() if line.strip().startswith("./unixnu ")]
+        self.assertEqual([line.split()[1] for line in calls],
+                         ["defconfig", "fetch", "status", "tree", "build", "build"])
+        for call in calls:
+            with self.subTest(call=call):
+                self.assertEqual(call.count('--os "$MADRID_OS"'), 1)
+        self.assertIn('WORK=$PWD/out/madrid/$MADRID_OS/madrid', workflow)
+        self.assertIn('board["os"]["ios_version"]', workflow)
+
     def test_host_evidence(self):
         record = json.loads((v.ROOT / "evidence/restore-variants.json").read_bytes())
         self.assertEqual(record["scope"], "host")
         table = record["profiles"]
-        self.assertEqual(set(table), {v.PROFILE, *v.TABLETS})
-        self.assertEqual(len({row["root_uuid"] for row in table.values()}), 3)
-        self.assertEqual(len({row["system_uuid"] for row in table.values()}), 3)
+        self.assertEqual(set(table), {*v.PHONES, *v.TABLETS})
+        self.assertEqual(len({row["root_uuid"] for row in table.values()}), len(table))
+        self.assertEqual(len({row["system_uuid"] for row in table.values()}), len(table))
         self.assertEqual(table[v.PROFILE]["root_uuid"], phone()["root"]["os_volume_uuid"])
         for name, row in table.items():
             self.assertEqual(row["page_size"], 16384)
-            self.assertEqual(row["chip"], "8140" if name == v.PROFILE else "8142")
-            self.assertEqual(row["config_fragment"], "os:configs/ios.config" if name == v.PROFILE
+            self.assertEqual(row["chip"], "8140" if name in v.PHONES else "8142")
+            self.assertEqual(row["config_fragment"], "os:configs/ios.config" if name in v.PHONES
                              else "os:configs/ipados.config")
             members = row["release"]["members"]
             self.assertEqual(members.keys(), {*v.WINDOWS, *v.BOOT, *v.SIDE})
@@ -107,6 +145,18 @@ class Manifest(unittest.TestCase):
                 archive.writestr(name, value)
         with ZipFile(data) as archive:
             return v.examine(archive, self.spec)
+
+    def test_recovery_erase_is_not_a_customer_install(self):
+        normal = self.examine()
+        recovery = deepcopy(self.rows[0])
+        recovery["Info"]["Variant"] = "Recovery Customer Install"
+        recovery["Manifest"]["OS"]["Info"]["Path"] = "Recovery.dmg.aea"
+        del recovery["Manifest"]["Cryptex1,SystemOS"]
+        self.rows.insert(0, recovery)
+        self.assertEqual(self.examine()["members"], normal["members"])
+        self.rows.pop(1)
+        with self.assertRaisesRegex(ValueError, "install pair"):
+            self.examine()
 
     def test_disks_remain_unverified(self):
         # A ZIP-member hash is not interchangeable with the digest of the logical disk.

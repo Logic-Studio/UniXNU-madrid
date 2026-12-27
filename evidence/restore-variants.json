@@ -1,5 +1,71 @@
 {
   "profiles": {
+    "ios-26.5-23F77": {
+      "build": "23F77",
+      "chained_fixups": true,
+      "chip": "8140",
+      "chosen_board": 12,
+      "config_fragment": "os:configs/ios.config",
+      "crypto_bootstrap": "source",
+      "device": "d93ap",
+      "manifest_board": 12,
+      "page_size": 16384,
+      "patches": 104,
+      "product": "iPhone17,1",
+      "release": {
+        "archive_size": 11163611117,
+        "manifest_sha256": "f39741d7e8f9ea6f730947dd25250f34f63a5f97aae41cdaa8bf84b329d1e23c",
+        "members": {
+          "Ap,SystemVolumeCanonicalMetadata": {
+            "manifest_sha384": "8461ec1b789465861f036443d8577d5e0bdb917dfdbba24bfbbb7e100ac8dae4f8d8a6e387943e73ed560f84f26d07da",
+            "sha256": "d556f2183448362800512f4e0c8ffec531cb01e7ead3d3016633892675ddc8c6",
+            "size": 36008353
+          },
+          "Cryptex1,SystemOS": {
+            "manifest_sha384": "69ba817ff21d8eedc50302347dd8aa18f5e34a51c2b57dd38d6416ade7471dadee38b05295af60bb4be3e195f6ca8f39",
+            "size": 2013265920
+          },
+          "Cryptex1,SystemTrustCache": {
+            "manifest_sha384": "c06f92d573b157b6dc794796f86cb4f00d5ebe2b8eb4141ad81c068bd29b71d1df979b6f10d71a7f0d14c129ee34a2ac",
+            "sha256": "6724bd92871857a786350d4f9fe9a7c45a7aa7889a30df06a8533ca6d5729bc0",
+            "size": 2831
+          },
+          "Cryptex1,SystemVolume": {
+            "manifest_sha384": "53ef77c7a69d4098f20809a3c23082a5d4b0ffc90d08a32258402ff51d497e84518d8cbaf05a3b3ef0e9b87c075054bc",
+            "sha256": "8565d9d3348fa9ce386b5de02962bb8b9eb73639dce63bd6e106bb950a2b3e3a",
+            "size": 229
+          },
+          "DeviceTree": {
+            "manifest_sha384": "117ad82b78d567d2bc5b0c6ef9ce70c2075a572bfc71d4da6ebfd49605de5999bc78c5db8d1c07f9d80b77c40712b445",
+            "sha256": "477155b712f2364d636eb8e82978432579f24df9cb632a7592f1c88d2589dc9e",
+            "size": 66219
+          },
+          "KernelCache": {
+            "manifest_sha384": "b3bd93f768cfcceaddf07755f46f4a76db67d7978b3dac3c00057f5308d60ad0b19ddf45034764cac7c28ab9bcae46bc",
+            "sha256": "d92966f7dfabd8831fa5267b9c79152e0a4e4de3cd333dceea04272a11ec8ab5",
+            "size": 22049033
+          },
+          "OS": {
+            "manifest_sha384": "9a9917e6adae969d00ff1f2d88a5cc810ef285e535fca34a2cf4095554377c6cffe1ee44a941a532e6f4934ab9fc1241",
+            "size": 8120172544
+          },
+          "StaticTrustCache": {
+            "manifest_sha384": "da40da22ae2f6636ee61e0fe823cd41dd349b4db373b2b8692ee24653eea102b5f987aacfa411d5173ba9e0e1ed9a73c",
+            "sha256": "0b297539e499ccb250cfa00b66eb2cadfdecd1b7e051611e6fd4ae172df4a948",
+            "size": 85633
+          },
+          "SystemVolume": {
+            "manifest_sha384": "0fc2a606b7addc0708251c94b90e40265bb93f3834e6e583c25afc415adfc7d2f6bda917cdfbf3156b2cbb1d2b5c4efe",
+            "sha256": "6762ecf027aa00be79f6425cbd2d992094605f54dfaab106f7455a22753d0f46",
+            "size": 229
+          }
+        }
+      },
+      "root_uuid": "03E1C08F-2100-4D68-A2AC-175EEF4985CE",
+      "source_corecrypto": true,
+      "system_uuid": "06F50A97-B4F6-49F2-9C2E-89E7B348CBD3",
+      "version": "26.5"
+    },
     "ios-27.0.1-24A446": {
       "build": "24A446",
       "chained_fixups": true,

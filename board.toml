@@ -32,6 +32,7 @@ source = "device:dts/madrid.dts"
 include_dirs = ["soc:dts"]
 
 [package.defconfig]
+"ios-26.5-23F77" = "madrid_defconfig"
 "ios-27.0.1-24A446" = "madrid_defconfig"
 
 [bootimg.image]
@@ -45,3 +46,7 @@ ramdisk_compression = "uefi-chunks"
 [payload.adt]
 chip_id = "8140"
 unique_chip_id = "required"
+
+# This explicit selection changes the OS patch series and leaves board geometry alone.
+[os_overrides."ios-26.5-23F77".kernel]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/series-23F77", "arch:../../os/ipados-26.5.2-23F84/patches/xnu/series"]

@@ -68,7 +68,9 @@ def volume_pins(ipsw, spec):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, required=True, help="trusted UniXNU checkout")
-    parser.add_argument("--ipsw", type=Path, required=True, help="local, unmodified iPhone17,1 24A446 IPSW")
+    parser.add_argument("--ipsw", type=Path, required=True, help="local, unmodified iPhone17,1 IPSW")
+    parser.add_argument("--os", choices=("ios-27.0.1-24A446", "ios-26.5-23F77"),
+                        help="check an explicit Madrid phone build, defaulting to the board profile")
     args = parser.parse_args()
     upstream = args.upstream.resolve(strict=True)
     archive = args.ipsw.resolve(strict=True)
@@ -77,7 +79,7 @@ def main():
         raise ValueError("upstream Python package has local changes")
     print("UniXNU", revision)
     board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf-8"))
-    profile = ROOT / "os-profiles" / board["board"]["os_profile"] / "profile.toml"
+    profile = ROOT / "os-profiles" / (args.os or board["board"]["os_profile"]) / "profile.toml"
     settings = tomllib.loads(profile.read_text(encoding="utf-8"))
     spec = settings["ipsw"]
     check_profile(spec)

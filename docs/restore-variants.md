@@ -4,17 +4,30 @@
 
 ## 2026-12-27 实测
 
-[结果与成员摘要](../evidence/restore-variants.json)来自 UniXNU `988d8aff`、SM8975 `36007f9` 和 XNU `12377.121.6` 的配置。三组都解析成 arm64e、16 KiB，SM8975 的 UFS、GPU 和 sheng PMGR 均未启用。
+[结果与成员摘要](../evidence/restore-variants.json)来自 UniXNU `988d8aff`、SM8975 `36007f9` 和 XNU `12377.121.6` 的配置。四组都解析成 arm64e、16 KiB，SM8975 的 UFS、GPU 和 sheng PMGR 均未启用。
 
 | 系统 | 恢复身份 | 选中的 OS 卷 UUID | 补丁数 | 配置中的 board-id |
 | --- | --- | --- | ---: | --- |
 | iOS 27.0.1 · 24A446 | iPhone17,1 · D93AP | `C3A4D926-411E-4365-9855-1B66A5CE0263` | 111 | 12 |
+| iOS 26.5 · 23F77 | iPhone17,1 · D93AP | `03E1C08F-2100-4D68-A2AC-175EEF4985CE` | 104 | 12 |
 | iPadOS 27.0.1 · 24A446 | iPad17,3 · J820AP | `2F8E6EED-68D5-4261-B8A3-12571BAA2DD4` | 110 | 12 |
 | iPadOS 26.5.2 · 23F84 | iPad17,3 · J820AP | `546DFF4A-4172-4026-9F1B-7FDAD45F3D2E` | 104 | 未声明 |
 
 原 Madrid 板级配置直接传入两版 iPadOS 全名，均在查找 `os:configs/ios.config` 时中止。临时副本按[上游的分层规则](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/docs/reference/configuration.md#L58-L67)使用各版自己的 `ipados.config`、OS 补丁系列、公开的 8142 芯片型号和包配置映射，排除 D93AP 专用 RPC。工具逐项核对合并后的型号、根 UUID、窗口和 XNU 来源。它不写入唯一身份，不改变 QEMU 虚拟平台属性，临时目录退出时回收。
 
 [sheng 的 23F84 板级覆盖](https://github.com/UniXNU/UniXNU-sheng/blob/82b9ecf61bb4509fd69581cc8e160cc4a2e81272/board.toml#L262-L263)指向旧的 04769D26 开头的卷。实际用上游解析器合并该历史配置后，选根规则与[23F84 的 OS 卷](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/profiles/os/ipados-26.5.2-23F84/profile.toml#L106-L118)不符。本次直接继承所选 OS 配置的 UUID。Madrid 既有 D93AP 实验已按自己的 UUID 挂载，不能用 sheng 的差异解释其 EAUTH 80。
+
+## D93AP 23F77 对照
+
+Madrid 默认仍选 24A446。显式选择 `--os ios-26.5-23F77` 时，使用[独立的手机配置](../os-profiles/ios-26.5-23F77/profile.toml)。通过 `os_overrides` 选择 12377 对应的上游 26 系列补丁和 Madrid 公共平台补丁。该配置不加载 24A446 的 DriverKit RPC 或 Darwin 26 兼容补丁。内核与 RELEASE 符号参考均从同一个构建目录生成。构建工作流只上传原生组件与编译记录。
+
+23F77 的 D93AP 清单含两行 Erase。正常 Erase 和 Upgrade 安装身份的 OS 为 `094-55947-099.dmg.aea`，SystemOS 为 `094-56848-100.dmg.aea`。另一个 Recovery 身份使用不同的 OS 且不含配对 SystemOS。检查按完整身份名区分，并验证两种正常安装方式的成员路径与摘要一致。原始逻辑盘的 UUID 与 SHA-384 见[离线记录](../evidence/active-checkpoints.json)。本地整包与四个启动文件、两个压缩卷文件均已由主机复核。
+
+```sh
+python3 tools/check_inputs.py --os ios-26.5-23F77 --upstream ../UniXNU --ipsw ../iPhone17,1_26.5_23F77_Restore.ipsw
+```
+
+在 UniXNU 工作树里用 `./unixnu defconfig madrid_defconfig -D ../UniXNU-madrid --os ios-26.5-23F77` 选择该配置。上游的 `--os` 只对当前命令有效，后续 `fetch`、`status`、`tree` 和 `build` 都要传入同一参数。手机集合使用 T8140 的 XNU 12377.122.4，公开源码为 12377.121.6。历史 J820AP 23F84 集合使用 T8142 的 12377.122.8，不能充当同源 RELEASE 符号参考。历史单卷测试不计入当前双卷结果。版本对照尚须核对预链接、存储驱动和同次冷启动记录。
 
 ## 可复验范围
 
@@ -25,7 +38,7 @@ python3 tools/test_variants.py -v
 python3 tools/check_variants.py --upstream ../UniXNU --soc ../UniXNU-sm8975-common
 ```
 
-第二条命令加 `--public-components` 会用[上游 RangeFile](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/scripts/unixnu/ipsw.py#L31-L94)按范围读取 Apple 公开恢复包。三组分别核对 Erase 和 Update 两个正常安装身份、九个成员的路径及清单摘要。每组读取内核缓存、设备树、两份信任缓存、两份卷摘要文件和规范元数据，七个成员的 SHA-384 均匹配。手机的四个启动文件还核对已固定的 SHA-256。两个 24A446 产品的九项清单摘要逐项不同，即使长度相同也不能混用。仓库只保存长度与摘要。
+第二条命令加 `--public-components` 会用[上游 RangeFile](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/scripts/unixnu/ipsw.py#L31-L94)按范围读取 Apple 公开恢复包。四组分别核对 Erase 和 Update 两个正常安装身份、九个成员的路径及清单摘要。每组读取内核缓存、设备树、两份信任缓存、两份卷摘要文件和规范元数据，七个成员的 SHA-384 均匹配。手机的四个启动文件还核对已固定的 SHA-256。两个 24A446 产品的九项清单摘要逐项不同，即使长度相同也不能混用。仓库只保存长度与摘要。
 
 OS 与 SystemOS 行的 `size` 是 ZIP 成员长度，`manifest_sha384` 记录逻辑盘的预期值。本工具没有读取整盘、生成已安装卷或核验安装授权。iPadOS 两版均选择 prelinked 启动提供方，公共配置同时启用源码构建，且没有显式声明 chained fixups。23F84 的 IPSW 板号为 12，所选 ADT 配置没有声明该字段。后续需要核对真正的链接产物、最终设备树和对应的原厂卷。两项 iPadOS 记录均止于预检。
 

@@ -5,17 +5,20 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from check_board import UPSTREAM
 from adt import adt_nodes
+from build_drivers import inputs
 from test_drivers import compile_tests
 from verify_efi import inspect
 from wiring import DEVICE, require
@@ -51,9 +54,10 @@ def build(work, dtb):
     flags = ["--target=aarch64-none-elf", "-mstrict-align", "-mno-outline-atomics", "-mgeneral-regs-only",
              "-fpie", "-fno-stack-protector", "-ffreestanding", "-fvisibility=hidden", "-DMADRID_QEMU=1"]
     objects = compile_tests(UPSTREAM, DEVICE.parent/"QcomQshSensors", work, flags)
-    for source in ("entry.S", "guest.c"):
+    include, _ = inputs(UPSTREAM, DEVICE.parent/"QcomQshSensors")
+    for source in ("entry.S", "guest.c", "mmu.c"):
         obj = work / (source + ".o")
-        subprocess.run(["clang", *flags, "-O2", "-Wall", "-Wextra", "-Werror", "-I", DEVICE/"drivers",
+        subprocess.run(["clang", *flags, "-O2", "-Wall", "-Wextra", "-Werror", *[f"-I{p}" for p in include],
                         f"-DMADRID_DTB_SIZE={len(dtb)}u",
                         f"-DMADRID_DTB_CRC={zlib.crc32(dtb)}u", "-c", HERE/source, "-o", obj], check=True)
         objects.append(obj)
@@ -168,8 +172,48 @@ def screenshot(path, width, height):
     return hashlib.sha256(data).hexdigest()
 
 
+def translated_guest(esp, log, target):
+    # The pinned runner has no CPU selector. Reuse its stock firmware discovery
+    # and serial cleanup, launching this diskless TCG case with TGran16 support.
+    runner = runpy.run_path(str(UPSTREAM/"package/Scripts/qemu-run.py"))
+    firmware, template = runner["find_firmware"](None)
+    cmd = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "max", "-smp", "1", "-m", "1024",
+           "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}"]
+    if template:
+        variables = esp.parent / "vars.fd"
+        shutil.copyfile(template, variables)
+        cmd += ["-drive", f"if=pflash,format=raw,file={variables}"]
+    cmd += ["-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{esp.resolve()}",
+            "-device", "virtio-blk-pci,drive=esp", "-device", "qemu-xhci", "-device", "usb-kbd",
+            "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none", "-serial", f"file:{log}"]
+    log.unlink(missing_ok=True)
+    deadline = time.monotonic() + 75
+    with subprocess.Popen(cmd) as vm:
+        try:
+            while time.monotonic() < deadline and vm.poll() is None:
+                if log.is_file():
+                    text = log.read_text("utf8", errors="replace")
+                    if target in text or "FAIL" in text or "ASSERT" in text:
+                        break
+                time.sleep(0.2)
+        finally:
+            if vm.poll() is None:
+                vm.terminate()
+                try:
+                    vm.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    vm.kill()
+    clean = runner["ANSI"].sub("", log.read_text("utf8", errors="replace"))
+    log.with_suffix(".clean.log").write_text(clean, encoding="utf8")
+    if target not in clean or "FAIL" in clean or "ASSERT" in clean:
+        print(clean[-5500:], file=sys.stderr)
+        raise RuntimeError("16 KiB translation case did not complete")
+    print("\n".join(s for s in clean.splitlines() if "TGran16" in s or "MADRID-QEMU" in s))
+
+
 def exercise(esp, output, name, panels=None):
-    gop = name != "headless"
+    translated = name == "mmu16k"
+    gop = name != "headless" and not translated
     panel = {"DSI-1": (1208, 2624), "DSI-2": (596, 976)}.get(name)
     # Exercise both valid-but-unavailable sizes on the 1 GiB virtual machine.
     if name == "GOP":
@@ -206,21 +250,31 @@ def exercise(esp, output, name, panels=None):
         expected += [f"MADRID-QEMU {name} geometry {width}x{height} PASS"]
     else:
         expected += ["MADRID-QEMU generic geometry PASS"]
+    if translated:
+        expected += ["MADRID-QEMU 16KiB translation start",
+                     "MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS"]
+    else:
+        expected += ["MADRID-QEMU control without 16KiB translation"]
     expected += ["MADRID-QEMU portable drivers PASS"]
-    for marker in expected:
-        cmd += ["--expect", re.escape(marker)]
-    proc = subprocess.run(cmd)
     source = log.with_suffix(".clean.log")
-    serial = source.read_text("utf8", errors="replace") if source.is_file() else ""
-    if proc.returncode:
-        print(serial[-5500:], file=sys.stderr)
-    proc.check_returncode()
+    if translated:
+        translated_guest(esp, log, expected[-1])
+    else:
+        for marker in expected:
+            cmd += ["--expect", re.escape(marker)]
+        proc = subprocess.run(cmd)
+        if proc.returncode and source.is_file():
+            print(source.read_text("utf8", errors="replace")[-5500:], file=sys.stderr)
+        proc.check_returncode()
+    serial = source.read_text("utf8", errors="replace")
     pos = 0
     for marker in expected:
         idx = serial.find(marker, pos)
         require(idx >= pos, "out-of-order QEMU handoff: " + marker)
         pos = idx+len(marker)
-    case = {"mode": name, "milestones": expected, "invalid_window": 0x400200000,
+    case = {"mode": name, "cpu": "max" if translated else "cortex-a72",
+            "cpu_translation_bytes": 16384 if translated else None,
+            "milestones": expected, "invalid_window": 0x400200000,
             "unavailable_window": 0x200200000 if gop else 0x40000000,
             "serial_sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
     if panel:
@@ -246,10 +300,10 @@ def main():
         image = build(work, dtb)
         if args.efi:
             esp, identities = prepare(work, args.efi, args.validation, image, dtb)
-            cases = [exercise(esp, args.efi, mode) for mode in ("headless", "GOP")]
+            cases = [exercise(esp, args.efi, mode) for mode in ("headless", "mmu16k", "GOP")]
             if args.panels:
                 cases += [exercise(esp, args.efi, mode, args.panels) for mode in ("DSI-1", "DSI-2")]
-            report = {"machine": "QEMU virt, Cortex-A72", "efi_sha256": identities,
+            report = {"machine": "QEMU virt", "efi_sha256": identities,
                       "guest_sha256": hashlib.sha256(image).hexdigest(), "guest_bytes": len(image),
                       "dtb_sha256": hashlib.sha256(dtb).hexdigest(), "dtb_bytes": len(dtb),
                       "cases": cases, "xnu_executed": False, "hardware_tested": False,

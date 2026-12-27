@@ -76,9 +76,13 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 ## QEMU 交接测试
 
-测试使用实际的 RELEASE `UniXNU.efi`、`DarwinBoot.efi` 和同批编译的验证驱动。虚拟机为单核 Cortex-A72，使用只读 ESP。仅在临时目录生成合成的 AArch64 测试程序、测试 ADT 和测试信任数据。QEMU 不接入手机和外部磁盘，不执行 iOS 内核。
+测试使用实际的 RELEASE `UniXNU.efi`、`DarwinBoot.efi` 和同批编译的验证驱动。虚拟机只使用一个 CPU 核心和只读 ESP。仅在临时目录生成合成的 AArch64 测试程序、测试 ADT 和测试信任数据。QEMU 不接入手机和外部磁盘，不执行 iOS 内核。
 
-虚拟机分别以无显示和 GOP 模式运行。上游验证驱动检查 33 个异常请求和 8 组错误视频参数。成功交接后，独立程序检查 EL1、启动参数、16 KiB 对齐和通过 RAM 盘传输的 Madrid DTB，再执行同一套可移植驱动测试。通过时写入 `out/uefi-test.json` 和两份串口日志。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
+上游验证驱动检查 33 个异常请求和 8 组错误视频参数。成功交接后，独立程序检查 EL1、启动参数、16 KiB 对齐和通过 RAM 盘传输的 Madrid DTB，再执行同一套可移植驱动测试。通过时写入 `out/uefi-test.json` 和每种配置的串口日志。
+
+- 无显示和普通 GOP 由 Cortex-A72 运行。此 CPU 不支持 16 KiB 页。
+- `mmu16k` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
+- CI 另用一份临时构建的 [ArmVirtQemu 固件](https://github.com/tianocore/edk2/tree/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg)，向 [ramfb](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/OvmfPkg/QemuRamfbDxe/QemuRamfb.c) 追加两种分辨率。测试选择器调用 GOP 切换模式后运行同一份应用，核对菜单截图、行跨度和交接结果。可按 [工作流](.github/workflows/uefi.yml) 构建测试固件并为 `bash tools/build.sh qemu` 指定 `MADRID_QEMU_FIRMWARE`。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
 
 上游的 `WindowSize.h` 和 `Test/window-size.c` 将内存窗口上限定为 16 GiB。随附生成器仍把 8 GiB 加 2 MiB 当作超限输入。本测试按当前上限生成 16 GiB 加 2 MiB 的越界样本，并保留原值作为格式正确但虚拟机没有足够内存的样本。两种错误必须由原始验证驱动分别判定。未修改加载器和验证驱动。
 

@@ -4,6 +4,7 @@
 #include "MadridPlatform.h"
 
 extern int madrid_test(void);
+extern int madrid_test_translation(uint64_t start, uint64_t args);
 
 static void uart(const char *s)
 {
@@ -115,6 +116,20 @@ void madrid_qemu_test(const uint8_t *args)
     } else {
         CHECK(!pitch && !width && !height && !load64(args+0x30) && !load64(args+0x50));
         uart("MADRID-QEMU headless handoff PASS\n");
+    }
+    uint64_t features;
+    __asm__ volatile ("mrs %0, id_aa64mmfr0_el1" : "=r"(features));
+    if ((features >> 20) & 15) {
+        CHECK(!fb);
+        uart("MADRID-QEMU 16KiB translation start\n");
+        int translation = madrid_test_translation(pa, (uint64_t)args);
+        if (translation) {
+            fail(6000 + (unsigned)translation);
+            return;
+        }
+        uart("MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS\n");
+    } else {
+        uart("MADRID-QEMU control without 16KiB translation\n");
     }
     int result = madrid_test();
     if (result) fail((unsigned)result);

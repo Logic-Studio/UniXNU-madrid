@@ -167,13 +167,6 @@ next_action = ["优先在正式 ESP 复验原厂根卷交接、ignition_blob 和
 
 [[area.evidence]]
 kind = "host"
-reference = "tools/test_stage5.py"
-revision = "0109385cf2b4fb39793d81352e00168c81465160"
-command = "python3 tools/test_stage5.py -v"
-result = "在旧的三组版本标记均匹配时增加跨系统反例。独立替换内核、元数据和配置后即使重算所在目录的校验表，也无法通过与 RELEASE 参考的配对检查。"
-
-[[area.evidence]]
-kind = "host"
 reference = "evidence/restore-variants.json"
 revision = "ebcb4d319080b8eb63c0a14f1353763af5de7e25"
 command = "python3 tools/check_inputs.py --os ios-26.5-23F77 --upstream ../UniXNU --ipsw ../iPhone17,1_26.5_23F77_Restore.ipsw"
@@ -373,6 +366,13 @@ findings = ["旧整包摘要字段与上游按文件名查表的接口不兼容�
 completion = ["原厂输入通过，摘要错误、解包身份错误及缓存配对错误在主机检查被拒绝"]
 limits = ["只能说明文件和元数据相符，不能证明 Image4 或根卷认证"]
 next_action = ["启动下一阶段前复核原生认证、Image4 返回与首个用户态入口"]
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_stage5.py"
+revision = "0109385cf2b4fb39793d81352e00168c81465160"
+command = "python3 tools/test_stage5.py -v"
+result = "在旧的三组版本标记均匹配时增加跨系统反例。独立替换内核、元数据和配置后即使重算所在目录的校验表，也无法通过与 RELEASE 参考的配对检查。"
 
 [[area.evidence]]
 kind = "host"

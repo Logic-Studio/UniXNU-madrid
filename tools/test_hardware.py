@@ -25,6 +25,7 @@ from storage_fixture import synthetic_gpt, synthetic_luns, regions
 import bundle
 import package_runs
 import power
+import wireless
 import board_abi
 import platform_rpc
 from build_drivers import service_command
@@ -75,11 +76,12 @@ class Hardware(unittest.TestCase):
         audit = json.loads((DEVICE / "evidence/firmware.json").read_bytes())
         source = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))["reference"]["ota"]
         expected = {path: [source, row["sha256"], group]
-                    for group, files in [*audit["files"].items(), ("PAS metadata", audit["pas"])]
+                    for group, files in [*audit["files"].items(), ("PAS metadata", audit["pas"]),
+                                         ("FIG candidates", audit["wireless"]["candidates"])]
                     for path, row in files.items()}
         lines = (DEVICE / "proprietary-files.txt").read_text("ascii").splitlines()
         rows = [line.split(" | ") for line in lines if line and not line.startswith("#")]
-        self.assertEqual(len(rows), 59)
+        self.assertEqual(len(rows), 76)
         self.assertEqual({name: fields for name, *fields in rows}, expected)
 
     def test_v57ap_profile(self):
@@ -229,7 +231,16 @@ class Hardware(unittest.TestCase):
         self.assertEqual(len({rec["android_kernel"] for rec in modules.values()}), 1)
         for file, rec in modules.items():
             if "exact_modalias" in rec:
-                self.assertEqual(rec["exact_modalias"], "goodix_core" not in file)
+                self.assertEqual(rec["exact_modalias"], Path(file).name not in
+                                 {"goodix_core.ko", "goodix_core_9926.ko", "btpower.ko", "spi_cnss_proto.ko"})
+        fig = report["wireless"]
+        self.assertEqual((fig["entries"], fig["selected"], len(fig["candidates"])), (70, False, 12))
+        self.assertEqual(sorted(spec["wireless"]["boards"]), fig["board_candidates"])
+        self.assertFalse(spec["wireless"]["selected"])
+        candidates = spec["wireless"]["boards"] + sum(spec["wireless"]["families"], [])
+        self.assertEqual(set(fig["candidates"]), {"modem/image/fig/"+name for name in candidates})
+        self.assertEqual(modules["vendor_dlkm/lib/modules/cnss2.ko"]["pci_modalias"],
+                         "pci:v000017CBd00001111sv*sd*bc*sc*i*")
         for group, paths in spec["files"].items():
             self.assertEqual(sorted(paths), sorted(report["files"][group]))
         for endpoint in spec["endpoint"]:
@@ -249,7 +260,7 @@ class Hardware(unittest.TestCase):
                                  ("THPC", 1, 16+thp["payload_bytes"]))
         self.assertEqual(sum(v["segment_count"] for v in report["pas"].values()), 86)
         files = [f for group in report["files"].values() for f in group.values()]
-        self.assertEqual(len(files), 55)
+        self.assertEqual(len(files), 60)
         for f in files + list(report["pas"].values()):
             self.assertGreater(f["bytes"], 0)
             self.assertEqual(len(bytes.fromhex(f["sha256"])), 32)
@@ -407,7 +418,10 @@ class Hardware(unittest.TestCase):
         tree = read_tree(self.data, UPSTREAM)
         self.assertEqual(power.render(tree), power.TARGET.read_text("utf8"))
         rails, consumers = power.graph(tree)
-        self.assertEqual((len(rails), len(consumers)), (44, 16))
+        self.assertEqual((len(rails), len(consumers)), (51, 18))
+        self.assertEqual(rails["pmk8850_wcal_pbs"]["controller"], "qcom,rpmh-pbs-regulator")
+        self.assertEqual(len(set(consumers["/bluetooth"].values()) &
+                             set(consumers["/soc/wlan@b0000000"].values())), 6)
         self.assertEqual(consumers["/soc/display-controller@9800000"],
                          {"cx-supply": "pmh0110_g_s5_level", "dcx-supply": "pmh0110_d_s7_level",
                           "mx-supply": "pmh0110_i_s9_level", "mxc-supply": "pmh0110_d_s10_level"})
@@ -451,6 +465,32 @@ class Hardware(unittest.TestCase):
                               board=self.board, profile_roots=roots)
         self.assertEqual(self.board["device_tree"]["include_dirs"], ["device:dts", "soc:dts"])
         self.assertEqual(compile_hardware(ctx).read_bytes(), self.data)
+
+    def test_radio_routing(self):
+        tree = read_tree(self.data, UPSTREAM)
+        links, windows = wireless.graph(tree)
+        self.assertEqual(len(links), 117)
+        self.assertEqual(windows["pmh0104_c_s3"], (1328000, 1372000))
+        self.assertEqual(windows["pmh0104_j_s1"], (892000, 1000000))
+        self.assertEqual(windows["pmh0104_j_s2"], (892000, 1100000))
+        for path, key, offset, value in (
+                (wireless.WLAN, "qcom,vdd-wlan-rfa2-config", 0, 1400000),
+                (wireless.BT, "qcom,bt-reset-gpio", 1, 8),
+                (wireless.RC, "iommu-map", 6, 0x1000), (wireless.RC, "msi-map", 6, 0x1000),
+                (wireless.BT, "clocks", 1, 7), ("/soc/spi@1994000/bluetooth@0", "qcom,irq-gpio", 1, 84),
+                ("/cnss-direct-link", "iommus", 1, 0x1001),
+                ("/cnss-iommu", "qcom,iommu-geometry", 3, 0x28000000),
+                ("/qrtr-mhi-cnss", "qcom,dev-id", 0, 0x1110)):
+            bad = read_tree(self.data, UPSTREAM)
+            node = index(bad)[0][path]
+            row = bytearray(node.properties[key])
+            struct.pack_into(">I", row, offset * 4, value)
+            node.properties[key] = bytes(row)
+            with self.subTest(node=path, prop=key), self.assertRaises(ValueError):
+                wireless.graph(bad)
+        index(tree)[0][wireless.WLAN].properties["status"] = b"okay\0"
+        with self.assertRaisesRegex(ValueError, "radio activation"):
+            wireless.graph(tree)
 
     def test_darwinboot_reference(self):
         board = read_tree(self.data, UPSTREAM)

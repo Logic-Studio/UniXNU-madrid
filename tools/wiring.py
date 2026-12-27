@@ -44,6 +44,8 @@ def index(tree):
 
 
 def endpoints(tree):
+    from wireless import graph as wireless_graph
+    wireless_graph(tree)
     nodes, ids = index(tree)
 
     def node(p, compatible):

@@ -83,6 +83,9 @@ android_modules = [
     "vendor_dlkm/lib/modules/tfa98xx_dlkm.ko", "vendor_dlkm/lib/modules/aw8693xs-i2c.ko",
     "vendor_dlkm/lib/modules/msm_kgsl.ko", "vendor_dlkm/lib/modules/msm_video.ko",
     "vendor_dlkm/lib/modules/camera.ko", "vendor_dlkm/lib/modules/xiaomi_touch.ko",
+    "vendor_dlkm/lib/modules/cnss2.ko", "vendor_dlkm/lib/modules/btpower.ko",
+    "vendor_dlkm/lib/modules/spi_cnss_proto.ko", "vendor_dlkm/lib/modules/qca_cld3_fig.ko",
+    "vendor_dlkm/lib/modules/qca_cld3_fig_v2.ko",
 ]
 
 [module_markers]
@@ -93,3 +96,20 @@ android_modules = [
 "msm_kgsl.ko" = "qcom,kgsl-3d0"
 "msm_video.ko" = "qcom,art-vidc-v2"
 "camera.ko" = "qcom,cam-i2c-sensor"
+"cnss2.ko" = "qcom,cnss-fig"
+"btpower.ko" = "qcom,wcn8850-bt"
+"spi_cnss_proto.ko" = "qcom,spi-cnss"
+
+[wireless]
+# A PCI alias in cnss2.ko and matching board DT ID. Never infer the connected
+# hardware revision, calibration or regulatory domain from the OTA directory.
+partition = "modem"
+directory = "fig"
+pci_vendor = 0x17cb
+pci_device = 0x1111
+boards = ["bd_madrid.elf", "bd_madridgl.elf", "bd_madridin.elf", "bd_madridjp.elf"]
+families = [
+    ["amss.bin", "data.msc", "phy_ucode.elf", "aux_ucode.elf"],
+    ["amss20.bin", "data20.msc", "phy_ucode20.elf", "aux_ucode20.elf"],
+]
+selected = false

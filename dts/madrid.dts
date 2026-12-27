@@ -169,4 +169,5 @@
 };
 
 /include/ "madrid-ufs.dtsi"
+/include/ "madrid-wireless.dtsi"
 /include/ "madrid-power.dtsi"

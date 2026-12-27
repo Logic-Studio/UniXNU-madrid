@@ -21,6 +21,8 @@ CONSUMERS = {
     "/soc/ufshc@1d84000": "/soc/ufshc@1d84000",
     "/soc/remoteproc@4000000": "/soc/remoteproc-mss@04000000",
     "/soc/remoteproc@7000000": "/soc/remoteproc-adsp@07000000",
+    "/soc/wlan@b0000000": "/soc/qcom,cnss-fig@b0000000",
+    "/bluetooth": "/soc/bt_fig",
     "/soc/spi@1a80000/touchscreen@0": "/soc/geniqup@1ac0000/spi@1a80000/goodix_gt9926@0",
     "/soc/spi@1a84000/touchscreen@0": "/soc/geniqup@1ac0000/spi@1a84000/goodix_gt9615v@0",
 }
@@ -74,7 +76,9 @@ def graph(tree, stock=False):
             driver = "drv@2" if stock else "drv-2"
             require(parent.parent is nodes[f"{RPMH}/{driver}"], "RPMh driver")
             binding = label(parent, "compatible")
-            require(binding in ("qcom,rpmh-vrm-regulator", "qcom,rpmh-arc-regulator"), "RPMh binding")
+            require(binding in ("qcom,rpmh-vrm-regulator", "qcom,rpmh-arc-regulator")
+                    or (binding == "qcom,rpmh-pbs-regulator" and name == "pmk8850_wcal_pbs"
+                        and label(parent, "qcom,resource-name") == "vrm.wcal"), "RPMh binding")
             props.update(controller=binding, resource=label(parent, "qcom,resource-name"), group=parent.name)
             if "qcom,regulator-type" in parent.properties:
                 props["type"] = label(parent, "qcom,regulator-type")
@@ -89,7 +93,8 @@ def graph(tree, stock=False):
             initial = props.get("qcom,init-voltage-level", props.get("qcom,init-voltage", low))
             require(0 < low <= initial <= high, "regulator range")
         else:
-            require(name in ("touch_avdd_vreg", "touch_avdd_vreg_second", "touch_iovdd_vreg_second"),
+            require((name == "pmk8850_wcal_pbs" and props.get("controller") == "qcom,rpmh-pbs-regulator")
+                    or name in ("touch_avdd_vreg", "touch_avdd_vreg_second", "touch_iovdd_vreg_second"),
                     "missing supply range")
         rails[name] = props
         visiting.remove(name)
@@ -105,7 +110,7 @@ def graph(tree, stock=False):
             elif key.endswith(("-max-microamp", "-min-microvolt")):
                 supplies[key] = node.scalar(key)
         users[path] = supplies
-    require(len(rails) == 44 and sum(k.endswith("-supply") for u in users.values() for k in u) == 53,
+    require(len(rails) == 51 and sum(k.endswith("-supply") for u in users.values() for k in u) == 70,
             "Madrid regulator coverage")
     return rails, users
 
@@ -170,4 +175,4 @@ if __name__ == "__main__":
     if args.emit:
         TARGET.write_text(generated, encoding="utf8", newline="\n")
     require(TARGET.read_text("utf8") == generated, "supply graph drift")
-    print("16 consumers, 53 supply references, 44 regulators")
+    print("18 consumers, 70 supply references, 51 regulator resources including one PBS service")

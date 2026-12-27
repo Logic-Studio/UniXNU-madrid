@@ -53,12 +53,12 @@ static const uint8_t *row(const struct Array *a, unsigned index)
     return a->base + (size_t)index * a->stride;
 }
 
-enum Field { LABEL, GUID, START };
+enum Field { GPT_LABEL, GPT_GUID, GPT_START };
 static int order(const struct Array *a, uint16_t left, uint16_t right, enum Field field)
 {
     const uint8_t *p = row(a, left), *q = row(a, right);
-    if (field == LABEL) return compare(p+56, q+56, 72);
-    if (field == GUID) return compare(p+16, q+16, 16);
+    if (field == GPT_LABEL) return compare(p+56, q+56, 72);
+    if (field == GPT_GUID) return compare(p+16, q+16, 16);
     uint64_t x = get64(p+32), y = get64(q+32);
     return (x > y) - (x < y);
 }
@@ -88,7 +88,7 @@ static bool unique(const struct Array *a, uint16_t *idx, size_t n, enum Field fi
         sift(a, idx, i-1, 0, field);
     }
     for (size_t i = 1; i < n; ++i) {
-        if (field == START) {
+        if (field == GPT_START) {
             if (get64(row(a, idx[i-1])+40) >= get64(row(a, idx[i])+32)) return false;
         } else if (!order(a, idx[i-1], idx[i], field)) return false;
     }
@@ -177,8 +177,8 @@ static bool verify_lun(const struct MadridGpt *unit, unsigned lun, uint16_t *idx
             }
         }
     }
-    return matches == (lun == 0 ? 1u : 6u) && unique(&a, idx, used, GUID) &&
-           unique(&a, idx, used, LABEL) && unique(&a, idx, used, START);
+    return matches == (lun == 0 ? 1u : 6u) && unique(&a, idx, used, GPT_GUID) &&
+           unique(&a, idx, used, GPT_LABEL) && unique(&a, idx, used, GPT_START);
 }
 
 bool madrid_verify_storage(unsigned ram_gb, unsigned storage_tb,

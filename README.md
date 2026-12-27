@@ -238,6 +238,12 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 
 离线复核同一次启动保存的文件时，除 `--kernel` 外提供 `--fdt boot-fixed.dtb --map GetMemoryMap.bin --stride SIZE --version VERSION`。后两个参数必须来自该次 [GetMemoryMap 调用](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)。工具检查实际 DDR 边界，合并相邻的普通可用页，排除运行时内存、[FDT 保留表](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html)、板级和实机的固定保留区。结果只给可能的起点数。动态分配、实际 AllocatePages 结果和退出固件服务前的所有权仍需另行验证。多段 DRAM 还需解决上游 ADT 的单范围限制。程序不填写物理地址或生成启动参数。
 
+## 无线与蓝牙资源
+
+[板级接线](dts/madrid-wireless.dtsi) 保留原厂 FIG WLAN、WCN8850 蓝牙、PCIe RC0、两条 32 MHz SPI 控制链、APPS SMMU、MSI、MHI 和 PMH0104 第 9 号外设的 GPIO 关系。这里的 `smmu_iova_ipa` 只描述 IOVA。检查会将它与普通无线缓冲区分开。无线和蓝牙共享六个供电资源，`pmh0104_c_s3` 的两个消费者都记录了 1.328 至 1.400 V，而供电器只允许至 1.372 V。[交叉检查](tools/wireless.py) 保留原始数据，计算共同范围 1.328 至 1.372 V，不发起供电操作。
+
+本地 OTA 的 `cnss2.ko` 具有 `17cb:1111` 的 PCI 别名。蓝牙和 SPI 驱动只有对应的字符串证据。复核程序检查 `modem/image/fig` 下全部 70 个文件，单独记录四个地区的 Madrid 板级文件及两组固件候选。未选择射频固件、校准或地区，未启用 PCIe、蓝牙或无线收发。
+
 ## 只读存储校验
 
 主机和内核使用同一份 [16 GB + 1 TB 参考布局](package/layout.toml)。[内核代码](drivers/MadridStorage.c) 只接收同一控制器代次的不可变元数据。它对照独立取得的块大小和末尾 LBA，检查两块逻辑盘各自的 [GPT 头与表项](https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html)、主备一致性、分区范围和唯一性。只有 LUN 0 第 36 项 `userdata` 和 LUN 4 两槽的 `boot`、`init_boot`、`vendor_boot` 全部符合时，才允许计算相对页号。只有 GPT 文件时可做结构检查。加 `--media media.json` 会额外核对独立采集的容量。文件顶层使用 `lun0`、`lun4` 两个键，各含整数 `block_bytes` 和 `last_block`。不要从 GPT 反填这些值。
@@ -248,7 +254,7 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 ## 固件与实机边界
 
 - [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/compare_stock.py out/madrid.dtb ../stock-new` 重做 overlay 并比对 35 条显示时序、硬件端点和保留区。也可单独运行 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check`。
-- `python3 tools/power.py ../stock-new` 重新推导 16 个用电端到 44 个稳压器的 53 条连接。加 `--emit` 可更新供电设备树。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息。生成器不发起电源请求。
+- `python3 tools/power.py ../stock-new` 重新推导 18 个用电端到 51 个电源资源的 70 条连接。加 `--emit` 可更新供电设备树。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息，无线校准使用 PBS 资源。生成器不发起电源请求。
 - `python3 tools/verify_ipsw.py --ipsw RESTORE.ipsw --kernelcache kernelcache.decompressed` 检查整包、两种安装身份、六个成员和原厂 fileset。加密 AEA 成员的摘要与解包后的卷摘要相互独立。
 - 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。三路闪光灯共享一个物理 LED，驱动仅仲裁占用。VIDC 校验非安全缓冲区，基带和 ADSP 分开解析 SMP2P 事件。功放、触觉、摄像头和传感器均未验证硬件启动。
 - CPU 使用 16 KiB 页，GPU 使用 4 KiB 三级页表。板级接口校验 Adreno 850 v2 的芯片 ID、NativeMetal 线性 BGRA8 描述符、地址空间代次和双屏扫描尺寸。上游硬件后端依赖 Adreno 740，当前未启动该运行时或挂接 GPU 上下文。

@@ -1,0 +1,206 @@
+// FIG routing from the Madrid Art v2 overlay. Passive resources only.
+// No RF requests, calibration content, regulator transactions or PHY scripts.
+&arb {
+    spmi@c437000 {
+        reg = <0 0xc437000 0 0x4000>, <0 0xc8d0000 0 0x10000>, <0 0xc43b000 0 0x8000>;
+        reg-names = "cnfg", "intr", "chnl_owner";
+        #address-cells = <2>;
+        #size-cells = <0>;
+        status = "disabled";
+        pmh0104@9 {
+            compatible = "qcom,spmi-pmic";
+            reg = <9 0>;
+            #address-cells = <1>;
+            #size-cells = <0>;
+            status = "disabled";
+            pmh9_pins: pinctrl@8800 {
+                compatible = "qcom,pmh0104-gpio";
+                reg = <0x8800>;
+                gpio-controller;
+                #gpio-cells = <2>;
+                status = "disabled";
+            };
+        };
+    };
+};
+
+&pcie0 {
+    device_type = "pci";
+    #address-cells = <3>;
+    #size-cells = <2>;
+    cell-index = <0>;
+    linux,pci-domain = <0>;
+    bus-range = <0 0xff>;
+    ranges = <0x01000000 0 0x40200000 0 0x40200000 0 0x00100000>,
+             <0x02000000 0 0x40300000 0 0x40300000 0 0x03d00000>,
+             <0x43000000 4 0x10100000 4 0x10100000 1 0x6ff00000>;
+    interrupts = <2 204 4>, <2 213 4>, <2 214 4>, <2 215 4>, <2 216 4>;
+    interrupt-names = "int_global_int", "int_a", "int_b", "int_c", "int_d";
+    dma-coherent;
+    msi-map = <0 &its 0x1000 1>, <0x100 &its 0x1001 1>;
+    qcom,smmu-sid-base = <0x1000>;
+    iommu-map = <0 &apps_smmu 0x1000 1>, <0x100 &apps_smmu 0x1001 1>;
+    perst-gpio = <&tlmm 102 0>;
+    qcom,pcie-clkreq-pin = <103>;
+    wake-gpio = <&tlmm 104 0>;
+    resets = <&gcc 6>, <&gcc 9>;
+    reset-names = "pcie_0_core_reset", "pcie_0_phy_reset";
+    power-domains = <&gcc 1>;
+    power-domain-names = "gdsc-phy-vdd";
+    interconnects = <&fig_anoc 4003 &ufs_mc 4512>;
+    interconnect-names = "icc_path";
+
+    bridge@0,0 {
+        reg = <0 0 0 0 0>;
+        #address-cells = <3>;
+        #size-cells = <2>;
+        status = "disabled";
+        cnss_pci: wifi@0,0 {
+            reg = <0 0 0 0 0>;
+            qcom,iommu-group = <&fig_group>;
+            memory-region = <&{/reserved-memory/cnss-wlan-region} &fig_pci_iova>;
+            status = "disabled";
+            fig_pci_iova: cnss-iommu-partition {
+                iommu-addresses = <&cnss_pci 0 0 0 0 0x88000000>,
+                                  <&cnss_pci 0 0 0xb0000000 0 0x50000000>;
+                status = "disabled";
+            };
+        };
+    };
+};
+
+&{/soc} {
+    fig_qmp: power-controller@c300000 {
+        compatible = "qcom,aoss-qmp";
+        reg = <0 0xc300000 0 0x400>;
+        status = "disabled";
+    };
+    fig_anoc: interconnect@16c0000 {
+        compatible = "qcom,art-pcie_anoc";
+        reg = <0 0x16c0000 0 0x12400>;
+        #interconnect-cells = <1>;
+        status = "disabled";
+    };
+
+    // This named range describes IPA IOVA space, never physical memory or MMIO.
+    wlan@b0000000 {
+        compatible = "qcom,cnss-fig";
+        reg = <0 0xb0000000 0 0x10000>;
+        reg-names = "smmu_iova_ipa";
+        supported-ids = <0x1111>;
+        qcom,wlan;
+        qcom,wlan-rc-num = <0>;
+        qcom,wlan-sw-ctrl-gpio = <&tlmm 19 0>;
+        wlan-en-gpio = <&pmh9_pins 8 0>;
+        qcom,bt-en-gpio = <&pmh9_pins 5 0>;
+        qcom,sw-ctrl-gpio = <&tlmm 18 0>;
+        qcom,sw-ctrl-data-0-gpio = <&tlmm 155 0>;
+        qcom,sw-ctrl-data-1-gpio = <&tlmm 156 0>;
+        cnss-direct-cx-host-sol-init-gpio = <&tlmm 204 0>;
+        qcom,qmp = <&fig_qmp>;
+        clocks = <&rpmhcc 6>;
+        clock-names = "rf_clk";
+        interconnects = <&fig_anoc 59 &fig_anoc 561>, <&ufs_gem 33 &ufs_mc 514>;
+        interconnect-names = "pcie_to_memnoc", "memnoc_to_ddr";
+        qcom,vdd-wlan-aon-config = <1800000 1800000 30000 0 1>;
+        qcom,vdd-wlan-io12-config = <1200000 1200000 30000 0 1>;
+        qcom,vdd-wlan-cx-config = <692000 1000000 0 0 1>;
+        qcom,vdd-wlan-dig-config = <892000 1100000 0 0 1>;
+        qcom,vdd-wlan-rfa1-config = <1876000 2000000 0 0 1>;
+        qcom,vdd-wlan-rfa2-config = <1328000 1400000 0 0 1>;
+        qcom,vdd-wlan-ant-share-config = <1256000 1256000 25 0 1>;
+        status = "disabled";
+    };
+
+    spi@1990000 {
+        compatible = "qcom,geni-spi";
+        reg = <0 0x1990000 0 0x4000>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+        interrupts = <2 650 4>;
+        clocks = <&gcc 137>;
+        clock-names = "se";
+        status = "disabled";
+        wlan@0 {
+            compatible = "qcom,spi-cnss";
+            reg = <0>;
+            spi-max-freq = <32000000>;
+            interrupt-parent = <&tlmm>;
+            qcom,irq-gpio = <&tlmm 84 0>;
+            status = "disabled";
+        };
+    };
+
+    spi@1994000 {
+        compatible = "qcom,geni-spi";
+        reg = <0 0x1994000 0 0x4000>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+        interrupts = <2 651 4>;
+        clocks = <&gcc 139>;
+        clock-names = "se";
+        status = "disabled";
+        bluetooth@0 {
+            compatible = "qcom,btspi";
+            reg = <0>;
+            spi-max-freq = <32000000>;
+            interrupt-parent = <&tlmm>;
+            qcom,irq-gpio = <&tlmm 16 0>;
+            status = "disabled";
+        };
+    };
+};
+
+/ {
+    bluetooth {
+        compatible = "qcom,wcn8850-bt";
+        qcom,wcn8850-bt;
+        qcom,bt-spi;
+        qcom,wl-reset-gpio = <&pmh9_pins 8 0>;
+        qcom,bt-reset-gpio = <&pmh9_pins 5 0>;
+        qcom,bt-fmd-clk-gpio = <&pmh9_pins 6 0>;
+        qcom,bt-sw-ctrl-gpio = <&tlmm 18 0>;
+        qcom,qmp = <&fig_qmp>;
+        clocks = <&rpmhcc 6>;
+        clock-names = "bt_rf_clk1";
+        qcom,bt-vdd18-aon-config = <1800000 1800000 30000 1 1>;
+        qcom,bt-vdd12-io-config = <1200000 1200000 30000 1 1>;
+        qcom,bt-ant-ldo-config = <1800000 2000000 0 1 0>;
+        qcom,bt-vdd-aon-config = <892000 1100000 0 1 0>;
+        qcom,bt-vdd-dig-config = <892000 1100000 0 1 1>;
+        qcom,bt-vdd-rfa0p75-config = <892000 1100000 0 1 0>;
+        qcom,bt-vdd-rfa1p8-config = <1876000 2000000 0 1 0>;
+        qcom,bt-vdd-rfa1p25-config = <1328000 1400000 0 1 0>;
+        qcom,bt-vdd-wlan-aon-config = <892000 1000000 0 0 1>;
+        status = "disabled";
+    };
+
+    fig_group: cnss-iommu {
+        qcom,iommu-msi-size = <0x1000>;
+        qcom,iommu-geometry = <0 0x88000000 0 0x28010000>;
+        qcom,iommu-dma = "fastmap";
+        qcom,iommu-pagetable = "coherent";
+        status = "disabled";
+    };
+
+    fig_direct: cnss-direct-link {
+        compatible = "qcom,cnss-direct-link";
+        iommus = <&apps_smmu 0xc0f 0>;
+        qcom,iommu-group = <&fig_group>;
+        memory-region = <&fig_direct_iova>;
+        dma-coherent;
+        status = "disabled";
+        fig_direct_iova: direct-link-iommu-partition {
+            iommu-addresses = <&fig_direct 0 0 0 0x88000000>, <&fig_direct 0 0xb0000000 0 0x50000000>;
+            status = "disabled";
+        };
+    };
+
+    qrtr-mhi-cnss {
+        compatible = "qcom,qrtr-mhi";
+        qcom,dev-id = <0x1111>;
+        qcom,net-id = <1>;
+        qcom,low-latency;
+        status = "disabled";
+    };
+};

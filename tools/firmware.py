@@ -134,7 +134,10 @@ class Fat16:
         return output
 
     def member(self, name):
-        cluster, size = self.files[name]
+        return self.contents(self.files[name])
+
+    def contents(self, entry):
+        cluster, size = entry
         require(0 < size <= 96 << 20, "FAT member size")
         data = self.chain(cluster, size)
         require(len(data) >= size, "incomplete FAT chain")
@@ -169,6 +172,10 @@ def module_identity(data, marker):
     kernel, = [v[9:].split()[0].decode("ascii") for v in fields if v.startswith(b"vermagic=")]
     require(kernel.endswith("-mi-4k"), "unexpected Android module build")
     item = {"android_kernel": kernel}
+    if marker == "qcom,cnss-fig":
+        pci = b"alias=pci:v000017CBd00001111sv*sd*bc*sc*i*"
+        require(pci in fields, "FIG PCI modalias")
+        item["pci_modalias"] = pci[6:].decode("ascii")
     if marker:
         require(marker.encode()+b"\0" in data, marker + " module marker")
         alias = marker if marker.startswith("i2c:") else "of:N*T*C" + marker
@@ -386,6 +393,25 @@ def codec_limits(inputs):
     return result
 
 
+def wireless(volume, spec):
+    require(spec["partition"] == "modem" and spec["directory"] == "fig" and not spec["selected"]
+            and (spec["pci_vendor"], spec["pci_device"]) == (0x17cb, 0x1111), "FIG source")
+    cluster, size = volume.files[spec["directory"]]
+    require(not size, "expected FIG directory")
+    files = volume.entries(volume.chain(cluster, 1 << 20))
+    boards = sorted(name for name in files if name.startswith("bd_madrid"))
+    families = [name for row in spec["families"] for name in row]
+    require(len(files) == 70 and boards == sorted(spec["boards"]) and len(boards) == 4
+            and len(set(families)) == len(families) == 8 and set(families) <= files.keys(),
+            "FIG candidates")
+    # Fingerprint every directory entry even though most are not Madrid boards.
+    digests = {name: fingerprint(volume.contents(files[name])) for name in sorted(files)}
+    retained = {"modem/image/fig/" + name: digests[name] for name in boards + families}
+    return {"entries": len(files), "selected": False, "board_candidates": boards,
+            "index_sha256": sha256(json.dumps(digests, sort_keys=True).encode()).hexdigest(),
+            "candidates": retained}
+
+
 def scan(ota, reader):
     inventory = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
     pinned = json.loads((DEVICE / inventory["reference"]["hash_manifest"]).read_bytes())
@@ -417,6 +443,7 @@ def scan(ota, reader):
                         "segment_bytes": sum(c["bytes"] for c in chunks.values()),
                         "segment_index_sha256": sha256(json.dumps(chunks, sort_keys=True).encode()).hexdigest()}
         report["pas"] = split
+        report["wireless"] = wireless(Fat16(parts["modem"]), inventory["wireless"])
         groups.update(inventory["files"])
         configs = parts["odm"].erofs(reader, "/lib64/camera").split(b"\0")
         actual = {"odm/lib64/camera/" + p.decode("ascii") for p in configs
@@ -467,7 +494,7 @@ def main():
     count = sum(len(files) for files in data["files"].values())
     segments = sum(group["segment_count"] for group in data["pas"].values())
     print(f"{count} EROFS files, {len(data['pas'])} MDT files, {segments} segments, "
-          f"{data['uefi']['tree_count']} UEFI trees")
+          f"{data['uefi']['tree_count']} UEFI trees, {data['wireless']['entries']} FIG members")
 
 
 if __name__ == "__main__":

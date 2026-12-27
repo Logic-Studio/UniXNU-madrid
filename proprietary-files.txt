@@ -8,11 +8,16 @@ odm/firmware/goodix_cfg_group_madrid_csot.bin | OS4.0.31.0.XEOCNXM | 456e484af52
 odm/firmware/goodix_firmware_madrid_csot.bin | OS4.0.31.0.XEOCNXM | 0bcf5e74358b3e901669eea0f969284db78165e1395de355828632afffb71234 | /soc/spi@1a84000/touchscreen@0
 odm/firmware/madrid_goodix_thp_config.cfg | OS4.0.31.0.XEOCNXM | f08e6f35484862b6fd9504c7c076090edf038ecf8d847bbb7aa674b8867b5520 | /soc/spi@1a84000/touchscreen@0
 vendor_dlkm/lib/modules/aw8693xs-i2c.ko | OS4.0.31.0.XEOCNXM | 40e7386a9846003967c67290715fdab33953b688efbe45bebb1310699f015654 | android_modules
+vendor_dlkm/lib/modules/btpower.ko | OS4.0.31.0.XEOCNXM | 1ff9a854b9c8bc5b116d4dd8f2e8fd9d33907b75c4e4d8324ab3937ff6c157ef | android_modules
 vendor_dlkm/lib/modules/camera.ko | OS4.0.31.0.XEOCNXM | 8c11464d6690ac39bf7685abb751b3d9bf77be8dc7b9358f73847df58d394cc0 | android_modules
+vendor_dlkm/lib/modules/cnss2.ko | OS4.0.31.0.XEOCNXM | a67436e378072e1d1a733c35601a5c185147503dae00e0a655042116c636b70f | android_modules
 vendor_dlkm/lib/modules/goodix_core.ko | OS4.0.31.0.XEOCNXM | 668e2bcf21d7586328b5d6f894df71037d53cc2fd51378ac10e40a6007f1ff72 | android_modules
 vendor_dlkm/lib/modules/goodix_core_9926.ko | OS4.0.31.0.XEOCNXM | 61344b29481f58b2ea0b860ff4aa9d379713c61fba3d16e672f1212c9397e3cb | android_modules
 vendor_dlkm/lib/modules/msm_kgsl.ko | OS4.0.31.0.XEOCNXM | 7e0dc882bbfcd68cc568f230ac849ead0090bb21c9b5ded22d3fa1e5d139a801 | android_modules
 vendor_dlkm/lib/modules/msm_video.ko | OS4.0.31.0.XEOCNXM | a72eb627ffc2774cda19544079404d9696dcd99ee1bee18b8c1fe9bdd13df121 | android_modules
+vendor_dlkm/lib/modules/qca_cld3_fig.ko | OS4.0.31.0.XEOCNXM | 89a30c04fc4b4230d813ef03660a93eeeab124d7c8d4ff4b103ac2caaff62bac | android_modules
+vendor_dlkm/lib/modules/qca_cld3_fig_v2.ko | OS4.0.31.0.XEOCNXM | d39810884cc3505d952dfbd909c5f88ad1a5c7e39287b41ebf07cc5386ec4b7b | android_modules
+vendor_dlkm/lib/modules/spi_cnss_proto.ko | OS4.0.31.0.XEOCNXM | 3691591a38bc0e1e216609b2e59eacd968c88b0ad633b2011b699d4e6c396d57 | android_modules
 vendor_dlkm/lib/modules/tfa98xx_dlkm.ko | OS4.0.31.0.XEOCNXM | 30173cd4b3b626ad2cd8e1d91ae5513e3bb51dc229b47f3b537b2023a632e953 | android_modules
 vendor_dlkm/lib/modules/xiaomi_touch.ko | OS4.0.31.0.XEOCNXM | 919bcfc60a28df9d993e255f4fff89562219ad436804c6edada36d4fb802b380 | android_modules
 odm/firmware/tfa98xx.cnt | OS4.0.31.0.XEOCNXM | dce57ce7925d84a3cc244e9bba196948608c9a01518afb9b3850e6014180c202 | audio
@@ -60,3 +65,15 @@ modem/image/adsp.mdt | OS4.0.31.0.XEOCNXM | ec49f5d6a52083258bc3799df39ba58bc0b7
 modem/image/adsp_dtb.mdt | OS4.0.31.0.XEOCNXM | 37294fc7247de88641c9002bb3ef0d18021dd16c4725bcdcf217392f31ac23c8 | PAS metadata
 modemfirmware/image/modem.mdt | OS4.0.31.0.XEOCNXM | 02662a7b2f55b7c4ae654a1398aeffca199cedf1f7275366452f86878ce2faf7 | PAS metadata
 modemfirmware/image/modem_dtb.mdt | OS4.0.31.0.XEOCNXM | cdf66d1a6a01168d30c4b9c40d5c05e8e71b03ba2da67127f9772050389b7303 | PAS metadata
+modem/image/fig/amss.bin | OS4.0.31.0.XEOCNXM | e354f7b811eba44352ab66e1777abbd0f7a838eacfb7b07f43e48e9a4c6c2c22 | FIG candidates
+modem/image/fig/amss20.bin | OS4.0.31.0.XEOCNXM | a32e0689d1d83f5f73be22650b8b148ce9fd960e178209f8fcdea858f59d88b3 | FIG candidates
+modem/image/fig/aux_ucode.elf | OS4.0.31.0.XEOCNXM | fb5d23818ea85703e5377c59f93e72ca571075c6460f97b783eb5ad98aad94c6 | FIG candidates
+modem/image/fig/aux_ucode20.elf | OS4.0.31.0.XEOCNXM | d72b2437da137cc7aa6775668c7fcd4da52b897eeb3fd947a533a429823ad5d0 | FIG candidates
+modem/image/fig/bd_madrid.elf | OS4.0.31.0.XEOCNXM | 2a43701fcfd62e9b57d157b3588f2c197fa6c5e4effbb2dd4e6cf6158ae42b2e | FIG candidates
+modem/image/fig/bd_madridgl.elf | OS4.0.31.0.XEOCNXM | b04df6e3102525093b8fba2049285f6de038888d6a4b602f1fa621132916904f | FIG candidates
+modem/image/fig/bd_madridin.elf | OS4.0.31.0.XEOCNXM | a264ca31ae384b745c5703ca507d1c8eb9c35680a33ebcfb82b13342b74d951b | FIG candidates
+modem/image/fig/bd_madridjp.elf | OS4.0.31.0.XEOCNXM | b04df6e3102525093b8fba2049285f6de038888d6a4b602f1fa621132916904f | FIG candidates
+modem/image/fig/data.msc | OS4.0.31.0.XEOCNXM | c8d4739e4cdd796a4d783fcdbf109530dfc8fbcf094f9eb3488a931216869240 | FIG candidates
+modem/image/fig/data20.msc | OS4.0.31.0.XEOCNXM | 1621b326efa601c5f6224109fe23fc612eeb12ac2ad1838688d608c3e33c5e27 | FIG candidates
+modem/image/fig/phy_ucode.elf | OS4.0.31.0.XEOCNXM | 7ece91059ce40fb18bbdd6dbb0f67211c21a4eb7d56d205a4d142c1485200e47 | FIG candidates
+modem/image/fig/phy_ucode20.elf | OS4.0.31.0.XEOCNXM | dab4badaad211c853a8804fe9a098c29cf3af986b5d0fc8886d97485f33f1e46 | FIG candidates

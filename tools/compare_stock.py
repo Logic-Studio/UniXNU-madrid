@@ -6,6 +6,7 @@ from pathlib import Path
 from check_board import UPSTREAM
 from reservations import render
 import power
+import wireless
 from stock import checked_merge
 from wiring import DEVICE, header, index, read_tree, require
 
@@ -53,6 +54,9 @@ def compare(board, stock, overlay):
     supplies = power.graph(board)
     require(supplies == power.graph(stock, stock=True), "regulators or supply links")
     counts["regulators"] = len(supplies[0])
+    radio = wireless.graph(board)
+    require(radio == wireless.graph(stock, stock=True), "FIG provider, range or regulator configuration drift")
+    counts["wireless"] = len(radio[0])
     match("board", board, stock, "qcom,msm-id")
     match("board", board, overlay, "qcom,board-id xiaomi,miboard-id")
     mdp, vendor_mdp = nodes["/soc/display-controller@9800000"], raw["/soc/qcom,mdss_mdp@0"]

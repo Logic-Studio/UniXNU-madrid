@@ -31,10 +31,13 @@ jobs:
         include:
           - target: kernel
             runner: ${{ inputs.kernel_host || 'macos-26-intel' }}
+            # Keep the native and matching RELEASE-LTO builds in this job.
+            minutes: 90
           - target: package
             runner: ubuntu-24.04
+            minutes: 60
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.minutes }}
     env:
       MADRID_OS: ${{ inputs.profile || 'ios-27.0.1-24A446' }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -85,17 +88,26 @@ jobs:
           git rev-parse HEAD | tee ../results/upstream.txt
           git -C ../madrid rev-parse HEAD > ../results/device.txt
           case "$MADRID_OS" in
-            ios-27.0.1-24A446|ios-26.5-23F77) ;;
-            *) echo "Unrecognized Madrid phone profile" >&2; exit 2 ;;
+            ios-27.0.1-24A446|ios-26.5-23F77) device=../madrid ;;
+            ipados-26.5.2-23F84)
+              python3 ../madrid/tools/tablet_native.py --stage ..
+              device=../comparison ;;
+            *) echo "Unrecognized Madrid profile" >&2; exit 2 ;;
           esac
-          ./unixnu defconfig madrid_defconfig -D ../madrid --os "$MADRID_OS"
+          ./unixnu defconfig madrid_defconfig -D "$device" --os "$MADRID_OS"
           ./unixnu fetch --os "$MADRID_OS"
           ./unixnu status --json --os "$MADRID_OS" > ../results/status.json
           python3 - <<'PY'
-          import json, os, pathlib, tomllib
+          import json, os, pathlib, sys, tomllib
           name = os.environ["MADRID_OS"]
-          profile = tomllib.loads((pathlib.Path("../madrid/os-profiles") / name / "profile.toml").read_text())
-          board = json.loads(pathlib.Path("../results/status.json").read_bytes())["board"]
+          state = json.loads(pathlib.Path("../results/status.json").read_bytes())
+          if name == "ipados-26.5.2-23F84":
+              sys.path.insert(0, "../madrid/tools")
+              from tablet_native import verify_build
+              profile = verify_build(pathlib.Path.cwd(), state)
+          else:
+              profile = tomllib.loads((pathlib.Path("../madrid/os-profiles") / name / "profile.toml").read_text())
+          board = state["board"]
           if (board["os"]["name"] != name or board["ipsw"] != profile["ipsw"]
                   or board["root"] != profile["root"] or board["os"]["ios_version"] != profile["os"]["ios_version"]):
               raise SystemExit("UniXNU selected a different OS profile")

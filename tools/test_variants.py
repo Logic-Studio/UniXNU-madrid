@@ -11,6 +11,7 @@ from pathlib import Path
 import unittest
 from zipfile import ZipFile
 
+import tablet_native as tablet
 import check_variants as v
 from qemu_storage import abi
 import virtio_abi26 as abi26
@@ -20,7 +21,150 @@ def phone():
     return tomllib.loads((v.ROOT / "os-profiles" / v.PROFILE / "profile.toml").read_text("utf8"))
 
 
+class TabletPrelink(unittest.TestCase):
+    def test_archived_summary_uses_the_tablet_collection(self):
+        import tablet_prelink as link
+        folder = v.ROOT / "evidence"
+        report = json.loads((folder / "23f84-prelink.json").read_bytes())
+        phone_report = json.loads((folder / "23f77-prelink.json").read_bytes())
+        metadata = json.loads((folder / "restore-dependencies.json").read_bytes())
+        tablet_row = metadata["results"]["J820AP-23F84"]
+        self.assertEqual(report["profile"], tablet.PROFILE)
+        self.assertEqual(report["profile"], tablet_row["comparison"])
+        self.assertEqual(report["tablet"], tablet_row["cache"])
+        self.assertEqual(report["tablet"], phone_report["comparison"])
+        self.assertNotEqual(report["tablet"], phone_report["phone"])
+        self.assertFalse(report["boot_verified"])
+        self.assertEqual(report["page_size"], 16384)
+        for key in ("prelink", "upstream"):
+            self.assertEqual(report[key], metadata[key])
+        self.assertRegex(report["source"], r"^[a-f0-9]{40}$")
+        for key in ("native", "pairing", "reference"):
+            self.assertRegex(report[key], r"^[a-f0-9]{64}$")
+            self.assertNotEqual(report[key], phone_report[key])
+        spec = dict(roots=report["roots"]["profile"], tool="kits/XnuPrelink/emit_prelink.py")
+        self.assertEqual(report["roots"], link.scopes(spec))
+        self.assertEqual(len(spec["roots"]), tablet_row["roots"])
+        self.assertEqual(len(report["results"]["profile"]["closure"]), tablet_row["closure"])
+
+    def test_archived_strict_failures_are_not_runtime_results(self):
+        report = json.loads((v.ROOT / "evidence/23f84-prelink.json").read_bytes())
+        scopes = report["results"]
+        self.assertEqual(set(scopes), {"profile", "storage"})
+        self.assertEqual(scopes["profile"]["matcher"], scopes["storage"]["matcher"])
+        self.assertLess(set(scopes["storage"]["closure"]), set(scopes["profile"]["closure"]))
+        for label, size, targets, uses in (("profile", 38, 51, 141), ("storage", 23, 39, 96)):
+            row = scopes[label]
+            self.assertEqual(len(set(row["closure"])), size)
+            self.assertTrue(set(report["roots"][label]) <= set(row["closure"]))
+            self.assertTrue(row["owners"].keys() <= set(row["closure"]))
+            self.assertEqual((row["targets"], row["uses"]), (targets, uses))
+            self.assertEqual(sum(r["uses"] for r in row["owners"].values()), uses)
+            self.assertEqual(row["missing_address_space"], "output collection")
+            self.assertTrue(row["different_base"])
+            self.assertFalse(row["retained_image"])
+            self.assertFalse(row["mapping_complete"])
+            self.assertEqual(row["generated_stubs"], 0)
+        storage = scopes["storage"]["owners"]
+        self.assertEqual(storage["com.apple.filesystems.apfs"], dict(targets=6, uses=10))
+        self.assertEqual(storage["com.apple.iokit.IOStorageFamily"], dict(targets=3, uses=3))
+        self.assertEqual(storage["com.apple.security.AppleImage4"], dict(targets=1, uses=1))
+
+    def test_scope_and_source_ownership(self):
+        import tablet_prelink as link
+        prior = json.loads((v.ROOT / "evidence/23f77-prelink.json").read_bytes())
+        storage = prior["roots"]["storage"]
+        roots = storage + ["other." + str(i) for i in range(23)]
+        spec = dict(roots=roots, tool="kits/XnuPrelink/emit_prelink.py")
+        self.assertEqual(link.scopes(spec), dict(profile=roots, storage=storage))
+        for bad in (dict(spec, roots=roots[1:] + ["new"]), dict(spec, roots=roots[:-1] + [roots[0]]),
+                    dict(spec, roots=roots[:-1] + ["!excluded"]), dict(spec, tool="local.py"),
+                    dict(spec, extra_args=["--allow-missing"])):
+            with self.assertRaises(ValueError):
+                link.scopes(bad)
+
+    def test_refusal_is_separate_from_collection_and_runtime(self):
+        import tablet_prelink as link
+        expected = dict(inputs={"entry": "com.apple.kernel"}, init={"first": "0x10"}, reference="ref",
+                        base=16384, origin=32768)
+        report = dict(format="MH_FILESET", closure=["a", "b"], inputs=expected["inputs"],
+                      collection_base="0x4000", collection_slide="-0x4000", missing_address_space="output collection",
+                      stubbed={}, stub_symbol=None, reference_sha256="ref", matcher_signature="matcher",
+                      page_size=16384, early_security_init=expected["init"], runtime_qualified=False,
+                      loadable=False, missing={"a": {"1": 1, "2": 1}, "b": {"2": 5}},
+                      mapping_complete=False, candidate_written=False)
+
+        def summarize(data, status=1, written=False):
+            return link.summarize(data, status, written, expected, {"a", "b"})
+
+        failed = summarize(report)
+        self.assertEqual((failed["targets"], failed["uses"]), (2, 7))
+        self.assertTrue(failed["different_base"])
+        self.assertEqual(failed["missing_address_space"], "output collection")
+        for origin in (0, expected["base"]):
+            alt = dict(report, collection_slide=hex(expected["base"] - origin))
+            row = link.summarize(alt, 1, False, dict(expected, origin=origin), {"a", "b"})
+            self.assertEqual(row["different_base"], origin != expected["base"])
+        for key, value in (("stubbed", {"a": 1}), ("runtime_qualified", True), ("loadable", True),
+                           ("page_size", 4096), ("allow_missing", True), ("early_security_init", {}),
+                           ("inputs", {}), ("reference_sha256", "other"), ("closure", ["b"]),
+                           ("missing_address_space", "original collection"), ("collection_base", "0x8000"),
+                           ("collection_slide", "0x0"), ("collection_slide", "0xffffffffffffc000"),
+                           ("mapping_complete", True), ("candidate_written", True),
+                           ("missing", {"c": {"1": 1}}), ("missing", {"a": {"1": 0}})):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                summarize(dict(report, **{key: value}))
+        with self.assertRaises(ValueError):
+            summarize(report, 0)
+        with self.assertRaises(ValueError):
+            summarize(report, 1, True)
+        complete = dict(report, missing={}, mapping_complete=True, candidate_written=True)
+        result = summarize(complete, 0, True)
+        self.assertEqual((result["targets"], result["uses"], result["retained_image"]), (0, 0, False))
+
+
 class Profile(unittest.TestCase):
+    def test_tablet_comparison_keeps_source_and_fixups_local(self):
+        source = v.ROOT / "configs" / v.CONFIG
+        before = source.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = tablet.stage(root)
+            expected = before.decode("utf8").replace("\r\n", "\n").rstrip()
+            expected += '\nCONFIG_XNU_KERNEL_CHAINED_FIXUPS=y\nCONFIG_XNU_CRYPTO_BOOTSTRAP="source"\n'
+            self.assertEqual((target / "configs" / v.CONFIG).read_text(encoding="utf8"), expected)
+            self.assertEqual((target / "unixnu.lock").read_bytes(), (v.ROOT / "unixnu.lock").read_bytes())
+            self.assertFalse((target / "os-profiles").exists())
+            self.assertFalse((target / "patches/xnu/d93-platform-rpc.patch").exists())
+            with self.assertRaises(ValueError):
+                tablet.stage(root)
+        self.assertEqual(source.read_bytes(), before)
+
+    def test_tablet_native_configuration(self):
+        config = dict(XNU_ARM64_16K_PAGES=True, XNU_KERNEL_CHAINED_FIXUPS=True,
+                      XNU_CRYPTO_BOOTSTRAP="source", XNU_SOURCE_CORECRYPTO14=True)
+        tablet.verify_config(config)
+        for key in config:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                tablet.verify_config({k: v for k, v in config.items() if k != key})
+        for key in tablet.DISALLOWED:
+            with self.subTest(extra=key), self.assertRaises(ValueError):
+                tablet.verify_config({**config, key: True})
+        with self.assertRaises(ValueError):
+            tablet.verify_config(dict(config, XNU_CRYPTO_BOOTSTRAP="prelinked"))
+
+    def test_only_explicit_tablet_workflow_selects_comparison(self):
+        workflows = v.ROOT / ".github/workflows"
+        child = (workflows / "components-23f84.yml").read_text("utf8")
+        self.assertEqual(child.count("profile: " + tablet.PROFILE), 1)
+        self.assertIn("uses: ./.github/workflows/components.yml", child)
+        self.assertIn("tools/tablet_native.py", child)
+        common = (workflows / "components.yml").read_text("utf8")
+        self.assertIn("inputs.profile || '" + v.PROFILE + "'", common)
+        self.assertIn('defconfig madrid_defconfig -D "$device" --os "$MADRID_OS"', common)
+        self.assertIn('build kernel --skip-prelink --os "$MADRID_OS"', common)
+        self.assertNotIn("build payload", common)
+
     def test_isolation(self):
         original = (v.ROOT / "board.toml").read_bytes()
         with tempfile.TemporaryDirectory() as tmp:

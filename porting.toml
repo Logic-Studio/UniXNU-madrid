@@ -10,7 +10,7 @@ summary = "QEMU 通过 Stage 5。Stage 6 的 Mu 双屏菜单、DarwinBoot 和原
 id = "configuration"
 status = "host-verified"
 components = ["ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink"]
-paths = ["board.toml", ".gitignore", ".gitattributes", ".github/**", "configs/**", "feeds.toml", "unixnu.lock", "os-profiles/**", "patches/**", "dts/madrid.dts", "local.toml.example", "tools/check_board.py", "tools/check_variants.py", "tools/test_variants.py", "evidence/restore-variants.json", "docs/restore-variants.md"]
+paths = ["board.toml", ".gitignore", ".gitattributes", ".github/**", "configs/**", "feeds.toml", "unixnu.lock", "os-profiles/**", "patches/**", "dts/madrid.dts", "local.toml.example", "tools/check_board.py", "tools/check_variants.py", "tools/test_variants.py", "evidence/restore-variants.json", "docs/restore-variants.md", "tools/tablet_native.py"]
 inputs = ["UniXNU main 988d8af，SM8975 公共树 36007f9，iPhone17,1 默认 24A446，另选 23F77 做原生构建对照"]
 configuration = ["Format 2，madrid_defconfig 为 16 KiB，madrid_4k_defconfig 为对照。madrid_virt_defconfig 单独使用上游 16 KiB 独立 arm64e 链接方式"]
 procedure = ["在临时导出的上游提交中解析三份配置，编译 DTB 并检查 ADT"]
@@ -84,6 +84,41 @@ result = "三份配置和五个 DTB 通过，缺失 DRAM 被拒绝，模拟 ADT 
 kind = "source"
 reference = "https://github.com/UniXNU/UniXNU/blob/ef97191f9624513d043f72de91f778d8e3f4f3d3/scripts/build-sheng-source-storage.py#L228-L233"
 result = "QEMU 构建沿用本次 BSD kern_exec.o.json 的编译参数来导出进程字段。只生成单独的临时目标文件，不链接到内核。主机工作流独立检查原厂服务声明、静态文件完整性和进程身份采样。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/restore-variants.md"
+revision = "ca7962e4240c55309d46f46cc277b92aa3f0f825"
+command = "python3 tools/test_variants.py -v"
+result = "UniXNU 988d8aff 上核对独立的 J820AP 23F84 前后配置，唯一变化为启用链式重定位。16 KiB 和 104 项补丁相同。原版 31 个起始模块的元数据齐全，递归依赖为 38 项。此记录不代表严格预链接或启动通过。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/restore-variants.md"
+revision = "f3a61f223cbc2ecacde79c71bda2626233492493"
+command = "python3 tools/test_variants.py -v"
+result = "核对 J820AP 23F84 原生内核、菜单和 DarwinBoot 的平台与来源，16 KiB arm64e，104 项补丁。拒绝 D93AP 配对输入和同一提交的跨平台 RELEASE 符号。31 和 8 个起点在原厂集合中分别展开为 38 和 23 个模块。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/restore-variants.md"
+revision = "5a0d6647e78e388493d265e0b3ff3d151023f20c"
+command = "python3 tools/test_variants.py -v"
+result = "J820AP 23F84 首轮生成器在写出正式报告前因原生文件布局中止。用上游 defconfig、status 与 xnu_env 对比新旧配置，104 项补丁、两卷、16 KiB 页和链式指针设置相同，仅 XNU_CRYPTO_BOOTSTRAP 从 prelinked 变为 source。未启用 NativeAES、根探针或所有者根信任。"
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52044434938/job/160920580289"
+revision = "f3a61f223cbc2ecacde79c71bda2626233492493"
+command = "python3 tools/test_variants.py -v"
+result = "原生内核已上传，同轮 RELEASE-LTO 仍在运行时达到一小时，任务被取消。未将该轮内核用于预链接。只增加原生构建时限，保持同轮输入核对、产物摘要和独立的打包任务时限。"
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52052580414/job/160946871308"
+revision = "53acb58ebb2d946790b3b847a70d51ecaf2c991a"
+command = "python3 tools/test_variants.py TabletPrelink -v"
+result = "J820AP 23F84 的两轮源码构建各自核对了 16 KiB 原生内核、103242 项链式修正和同轮 RELEASE。两轮严格报告的模块统计一致，地址空间、基址或有符号偏移不符时拒绝解析。"
 
 [[area]]
 id = "firmware"
@@ -415,7 +450,7 @@ next_action = ["整理温度监控和被动保护要求"]
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/apfs_imports.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json", "tools/phone_prelink26.py", "docs/23f77-prelink.md", "evidence/23f77-prelink.json", "tools/virtio_abi26.py", "evidence/23f77-virtio.json"]
+paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/apfs_imports.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json", "tools/phone_prelink26.py", "docs/23f77-prelink.md", "evidence/23f77-prelink.json", "tools/virtio_abi26.py", "evidence/23f77-virtio.json", "tools/tablet_prelink.py", "evidence/23f84-prelink.json"]
 inputs = ["两份固定 OTA 前缀，madrid_defconfig 和同一提交的内核、符号参考及 EFI 组件"]
 configuration = ["OTA 仅离线还原 11 个分区。QEMU ESP 独立组装原厂 D93AP 依赖与本地 16 KiB 内核"]
 procedure = ["校验操作及最终分区摘要并解码镜像头。核对独立的设备、主框架、组件提交和三个归档，严格模式报告与 QEMU 诊断逐项对照", "同一提交生成多个系统的内核时，核对新内核与 RELEASE 参考中的 native-inputs.sha256，重新计算内核、元数据与配置的摘要"]
@@ -461,6 +496,13 @@ result = "Ubuntu 构建菜单及 DarwinBoot，macOS 构建 DEVELOPMENT 内核和
 
 [[area.evidence]]
 kind = "host"
+reference = "docs/restore-variants.md"
+revision = "f3a61f223cbc2ecacde79c71bda2626233492493"
+command = "python3 tools/test_variants.py -v"
+result = "核对 J820AP 23F84 原生内核、菜单和 DarwinBoot 的平台与来源，16 KiB arm64e，104 项补丁。拒绝 D93AP 配对输入和同一提交的跨平台 RELEASE 符号。31 和 8 个起点在原厂集合中分别展开为 38 和 23 个模块。"
+
+[[area.evidence]]
+kind = "host"
 reference = "evidence/d93-platform-rpc.json"
 revision = "1d3f3b1065a6ca2c4482bc27788a83d41fbafe66"
 command = "python3 tools/test_platform_rpc.py"
@@ -472,6 +514,13 @@ reference = "evidence/23f77-prelink.json"
 revision = "92fb0f16c4f2143687e793bff77ca9e37b99149f"
 command = "python3 tools/test_stage6.py StrictPhonePrelink -v"
 result = "23F77 同构建的原生内核与 RELEASE 在隔离的 XnuPrelink 上两次严格对照。配置缺失引用从 156 到 24，存储范围从 609 到 88。两次均退出 1，未生成 KC，未进行启动。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/23f84-prelink.json"
+revision = "53acb58ebb2d946790b3b847a70d51ecaf2c991a"
+command = "python3 tools/tablet_prelink.py --upstream $UP --kernel $KERNEL --reference $REFERENCE/mach.release.bcm2837.unstripped.noctf --tablet $J820AP --out $NEW_REPORT"
+result = "按原版 XnuPrelink 检查 J820AP 23F84，31 个起点有 51 个未解析目标、141 处引用，8 个存储起点有 39 个未解析目标、96 处引用。两组均返回 1，未生成内核集合，没有启动结果。"
 
 [[area]]
 id = "diagnostics"

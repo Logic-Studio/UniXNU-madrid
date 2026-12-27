@@ -1,0 +1,260 @@
+{
+  "boot_verified": false,
+  "native": "789e1c89b620c39b4049f0593b5efaebf326a32013509491080f7ee0085e14a7",
+  "page_size": 16384,
+  "pairing": "21fa031b9b0fa6d7f1445cbd021406414100b80aa94009bfe84d20b78f7e84ec",
+  "prelink": "0ac4483f0ae82dda136c6fb831e43ddeb7924c30",
+  "profile": "ipados-26.5.2-23F84",
+  "reference": "bd4b168356503d62e64abbd0028c6d44cdb86ff67b3ef6cce39def73a3492f8e",
+  "results": {
+    "profile": {
+      "closure": [
+        "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+        "com.apple.driver.AppleARMPlatform",
+        "com.apple.driver.AppleARMWatchdogTimer",
+        "com.apple.driver.AppleAudioClockLibs",
+        "com.apple.driver.AppleEffaceableStorage",
+        "com.apple.driver.AppleIISController",
+        "com.apple.driver.AppleM2ScalerCSCDriver",
+        "com.apple.driver.AppleMobileFileIntegrity",
+        "com.apple.driver.ApplePMGR",
+        "com.apple.driver.IODARTFamily",
+        "com.apple.filesystems.apfs",
+        "com.apple.iokit.CoreAnalyticsFamily",
+        "com.apple.iokit.IOAVFamily",
+        "com.apple.iokit.IOAudio2Family",
+        "com.apple.iokit.IOCECFamily",
+        "com.apple.iokit.IOCryptoAcceleratorFamily",
+        "com.apple.iokit.IOGPUFamily",
+        "com.apple.iokit.IOHDCPFamily",
+        "com.apple.iokit.IOHIDEventDriver",
+        "com.apple.iokit.IOHIDFamily",
+        "com.apple.iokit.IOMobileGraphicsFamily",
+        "com.apple.iokit.IOReportFamily",
+        "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+        "com.apple.iokit.IOStorageFamily",
+        "com.apple.iokit.IOSurface",
+        "com.apple.kec.Libm",
+        "com.apple.kec.corecrypto",
+        "com.apple.kext.AppleMatch",
+        "com.apple.kext.CoreTrust",
+        "com.apple.kpi.bsd",
+        "com.apple.kpi.dsep",
+        "com.apple.kpi.iokit",
+        "com.apple.kpi.libkern",
+        "com.apple.kpi.mach",
+        "com.apple.kpi.private",
+        "com.apple.kpi.unsupported",
+        "com.apple.security.AppleImage4",
+        "com.apple.security.sandbox"
+      ],
+      "different_base": true,
+      "generated_stubs": 0,
+      "mapping_complete": false,
+      "matcher": "fafc1c0c213df218ec02be43ab5e5c1862357a370f97c7c182e2689fae15f369",
+      "missing_address_space": "output collection",
+      "owners": {
+        "com.apple.driver.AppleARMPlatform": {
+          "targets": 16,
+          "uses": 26
+        },
+        "com.apple.driver.AppleARMWatchdogTimer": {
+          "targets": 4,
+          "uses": 6
+        },
+        "com.apple.driver.AppleIISController": {
+          "targets": 1,
+          "uses": 2
+        },
+        "com.apple.driver.AppleM2ScalerCSCDriver": {
+          "targets": 2,
+          "uses": 2
+        },
+        "com.apple.driver.AppleMobileFileIntegrity": {
+          "targets": 14,
+          "uses": 32
+        },
+        "com.apple.driver.ApplePMGR": {
+          "targets": 8,
+          "uses": 14
+        },
+        "com.apple.filesystems.apfs": {
+          "targets": 6,
+          "uses": 10
+        },
+        "com.apple.iokit.CoreAnalyticsFamily": {
+          "targets": 2,
+          "uses": 3
+        },
+        "com.apple.iokit.IOAVFamily": {
+          "targets": 13,
+          "uses": 13
+        },
+        "com.apple.iokit.IOAudio2Family": {
+          "targets": 3,
+          "uses": 4
+        },
+        "com.apple.iokit.IOGPUFamily": {
+          "targets": 5,
+          "uses": 6
+        },
+        "com.apple.iokit.IOHDCPFamily": {
+          "targets": 1,
+          "uses": 1
+        },
+        "com.apple.iokit.IOHIDFamily": {
+          "targets": 6,
+          "uses": 9
+        },
+        "com.apple.iokit.IOMobileGraphicsFamily": {
+          "targets": 3,
+          "uses": 3
+        },
+        "com.apple.iokit.IOReportFamily": {
+          "targets": 1,
+          "uses": 1
+        },
+        "com.apple.iokit.IOStorageFamily": {
+          "targets": 3,
+          "uses": 3
+        },
+        "com.apple.iokit.IOSurface": {
+          "targets": 2,
+          "uses": 2
+        },
+        "com.apple.security.AppleImage4": {
+          "targets": 1,
+          "uses": 1
+        },
+        "com.apple.security.sandbox": {
+          "targets": 3,
+          "uses": 3
+        }
+      },
+      "retained_image": false,
+      "targets": 51,
+      "uses": 141
+    },
+    "storage": {
+      "closure": [
+        "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+        "com.apple.driver.AppleARMPlatform",
+        "com.apple.driver.AppleARMWatchdogTimer",
+        "com.apple.driver.AppleEffaceableStorage",
+        "com.apple.driver.AppleMobileFileIntegrity",
+        "com.apple.driver.ApplePMGR",
+        "com.apple.filesystems.apfs",
+        "com.apple.iokit.CoreAnalyticsFamily",
+        "com.apple.iokit.IOCryptoAcceleratorFamily",
+        "com.apple.iokit.IOReportFamily",
+        "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+        "com.apple.iokit.IOStorageFamily",
+        "com.apple.kec.Libm",
+        "com.apple.kec.corecrypto",
+        "com.apple.kext.CoreTrust",
+        "com.apple.kpi.bsd",
+        "com.apple.kpi.dsep",
+        "com.apple.kpi.iokit",
+        "com.apple.kpi.libkern",
+        "com.apple.kpi.mach",
+        "com.apple.kpi.private",
+        "com.apple.kpi.unsupported",
+        "com.apple.security.AppleImage4"
+      ],
+      "different_base": true,
+      "generated_stubs": 0,
+      "mapping_complete": false,
+      "matcher": "fafc1c0c213df218ec02be43ab5e5c1862357a370f97c7c182e2689fae15f369",
+      "missing_address_space": "output collection",
+      "owners": {
+        "com.apple.driver.AppleARMPlatform": {
+          "targets": 16,
+          "uses": 26
+        },
+        "com.apple.driver.AppleARMWatchdogTimer": {
+          "targets": 4,
+          "uses": 6
+        },
+        "com.apple.driver.AppleMobileFileIntegrity": {
+          "targets": 14,
+          "uses": 32
+        },
+        "com.apple.driver.ApplePMGR": {
+          "targets": 8,
+          "uses": 14
+        },
+        "com.apple.filesystems.apfs": {
+          "targets": 6,
+          "uses": 10
+        },
+        "com.apple.iokit.CoreAnalyticsFamily": {
+          "targets": 2,
+          "uses": 3
+        },
+        "com.apple.iokit.IOReportFamily": {
+          "targets": 1,
+          "uses": 1
+        },
+        "com.apple.iokit.IOStorageFamily": {
+          "targets": 3,
+          "uses": 3
+        },
+        "com.apple.security.AppleImage4": {
+          "targets": 1,
+          "uses": 1
+        }
+      },
+      "retained_image": false,
+      "targets": 39,
+      "uses": 96
+    }
+  },
+  "roots": {
+    "profile": [
+      "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+      "com.apple.driver.AppleARMPlatform",
+      "com.apple.driver.AppleARMWatchdogTimer",
+      "com.apple.driver.AppleAudioClockLibs",
+      "com.apple.driver.AppleEffaceableStorage",
+      "com.apple.driver.AppleIISController",
+      "com.apple.driver.AppleM2ScalerCSCDriver",
+      "com.apple.driver.AppleMobileFileIntegrity",
+      "com.apple.driver.ApplePMGR",
+      "com.apple.driver.IODARTFamily",
+      "com.apple.filesystems.apfs",
+      "com.apple.iokit.CoreAnalyticsFamily",
+      "com.apple.iokit.IOAVFamily",
+      "com.apple.iokit.IOAudio2Family",
+      "com.apple.iokit.IOCECFamily",
+      "com.apple.iokit.IOCryptoAcceleratorFamily",
+      "com.apple.iokit.IOGPUFamily",
+      "com.apple.iokit.IOHDCPFamily",
+      "com.apple.iokit.IOMobileGraphicsFamily",
+      "com.apple.iokit.IOReportFamily",
+      "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+      "com.apple.iokit.IOStorageFamily",
+      "com.apple.iokit.IOSurface",
+      "com.apple.kec.Libm",
+      "com.apple.kec.corecrypto",
+      "com.apple.kext.AppleMatch",
+      "com.apple.kext.CoreTrust",
+      "com.apple.security.AppleImage4",
+      "com.apple.security.sandbox",
+      "com.apple.iokit.IOHIDFamily",
+      "com.apple.iokit.IOHIDEventDriver"
+    ],
+    "storage": [
+      "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+      "com.apple.driver.AppleMobileFileIntegrity",
+      "com.apple.filesystems.apfs",
+      "com.apple.iokit.IOStorageFamily",
+      "com.apple.kec.Libm",
+      "com.apple.kec.corecrypto",
+      "com.apple.kext.CoreTrust",
+      "com.apple.security.AppleImage4"
+    ]
+  },
+  "source": "53acb58ebb2d946790b3b847a70d51ecaf2c991a",
+  "tablet": "0f7d50ac1bfc7cdbfc3acf5ed4934b5d5abbadee243dafb8d7487ca38b445066",
+  "upstream": "988d8affbe863b62a4101cef5164b8acfd1e555e"
+}

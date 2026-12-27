@@ -16,7 +16,8 @@ PIN = {
     "UniXNURamDiskDxe.inf": "844b6538f609a43a4f3ec5c8f927feb13f588854054eb6a4f13a855653dbb76f",
     "LICENSE": "2b031880c646006165194888f9814806719ab4c91c26d330c4eb71e1983f0187",
 }
-HEADERS = ("MadridHandoff.h", "MadridReserved.h", "MadridLiveMemory.h", "MadridPayload.h")
+HEADERS = ("MadridHandoff.h", "MadridReserved.h", "MadridAllocation.h", "MadridLiveMemory.h",
+           "MadridPayload.h", "MadridPei.h")
 DRIVER = "MadridRamDiskDxe.efi"
 DRIVER_GUID = "75ca63ad-fbae-4a06-92a0-f937c671251d"
 MU = "cfb93724a06ff86ff5ba971413368a7809ee42a5"

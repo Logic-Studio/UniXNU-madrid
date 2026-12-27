@@ -341,10 +341,13 @@ def packed_guests(esp, output, firmware, board):
     # 1.5 GiB starting at 0x40000000. The incompatible fixed page is
     # deliberately outside guest RAM. Both VMs boot only from the payload.
     start = 0x60000000
+    placement = work / "placement.bin"
+    placement.write_bytes(struct.pack("<QQ", start, start + size))
     command = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
                "-smp", "1", "-m", "1536",
                "-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_EFI.fd'}",
                "-device", f"loader,file={packed},addr={start:#x},force-raw=on",
+               "-fw_cfg", f"name=opt/madrid/placement,file={placement}",
                "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd",
                "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none"]
     for name in RAMDISKS:

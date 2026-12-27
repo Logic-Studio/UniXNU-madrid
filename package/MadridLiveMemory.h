@@ -9,23 +9,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 
-#include "MadridReserved.h"
-
-STATIC BOOLEAN
-MadridOutsideReserved (UINT64 Base, UINT64 Bytes)
-{
-  UINTN Index;
-
-  if ((Base == 0) || (Bytes == 0) || (Base > MAX_UINT64 - Bytes)) {
-    return FALSE;
-  }
-  for (Index = 0; Index < ARRAY_SIZE (mMadridReserved); ++Index) {
-    if ((Base < mMadridReserved[Index][1]) && (Base + Bytes > mMadridReserved[Index][0])) {
-      return FALSE;
-    }
-  }
-  return TRUE;
-}
+#include "MadridAllocation.h"
 
 // A single descriptor must contain the complete interval. Disallow ambiguity
 // even on an unsorted map, and use DescriptorSize rather than sizeof for steps.

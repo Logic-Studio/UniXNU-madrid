@@ -1208,6 +1208,8 @@ class Packaging(unittest.TestCase):
                 self.assertTrue(case["live_efi_map"] and case["fdt_reservations"])
                 self.assertEqual(case["resolved_dynamic_requests"], 12)
                 self.assertEqual(case["driver_sha256"], "ab"*32)
+                self.assertEqual(case["pei_placement"], "QEMU fw_cfg")
+                self.assertTrue(case["pei_allocation_and_replay"])
                 self.assertEqual(case["cpu_translation_bytes"], 16384 if name == "chosen64" else None)
                 for index in range(3, len(trace)):
                     with self.assertRaises(ValueError):

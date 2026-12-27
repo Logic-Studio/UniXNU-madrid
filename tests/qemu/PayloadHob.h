@@ -2,21 +2,8 @@
 // QEMU virt RAM and passes /chosen in an external DTB. No physical phone
 // uses this producer or this allocation. Production PEI must supply its own
 // independently recorded payload bounds after resolving all reservations.
-#include "MadridHandoff.h"
-
-STATIC UINT64
-MadridTestCell (CONST VOID *Value, INT32 Length)
-{
-  UINT64 Wide;
-  UINT32 Narrow;
-
-  if (Length == 8) {
-    CopyMem (&Wide, Value, sizeof (Wide));
-    return fdt64_to_cpu (Wide);
-  }
-  CopyMem (&Narrow, Value, sizeof (Narrow));
-  return fdt32_to_cpu (Narrow);
-}
+#include <Library/QemuFwCfgLib.h>
+#include "MadridPei.h"
 
 STATIC VOID
 MadridTestPayloadHob (VOID *Fdt)
@@ -29,7 +16,9 @@ MadridTestPayloadHob (VOID *Fdt)
   };
   UINT64 Address = (UINTN)Fdt;
   UINT64 Reg[2];
-  MADRID_PAYLOAD_HOB Payload;
+  MADRID_PAYLOAD_HOB Payload, Wrong;
+  FIRMWARE_CONFIG_ITEM Item;
+  UINTN ConfigSize;
   UINT32 Metadata[2];
   INT32 Memory, Size, Chosen, StartLength, EndLength;
   CONST VOID *Data, *Start, *End;
@@ -54,8 +43,15 @@ MadridTestPayloadHob (VOID *Fdt)
       (StartLength != EndLength) || ((StartLength != 4) && (StartLength != 8))) {
     return;
   }
-  Payload.Start = MadridTestCell (Start, StartLength);
-  Payload.End = MadridTestCell (End, EndLength);
+  // Only the test harness owns this fw_cfg file. Nothing in the FDT
+  // determines the source allocation or the bytes passed to the loader.
+  if (!QemuFwCfgIsAvailable () ||
+      RETURN_ERROR (QemuFwCfgFindFile ("opt/madrid/placement", &Item, &ConfigSize)) ||
+      (ConfigSize != sizeof (Payload))) {
+    return;
+  }
+  QemuFwCfgSelectItem (Item);
+  QemuFwCfgReadBytes (sizeof (Payload), &Payload);
   if ((Payload.Start != 0x60000000) || (Payload.End <= Payload.Start) ||
       (Payload.End - Payload.Start > SIZE_16MB)) {
     return;
@@ -67,13 +63,30 @@ MadridTestPayloadHob (VOID *Fdt)
     return;
   }
   Metadata[0] = StartLength * 8;
-  Metadata[1] = (UINT32)MadridTestCell (Data, Size);
+  Metadata[1] = (UINT32)MadridPeiCell (Data, Size);
+  // An intact FDT and placement do not replace the allocation record.
+  if (MadridPublishPayload (&Payload, Fdt, fdt_totalsize (Fdt), Start, StartLength,
+                            End, EndLength) != EFI_NOT_FOUND) {
+    return;
+  }
   // Private QEMU reservation space used by the host's synthetic FDT.
   // The test never touches its contents or uses it for the packed volume.
   BuildMemoryAllocationHob (0x64000000, 0x1c000000, EfiReservedMemoryType);
   BuildMemoryAllocationHob (Payload.Start, EFI_PAGES_TO_SIZE (EFI_SIZE_TO_PAGES (Payload.End - Payload.Start)),
                             EfiReservedMemoryType);
-  BuildGuidDataHob (&mMadridPayloadGuid, &Payload, sizeof (Payload));
+  // Exercise a distinct recorded length, an invalid cell, and replay.
+  Wrong = Payload;
+  --Wrong.End;
+  if ((MadridPublishPayload (&Wrong, Fdt, fdt_totalsize (Fdt), Start, StartLength,
+                             End, EndLength) != EFI_COMPROMISED_DATA) ||
+      (MadridPublishPayload (&Payload, Fdt, fdt_totalsize (Fdt), Start, StartLength,
+                             &Payload.End, EndLength) != EFI_COMPROMISED_DATA) ||
+      (MadridPublishPayload (&Payload, Fdt, fdt_totalsize (Fdt), Start, StartLength,
+                             End, EndLength) != EFI_SUCCESS) ||
+      (MadridPublishPayload (&Payload, Fdt, fdt_totalsize (Fdt), Start, StartLength,
+                             End, EndLength) != EFI_ALREADY_STARTED)) {
+    return;
+  }
   BuildGuidDataHob (&TestGuid, Metadata, sizeof (Metadata));
   BuildGuidDataHob (&EntryArg, &Address, sizeof (Address));
 }

@@ -16,6 +16,7 @@ RAMFB = "OvmfPkg/QemuRamfbDxe/QemuRamfb.c"
 DSC = "ArmVirtPkg/ArmVirtQemu.dsc"
 FV = "ArmVirtPkg/ArmVirtQemuFvMain.fdf.inc"
 PEI = "ArmVirtPkg/Library/PlatformPeiLib/PlatformPeiLib.c"
+FWCFG = "OvmfPkg/Library/QemuFwCfgLib/QemuFwCfgMmioPeiLib.inf"
 UFS = ("MdeModulePkg/Bus/Pci/UfsPciHcDxe/UfsPciHcDxe.inf",
        "MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf")
 APPS = ("PanelSelect", "VolumeProbe", "UfsProbe")
@@ -105,6 +106,7 @@ def configure(work, binary):
     oracle, section, report["release"] = release_section(work, binary)
     platform = work / DSC
     with platform.open("a", encoding="utf8") as f:
+        f.write("\n[LibraryClasses.common.PEIM]\n  QemuFwCfgLib|" + FWCFG + "\n")
         f.write("\n[Components.AARCH64]\n")
         for app in APPS:
             dest = work / "ArmVirtPkg" / app
@@ -141,7 +143,14 @@ def configure(work, binary):
     platform.write_text(content.replace(handoff, handoff + "\n  MadridTestPayloadHob (NewBase);"),
                         encoding="utf8")
     shutil.copyfile(HERE / "PayloadHob.h", platform.with_name("PayloadHob.h"))
-    shutil.copyfile(work / RAMDISK / "MadridHandoff.h", platform.with_name("MadridHandoff.h"))
+    for header in ("MadridHandoff.h", "MadridAllocation.h", "MadridReserved.h", "MadridPei.h"):
+        shutil.copyfile(work / RAMDISK / header, platform.with_name(header))
+    desc = platform.with_suffix(".inf")
+    info = desc.read_text("utf8")
+    if info.count("[LibraryClasses]") != 1 or "QemuFwCfgLib" in info:
+        raise ValueError("unexpected PEI provider")
+    desc.write_text(info.replace("[LibraryClasses]", "[LibraryClasses]\n  BaseLib\n  QemuFwCfgLib"),
+                    encoding="utf8")
     return report
 
 

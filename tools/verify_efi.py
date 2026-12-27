@@ -148,6 +148,7 @@ def milestones(name):
         expected[:0] = UFS
     if name in RAMDISKS:
         expected[:0] = ["MADRID-DXE Mu RELEASE PE32 byte comparison PASS",
+                        "MADRID-RAMDISK PEI independent placement and replay checks PASS",
                         "MADRID-DXE live handoff accepted",
                         "MADRID-RAMDISK ownership, overlap and overflow PASS",
                         "MADRID-RAMDISK live EFI descriptor and reserved pages PASS",
@@ -225,7 +226,8 @@ def recorded_case(directory, name):
         case.update(read_only=True, block_bytes=512, blocks=32768, chunk_bytes=1 << 20,
                     boundary_lba=2047, boundary_blocks=2, initrd_cell_bits=int(name[-2:]),
                     vm_ram_mib=1536, explicit_ownership=True, live_efi_map=True, fdt_reservations=True,
-                    resolved_dynamic_requests=12, driver_sha256=drivers[0])
+                    resolved_dynamic_requests=12, driver_sha256=drivers[0],
+                    pei_placement="QEMU fw_cfg", pei_allocation_and_replay=True)
     return case
 
 

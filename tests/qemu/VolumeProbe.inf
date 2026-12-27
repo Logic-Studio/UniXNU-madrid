@@ -10,6 +10,7 @@
   VolumeProbe.c
   ExpectedDxe.h
   MadridHandoff.h
+  MadridAllocation.h
   MadridLiveMemory.h
   MadridReserved.h
   MadridPayload.h

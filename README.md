@@ -128,7 +128,7 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 - 测试固件为虚拟帧缓冲区独占按 16 KiB 对齐、向上取整的页。开启 EL1 地址转换后，绘制前逐项比对 CPU 和 GPU 页表覆盖的物理地址、只读 GPU 权限及首尾保护页。主屏占用 774 个 CPU 页和 3096 个 GPU 叶条目，背屏分别为 143 和 572。串口复核独立检查实际物理范围与 256 MiB 的加载窗口互不重叠。
 - CI 另用一份临时构建的 [ArmVirtQemu 固件](https://github.com/tianocore/edk2/tree/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg)，向 [ramfb](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/OvmfPkg/QemuRamfbDxe/QemuRamfb.c) 追加两种分辨率。测试选择器调用 GOP 切换模式后运行同一份应用，核对菜单截图、行跨度和交接结果。可按 [工作流](.github/workflows/uefi.yml) 构建测试固件并为 `bash tools/build.sh qemu` 指定 `MADRID_QEMU_FIRMWARE`。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
 - 每种分辨率都从同一台虚拟机取得两帧。第一帧是菜单，第二帧是退出启动服务后由 EL1 测试程序经 `madrid_fb_blit` 写入的[校准图](tests/qemu/chart.c)。[检查程序](tools/verify_efi.py) 对 QMP 截图解压、核对 RGB 行数据和预先固定的主机参考散列。两屏共检查 3,751,488 个像素，包括单像素边框、灰阶、颜色顺序、细线和棋盘格。两个场景独立运行。
-- `chosen32`、`chosen64` 在 1.5 GiB 的 ArmVirt 上无盘启动。主机把 16 MiB 的测试卷压缩后载入虚拟内存，分别用一格或两格大端整数传入 [FDT 的 /chosen](https://www.kernel.org/doc/Documentation/devicetree/bindings/chosen.txt)。测试 PEI 模拟载荷分配，运行板级 DXE。[VolumeProbe](tests/qemu/VolumeProbe.c) 用同一份校验代码测试越界、重叠、损坏索引和分配不匹配，再核对只读卷上跨越 1 MiB 边界的两个扇区，从同卷启动 UniXNU。测试地址仅用于 ArmVirt。
+- `chosen32`、`chosen64` 在 1.5 GiB 的 ArmVirt 上无盘启动。主机把 16 MiB 的测试卷压缩后载入虚拟内存，分别用一格或两格大端整数传入 [FDT 的 /chosen](https://www.kernel.org/doc/Documentation/devicetree/bindings/chosen.txt)。测试 PEI 从独立的 [QEMU fw_cfg](https://www.qemu.org/docs/master/specs/fw_cfg.html) 文件 `opt/madrid/placement` 读取实际加载区间，在缺失分配、长度不符、属性越界和重复发布时要求拒绝，最后由 Mu RELEASE DXE 挂载。[VolumeProbe](tests/qemu/VolumeProbe.c) 用同一份校验代码测试越界、重叠、损坏索引和分配不匹配，再核对只读卷上跨越 1 MiB 边界的两个扇区，从同卷启动 UniXNU。测试地址仅用于 ArmVirt。
 
 ### Madrid 固件的内存卷交接
 
@@ -136,6 +136,8 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 
 1. 用 `python3 tools/stage_ramdisk.py --check` 核对固定版上游、DTB 和驱动源码散列。使用 `--output <新目录>` 可生成待集成的 DXE 副本。运行 `bash tools/build.sh package` 时，脚本将独立副本交给 UniXNU 的 `--local-package`，使用 [Mu Basecore](https://github.com/microsoft/mu_basecore/tree/cfb93724a06ff86ff5ba971413368a7809ee42a5) 编译 `MadridRamDiskDxe.efi`。上游目录保持不变。镜像检查另会拒绝在 BootShim 或固件中直接发现的已知字面值，无法借此排除压缩固件或分段生成的地址。
 2. 真实固件须在确认完整 DDR、动态保留区和实际分配后，给出独立的、页对齐的载荷分配，写入 [PI 内存分配 HOB](https://uefi.org/specs/PI/1.8/V3_HOB_Code_Definitions.html) 和 [载荷 HOB](package/MadridHandoff.h)。前者必须为 `EfiReservedMemoryType`，长度向上取整到 4 KiB。后者必须给出与 `linux,initrd-start`、`linux,initrd-end` 相同的原始边界，结束地址不含在内。固件必须从自己掌握的分配记录取得边界。
+   - 可在平台 PEIM 中引入生成目录的 [MadridPei.h](package/MadridPei.h)，链接 BaseLib、BaseMemoryLib、HobLib。调用 `MadridPublishPayload` 前先校验整个只读 FDT，传入真实放置记录、FDT 和总长，以及从同一份树中查到的两项属性指针和字节数。函数只创建私有 GUID HOB，不申请载荷页，也不读取载荷内容。缺失保留页、重复登记或任意检查失败时须停止交接。
+   - [主机测试](tests/pei.c) 用实际生成的约束验证页边界、64 位高地址、失败分支和重复发布。ArmVirt 的 [PEI 测试实现](tests/qemu/PayloadHob.h) 只适用于虚拟机。手机仍需提供自身的可信加载记录、实时分配和固件实现。
 3. [板级检查](package/MadridPayload.h) 在首次读取载荷前，核对上述信息和 DTB 中 64 个固定保留区，拒绝与 FDT 本身重叠。[运行时检查](package/MadridLiveMemory.h) 还会检查 FDT 所在页、载荷的完整 DRAM 范围、内存保留表和 `/reserved-memory`。载荷和 12 项动态申请必须各自由同一次 EFI 内存快照中的保留页覆盖。驱动拒绝重叠、缺项、重复、运行时页和禁止读取的页。检查通过后才会验证 `UNXNFAT1` 索引与填充。
 4. 动态申请总计 459,608,064 字节。固件须在交接前解析每一项，在实时树中提供唯一的 `reg`，并保留原有大小、对齐和允许范围。模板仅生成约束，无实机分配地址。两项无盘 QEMU 测试将这 12 项放在虚拟机专用的 `[0x64000000, 0x80000000)` 保留池，远离 ArmVirt 的 PEI 设备树副本和压缩卷。测试验证缺项、错误对齐、越界和页属性不符等情况。测试不会将此内存布局用于手机。
 5. 原厂 `fastrpc_far_region` 只描述 CDSP 的设备虚拟地址。DXE 与主机只承认原厂 `compute-cb@10` 对应的双向唯一引用、精确地址范围和显式单元宽度。该节点不能附加物理分配，也不提供可用内存。二进制 FDT 保留表单独检查，既不能覆盖卷，也不能覆盖已解析的动态分配。

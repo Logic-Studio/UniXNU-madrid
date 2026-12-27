@@ -99,6 +99,7 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   LOG ("MADRID-DXE Mu RELEASE SHA256 " EXPECTED_DXE_SHA256);
   Proof = GetFirstGuidHob (&TestGuid);
   CHECK (Proof != NULL && GET_GUID_HOB_DATA_SIZE (Proof) == sizeof (Metadata));
+  LOG ("MADRID-RAMDISK PEI independent placement and replay checks PASS");
   CopyMem (Metadata, GET_GUID_HOB_DATA (Proof), sizeof (Metadata));
   Proof = GetFirstGuidHob (&mMadridPayloadGuid);
   CHECK (Proof != NULL && GET_GUID_HOB_DATA_SIZE (Proof) == sizeof (Payload));

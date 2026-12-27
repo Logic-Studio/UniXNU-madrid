@@ -26,6 +26,20 @@ def no_monitor_source(out):
     return source
 
 
+def pei_test(out, flags):
+    from stage_ramdisk import stage
+    include = out / "pei"
+    stage(include)
+    (include / "Library").mkdir()
+    # Only this translation unit receives test doubles for PI services.
+    for name in ("PiPei.h", "Library/BaseLib.h", "Library/HobLib.h", "Library/BaseMemoryLib.h"):
+        (include / name).touch()
+    obj = out / "pei.o"
+    subprocess.run(["clang", "-O2", *flags, "-std=c11", "-Wall", "-Wextra", "-Werror", f"-I{include}",
+                    "-c", DEVICE / "tests/pei.c", "-o", obj], check=True)
+    return obj
+
+
 def compile_tests(tree, qsh, out, flags):
     toolchain(qsh)
     include, sources = inputs(tree, qsh)
@@ -50,6 +64,7 @@ def run(tree, qsh, out, *, hid=False):
     flags = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-stack-protector"] if win else [
         "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
     objects = compile_tests(tree, qsh, out, flags)
+    objects.append(pei_test(out, flags))
     if win:
         library = out / "drivers.dll"
         subprocess.run(["ld.lld.exe", "-flavor", "link", "/dll", "/noentry", "/nodefaultlib",
@@ -86,7 +101,7 @@ if len(sys.argv) > 2:
         verify(subprocess.check_output([*command, "--hid"]))
     else:
         subprocess.run(command, check=True)
-    print("Madrid host tests passed for IOKit, GPT, 16 KiB UFS reads, DSI, SPI, Goodix IRQ, HID, I2C, "
+    print("Madrid host tests passed for PEI, IOKit, GPT, 16 KiB UFS reads, DSI, SPI, Goodix IRQ, HID, I2C, "
           "IOAudio2, Awinic envelopes, three-channel PCM, AudioReach GPR, QSH, QRTR, SMP2P, "
           "GLINK SMEM, Adreno 850 v2, GMU, camera ID reads, shared rails, VIDC, 4 KiB SMMU and monitor errors")
 

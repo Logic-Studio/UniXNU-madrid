@@ -70,7 +70,14 @@ int madrid_camera_test();
 int madrid_video_test();
 int madrid_haptic_test();
 extern "C" int madrid_no_monitor_test(void);
+#if !defined(MADRID_QEMU)
+extern "C" int madrid_pei_test(void);
+#endif
 extern "C" int madrid_test() {
+#if !defined(MADRID_QEMU)
+    const int pei_failure = madrid_pei_test();
+    if (pei_failure) return 20000 + pei_failure;
+#endif
     CHECK(madrid_no_monitor_test());
     const int adreno_failure = madrid_adreno_test();
     if (adreno_failure) return 9000 + adreno_failure;

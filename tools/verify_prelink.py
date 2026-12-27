@@ -1,0 +1,81 @@
+"""Check an upstream fileset result against the current inputs. Never publish a donor or partial image."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+import tomllib
+
+from check_board import DEVICE, PROFILE, UPSTREAM
+from wiring import require
+
+# An independent ABI test. These are the three framework imports used by the
+# storage, IOAudio2 and scanout code. No file from this test can be packaged.
+LIBRARIES = ["com.apple.iokit." + name for name in ("IOStorageFamily", "IOAudio2Family", "IOSurface")]
+
+
+def summarize(record, expected, reference, closure):
+    require(record["inputs"] == expected and record["reference_sha256"] == reference, "stale fileset inputs")
+    require(record["format"] == "MH_FILESET" and record["page_size"] == 16384
+            and record["statistics"]["page_size"] == 16384, "fileset page size")
+    require(record["closure"] == sorted(closure), "fileset dependency closure")
+    require(record["stub_symbol"] is None and not record["stubbed"]
+            and not record.get("allow_missing", False), "unresolved-reference fallback")
+    counts = {}
+    for bundle, addresses in record["missing"].items():
+        require(bundle in closure and addresses and all(type(n) is int and n > 0 for n in addresses.values()),
+                "inconsistent missing reference")
+        counts[bundle] = sum(addresses.values())
+    total = sum(counts.values())
+    require(record["mapping_complete"] is (total == 0), "contradictory mapping result")
+    require(not record["loadable"] and not record["runtime_qualified"], "unexpected hardware claim")
+    return {"inputs": expected, "reference_sha256": reference, "page_size": 16384,
+            "closure_count": len(closure), "mapping_complete": total == 0, "unresolved": total,
+            "per_component": counts, "runtime_qualified": False, "candidate_written": False}
+
+
+def check(cache, products, report, libraries):
+    from fileset_emit import dependency_closure, emit_images
+    from kc_image import Image
+    spec = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))["kernel"]["prelink"]
+    data, native = cache.read_bytes(), (products / "madrid.development.macho").read_bytes()
+    reference = sha256((products / "madrid.release.noctf").read_bytes()).hexdigest()
+    require(sha256(data).hexdigest() == spec["kernelcache_sha256"], "V57AP kernelcache")
+    expected = {"kernelcache_sha256": spec["kernelcache_sha256"], "native_sha256": sha256(native).hexdigest(),
+                "entry": "com.apple.kernel"}
+    roots = LIBRARIES if libraries else spec["roots"]
+    require(all(name.startswith("com.apple.") for name in roots), "excluded dependency")
+    closure = dependency_closure(Image(data), roots)
+    src = json.loads(report.read_bytes())
+    if libraries:
+        require(src["reference_sha256"] == reference, "reference kernel")
+        image, record = emit_images(data, native, src, roots, page_size=16384)
+        require(sha256(image).hexdigest() == record["candidate_sha256"] and Image(image).kind == 12,
+                "framework link result")
+    else:
+        record = src
+    result = summarize(record, expected, reference, closure)
+    result["scope"] = "framework ABI test" if libraries else PROFILE
+    result["roots"] = roots
+    if not libraries:
+        require(record["candidate_written"] is result["mapping_complete"], "candidate publication")
+        if record["candidate_written"]:
+            output = report.with_suffix(".macho").read_bytes()
+            require(len(output) == record["candidate_bytes"] and sha256(output).hexdigest() == record["candidate_sha256"]
+                    and Image(output).kind == 12, "candidate hash or format")
+            result.update(candidate_written=True, bytes=len(output), sha256=record["candidate_sha256"])
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("kernelcache", type=Path)
+    parser.add_argument("products", type=Path, help="directory with the DEVELOPMENT and RELEASE kernels")
+    parser.add_argument("report", type=Path, help="kernel.json or kernel.failed.json, or kernel.map.json for --libraries")
+    parser.add_argument("--libraries", action="store_true", help="run the separate in-memory framework test")
+    parser.add_argument("--upstream", type=Path, default=UPSTREAM)
+    args = parser.parse_args()
+    sys.path.insert(0, str(args.upstream / "kits/XnuPrelink"))
+    summary = check(args.kernelcache, args.products, args.report, args.libraries)
+    print(json.dumps(summary, indent=2))
+    sys.exit(0 if summary["mapping_complete"] else 1)

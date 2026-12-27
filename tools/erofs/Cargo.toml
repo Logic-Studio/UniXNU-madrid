@@ -1,0 +1,7 @@
+[package]
+name = "inspect_erofs"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+rust-fs-erofs = "=0.6.0"
+rust-fs-core = "=0.4.4"

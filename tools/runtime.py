@@ -6,8 +6,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tomllib
 
-from wiring import require
+from wiring import DEVICE, require
 
 PAGE = 16384
 
@@ -17,6 +18,14 @@ def validate(request, environment):
     require(request.get("page_size") == PAGE and environment.get("UNIXNU_PAGE_SIZE") == str(PAGE),
             "runtime page size")
     require(not request.get("skip_setup"), "initial setup must remain enabled")
+
+
+def check_native_provider(board, catalog):
+    metal, = [c for c in catalog["component"] if c["id"] == "NativeMetal"]
+    require("NativeMetal" in board["components"]["include"] and
+            any("Adreno 850" in hardware for hardware in metal.get("hardware", ())) and
+            "Adreno740" not in metal.get("dependencies", ()),
+            "NativeMetal needs an Adreno 850 provider before GPU runtime assembly")
 
 
 def sign(path):
@@ -46,6 +55,9 @@ def main():
     else:
         request = json.loads(args.request.read_bytes())
         validate(request, os.environ)
+        if request.get("gpu_addon_enabled", True):
+            check_native_provider(tomllib.loads((DEVICE / "board.toml").read_text("utf8")),
+                                  tomllib.loads((DEVICE.parent / "UniXNU/components.toml").read_text("utf8")))
         tool = Path(request["tree"]) / "scripts/build-boot-runtime.py"
         subprocess.run([sys.executable, tool, "--request", args.request], check=True)
 

@@ -46,10 +46,14 @@ struct MadridSample {
     uint32_t values[3]; /* Proximity flag or IEEE-754 bits, no kernel FP. */
 };
 struct NGPMode;
+struct NmResourceDescriptor;
 
 const struct MadridPanel *madrid_panel(unsigned connector);
 const struct MadridDsiTiming *madrid_dsi_timing(unsigned connector, uint64_t panel_id, unsigned hz);
 bool madrid_gop_accept(unsigned connector, const struct NGPMode *mode, unsigned hz);
+bool madrid_metal_scanout(unsigned connector, uint64_t panel_id, unsigned hz, uint32_t chip,
+                          uint64_t address_generation, const struct NmResourceDescriptor *frame,
+                          struct NGPMode *mode);
 bool madrid_touch(unsigned connector, unsigned chip, unsigned rotation,
                   unsigned x, unsigned y, struct MadridPoint *point);
 int madrid_spi_probe(unsigned connector, uint32_t controller, bool clocks_running, struct geni_spi *spi);

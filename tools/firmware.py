@@ -1,0 +1,245 @@
+"""Check selected stock firmware and kernel-module identities without mounting or copying a partition."""
+import argparse
+from bisect import bisect_right
+from functools import lru_cache
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import struct
+import subprocess
+import tomllib
+
+from check_board import UPSTREAM
+from stock import fdt, fields, metadata, one, operation
+from wiring import DEVICE, read_tree, require
+
+UNIT = 4096
+
+
+class Partition:
+    """Map a logical range to verified REPLACE, BZ, ZERO or XZ operations."""
+
+    def __init__(self, src, record, begin, end):
+        self.src, self.begin = src, begin
+        info = fields(one(record, 7))
+        self.size = one(info, 1)
+        self.digest = one(info, 2).hex()
+        require(0 < self.size <= 8 << 30 and not self.size % UNIT, "partition size")
+        self.ops, self.spans = [], []
+        for index, op in enumerate(map(fields, record[8])):
+            kind, start, length = one(op, 1), one(op, 2, 0), one(op, 3, 0)
+            require(kind in (0, 1, 6, 8) and length <= 16 << 20 and start+length <= end-begin, "operation")
+            cursor = 0
+            for extent in map(fields, op[6]):
+                at, count = one(extent, 1)*UNIT, one(extent, 2)*UNIT
+                require(count and at+count <= self.size, "partition extent")
+                self.spans.append((at, at+count, index, cursor))
+                cursor += count
+            require(0 < cursor <= 16 << 20, "decompressed operation size")
+            self.ops.append((start, length, kind, cursor, op))
+        self.spans.sort()
+        last = 0
+        for lo, hi, _, _ in self.spans:
+            require(lo == last, "discontinuous OTA extents")
+            last = hi
+        require(last == self.size, "missing partition tail")
+        self.offsets = [s[0] for s in self.spans]
+
+    @lru_cache(maxsize=32)
+    def block(self, index):
+        return operation(self.src, self.begin, *self.ops[index])
+
+    def read(self, at, length):
+        require(0 <= at <= at+length <= self.size and length <= 32 << 20, "out-of-range partition read")
+        result = bytearray()
+        while length:
+            lo, hi, idx, src = self.spans[bisect_right(self.offsets, at)-1]
+            offset = src + at-lo
+            count = min(length, hi-at)
+            result += self.block(idx)[offset:offset+count]
+            length -= count
+            at += count
+        return bytes(result)
+
+    def erofs(self, reader, path):
+        # Only the requested, hash-checked partition spans cross the pipe.
+        with subprocess.Popen([reader, str(self.size), path], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            try:
+                while True:
+                    row = proc.stdout.readline(128).split()
+                    if row == [b"DONE"]:
+                        break
+                    require(len(row) == 3 and row[0] == b"R", "EROFS input request for " + path)
+                    proc.stdin.write(self.read(int(row[1]), int(row[2])))
+                    proc.stdin.flush()
+                contents = proc.stdout.read((32 << 20)+1)
+                require(len(contents) <= 32 << 20 and not proc.wait(), "EROFS result for " + path)
+                return contents
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+
+class Fat16:
+    """Read the two Madrid firmware volumes and their split MDT components."""
+    def __init__(self, partition):
+        self.device = partition
+        boot = partition.read(0, 512)
+        require(boot[54:62] == b"FAT16   " and boot[510:512] == b"\x55\xaa", "FAT16 firmware volume")
+        sector, cluster, reserved, tables, entries, _, _, sectors = struct.unpack_from("<HBHBHHBH", boot, 11)
+        require(sector in (512, 1024, 2048, 4096) and cluster and not cluster & (cluster-1), "FAT geometry")
+        self.length = cluster * sector
+        self.fat = partition.read(reserved * sector, sectors * sector)
+        base = (reserved + tables * sectors) * sector
+        self.start = base + (entries*32+sector-1)//sector*sector
+        root = self.entries(partition.read(base, entries*32))
+        directory, size = root["image"]
+        require(size == 0, "expected image directory")
+        self.files = self.entries(self.chain(directory, 1 << 20))
+
+    @staticmethod
+    def entries(data):
+        files, suffix = {}, ""
+        for at in range(0, len(data), 32):
+            entry = data[at:at+32]
+            if not entry[0]:
+                break
+            if entry[0] in (46, 229):
+                suffix = ""
+                continue
+            if entry[11] == 15:
+                encoded = entry[1:11]+entry[14:26]+entry[28:32]
+                suffix = encoded.decode("utf-16-le").rstrip("\0\uffff") + suffix
+                continue
+            if not entry[11] & 8:
+                name = (suffix or (entry[:8].decode("ascii").strip()+"."+entry[8:11].decode("ascii").strip()
+                                   ).rstrip(".")).lower()
+                require(name not in files and "/" not in name and "\\" not in name, "ambiguous FAT name")
+                files[name] = struct.unpack_from("<HI", entry, 26)
+            suffix = ""
+        return files
+
+    def chain(self, cluster, limit):
+        seen, output = set(), bytearray()
+        while cluster < 0xfff8:
+            require(2 <= cluster < min(0xfff0, len(self.fat)//2) and cluster not in seen, "FAT chain")
+            seen.add(cluster)
+            require(len(output) < limit, "excess FAT data")
+            output += self.device.read(self.start + (cluster-2)*self.length, self.length)
+            cluster, = struct.unpack_from("<H", self.fat, cluster*2)
+        return output
+
+    def member(self, name):
+        cluster, size = self.files[name]
+        require(0 < size <= 96 << 20, "FAT member size")
+        data = self.chain(cluster, size)
+        require(len(data) >= size, "incomplete FAT chain")
+        return data[:size]
+
+
+def fingerprint(data):
+    return {"bytes": len(data), "sha256": sha256(data).hexdigest()}
+
+
+def uefi_maps(partition):
+    require(partition.size < 1 << 20, "UEFI DTB size")
+    blob = partition.read(0, partition.size)
+    require(sha256(blob).hexdigest() == partition.digest, "UEFI DTB digest")
+    require(blob[:6] == b"\x7fELF\x02\x01", "UEFI DTB container")
+    start, = struct.unpack_from("<Q", blob, 32)
+    width, count = struct.unpack_from("<HH", blob, 54)
+    require(width == 56 and start+width*count <= len(blob), "ELF program headers")
+    trees = []
+    for i in range(count):
+        kind, _, offset, _, _, size = struct.unpack_from("<II4Q", blob, start+width*i)
+        if kind != 1:
+            continue
+        end = offset+size
+        require(end <= len(blob), "UEFI DTB segment")
+        while offset < end:
+            data = fdt(blob[offset:end])
+            trees.append(read_tree(data, UPSTREAM))
+            offset += len(data)
+    require(len(trees) == 12, "UEFI device trees")
+    base, = [n for n in trees[0].walk() if n.name == "memorymap"]
+    windows = {}
+    for region in base.children:
+        name, = region.strings("mem-label")
+        if name in ("Display_Reserved", "UEFI_FD", "TAGS", "SMEM", "UEFI_DTB", "Kernel"):
+            address, size = struct.unpack(">QQ", region.properties["reg"])
+            windows[name] = {"base": hex(address), "bytes": size}
+    return {"tree_count": len(trees), "base_regions": len(base.children),
+            "reference_only": windows, "usable_dram_verified": False}
+
+
+def scan(ota, reader):
+    inventory = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
+    pinned = json.loads((DEVICE / inventory["reference"]["hash_manifest"]).read_bytes())
+    with ota.open("rb") as src:
+        records, begin, end, digest = metadata(src)
+        require(digest == pinned["metadata_sha256"], "wrong OTA metadata")
+        parts = {name: Partition(src, records[name], begin, end) for name in
+                 ("uefi_dtb", "vendor_dlkm", "vendor", "odm", "modem", "modemfirmware")}
+        report = {"metadata_sha256": digest, "uefi": uefi_maps(parts["uefi_dtb"]),
+                  "partition_pins": {name: part.digest for name, part in parts.items()}}
+        groups, split = {}, {}
+        for endpoint in inventory["endpoint"]:
+            if "configuration" in endpoint:
+                names = endpoint["firmware"] + [endpoint["configuration"]]
+                groups[endpoint["node"]] = ["odm/firmware/" + key + ".bin" for key in names]
+                groups[endpoint["node"]].append("odm/firmware/" + endpoint["thp"] + ".cfg")
+            else:
+                name = endpoint["partition"]
+                volume = Fat16(parts[name])
+                for mdt in endpoint["firmware"]:
+                    pattern = re.escape(Path(mdt).stem) + r"\.b[0-9]+"
+                    chunks = {p: fingerprint(volume.member(p)) for p in sorted(volume.files)
+                              if re.fullmatch(pattern, p)}
+                    require(chunks, "missing PAS segments")
+                    split[name + "/image/" + mdt] = {
+                        **fingerprint(volume.member(mdt)), "segment_count": len(chunks),
+                        "segment_bytes": sum(c["bytes"] for c in chunks.values()),
+                        "segment_index_sha256": sha256(json.dumps(chunks, sort_keys=True).encode()).hexdigest()}
+        report["pas"] = split
+        groups.update(inventory["files"])
+        matches = {}
+        for group, files in groups.items():
+            matches[group] = {}
+            for name in files:
+                partition, relative = name.split("/", 1)
+                require(".." not in Path(relative).parts and not relative.startswith("/"), "firmware path")
+                data = parts[partition].erofs(reader, "/" + relative)
+                require(data, "empty file " + name)
+                item = fingerprint(data)
+                if group == "android_modules":
+                    require(data[:6] == b"\x7fELF\x02\x01", "module ELF")
+                    marker = inventory["module_markers"].get(Path(name).name)
+                    if marker:
+                        require(marker.encode()+b"\0" in data, name + " marker")
+                        item["observed_string"] = marker
+                matches[group][name] = item
+        report["files"] = matches
+        return report
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("ota", type=Path)
+    cli.add_argument("--reader", type=Path, required=True, help="compiled tools/erofs reader")
+    cli.add_argument("--report", type=Path, help="write a new report instead of comparing with the checked-in one")
+    args = cli.parse_args()
+    data = scan(args.ota, args.reader.resolve(strict=True))
+    if args.report:
+        with args.report.open("x", encoding="utf8", newline="\n") as stream:
+            stream.write(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    else:
+        require(data == json.loads((DEVICE / "evidence/firmware.json").read_bytes()), "firmware inventory drift")
+    count = sum(len(files) for files in data["files"].values())
+    segments = sum(group["segment_count"] for group in data["pas"].values())
+    print(f"{count} EROFS files, {len(data['pas'])} MDT files, {segments} segments, "
+          f"{data['uefi']['tree_count']} UEFI trees")
+
+
+if __name__ == "__main__":
+    main()

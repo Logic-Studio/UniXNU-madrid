@@ -77,9 +77,24 @@ report = {"binding": "ios27-24A446-v57ap", "assembly_sha256": sha256(assembly.re
 PY
         ;;
     prelink)
-        unixnu build prelink --kernelcache "$PWD/out/ipsw/24A446/kernelcache.decompressed"
+        cache="$PWD/out/ipsw/24A446/kernelcache.decompressed"
+        unixnu build prelink --kernelcache "$cache" || {
+            status=$?
+            if [[ -s "$work/kernel/kernel.failed.json" ]]; then
+                python3 "$device/tools/verify_prelink.py" "$cache" "$out" "$work/kernel/kernel.failed.json" \
+                    | tee "$out/prelink.json"
+            fi
+            exit "$status"
+        }
         test -s "$work/kernel/kernel.macho"
+        python3 "$device/tools/verify_prelink.py" "$cache" "$out" "$work/kernel/kernel.json" \
+            | tee "$out/prelink.json"
         shasum -a 256 "$work/kernel/kernel.macho" > "$out/prelinked.sha256"
+        ;;
+    frameworks)
+        cache="$PWD/out/ipsw/24A446/kernelcache.decompressed"
+        python3 "$device/tools/verify_prelink.py" "$cache" "$out" "$work/kernel/kernel.map.json" \
+            --libraries | tee "$out/frameworks.json"
         ;;
     signing)
         # Test an unsigned local fixture larger than 16 KiB. Never modify IPSW members.
@@ -90,5 +105,5 @@ PY
         python3 "$device/tools/runtime.py" --sign-new "$dir/probe.dylib" > "$out/signing.json"
         cat "$out/signing.json"
         ;;
-    *) echo 'Use package, native, reference, inputs, audio, prelink or signing.' >&2; exit 2 ;;
+    *) echo 'Use package, native, reference, inputs, audio, prelink, frameworks or signing.' >&2; exit 2 ;;
 esac

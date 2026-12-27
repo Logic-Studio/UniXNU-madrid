@@ -19,7 +19,14 @@ def inputs(tree, qsh):
     audio = tree / "drivers/NativeIOA2Audio"
     spi = tree / "drivers/QcomGeniSpi"
     smmu = tree / "kits/ArmSmmu4K"
-    include = [DEVICE / "drivers", audio / "include", spi, smmu, tree / "drivers/GopFramebuffer", qsh]
+    # Only the portable descriptor ABI. Importing the complete NativeMetal component
+    # currently pulls the SM8550/Adreno 740 hardware provider into the target tree.
+    metal = DEVICE.parent / "UniXNU/drivers/NativeMetal"
+    if not (metal / ".git").exists():
+        metal = tree / "drivers/NativeMetal"
+    require(identity(metal) == "100be55dc19f8387753a0dee00e3eee9fc9fedf5", "NativeMetal schema")
+    include = [DEVICE / "drivers", audio / "include", spi, smmu, tree / "drivers/GopFramebuffer", qsh,
+               metal / "schema/include"]
     sources = [DEVICE / "drivers/Madrid.c", DEVICE / "drivers/MadridDisplay.cpp",
                spi / "GeniSpi.c", smmu / "ArmSmmu4K.c", qsh / "SensorsPb.c", qsh / "SensorsSsc.c"]
     return include, sources

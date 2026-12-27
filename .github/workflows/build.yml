@@ -98,8 +98,12 @@ jobs:
         if: always() && steps.native.outcome == 'success' && steps.inputs.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh audio
       - name: Strict V57AP prelink
+        id: prelink
         if: always() && steps.reference.outcome == 'success' && steps.inputs.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh prelink
+      - name: Independently link the storage, IOAudio2 and IOSurface frameworks in memory
+        if: always() && !cancelled() && steps.prelink.outcome != 'skipped'
+        run: bash UniXNU-madrid/tools/build.sh frameworks
       - name: Retain only source-built products and reports
         if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

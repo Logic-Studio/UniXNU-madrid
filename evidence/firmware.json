@@ -1,0 +1,229 @@
+{
+  "files": {
+    "/soc/spi@1a80000/touchscreen@0": {
+      "odm/firmware/goodix9926_cfg_group_madrid.bin": {
+        "bytes": 3806,
+        "sha256": "592cd6ab000fc4369e15c21f464417609d4494614b4f1f317f84148abbd4136e"
+      },
+      "odm/firmware/goodix9926_firmware_madrid.bin": {
+        "bytes": 340480,
+        "sha256": "cb83515097980aee6c026d89e1e4be23cf636c0f3fdbc5cf6f847f2734ef9dd6"
+      },
+      "odm/firmware/madrid_goodix9926_thp_config.cfg": {
+        "bytes": 16828,
+        "sha256": "e4f643962fb439512fae9e5e1fb365b268c3a8486d8d529d62e762e9ae10f155"
+      }
+    },
+    "/soc/spi@1a84000/touchscreen@0": {
+      "odm/firmware/goodix_cfg_group_madrid_csot.bin": {
+        "bytes": 1397,
+        "sha256": "456e484af52d28410ae8fd1de9892e97624b8f3845fbd3a96522c2b887914590"
+      },
+      "odm/firmware/goodix_firmware_madrid_csot.bin": {
+        "bytes": 125440,
+        "sha256": "0bcf5e74358b3e901669eea0f969284db78165e1395de355828632afffb71234"
+      },
+      "odm/firmware/madrid_goodix_thp_config.cfg": {
+        "bytes": 13712,
+        "sha256": "f08e6f35484862b6fd9504c7c076090edf038ecf8d847bbb7aa674b8867b5520"
+      }
+    },
+    "android_modules": {
+      "vendor_dlkm/lib/modules/aw8693xs-i2c.ko": {
+        "bytes": 568400,
+        "observed_string": "awinic,haptic_hv",
+        "sha256": "40e7386a9846003967c67290715fdab33953b688efbe45bebb1310699f015654"
+      },
+      "vendor_dlkm/lib/modules/camera.ko": {
+        "bytes": 7955264,
+        "observed_string": "qcom,cam-i2c-sensor",
+        "sha256": "8c11464d6690ac39bf7685abb751b3d9bf77be8dc7b9358f73847df58d394cc0"
+      },
+      "vendor_dlkm/lib/modules/goodix_core.ko": {
+        "bytes": 690760,
+        "observed_string": "goodix,gt9615",
+        "sha256": "668e2bcf21d7586328b5d6f894df71037d53cc2fd51378ac10e40a6007f1ff72"
+      },
+      "vendor_dlkm/lib/modules/goodix_core_9926.ko": {
+        "bytes": 792328,
+        "observed_string": "goodix,gt9926",
+        "sha256": "61344b29481f58b2ea0b860ff4aa9d379713c61fba3d16e672f1212c9397e3cb"
+      },
+      "vendor_dlkm/lib/modules/msm_kgsl.ko": {
+        "bytes": 3606616,
+        "observed_string": "qcom,kgsl-3d0",
+        "sha256": "7e0dc882bbfcd68cc568f230ac849ead0090bb21c9b5ded22d3fa1e5d139a801"
+      },
+      "vendor_dlkm/lib/modules/msm_video.ko": {
+        "bytes": 1737896,
+        "observed_string": "qcom,art-vidc-v2",
+        "sha256": "a72eb627ffc2774cda19544079404d9696dcd99ee1bee18b8c1fe9bdd13df121"
+      },
+      "vendor_dlkm/lib/modules/tfa98xx_dlkm.ko": {
+        "bytes": 361080,
+        "observed_string": "i2c:tfa98xx",
+        "sha256": "30173cd4b3b626ad2cd8e1d91ae5513e3bb51dc229b47f3b537b2023a632e953"
+      },
+      "vendor_dlkm/lib/modules/xiaomi_touch.ko": {
+        "bytes": 253072,
+        "sha256": "919bcfc60a28df9d993e255f4fff89562219ad436804c6edada36d4fb802b380"
+      }
+    },
+    "audio": {
+      "odm/firmware/tfa98xx.cnt": {
+        "bytes": 2526,
+        "sha256": "dce57ce7925d84a3cc244e9bba196948608c9a01518afb9b3850e6014180c202"
+      }
+    },
+    "camera_candidates": {
+      "odm/firmware/CAMERA_ICP.mbn": {
+        "bytes": 623752,
+        "sha256": "d43c22a859356f19c9429bb4de2012733bc1153ed03466d880df15e7018a8bd6"
+      },
+      "odm/firmware/CAMERA_ICP_1.mbn": {
+        "bytes": 398472,
+        "sha256": "2709fd778f4789514f6331fb88875bbb40e98697ea4325185f45d592d6e7354c"
+      },
+      "vendor/firmware/CAMERA_ICP_1_970.mbn": {
+        "bytes": 344728,
+        "sha256": "888856fe2cd1f2440003586671b23ad2237f5891b1d48515e57b50ce406e8146"
+      },
+      "vendor/firmware/CAMERA_ICP_970.mbn": {
+        "bytes": 475800,
+        "sha256": "114b859ca9371fd9b52ef6317947ddf9a049fca1d8d90ac49259054e4e6af3e0"
+      }
+    },
+    "gpu_candidates": {
+      "odm/firmware/gen81100_zap.mbn": {
+        "bytes": 12304,
+        "sha256": "06d58265e67f4dc858ccd7f55e705ecd7ee7afb3106080b3aad59f9f08736517"
+      },
+      "vendor/firmware/gen81100_aqe.fw": {
+        "bytes": 54144,
+        "sha256": "68a90f9499b48a92cd4e17844151fb7f997a7936c7d6b44080df2df878118367"
+      },
+      "vendor/firmware/gen81100_gmu.bin": {
+        "bytes": 149279,
+        "sha256": "5d463b509e305f4859ca42336c58c3f239155556c47d03e5bbb2d98dd82eea2a"
+      },
+      "vendor/firmware/gen81100_sqe.fw": {
+        "bytes": 136980,
+        "sha256": "995d5d02292d93d6dd200e9af62c4c033c0ba55f24175e978fcf040666656615"
+      },
+      "vendor/firmware/gen81400_gmu.bin": {
+        "bytes": 149279,
+        "sha256": "5d463b509e305f4859ca42336c58c3f239155556c47d03e5bbb2d98dd82eea2a"
+      }
+    },
+    "haptic_candidates": {
+      "odm/firmware/aw_rtp_f0_config.txt": {
+        "bytes": 29,
+        "sha256": "16d8ce1bbeb4c78be39a5b51c7892c386d77e8548f0195eee8d6fa7baab57b17"
+      },
+      "odm/firmware/aw_rtp_f0_params.bin": {
+        "bytes": 4,
+        "sha256": "145ad125481ae059a32d04eef8bef4393ba38f2a11f9ab9115b0e157cf8e5005"
+      },
+      "odm/firmware/haptic_ram.bin": {
+        "bytes": 3099,
+        "sha256": "902554f0bd40bbd4944123cf29889df1509c7058440c0189026a2177741a48b8"
+      },
+      "odm/firmware/haptic_ram_0832_205.bin": {
+        "bytes": 1600,
+        "sha256": "7606a7c34cec2ada7af40397c5de30f62ee26df5a4736d66306ac13fd4367edf"
+      }
+    },
+    "video_candidates": {
+      "odm/firmware/vpu33_4v.mbn": {
+        "bytes": 2400968,
+        "sha256": "c2a9dcbdf9ef7ef10bc198e1117e1274aab2aa0002de0dfaa653e38ad3b01524"
+      },
+      "odm/firmware/vpu35_4v.mbn": {
+        "bytes": 2392776,
+        "sha256": "fc3b1ee7704969697f9b23dfd36d9646f5a55a1bc7f42379fee503cb235c78bf"
+      },
+      "odm/firmware/vpu40_1v.mbn": {
+        "bytes": 2568920,
+        "sha256": "61861cbb29a00aad5f7babfc8172bc6d423efb6c9b809ef54fd96d3841f150bb"
+      },
+      "odm/firmware/vpu40_2v.mbn": {
+        "bytes": 2552520,
+        "sha256": "71fc018dce43a27bc86eeaac20e6df097104a2ae3de11b66955521c75ec49f2c"
+      },
+      "odm/firmware/vpu50_2v.mbn": {
+        "bytes": 2720924,
+        "sha256": "e134f28f67ccdbc531ef174b3de27c39bab474f339e412c6ac58644f2aa7cdd3"
+      }
+    }
+  },
+  "metadata_sha256": "89f60712eb8c57c6f891db588b8f241c5c35efbf44e7b80a90b0957f205fdb5a",
+  "partition_pins": {
+    "modem": "2b73a0be2025f66aff537962233a97960a13284053c2ad670abdb9973f6ac993",
+    "modemfirmware": "c3d82add9b489282013ffb5886e299744f4ffe9551cccf30a2f5cff2139cbc6c",
+    "odm": "07e787b207ca89e8d952af37de5ae7c11ff1247e4a5c40ca0457f8bb88cb765b",
+    "uefi_dtb": "a0d7358231b874e5197ccae34f97619eff9084c72cca89f6dcd324ddbacf6bcc",
+    "vendor": "cda5592537cd2492d2921758c437b1e3e5945d125c50f270552df5a86e0d307f",
+    "vendor_dlkm": "74f3a2237e85d47d305d224ba56ee04161fa582fb207fec28f72cd19b5841ced"
+  },
+  "pas": {
+    "modem/image/adsp.mdt": {
+      "bytes": 9824,
+      "segment_bytes": 33231690,
+      "segment_count": 53,
+      "segment_index_sha256": "037ab8ac398a478b8ec23c9adeac862cfff1afffa27b06e463a6b57c508661db",
+      "sha256": "ec49f5d6a52083258bc3799df39ba58bc0b70b069b5f0d21aac1a068e8a6f1dc"
+    },
+    "modem/image/adsp_dtb.mdt": {
+      "bytes": 4260,
+      "segment_bytes": 180388,
+      "segment_count": 3,
+      "segment_index_sha256": "ac4b02e73d4721adf52c98f83388b3ed95673e85cb47cf7e9e583c03056ae723",
+      "sha256": "37294fc7247de88641c9002bb3ef0d18021dd16c4725bcdcf217392f31ac23c8"
+    },
+    "modemfirmware/image/modem.mdt": {
+      "bytes": 32764,
+      "segment_bytes": 66738161,
+      "segment_count": 27,
+      "segment_index_sha256": "aab3a10c8bd728c2f133c27036d4bfc3ab7aab498dece620e126e9070c21a031",
+      "sha256": "02662a7b2f55b7c4ae654a1398aeffca199cedf1f7275366452f86878ce2faf7"
+    },
+    "modemfirmware/image/modem_dtb.mdt": {
+      "bytes": 4060,
+      "segment_bytes": 196428,
+      "segment_count": 3,
+      "segment_index_sha256": "6167eae7430dea7f351ba896faa50a4fd01e28026986d3595f98cb1d018f8ef3",
+      "sha256": "cdf66d1a6a01168d30c4b9c40d5c05e8e71b03ba2da67127f9772050389b7303"
+    }
+  },
+  "uefi": {
+    "base_regions": 29,
+    "reference_only": {
+      "Display_Reserved": {
+        "base": "0xf8c60000",
+        "bytes": 45088768
+      },
+      "Kernel": {
+        "base": "0xc7800000",
+        "bytes": 268435456
+      },
+      "SMEM": {
+        "base": "0x82700000",
+        "bytes": 4194304
+      },
+      "TAGS": {
+        "base": "0xd8800000",
+        "bytes": 123338752
+      },
+      "UEFI_DTB": {
+        "base": "0xc7700000",
+        "bytes": 1048576
+      },
+      "UEFI_FD": {
+        "base": "0xc6800000",
+        "bytes": 13631488
+      }
+    },
+    "tree_count": 12,
+    "usable_dram_verified": false
+  }
+}

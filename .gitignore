@@ -20,3 +20,4 @@ __pycache__/
 *.a
 *.o
 *.zip
+/tools/erofs/target/

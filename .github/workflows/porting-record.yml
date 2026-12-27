@@ -44,7 +44,13 @@ jobs:
           sudo apt-get install -y device-tree-compiler clang llvm
           git -C UniXNU submodule update --init --jobs 4 -- drivers/ArmCpu drivers/ArmDTPlatform \
             drivers/DarwinBoot drivers/GopFramebuffer drivers/QcomGeniSpi drivers/NativeIOA2Audio \
-            kits/ArmSmmu4K kits/XnuPrelink
+            drivers/NativeMetal kits/ArmSmmu4K kits/XnuPrelink
+      - name: Test the pinned NativeMetal schema and planner without submitting commands
+        run: |
+          cargo test --locked --offline --manifest-path UniXNU/drivers/NativeMetal/Cargo.toml \
+            -p native-metal-schema -p metal-plan --lib
+      - name: Compile the read-only Madrid OTA reader
+        run: cargo build --locked --manifest-path UniXNU-madrid/tools/erofs/Cargo.toml
       - name: Check hardware, ADT and partition limits
         working-directory: UniXNU-madrid
         run: |

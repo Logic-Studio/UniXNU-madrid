@@ -2,6 +2,7 @@
 // No real register mappings, IOService publications, DMA, or firmware transfers.
 #include "Madrid.h"
 #include "NativeGOPWire.h"
+#include "native_metal/resource_contract.h"
 
 #define CHECK(expr) do { if (!(expr)) return __LINE__; } while (0)
 #ifdef _WIN32
@@ -50,6 +51,31 @@ extern "C" int madrid_test() {
             CHECK(!madrid_dsi_timing(3-id, panel, rate));
         }
         CHECK(!madrid_dsi_timing(id, panel, 144));
+        NmResourceDescriptor frame{};
+        frame.token.id = 1;
+        frame.token.generation = 1;
+        frame.token.kind = NM_RES_TEXTURE_2D;
+        frame.gpu_addr.va = 0x400000;
+        frame.gpu_addr.align_bytes = 4096;
+        frame.gpu_addr.size_bytes = (w*h*4 + 16383) & ~UINT64_C(16383);
+        frame.gpu_addr.address_space_generation = 7;
+        frame.visibility.coherency_mode = NM_COHERENCY_OWNED_COHERENT;
+        frame.visibility.capability_flags = NM_VIS_SCANOUT_COMPATIBLE;
+        frame.width = (uint32_t)w;
+        frame.height = (uint32_t)h;
+        frame.stride_bytes = (uint32_t)w * 4;
+        frame.layout = NM_LAYOUT_SCANOUT_LINEAR;
+        frame.pixel_format = NM_FMT_BGRA8_UNORM;
+        NGPMode scanout{};
+        CHECK(madrid_metal_scanout(id, panel, 120, 0x44051401, 7, &frame, &scanout));
+        CHECK(scanout.width == w && scanout.height == h && scanout.stride == w * 4);
+        CHECK(!madrid_metal_scanout(id, panel, 120, 0x44051401, 8, &frame, &scanout));
+        CHECK(!madrid_metal_scanout(id, panel, 120, 0x43050a01, 7, &frame, &scanout));
+        frame.visibility.capability_flags |= NM_VIS_UBWC_APPROVED_BY_BACKEND;
+        CHECK(!madrid_metal_scanout(id, panel, 120, 0x44051401, 7, &frame, &scanout));
+        frame.visibility.capability_flags = NM_VIS_SCANOUT_COMPATIBLE;
+        frame.gpu_addr.va = (UINT64_C(1) << 39) - 4096;
+        CHECK(!madrid_metal_scanout(id, panel, 120, 0x44051401, 7, &frame, &scanout));
         CHECK(!madrid_gop_accept(id, &mode, 144) && !madrid_gop_accept(3-id, &mode, 60));
         mode.bytes -= 1;
         CHECK(!madrid_gop_accept(id, &mode, 60));
@@ -127,15 +153,19 @@ extern "C" int madrid_test() {
     event.length--;
     CHECK(!madrid_qsh_event(&b, &b, &event, false, &sample));
     static uint64_t pool[8 * 512];
-    ArmSmmu4KConfig smmu{40,40,0x100000,8};
+    ArmSmmu4KConfig smmu{39,40,0x100000,8};
     ArmSmmu4KRange range{0x201000,0x400000,16384,ArmSmmu4KRead,1,3};
     ArmSmmu4KResult result{};
     constexpr uint32_t gpu = 0x44051401;
     CHECK(madrid_gpu_tables(gpu-1,&smmu,&range,1,pool,8,&result) == ArmSmmu4KUnsupported);
     CHECK(madrid_gpu_tables(gpu,&smmu,&range,1,pool,8,&result) == ArmSmmu4KSuccess);
-    CHECK(result.leaf_pages == 4 && result.table_pages == 4 && result.root_physical == smmu.table_physical);
+    CHECK(result.leaf_pages == 4 && result.table_pages == 3 && result.start_level == 1);
+    CHECK(result.root_physical == smmu.table_physical);
     for (unsigned i = 0; i < 4; ++i)
-        CHECK((pool[3*512 + 1 + i] & 0xfffffffff003ULL) == 0x400003 + i*4096);
+        CHECK((pool[2*512 + 1 + i] & 0xfffffffff003ULL) == 0x400003 + i*4096);
+    smmu.input_bits = 40;
+    CHECK(madrid_gpu_tables(gpu,&smmu,&range,1,pool,8,&result) == ArmSmmu4KUnsupported);
+    smmu.input_bits = 39;
     pool[0] = 42;
     range.bytes = 4096;
     CHECK(madrid_gpu_tables(gpu,&smmu,&range,1,pool,8,&result) == ArmSmmu4KBadRange);

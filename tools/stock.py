@@ -57,46 +57,8 @@ def one(message, key, *default):
     return value
 
 
-def reconstruct(src, offset, end, part, name, block):
-    info = fields(one(part, 7))
-    size, digest = one(info, 1), one(info, 2)
-    require(0 < size <= PARTITIONS[name] << 20 and size % block == 0, "unexpected " + name + " size")
-    image = bytearray(size)
-    seen = bytearray(size // block)
-    for op in map(fields, part[8]):
-        kind, start, length = one(op, 1), one(op, 2, 0), one(op, 3, 0)
-        require(kind in (0, 1, 6, 8) and start + length <= end - offset and length <= size,
-                "expected a bounded full-OTA operation")
-        extents = [(one(e, 1), one(e, 2)) for e in map(fields, op[6])]
-        total = sum(count for _, count in extents) * block
-        require(0 < total <= size, "bad destination length")
-        src.seek(offset + start)
-        raw = src.read(length)
-        require(len(raw) == length and (not length or sha256(raw).digest() == one(op, 8)),
-                "operation digest mismatch")
-        if kind == 6:
-            require(not length, "unexpected ZERO data")
-            data = bytes(total)
-        elif kind == 0:
-            data = raw
-        else:
-            decoder = bz2.BZ2Decompressor() if kind == 1 else lzma.LZMADecompressor(memlimit=256 << 20)
-            data = decoder.decompress(raw, max_length=total + 1)
-            require(decoder.eof and not decoder.unused_data, "incomplete stream")
-        require(len(data) == total, "wrong operation size")
-        cursor = 0
-        for first, count in extents:
-            last = first + count
-            require(count and last <= len(seen) and not any(seen[first:last]), "invalid extent")
-            seen[first:last] = b"\1" * count
-            image[first * block:last * block] = data[cursor:cursor + count * block]
-            cursor += count * block
-    require(all(seen) and sha256(image).digest() == digest, "partition incomplete or digest mismatch")
-    return image
-
-
-def read_ota(path):
-    with path.open("rb") as src, zipfile.ZipFile(src) as archive:
+def metadata(src):
+    with zipfile.ZipFile(src) as archive:
         require(archive.namelist().count("payload.bin") == 1, "ambiguous payload")
         entry = archive.getinfo("payload.bin")
         require(entry.compress_type == zipfile.ZIP_STORED, "stored payload required")
@@ -119,14 +81,66 @@ def read_ota(path):
         manifest = fields(raw)
         block = one(manifest, 3, 4096)
         require(block == 4096, "unexpected OTA block size")
-        parts = {}
+        begin = start + 24 + length + sig
+        end = start + entry.file_size
+        require(begin <= end, "invalid operation area")
+        records = {}
         for part in map(fields, manifest[13]):
             name = one(part, 1).decode()
-            if name in PARTITIONS:
-                require(name not in parts, "duplicate partition")
-                parts[name] = reconstruct(src, start + 24 + length + sig, start + entry.file_size, part, name, block)
-        require(parts.keys() == PARTITIONS.keys(), "incomplete OTA")
-    return parts, meta_hash.hex()
+            require(name not in records, "duplicate partition")
+            records[name] = part
+        return records, begin, end, meta_hash.hex()
+
+
+def operation(src, offset, start, length, kind, total, op):
+    src.seek(offset + start)
+    raw = src.read(length)
+    require(len(raw) == length and (not length or sha256(raw).digest() == one(op, 8)),
+            "operation digest mismatch")
+    if kind == 6:
+        require(not length, "unexpected ZERO data")
+        data = bytes(total)
+    elif kind == 0:
+        data = raw
+    else:
+        decoder = bz2.BZ2Decompressor() if kind == 1 else lzma.LZMADecompressor(memlimit=256 << 20)
+        data = decoder.decompress(raw, max_length=total + 1)
+        require(decoder.eof and not decoder.unused_data, "incomplete stream")
+    require(len(data) == total, "wrong operation size")
+    return data
+
+
+def reconstruct(src, offset, end, part, name, block):
+    info = fields(one(part, 7))
+    size, digest = one(info, 1), one(info, 2)
+    require(0 < size <= PARTITIONS[name] << 20 and size % block == 0, "unexpected " + name + " size")
+    image = bytearray(size)
+    seen = bytearray(size // block)
+    for op in map(fields, part[8]):
+        kind, start, length = one(op, 1), one(op, 2, 0), one(op, 3, 0)
+        require(kind in (0, 1, 6, 8) and start + length <= end - offset and length <= size,
+                "expected a bounded full-OTA operation")
+        extents = [(one(e, 1), one(e, 2)) for e in map(fields, op[6])]
+        total = sum(count for _, count in extents) * block
+        require(0 < total <= size, "bad destination length")
+        data = operation(src, offset, start, length, kind, total, op)
+        cursor = 0
+        for first, count in extents:
+            last = first + count
+            require(count and last <= len(seen) and not any(seen[first:last]), "invalid extent")
+            seen[first:last] = b"\1" * count
+            image[first * block:last * block] = data[cursor:cursor + count * block]
+            cursor += count * block
+    require(all(seen) and sha256(image).digest() == digest, "partition incomplete or digest mismatch")
+    return image
+
+
+def read_ota(path):
+    with path.open("rb") as src:
+        records, begin, end, digest = metadata(src)
+        require(PARTITIONS.keys() <= records.keys(), "incomplete OTA")
+        parts = {name: reconstruct(src, begin, end, records[name], name, 4096) for name in PARTITIONS}
+    return parts, digest
 
 
 def fdt(blob):

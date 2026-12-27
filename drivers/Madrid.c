@@ -183,6 +183,8 @@ ArmSmmu4KStatus madrid_gpu_tables(uint32_t chip, const ArmSmmu4KConfig *cfg,
     if (chip != 0x44051401) return ArmSmmu4KUnsupported;
     if (!ranges || !count || !cfg || !tables || count > cfg->leaf_budget / 4)
         return ArmSmmu4KArgument;
+    /* The Art v2 GPU FDT explicitly requires three levels of 4 KiB translation. */
+    if (cfg->input_bits < 32 || cfg->input_bits > 39) return ArmSmmu4KUnsupported;
     for (size_t i = 0; i < count; ++i) {
         const ArmSmmu4KRange *r = &ranges[i];
         if (!r->bytes || (r->physical | r->bytes) % 16384 || r->iova % 4096 ||

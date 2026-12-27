@@ -42,6 +42,38 @@
 
 &cpu0 { status = "okay"; };
 
+&gpu {
+    qcom,gpu-model = "Adreno850v2";
+    qcom,ubwc-mode = <6>;
+    qcom,min-access-length = <32>;
+    interrupt-names = "kgsl_3d0_irq", "cx_host_irq";
+};
+
+&gpu_smmu {
+    #iommu-cells = <2>;
+    dma-coherent;
+    qcom,use-3-lvl-tables;
+};
+
+/ {
+    gpu-contexts {
+        compatible = "qcom,kgsl-smmu-v2";
+        status = "disabled";
+        gfx3d-user {
+            compatible = "qcom,smmu-kgsl-cb";
+            iommus = <&gpu_smmu 0 0>;
+            qcom,iommu-dma = "disabled";
+            status = "disabled";
+        };
+        gfx3d-lpac {
+            compatible = "qcom,smmu-kgsl-cb";
+            iommus = <&gpu_smmu 1 0>;
+            qcom,iommu-dma = "disabled";
+            status = "disabled";
+        };
+    };
+};
+
 &spi0 {
     touchscreen@0 {
         compatible = "goodix,gt9926";

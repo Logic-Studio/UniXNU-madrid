@@ -21,8 +21,46 @@ thp = "madrid_goodix_thp_config"
 
 [[endpoint]]
 node = "/soc/remoteproc@4000000"
+partition = "modemfirmware"
 firmware = ["modem.mdt", "modem_dtb.mdt"]
 
 [[endpoint]]
 node = "/soc/remoteproc@7000000"
+partition = "modem"
 firmware = ["adsp.mdt", "adsp_dtb.mdt"]
+
+# Presence and content digests are evidence only. No variant is selected for execution.
+[files]
+audio = ["odm/firmware/tfa98xx.cnt"]
+haptic_candidates = [
+    "odm/firmware/haptic_ram.bin", "odm/firmware/haptic_ram_0832_205.bin",
+    "odm/firmware/aw_rtp_f0_config.txt", "odm/firmware/aw_rtp_f0_params.bin",
+]
+gpu_candidates = [
+    "vendor/firmware/gen81100_aqe.fw", "vendor/firmware/gen81100_sqe.fw",
+    "vendor/firmware/gen81100_gmu.bin", "odm/firmware/gen81100_zap.mbn",
+    "vendor/firmware/gen81400_gmu.bin",
+]
+video_candidates = [
+    "odm/firmware/vpu33_4v.mbn", "odm/firmware/vpu35_4v.mbn",
+    "odm/firmware/vpu40_1v.mbn", "odm/firmware/vpu40_2v.mbn", "odm/firmware/vpu50_2v.mbn",
+]
+camera_candidates = [
+    "odm/firmware/CAMERA_ICP.mbn", "odm/firmware/CAMERA_ICP_1.mbn",
+    "vendor/firmware/CAMERA_ICP_970.mbn", "vendor/firmware/CAMERA_ICP_1_970.mbn",
+]
+android_modules = [
+    "vendor_dlkm/lib/modules/goodix_core_9926.ko", "vendor_dlkm/lib/modules/goodix_core.ko",
+    "vendor_dlkm/lib/modules/tfa98xx_dlkm.ko", "vendor_dlkm/lib/modules/aw8693xs-i2c.ko",
+    "vendor_dlkm/lib/modules/msm_kgsl.ko", "vendor_dlkm/lib/modules/msm_video.ko",
+    "vendor_dlkm/lib/modules/camera.ko", "vendor_dlkm/lib/modules/xiaomi_touch.ko",
+]
+
+[module_markers]
+"goodix_core_9926.ko" = "goodix,gt9926"
+"goodix_core.ko" = "goodix,gt9615"
+"tfa98xx_dlkm.ko" = "i2c:tfa98xx"
+"aw8693xs-i2c.ko" = "awinic,haptic_hv"
+"msm_kgsl.ko" = "qcom,kgsl-3d0"
+"msm_video.ko" = "qcom,art-vidc-v2"
+"camera.ko" = "qcom,cam-i2c-sensor"

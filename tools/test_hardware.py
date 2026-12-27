@@ -13,6 +13,8 @@ import zlib
 from check_board import DEVICE, PROFILE, SOC, UPSTREAM, resolved
 import stock
 import runtime
+import firmware
+import verify_prelink
 from wiring import compile_tree, endpoints, header, index, read_tree
 
 sys.path.insert(0, str(DEVICE))
@@ -91,6 +93,24 @@ class Hardware(unittest.TestCase):
                          "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"])
         self.assertEqual(self.board["root"]["os_volume_uuid"], self.board["payload"]["adt"]["root_match_volume_uuid"])
 
+    def test_fileset_report(self):
+        inputs = {"kernelcache_sha256": self.board["kernel"]["prelink"]["kernelcache_sha256"]}
+        closure = {"com.apple.iokit.IOAudio2Family", "com.apple.kpi.iokit"}
+        record = dict(inputs=inputs, reference_sha256="reference", format="MH_FILESET", page_size=16384,
+                      statistics={"page_size": 16384}, closure=sorted(closure), stub_symbol=None, stubbed={},
+                      mapping_complete=False, missing={"com.apple.kpi.iokit": {"0x10": 2}},
+                      runtime_qualified=False, loadable=False)
+        def result(**patch):
+            return verify_prelink.summarize({**record, **patch}, inputs, "reference", closure)
+        self.assertEqual(result()["unresolved"], 2)
+        self.assertFalse(result()["candidate_written"])
+        self.assertTrue(result(missing={}, mapping_complete=True)["mapping_complete"])
+        for invalid in (dict(mapping_complete=True), dict(closure=[]), dict(allow_missing=True),
+                        dict(reference_sha256="other"), dict(stub_symbol="fallback"), dict(page_size=4096),
+                        dict(missing={"other": {"0x20": 1}}), dict(loadable=True), dict(inputs={})):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                result(**invalid)
+
     def test_wiring_matches_kernel(self):
         tree = read_tree(self.data, UPSTREAM)
         self.assertEqual(header(tree), (DEVICE / "drivers/MadridWiring.inc").read_text("utf8"))
@@ -111,6 +131,44 @@ class Hardware(unittest.TestCase):
                 self.assertEqual(node.strings("goodix,firmware-name"), entry["firmware"])
             else:
                 self.assertEqual(node.strings("firmware-name"), entry["firmware"])
+
+    def test_ota_firmware_inventory(self):
+        report = json.loads((DEVICE / "evidence/firmware.json").read_bytes())
+        stock_report = json.loads((DEVICE / "evidence/stock.json").read_bytes())
+        self.assertEqual(report["metadata_sha256"], stock_report["metadata_sha256"])
+        self.assertFalse(report["uefi"]["usable_dram_verified"])
+        self.assertEqual((report["uefi"]["tree_count"], report["uefi"]["base_regions"]), (12, 29))
+        splash = report["uefi"]["reference_only"]["Display_Reserved"]
+        nodes, _ = index(read_tree(self.data, UPSTREAM))
+        reserved = nodes["/reserved-memory/splash-region@f8c60000"]
+        self.assertEqual(reserved.cells("reg"), [0, int(splash["base"], 16), 0, splash["bytes"]])
+        spec = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
+        for group, paths in spec["files"].items():
+            self.assertEqual(sorted(paths), sorted(report["files"][group]))
+        for endpoint in spec["endpoint"]:
+            if "partition" in endpoint:
+                for file in endpoint["firmware"]:
+                    self.assertIn(endpoint["partition"] + "/image/" + file, report["pas"])
+            else:
+                base = "odm/firmware/"
+                names = [base+f+".bin" for f in endpoint["firmware"] + [endpoint["configuration"]]]
+                self.assertEqual(set(names+[base+endpoint["thp"]+".cfg"]), set(report["files"][endpoint["node"]]))
+        self.assertEqual(sum(v["segment_count"] for v in report["pas"].values()), 86)
+        files = [f for group in report["files"].values() for f in group.values()]
+        self.assertEqual(len(files), 33)
+        for f in files + list(report["pas"].values()):
+            self.assertGreater(f["bytes"], 0)
+            self.assertEqual(len(bytes.fromhex(f["sha256"])), 32)
+
+    def test_native_metal_backend_and_contexts(self):
+        catalog = tomllib.loads((UPSTREAM / "components.toml").read_text("utf8"))
+        with self.assertRaisesRegex(ValueError, "Adreno 850"):
+            runtime.check_native_provider(self.board, catalog)
+        tree = read_tree(self.data, UPSTREAM)
+        nodes, _ = index(tree)
+        del nodes["/soc/iommu@3da0000"].properties["qcom,use-3-lvl-tables"]
+        with self.assertRaisesRegex(ValueError, "GPU SMMU"):
+            endpoints(tree)
 
     def test_invalid_routing(self):
         for path, prop, cells in (
@@ -273,6 +331,24 @@ class Packaging(unittest.TestCase):
                 stock.fields(blob)
         with self.assertRaises(ValueError):
             stock.fdt(b"\xd0\r\xfe\xed")
+
+    def test_sparse_operation_ranges(self):
+        # Two zero-fill extents in reverse order. Split a read across their boundary.
+        info = b"\x08\x80\x40\x12\x20" + sha256(bytes(8192)).digest()
+        zero = b"\x08\x06\x32\x04\x08"
+        ops = [zero + bytes([start, 0x10, 1]) for start in (1, 0)]
+        part = firmware.Partition(BytesIO(), {7: [info], 8: ops}, 0, 0)
+        self.assertEqual(part.read(4091, 15), bytes(15))
+        with self.assertRaises(ValueError):
+            part.read(8191, 2)
+        with self.assertRaises(ValueError):
+            firmware.Partition(BytesIO(), {7: [info], 8: ops[:1]*2}, 0, 0)
+
+    def test_ambiguous_fat_entry(self):
+        row = bytearray(32)
+        row[:11] = b"MODEM   MDT"
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            firmware.Fat16.entries(row + row)
 
 
 if __name__ == "__main__":

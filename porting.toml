@@ -326,6 +326,13 @@ revision = "eda5efacfc06a292f88c49b9e88d6e804b2cae8e"
 command = "python3 tools/stage6.py --observe-buffers --observe-processes --observe-mounts --observe-publication --observe-queues"
 result = "D93AP 24A446 的 QEMU 内核通过七轮 ESP 冷启动。Mu 的双盘、反序双盘和单盘三次冷启动中，PL031 首次读数与 XNU 开机时间相等，没有写回调，原厂根认证均为 80，未见 ignition_blob 返回或 PID 1。"
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/userland.md"
+revision = "35e6fb2fa5582049834fe97d666d28f211c9ffc1"
+command = "python3 tools/test_stage6.py -v"
+result = "验证通过原生认证之后才可安装用户态观测点。旧 QEMU 拒绝记录仍判定为根认证失败。合成事件覆盖加载器调用、不同 EL、错误偏移或文本和读取失败，对应的正向路径仅有主机测试。"
+
 [[area]]
 id = "display"
 status = "planned"
@@ -477,7 +484,7 @@ result = "23F77 同构建的原生内核与 RELEASE 在隔离的 XnuPrelink 上�
 id = "diagnostics"
 status = "host-verified"
 components = []
-paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json", "tools/launchd_exec.py", "evidence/launchd-exec.json", "evidence/launchd-pair-23F77.json", "evidence/launchd-pair-24A446.json", "tools/restore_format.py", "evidence/volume-format.json"]
+paths = ["tools/inventory.py", "tools/runtime.py", "tools/test_hardware.py", "tools/check_inputs.py", "tools/stage5.py", "tools/test_stage5.py", "docs/stage5.md", "evidence/native-control.json", "tools/launchd_media.py", "tools/launchd_trace.py", "evidence/launchd-media.json", "evidence/launchd-stop.json", "tools/compression_status.py", "evidence/compression.json", "tools/process_layout.py", "tools/process_trace.py", "tools/launchd_jobs.py", "tools/launchd_integrity.py", "tools/test_userland.py", "evidence/launchd-jobs.json", "evidence/userland.json", "docs/userland.md", "tools/launchd_closure.py", "evidence/launchd-closure.json", "tools/launchd_symbols.py", "evidence/launchd-symbols.json", "tools/launchd_exec.py", "evidence/launchd-exec.json", "evidence/launchd-pair-23F77.json", "evidence/launchd-pair-24A446.json", "tools/restore_format.py", "evidence/volume-format.json", "tools/dyld_entry.py", "evidence/dyld-entry.json"]
 inputs = ["原厂 IPSW 和上游未修改的 unixnu.ipsw"]
 configuration = ["使用新临时目录，禁止复用历史提取缓存"]
 procedure = ["整包匹配后调用 Ipsw.extract，按清单检查每份输入并核对 OS 和 SystemOS 的信任缓存归属", "运行 test_stage5.py，验证同一提交下更换配置、内核或仅一端缺少配对记录时拒绝组装"]
@@ -603,3 +610,10 @@ reference = "evidence/launchd-pair-24A446.json"
 revision = "38fb688209f2b0771f17d8c9283424d25dbab346"
 command = "python3 tools/test_userland.py -v"
 result = "24A446 同范围对照分别可达 50 和 41 个必需库，合并图 446 条必需引用均可定位。展开后有 1 条弱引用未找到。原有单程序报告复验一致，未执行来宾程序。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/userland.md"
+revision = "35e6fb2fa5582049834fe97d666d28f211c9ffc1"
+command = "python3 tools/test_userland.py -v"
+result = "两版原厂 OS 的完整摘要和 dyld 文件一致性检查通过，入口前 16 字节相同，同页 32 字节可区分 24A446 和 23F77。主机协议测试覆盖映射、调用顺序和读取异常。"

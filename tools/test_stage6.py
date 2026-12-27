@@ -483,6 +483,32 @@ class Authentication(unittest.TestCase):
         self.assertFalse(state["load_init_program_observed"])
         self.assertIsNone(state["dyld_entry_confirmed"])
 
+    def test_terminal_sample_preserves_root_audit(self):
+        counters = self.info["counts"].copy()
+        names = {name: i for i, name in enumerate(trace.FIELDS)}
+        fields = list(trace.FIELDS)
+
+        def read(address, width):
+            return counters[fields[address]].to_bytes(width, "little")
+
+        trace.sample_storage(self.info, read, names, at_audit=True)
+        initial = self.info["audit_storage"]["counts"]
+        counters["native_virtio_read_requests"] += 1
+        counters["native_virtio_verified_blocks"] += 4
+        trace.sample_storage(self.info, read, names)
+        self.assertEqual((initial["native_virtio_read_requests"], initial["native_virtio_verified_blocks"]),
+                         (70, 71))
+        self.assertEqual(self.info["counts"]["native_virtio_verified_blocks"], 75)
+        self.assertFalse(trace.assess(self.info)["apple_root_authenticated"])
+        for key in ("native_virtio_integrity_failures", "native_virtio_read_failures", "native_owner_root_trust_enabled"):
+            for phase in (initial, self.info["counts"]):
+                with patch.dict(phase, {key: 1}), self.assertRaises(ValueError):
+                    trace.assess(self.info)
+        with patch.dict(initial, native_virtio_read_requests=72), self.assertRaisesRegex(ValueError, "moved back"):
+            trace.assess(self.info)
+        with self.assertRaisesRegex(ValueError, "repeated"):
+            trace.sample_storage(self.info, read, names, at_audit=True)
+
     def test_bad_counters(self):
         for key in ("native_owner_root_trust_enabled", "native_owner_root_mount_device",
                     "native_owner_root_selected_device", "native_virtio_read_failures",
@@ -1025,6 +1051,139 @@ class VirtioQueues(unittest.TestCase):
             return self.queue
         return self.data[command]
 
+    def root_samples(self, reads=5):
+        probe = queues.RootIO()
+        probe.query = self.query
+        stops = ("ioctl_call", "ioctl_return")
+        info = dict(order=["SystemOS", "OS"], vfs_root=dict(samples=[dict(event=k) for k in stops]))
+        for event, count in zip(stops, [5, reads], strict=True):
+            self.queue.update({"last-avail-idx": count, "used-idx": count})
+            self.stats.update(rd_operations=count, rd_bytes=count * 4096)
+            counters = dict(native_virtio_read_requests=count * 2, native_virtio_verified_blocks=count * 2,
+                            native_virtio_read_failures=0, native_virtio_integrity_failures=0)
+            probe.snapshot(info, event, counters, None)
+        info.update(counts=counters.copy(), queues=copy.deepcopy(info["root_io"][-1]["queues"]))
+        return info
+
+    def test_root_probes_share_the_negotiated_session(self):
+        info = dict(qemu="QEMU emulator version 11.2.0 (test)", order=["OS", "SystemOS"])
+        messages = io.BytesIO()
+        calls = []
+
+        def reply(row):
+            pos = messages.tell()
+            messages.seek(0, 2)
+            messages.write(json.dumps(row).encode() + b"\n")
+            messages.seek(pos)
+
+        def send(packet):
+            request = json.loads(packet)
+            name = request["execute"]
+            calls.append(name)
+            result = {} if name == "qmp_capabilities" else self.query(name, **request["arguments"])
+            reply({"id": request["id"], "return": result})
+
+        def at_stops(query):
+            self.assertEqual(calls, [])
+            io_probe = queues.RootIO()
+            io_probe.query = query
+            for event in ("ioctl_call", "ioctl_return"):
+                io_probe.snapshot(info, event, dict(self.counts, native_virtio_read_failures=0,
+                                                    native_virtio_integrity_failures=0), None)
+            self.assertEqual(calls[:2], ["qmp_capabilities", "query-status"])
+            info["counts"] = info["root_io"][-1]["counts"].copy()
+            for _ in range(20):
+                reply({"event": "RESUME"})
+                reply({"event": "STOP"})
+
+        reply({"QMP": {"version": {"qemu": {"major": 11, "minor": 2, "micro": 0}}}})
+        info["queues"] = queues.session(SimpleNamespace(sendall=send), messages, info, probe=at_stops)
+        self.assertEqual(info["queues"], info["root_io"][0]["queues"])
+        self.assertEqual(calls.count("qmp_capabilities"), 1)
+        self.assertEqual(calls.count("query-status"), 3)
+        self.assertEqual(calls.count("x-query-virtio-queue-status"), 6)
+        self.assertEqual(set(calls), queues.QUERIES)
+
+    def test_root_io_does_not_accept_unbounded_events(self):
+        info = dict(qemu="QEMU emulator version 11.2.0 (test)")
+        hello = {"QMP": {"version": {"qemu": {"major": 11, "minor": 2, "micro": 0}}}}
+        rows = [hello, {"id": "qmp_capabilities", "return": {}}, *[{"event": "STOP"}] * 96]
+        stream = io.BytesIO(b"".join(json.dumps(row).encode() + b"\n" for row in rows))
+        with self.assertRaisesRegex(ValueError, "event limit"):
+            queues.session(SimpleNamespace(sendall=lambda b: None), stream, info,
+                           probe=lambda query: query("query-status"))
+
+    def test_dual_disk_multiblock_reads(self):
+        changed = self.data["query-blockstats"][0]
+        changed["stats"] = dict(self.stats, rd_bytes=4 * 4096 + 16384)
+        counts = dict(self.counts, native_virtio_verified_blocks=13)
+        observed = queues.capture(self.query, ["OS", "SystemOS"], counts)
+        self.assertEqual(sum(q["reads"] for q in observed.values()), 10)
+        self.assertEqual(sum(q["bytes_read"] for q in observed.values()), 13 * 4096)
+        with self.assertRaisesRegex(ValueError, "different totals"):
+            queues.capture(self.query, ["OS", "SystemOS"], self.counts)
+        for bad in (0, 4 * 4096, 5 * 65536 + 4096, 32769):
+            with patch.dict(changed["stats"], rd_bytes=bad), self.assertRaisesRegex(ValueError, "accounting"):
+                queues.capture(self.query, ["OS", "SystemOS"], counts)
+
+    def test_root_io_multiblock_interval(self):
+        info = self.root_samples(6)
+        for phase in (info["root_io"][-1], info):
+            phase["queues"]["OS"]["bytes_read"] += 3 * 4096
+            phase["counts"]["native_virtio_verified_blocks"] += 3
+        self.assertEqual(queues.root_activity(info)["OS"], dict(submitted=1, completed=1, bytes_read=16384))
+        # Matching cumulative totals cannot explain an interval with bytes but no submissions.
+        info["queues"]["OS"]["bytes_read"] += 4096
+        info["counts"]["native_virtio_verified_blocks"] += 1
+        with self.assertRaisesRegex(ValueError, "interval"):
+            queues.root_activity(info)
+
+    def test_root_io_idle_and_active(self):
+        for count in (5, 6):
+            info = self.root_samples(count)
+            extra = count - 5
+            delta = dict(submitted=extra, completed=extra, bytes_read=4096 * extra)
+            self.assertEqual(queues.root_activity(info), {"OS": delta, "SystemOS": delta})
+        with self.assertRaisesRegex(ValueError, "interval"):
+            queues.root_activity(self.root_samples(4))
+
+    def test_root_io_requires_stopped_and_paired_endpoints(self):
+        with patch.dict(self.data["query-status"], running=True), self.assertRaisesRegex(ValueError, "stopped"):
+            self.root_samples()
+        with patch.dict(self.queue, inuse=1), self.assertRaisesRegex(ValueError, "idle"):
+            self.root_samples()
+        probe = queues.RootIO()
+        probe.query = self.query
+        with self.assertRaisesRegex(ValueError, "unpaired"):
+            probe.snapshot({}, "ioctl_return", {}, None)
+        with self.assertRaisesRegex(ValueError, "backend"):
+            probe.snapshot({"serial": {"single_device": True}}, "ioctl_call", {}, None)
+
+    def test_root_io_rejects_skew_and_stale_counts(self):
+        info = self.root_samples(6)
+        call, ret = info["root_io"]
+        for obj, key, value in (
+                (info, "order", ["OS"]), (info, "root_io", [ret, call]), (info["vfs_root"], "samples", []),
+                (ret["counts"], "native_virtio_read_failures", 1), (call["counts"], "native_virtio_verified_blocks", 8),
+                (info["counts"], "native_virtio_integrity_failures", 1),
+                (info["counts"], "native_virtio_read_requests", 11),
+                (call["queues"]["OS"], "in_use", 1), (ret["queues"]["SystemOS"], "completed", 5),
+                (ret["queues"]["OS"], "writes", 1), (info["queues"]["OS"], "bytes_read", 5 * 4096),
+                (info["queues"]["OS"], "discards", 1)):
+            with self.subTest(key=key), patch.dict(obj, {key: value}), self.assertRaises(ValueError):
+                queues.root_activity(info)
+
+    def test_root_io_checks_each_device_before_summing(self):
+        info = self.root_samples(6)
+        for role, n in (("OS", 4), ("SystemOS", 6)):
+            info["root_io"][0]["queues"][role].update(submitted=n, completed=n, reads=n, bytes_read=n * 4096)
+        delta = queues.root_activity(info)
+        self.assertEqual([delta[k]["completed"] for k in ("OS", "SystemOS")], [2, 0])
+        for role, n in (("OS", 5), ("SystemOS", 7)):
+            info["queues"][role].update(submitted=n, completed=n, reads=n, bytes_read=n * 4096)
+        with self.assertRaisesRegex(ValueError, "interval"):
+            queues.root_activity(info)
+
     def test_queue_uses_device_identity_and_guest_counter(self):
         result = queues.capture(self.query, ("OS", "SystemOS"), self.counts)
         self.assertEqual(result["OS"]["reads"], 5)
@@ -1156,6 +1315,29 @@ class VirtioQueues(unittest.TestCase):
             self.assertEqual(capture()["userdata"]["bytes_read"], 5 * 4096)
             block["file"] = "json:" + json.dumps(raw)
             self.assertEqual(capture()["userdata"]["reads"], 5)
+            probe = queues.RootIO(bundle)
+            probe.query = self.query
+            events = ["ioctl_call", "ioctl_return"]
+            full = dict(counts, native_virtio_read_failures=0, native_virtio_integrity_failures=0)
+            trace = dict(order=order, counts=full, serial={"single_device": True}, queues=capture(),
+                         vfs_root={"samples": [dict(event=e) for e in events]})
+            for event in events:
+                probe.snapshot(trace, event, full.copy(), guest)
+            self.assertEqual(queues.root_activity(trace),
+                             {"userdata": dict(submitted=0, completed=0, bytes_read=0)})
+            with patch.dict(full, native_virtio_verified_blocks=5), self.assertRaises(ValueError):
+                queues.root_activity(trace)
+            # One 16 KiB OS read can follow the audit. A balanced shift of
+            # reads between volumes must still fail the per-window check.
+            trace["audit_storage"] = dict(container=guest, counts=counts)
+            trace["container"] = copy.deepcopy(guest)
+            trace["container"]["windows"][0].update(reads=3, bytes=24576)
+            trace["counts"] = dict(native_virtio_read_requests=6, native_virtio_verified_blocks=8)
+            queues.check_windows(trace, report)
+            trace["container"]["windows"][0].update(reads=4, bytes=28672)
+            trace["container"]["windows"][1].update(reads=1, bytes=4096)
+            with self.assertRaisesRegex(ValueError, "timeline"):
+                queues.check_windows(trace, report)
             for target, key, value in [
                 (guest, "header_verified", 0), (guest, "manifest_sha256", "other"), (guest, "capacity", 9),
                 (guest["windows"][0], "offset", 0), (guest["windows"][1], "reads", 0),
@@ -1217,6 +1399,56 @@ class ReadBuffers(unittest.TestCase):
 
     def compare(self):
         return rb.reconcile(self.trace, self.events, self.copies, self.buffers, self.disks, self.volumes)
+
+    def sample_trace(self, single, size):
+        header = int(single)
+        def sample(n, length):
+            counts = dict(native_virtio_read_requests=16 + header + n,
+                          native_virtio_verified_blocks=16 + length // 4096)
+            windows = [dict(name="SystemOS", reads=8, bytes=32768),
+                       dict(name="OS", reads=8 + n, bytes=32768 + length)]
+            if single:
+                return dict(counts=counts, container=dict(windows=windows))
+            return dict(counts=counts, queues={w["name"]: dict(completed=w["reads"], bytes_read=w["bytes"])
+                                               for w in windows})
+
+        info = sample(1, size)
+        info.update(serial=dict(events=self.events, single_device=single),
+                    root_io=[dict(event=event, **sample(0, 0)) for event in ("ioctl_call", "ioctl_return")])
+        obs = rb.Observer()
+        obs.trace, obs.copies, obs.buffers = self.trace + [("OS", 0, size)], self.copies.copy(), self.buffers.copy()
+        return obs, info
+
+    def test_copies_stop_before_later_multiblock_reads(self):
+        for single in (True, False):
+            for size in (4096, 16384):
+                obs, info = self.sample_trace(single, size)
+                def verify():
+                    return obs.confirm(info, self.disks, {"volumes": self.volumes})
+                self.assertEqual(verify(), self.compare())
+                # One new read in the interval is accounted for but not a copied descriptor.
+                entry = info["root_io"][1]
+                with patch.dict(entry, {k: info[k] for k in ("counts", "container" if single else "queues")}):
+                    self.assertEqual(verify(), self.compare())
+                with patch.dict(info["counts"], native_virtio_read_requests=999), self.assertRaises(ValueError):
+                    verify()
+                with patch.dict(info["root_io"][0]["counts"], native_virtio_verified_blocks=17), \
+                        self.assertRaisesRegex(ValueError, "boundary"):
+                    verify()
+                obs.trace[-1] = ("SystemOS", 0, size)
+                with self.assertRaisesRegex(ValueError, "volume transfer"):
+                    verify()
+                obs.trace[-1] = ("OS", 0, size)
+                del obs.copies[2]
+                with self.assertRaisesRegex(ValueError, "missing or extra"):
+                    verify()
+
+    def test_pre_ioctl_multiblock_copy_is_not_accepted(self):
+        obs, info = self.sample_trace(False, 16384)
+        info["root_io"][0].update(counts=info["counts"], queues=info["queues"])
+        info["root_io"][1].update(counts=info["counts"], queues=info["queues"])
+        with self.assertRaisesRegex(ValueError, "multi-block copy"):
+            rb.before_ioctl(obs.trace, info)
 
     def test_complete_reads_and_short_window(self):
         self.trace.append(("OS", 0, 4096))

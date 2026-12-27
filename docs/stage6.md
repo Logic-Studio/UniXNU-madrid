@@ -4,6 +4,16 @@
 
 [23F77 严格预链接对照](23f77-prelink.md)列出同机型的主机验证和剩余缺项。下文的真实 QEMU 启动记录使用 24A446。
 
+## 根认证调用期间有没有新的设备读取
+
+在完整双卷的 [Stage 6 复验](#复验)命令上增加 `--observe-root-io`。该选项同时开启发布、VFS 挂载和 QMP 队列观测，要求同一内核的挂载布局。它复用既有的 `FSIOC_KERNEL_ROOTAUTH` 调用和返回停点，不调用任何来宾函数。每个停点均要核对同一根 vnode、已停止的 QEMU、空闲队列、设备身份、只读状态和累计错误。
+
+[上游 VirtioMmioBlock](https://github.com/UniXNU/VirtioMmioBlock/blob/4e1013eb8c45077b57f8d38d61b389fe899ea1c3/NativeVirtioBlock.cpp#L418-L445)可在一笔传输内逐块验证数据。[成功请求计数](https://github.com/UniXNU/VirtioMmioBlock/blob/4e1013eb8c45077b57f8d38d61b389fe899ea1c3/NativeVirtioBlock.cpp#L473-L496)与队列完成次数比对，验证块数乘 4096 与读取字节比对。来宾自行解析单盘时，物理队列还包含一笔另行验证的 4096 字节头部读取。
+
+- `chain.json` 的 `root_io` 依次记录调用和返回。根审计被单独保存在 `audit_storage` 中。最终停点的 `counts`、`queues` 及适用的 `container` 同时进行核对。
+- `result.json` 的 `root_io` 按物理端点记录调用期间新增的提交、完成和字节。增量包含同一时间窗内其他 CPU 的活动，不能从增量确定请求发起者。
+- 同时指定 `--observe-buffers` 时，描述符复制断点只覆盖调用之前。观测器用两个边界及终点的独立队列计数核对全程读范围，调用前按原有标准逐笔核对复制和 BSD 完成。入口前多块复制、漏采或未完成的复制仍会失败。`buffer_scope` 单列此后传输的块数，后续数据仅核验传输、范围和驱动验证计数。单用 `--observe-buffers` 时维持原有的全程覆盖要求。
+
 ## QEMU 日历与系统计时
 
 [ArmDTPlatform](https://github.com/UniXNU/ArmDTPlatform/blob/8491e9868afb0571385a875a9c1a4cb3f0dadd18/ArmDTPlatform.cpp#L119-L130) 取板级时钟的读数与内核构建时间减一天两者中的较大值。未注册实时时钟时只用这个下限。[XNU 日历](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/kern/clock.c#L1049-L1107)还单独查询 `kern.monotonicclock_usecs` 以估算休眠时间。该查询失败不说明调度计时器停止，也不能推断实时时钟状态。

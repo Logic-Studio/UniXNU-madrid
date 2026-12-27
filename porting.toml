@@ -312,6 +312,13 @@ revision = "35e6fb2fa5582049834fe97d666d28f211c9ffc1"
 command = "python3 tools/test_stage6.py -v"
 result = "验证通过原生认证之后才可安装用户态观测点。旧 QEMU 拒绝记录仍判定为根认证失败。合成事件覆盖加载器调用、不同 EL、错误偏移或文本和读取失败，对应的正向路径仅有主机测试。"
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/stage6.md"
+revision = "b9f0eddf0cf4b46827710aa3d71ebad63c806b3a"
+command = "python3 tools/test_stage6.py -v"
+result = "对照 QMP 与驱动读请求、验证块和字节数，原生 ioctl 前后均要求空闲队列。检查 16 KiB 多块请求、后续读盘、单盘头块、终点错误与早期漏采，保留原厂根审计证据。主机样本不能证明认证或用户态执行通过。"
+
 [[area]]
 id = "display"
 status = "planned"

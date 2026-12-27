@@ -173,8 +173,9 @@ def check_sectors(serial, media):
 class EarlyTrace:
     """One stream of real IOKit events, split at the firmware observer's root lookup stop."""
 
-    def __init__(self):
+    def __init__(self, buffers=None):
         self.stream = None
+        self.buffers = buffers
 
     def begin(self, request, info, image, stage5):
         from xnu_chain import memory_reader
@@ -183,7 +184,7 @@ class EarlyTrace:
         self.ioctl = root_handoff.callsite(image, names)
         reserved = {names[key] for key in ("IOFindBSDRoot", "panic", "unixnu_fileset_unmapped")}
         self.stream = _walk(request, memory_reader(request), image, names, info["order"], reserved,
-                            self.ioctl, info["serial"])
+                            self.ioctl, info["serial"], buffers=self.buffers)
         status = next(self.stream)
         check(isinstance(status, str) and status.startswith("T05"), "missing pre-root stop")
         return status
@@ -202,7 +203,7 @@ def trace(request, read, image, names, order, reserved, ioctl, vfs=None):
     return result
 
 
-def _walk(request, read, image, names, order, reserved, ioctl, serial, vfs=None):
+def _walk(request, read, image, names, order, reserved, ioctl, serial, vfs=None, *, buffers=None):
     """Leave the VM stopped at bsd_init's root ioctl for the existing audit."""
     def state(obj):
         return u32(obj + 72)
@@ -259,6 +260,10 @@ def _walk(request, read, image, names, order, reserved, ioctl, serial, vfs=None)
         extra = {names[key]: key for key in sequence.sequence}
         check(len(extra) == 3 and not stops.intersection(extra), "overlapping publication breakpoints")
         stops.update(extra)
+        if buffers:
+            buffers.arm(image, names, request, read, sequence.blocks)
+            check(not buffers.sites.intersection(stops | reserved), "overlapping buffer stops")
+            stops.update(buffers.sites)
 
     def counter(name, width):
         return int.from_bytes(read(names["native_virtio_" + name], width), "little")
@@ -315,7 +320,9 @@ def _walk(request, read, image, names, order, reserved, ioctl, serial, vfs=None)
             yield result
             return
         check(pc in stops, "unplanned stop during volume publication")
-        if pc in extra:
+        if buffers and pc in buffers.sites:
+            buffers.visit(regs, counter("verified_blocks", 8))
+        elif pc in extra:
             if extra[pc] == FIRST:
                 check(lr == first_return, "first read outside NativeVirtioBlock::start")
             sequence.hit(extra[pc], regs[:3], properties, registered, state, counter)
@@ -337,6 +344,8 @@ def _walk(request, read, image, names, order, reserved, ioctl, serial, vfs=None)
             if any(stack == sp for _, stack in pending):
                 check(after[31] == sp and after[0] == obj, "changed return state")
                 record_return(properties, pending, after[32], sp, after[0])
+        elif buffers and pc in buffers.sites:
+            check(after[32] in buffers.next_pc[pc], "unexpected I/O continuation")
         else:
             check(after[32] == pc + 4, "unexpected media continuation")
     raise ValueError("BSD root selection not observed")

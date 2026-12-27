@@ -1,0 +1,221 @@
+{
+  "artifacts": {
+    "kernel": {
+      "id": 17945031642,
+      "sha256": "5403b71b9b91b52d4807dced8afc15007af9db1ba448d5d19cb74bc7f8bcd5be"
+    },
+    "package": {
+      "id": 17943868772,
+      "sha256": "b38b779514670f3e810ecefb3bee830d228372ff7bcb4c8ccd30d2d0d7fdff5c"
+    },
+    "reference": {
+      "id": 17945352656,
+      "sha256": "ca8e3c9e48ec18e307c0b877211806a1819b1bdc12eed8785f63ed62e957b092"
+    }
+  },
+  "build": 52030241472,
+  "candidate": "35ff4dd13962f9e42a9435b32fd9dac4537ce7bdfe9027abd8c842d0a83bb68f",
+  "disk_hashes": {
+    "OS": "79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095",
+    "SystemOS": "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b"
+  },
+  "esp": {
+    "cold_boots": 7,
+    "distinct_threads": true,
+    "qemu_stage5": true,
+    "report": "1b7a67e6cda0891b7ea53d3fda11c141fc39890125b9f18783d800d10b2d89ba",
+    "sgi": [
+      [
+        9,
+        7,
+        11,
+        4,
+        1,
+        1,
+        1,
+        1
+      ],
+      [
+        8,
+        5,
+        16,
+        4,
+        4,
+        1,
+        1,
+        1
+      ]
+    ],
+    "timer_17": true
+  },
+  "firmware": {
+    "artifact": 17941385024,
+    "darwinboot": "e27fa7b0708023282b7bc9850e2b913efe96b51c",
+    "device": "4519eb68cc3ca68a30b2aa8efcfa27805f903230",
+    "run": 51978865311,
+    "sha256": "60b46832dce481ae22321b3c607ae90b7fb7795110c4a224274e68947804eb6f"
+  },
+  "modules": {
+    "drivers/ArmCpu": "3c8744fc103254033712706f8c45d31d4e386a72",
+    "drivers/DarwinBoot": "e27fa7b0708023282b7bc9850e2b913efe96b51c",
+    "kits/XnuPrelink": "0ac4483f0ae82dda136c6fb831e43ddeb7924c30"
+  },
+  "native": "e709457cff9f83eef300e29571d0a2f6b80973d8b3dd251b659fc92169108f0a",
+  "observer_files": {
+    "read_buffers.py": "757209827a23115ac068568612e2a8cdd4eaab0a399bb0b0dc1aa5042fd4bd89",
+    "stage6.py": "f3bb9d1fc3cca0f0e795edb6e06c1299b45905d2906b0fa15225799f56673bf4",
+    "virtio_queues.py": "7fe405ab2ad567fc66e4475adbfe65a446a62be13aa7639a060a185b46d4f8dc",
+    "volume_publication.py": "1379716a633361deb92deaf844316cf4256d38bdde0c119790f677470faea9a5"
+  },
+  "packed_image_sha256": "2e0c4484c6132f398ba476d5fb562717711b8737b5ad104e41d96d6c4ae4719f",
+  "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "read_buffers": {
+    "OS": {
+      "bsd_completed": 100,
+      "bsd_distinct": 97,
+      "bytes": 794112,
+      "cross_page": 0,
+      "descriptors": 198,
+      "distinct_whole_blocks": 98,
+      "lengths": {
+        "1536": 1,
+        "4096": 193,
+        "512": 4
+      },
+      "metadata_blocks": 11,
+      "segments": 198
+    },
+    "SystemOS": {
+      "bsd_completed": 0,
+      "bsd_distinct": 0,
+      "bytes": 314880,
+      "cross_page": 0,
+      "descriptors": 81,
+      "distinct_whole_blocks": 70,
+      "lengths": {
+        "1536": 1,
+        "4096": 76,
+        "512": 4
+      },
+      "metadata_blocks": 11,
+      "segments": 81
+    }
+  },
+  "read_ranges": {
+    "OS": {
+      "byte_count": 815104,
+      "ranges_sha256": "01e945a278822f757f8d7d8b25e51e0d2de52066c3d8ecd6bbb8c5016ee9a27e",
+      "reads": 199,
+      "unique_ranges": 98
+    },
+    "SystemOS": {
+      "byte_count": 335872,
+      "ranges_sha256": "1ed7b76db96f0e691b1fbf99bda4de321e684b492c19d43c06e94330e5c244a4",
+      "reads": 82,
+      "unique_ranges": 70
+    }
+  },
+  "runs": {
+    "ordered": {
+      "attempts": 0,
+      "chain": "f8633660cb6b938e44ecb3d2372216cd04809e6b68a7aea7fa800a098b805817",
+      "console": "86a273e66ac2525e47b620c29058f9ef4360ae62f9233f75ce98893430b65751",
+      "first_sectors": [
+        "SystemOS",
+        "OS"
+      ],
+      "ignition_errno": null,
+      "launchd": false,
+      "magazine_erofs": 1,
+      "mounts": [
+        1,
+        1
+      ],
+      "nvram_no_controller": true,
+      "nvram_not_ready": true,
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "panic": true,
+      "pid1": false,
+      "requests": 281,
+      "result": "280fd1040324b6f3bdbc365e1d13de904d335d556aacb0b9dd85c9b4dd2c9e4e",
+      "root_errno": 80,
+      "selected": "disk3s1",
+      "single_device": false,
+      "verified": 281,
+      "vfs_root": 0,
+      "writes": 0
+    },
+    "packed": {
+      "attempts": 0,
+      "chain": "ca6b5651aecdf2a7bcd75182e44cad94ff141d5f4c343fb2252fc8d8d70dafdd",
+      "console": "cc06c21b5841411148384e6e97f8e1607feedf7ce1399647cada4b2a68d0c3f0",
+      "first_sectors": [
+        "SystemOS",
+        "OS"
+      ],
+      "ignition_errno": null,
+      "launchd": false,
+      "magazine_erofs": 1,
+      "mounts": [
+        1,
+        1
+      ],
+      "nvram_no_controller": true,
+      "nvram_not_ready": true,
+      "order": [
+        "OS",
+        "SystemOS"
+      ],
+      "panic": true,
+      "pid1": false,
+      "requests": 282,
+      "result": "d0c35021993a871b30364a188ac3c20fa23534391b1315fda3576238a518c41d",
+      "root_errno": 80,
+      "selected": "disk3s1",
+      "single_device": true,
+      "verified": 281,
+      "vfs_root": 0,
+      "writes": 0
+    },
+    "reverse": {
+      "attempts": 0,
+      "chain": "ecbc621936adc3eddc2d97382c7975732ff829b77ab2ec02a817f1364bbec259",
+      "console": "6eb146b66ccbbf4296c299e7a0bbf70b9a8b9a0c2aaf9407383f84c377baf3d5",
+      "first_sectors": [
+        "SystemOS",
+        "OS"
+      ],
+      "ignition_errno": null,
+      "launchd": false,
+      "magazine_erofs": 1,
+      "mounts": [
+        1,
+        1
+      ],
+      "nvram_no_controller": true,
+      "nvram_not_ready": true,
+      "order": [
+        "SystemOS",
+        "OS"
+      ],
+      "panic": true,
+      "pid1": false,
+      "requests": 281,
+      "result": "b99c641e3a0faab72bc7fc925a9bfcf47f20e734d2ee262c33bc2684a2c3d482",
+      "root_errno": 80,
+      "selected": "disk3s1",
+      "single_device": false,
+      "verified": 281,
+      "vfs_root": 0,
+      "writes": 0
+    }
+  },
+  "runtime_qualified": false,
+  "scope": "QEMU only, D93AP 24A446",
+  "source": "66bf3df0fb421bea1cbcd915f835a51c9f32fc98",
+  "strict_missing": 4,
+  "upstream": "988d8affbe863b62a4101cef5164b8acfd1e555e"
+}

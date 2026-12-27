@@ -115,7 +115,7 @@ def capture(query, order, counts, packed=None, guest=None):
     return result
 
 
-def read_ranges(trace, info, *, observed=None):
+def read_ranges(trace, info, *, observed=None, transfers=None):
     """Compare QEMU's request offsets to the two guest first-read checkpoints."""
     # hw/block/trace-events gives sector and nsectors in 512-byte units.
     # Keep opaque host object IDs private to this function.
@@ -160,6 +160,8 @@ def read_ranges(trace, info, *, observed=None):
             blocks = sum(n for entries in groups.values() for _, n in entries) // 4096
             check((start, length) == (0, 4096) and blocks + 1 == checkpoint["reads"],
                   "wrong initial read or order")
+        if transfers is not None:
+            transfers.append((role, start, length))
         group.append((start, length))
     summary = {}
     for role, group in groups.items():

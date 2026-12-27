@@ -144,11 +144,15 @@ def main():
                      help="require SystemOS media matching before starting OS (OS-only tests refusal)")
     cli.add_argument("--observe-ranges", action="store_true",
                      help="hash read ranges per volume on a SystemOS-first two-volume boot")
+    cli.add_argument("--observe-buffers", action="store_true",
+                     help="compare completed IOKit and BSD reads with both raw disks (implies ordered ranges)")
     cli.add_argument("--guest-userdata", action="store_true",
                      help="attach one complete SHNGROOT file and require guest window publication")
     a = cli.parse_args()
     if a.observe_mounts:
         a.observe_publication = True
+    if a.observe_buffers:
+        a.observe_ranges = a.systemos_first = True
     if a.guest_userdata:
         if a.order != "both" or a.packed_userdata:
             cli.error("--guest-userdata requires two windows without host slicing or reordering")
@@ -168,7 +172,13 @@ def main():
         adapter = SimpleNamespace(**vars(stage5))
         adapter.BOOT_ARGS = boot_args(info["order"], a.systemos_first, a.guest_userdata)
         adapter.kernel_log = lambda text: stage5.kernel_log(text, adapter.BOOT_ARGS)
-        early = EarlyTrace() if a.systemos_first else None
+        buffers = None
+        if a.observe_buffers:
+            import read_buffers
+            check(cmd[cmd.index("-machine") + 1].split(",")[0] == "virt" and
+                  cmd[cmd.index("-m") + 1] == "2048M", "expected the 2 GiB QEMU virt guest")
+            buffers = read_buffers.Observer()
+        early = EarlyTrace(buffers) if a.systemos_first else None
         observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication or a.systemos_first,
                                            early=early)
         if a.observe_queues or packed or a.systemos_first:
@@ -181,7 +191,8 @@ def main():
                 xnu_chain.run(a, adapter, info, command, kernel, probe, **options)
             if a.observe_ranges:
                 observed = {}
-                ranges = virtio_queues.read_ranges(trace, info, observed=observed)
+                ranges = virtio_queues.read_ranges(trace, info, observed=observed,
+                                                   transfers=buffers.trace if buffers else None)
         else:
             xnu_chain.run(a, adapter, info, cmd, kernel, observer)
         if packed:
@@ -202,6 +213,8 @@ def main():
         result["read_ranges"] = ranges
         console = (a.out / "storage.log").read_text("utf8", errors="replace")
         result["checkpoint_reads"] = apfs_checkpoint.observed(console, media["volumes"], info["bsd_volume"], observed)
+    if buffers:
+        result["read_buffers"] = buffers.confirm(info, {"OS": a.os, "SystemOS": a.systemos}, media)
     if packed:
         result["packed_unchanged"] = True
         result["packed_sha256"] = packed[1]["image_sha256"]

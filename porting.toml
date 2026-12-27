@@ -127,6 +127,7 @@ result = "The reference inclusive bounds give 252954611 sectors. Both CRCs and c
 [[area.evidence]]
 kind = "host"
 reference = "https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html"
+revision = "fc2f65e4a5a2ebb8d58b138dfc2294ae07cd0154"
 command = "python3 tools/test_drivers.py"
 result = "Python and C agreed on both logical units, overflow bounds, misalignment, redundant headers and recomputed table mutations. A changed generation and a failed read clear the result."
 

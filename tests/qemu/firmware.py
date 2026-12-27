@@ -82,7 +82,8 @@ def configure(work):
     text = desc.read_text("utf8")
     if text.count("UniXNURamDiskDxe.c") != 1:
         raise ValueError("unexpected RAM disk sources")
-    desc.write_text(text.replace("UniXNURamDiskDxe.c", "ArmVirtRamDisk.c"), encoding="utf8")
+    desc.write_text(text.replace("UniXNURamDiskDxe.c", "ArmVirtRamDisk.c")
+                    .replace("[LibraryClasses]", "[LibraryClasses]\n  PrintLib\n  SerialPortLib"), encoding="utf8")
     shutil.copyfile(HERE / "ArmVirtRamDisk.c", desc.with_name("ArmVirtRamDisk.c"))
     platform = work / DSC
     with platform.open("a", encoding="utf8") as f:

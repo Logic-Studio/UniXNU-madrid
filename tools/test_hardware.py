@@ -1,0 +1,265 @@
+"""Mandatory offline checks. No USB connection, firmware downloads or block-device writes."""
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import tomllib
+import unittest
+import zlib
+
+from check_board import DEVICE, PROFILE, SOC, UPSTREAM, resolved
+import stock
+import runtime
+from wiring import compile_tree, endpoints, header, index, read_tree
+
+sys.path.insert(0, str(DEVICE))
+sys.path.insert(0, str(UPSTREAM / "scripts"))
+from package import check
+from unixnu.devicetree import generate
+from unixnu.util import Error
+
+
+def adt_nodes(blob):
+    nodes = {}
+    def parse(at, parent):
+        props, kids = struct.unpack_from("<II", blob, at)
+        at += 8
+        entries = {}
+        for _ in range(props):
+            key, size = struct.unpack_from("<32sI", blob, at)
+            key = key.rstrip(b"\0").decode()
+            if key in entries or at + 36 + size > len(blob):
+                raise ValueError("bad ADT property")
+            at += 36
+            entries[key] = blob[at:at + size]
+            at += (size + 3) & ~3
+        path = parent + "/" + entries["name"].rstrip(b"\0").decode()
+        if path in nodes:
+            raise ValueError("duplicate ADT path")
+        nodes[path] = entries
+        for _ in range(kids):
+            at = parse(at, path)
+        return at
+    if parse(0, "") != len(blob):
+        raise ValueError("trailing ADT data")
+    return nodes
+
+
+class Hardware(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.work = Path(temp.name)
+        cls.dtb = cls.work / "madrid.dtb"
+        cls.data = compile_tree(DEVICE / "dts/madrid.dts", SOC, cls.dtb)
+        cls.board, cls.patches = resolved(UPSTREAM.resolve(), SOC.resolve(), cls.work)
+
+    def test_resolved_16k_configuration(self):
+        board = self.board
+        self.assertEqual(board["board"]["os_profile"], PROFILE)
+        self.assertEqual(board["payload"]["runtime"]["gpu_backend"], "native")
+        self.assertEqual(board["payload"]["runtime"]["trust_components"],
+                         ["StaticTrustCache", "Cryptex1,SystemTrustCache"])
+        self.assertFalse(board["payload"]["runtime"]["enabled"])
+        self.assertEqual(board["arch"]["page_size"], 16384)
+        self.assertEqual(board["kernel"]["defconfig"], "madrid_defconfig")
+        self.assertEqual(len(self.patches), 107)
+
+    def test_pinned_feeds(self):
+        sources = tomllib.loads((DEVICE / "feeds.toml").read_text("utf8"))["source"]
+        lock = tomllib.loads((DEVICE / "unixnu.lock").read_text("utf8"))["source"]
+        self.assertEqual(sources[0]["git"], "https://github.com/Logic-Studio/UniXNU-sm8975-common.git")
+        self.assertEqual(sources[1]["git"], "https://github.com/UniXNU/QcomQshSensors.git")
+        for src in sources + self.board["source"]:
+            self.assertEqual(src["commit"], lock[src["name"]]["commit"])
+        self.assertEqual(self.board["os"]["xnu_revision"], lock["xnu"]["commit"])
+
+    def test_v57ap_profile(self):
+        spec = self.board["ipsw"]
+        self.assertEqual([spec[k] for k in ("product", "device_class", "version", "build", "chip_id", "board_id")],
+                         ["iPhone18,3", "v57ap", "27.0.1", "24A446", 0x8150, 8])
+        self.assertEqual(len(spec["sha256"]), 6)
+        for digest in [spec["archive_sha256"], *spec["sha256"].values()]:
+            self.assertEqual(len(bytes.fromhex(digest)), 32)
+        prelink = self.board["kernel"]["prelink"]
+        self.assertEqual(len(set(prelink["roots"])), 12)
+        self.assertEqual(prelink["extra_args"], ["--fileset-reference",
+                         "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"])
+        self.assertEqual(self.board["root"]["os_volume_uuid"], self.board["payload"]["adt"]["root_match_volume_uuid"])
+
+    def test_wiring_matches_kernel(self):
+        tree = read_tree(self.data, UPSTREAM)
+        self.assertEqual(header(tree), (DEVICE / "drivers/MadridWiring.inc").read_text("utf8"))
+        nodes, _ = index(tree)
+        memory = nodes["/reserved-memory"].children
+        self.assertEqual(sum("reg" in n.properties for n in memory), 64)
+        self.assertEqual(sum("size" in n.properties for n in memory), 12)
+
+    def test_firmware_names(self):
+        inventory = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
+        nodes, _ = index(read_tree(self.data, UPSTREAM))
+        self.assertEqual(len(inventory["endpoint"]), 4)
+        for entry in inventory["endpoint"]:
+            node = nodes[entry["node"]]
+            if "configuration" in entry:
+                self.assertEqual(node.strings("goodix,config-name"), [entry["configuration"]])
+                self.assertEqual(node.strings("goodix,firmware-name"), entry["firmware"])
+            else:
+                self.assertEqual(node.strings("firmware-name"), entry["firmware"])
+
+    def test_invalid_routing(self):
+        for path, prop, cells in (
+            ("/soc/spi@1a84000/touchscreen@0", "goodix,max-x", [596]),
+            ("/soc/i2c@1984000/camera@10", "led-flash-src", [0]),
+            ("/soc/gpu@3d00000", "qcom,chipid", [0x43050A01]),
+            ("/display-secondary", "xiaomi,refresh-rates-hz", [30, 60, 90, 120]),
+            ("/soc/ufshc@1d84000", "reset-gpios", [0, 226, 1]),
+        ):
+            with self.subTest(path=path, property=prop):
+                tree = read_tree(self.data, UPSTREAM)
+                nodes, _ = index(tree)
+                nodes[path].properties[prop] = struct.pack(f">{len(cells)}I", *cells)
+                with self.assertRaises((KeyError, ValueError)):
+                    endpoints(tree)
+
+    def test_no_unverified_device_geometry(self):
+        self.assertFalse({"first_lba", "last_lba", "lba_bytes", "data_gib", "skip_setup"} & self.board["userdata"].keys())
+        self.assertNotIn("userdata", check.BOARD)
+        self.assertNotIn("skip_setup", check.BOARD["payload"]["runtime"])
+        with self.assertRaisesRegex(Error, "contiguous DRAM"):
+            generate(self.dtb, self.board, unique_chip_id="1")
+
+    def test_adt_serialization_in_isolated_fixture(self):
+        source, dtb = self.work / "test.dts", self.work / "test.dtb"
+        source.write_text('/include/ "madrid.dts"\n/ { memory@1000000000 { device_type = "memory"; '
+                          'reg = <0x10 0 0 0x10000000>; }; };\n', encoding="ascii")
+        compile_tree(source, SOC, dtb)
+        with self.assertRaisesRegex(Error, "unique-chip-id"):
+            generate(dtb, self.board)
+        nodes = adt_nodes(generate(dtb, self.board, unique_chip_id="1", trust=True))
+        root, chosen = nodes["/device-tree"], nodes["/device-tree/chosen"]
+        self.assertEqual(root["model"], b"iPhone18,3\0")
+        self.assertTrue(root["compatible"].startswith(b"V57AP\0"))
+        self.assertIn(b"xiaomi,madrid\0", root["compatible"])
+        self.assertEqual(chosen["chip-id"], struct.pack("<I", 0x8150))
+        self.assertEqual(chosen["board-id"], struct.pack("<I", 8))
+        self.assertIn(self.board["root"]["os_volume_uuid"].encode(), chosen["root-matching"])
+        self.assertEqual(nodes["/device-tree/chosen/memory-map"]["TrustCache"], bytes(16))
+        self.assertEqual({p.split("/")[-1] for p in nodes if p.startswith("/device-tree/arm-io/")}, {"timer", "intc"})
+        self.assertEqual([p for p in nodes if p.startswith("/device-tree/cpus/")], ["/device-tree/cpus/cpu0"])
+
+
+def synthetic_gpt(parts, disk=257824766, guid=b"D" * 16):
+    entries = bytearray(16384)
+    for number, label, lo, hi in parts:
+        struct.pack_into("<16s16sQQQ72s", entries, 128 * (number - 1), b"T" * 16,
+                         number.to_bytes(16, "little"), lo, hi, 0, label.encode("utf-16-le"))
+    def capture(backup):
+        page = bytearray(4096)
+        struct.pack_into("<8s4I4Q16sQ3I", page, 0, b"EFI PART", 0x10000, 92, 0, 0, disk if backup else 1,
+                         1 if backup else disk, 6, disk - 5, guid, disk - 4 if backup else 2,
+                         128, 128, zlib.crc32(entries))
+        struct.pack_into("<I", page, 16, zlib.crc32(page[:92]))
+        return entries + page if backup else page + entries
+    return capture(False), capture(True)
+
+
+class Packaging(unittest.TestCase):
+    def test_runtime_signing_pages(self):
+        request = {"target": "ios27", "gpu_backend": "native", "page_size": 16384}
+        env = {"UNIXNU_PAGE_SIZE": "16384"}
+        runtime.validate(request, env)
+        for changed in (dict(page_size=4096), dict(gpu_backend="m2v"), dict(skip_setup=True)):
+            with self.assertRaises(ValueError):
+                runtime.validate(request | changed, env)
+        with self.assertRaises(ValueError):
+            runtime.validate(request, {"UNIXNU_PAGE_SIZE": "4096"})
+
+    def test_userdata_only_for_exact_reference(self):
+        data = [(36, "userdata", 4870151, 257824761)]
+        primary, backup = synthetic_gpt(data)
+        self.assertEqual(check.compare_gpt(primary, backup, 0),
+                         dict(first_lba=4870151, last_lba=257824761, lba_bytes=4096))
+        for parts in ([(35, "userdata", 4870151, 257824761)], [(36, "userdata", 4870151, 128000000)],
+                      [*data, (37, "overlap", 4870151, 4870152)], [*data, (1, "userdata", 10, 12)]):
+            with self.assertRaises(ValueError):
+                check.compare_gpt(*synthetic_gpt(parts), 0)
+        with self.assertRaises(ValueError):
+            check.compare_gpt(primary, synthetic_gpt(data, guid=b"E"*16)[1], 0)
+        for index in (8, 4096 + 3):
+            bad = primary.copy()
+            bad[index] ^= 1
+            with self.assertRaises(ValueError):
+                check.compare_gpt(bad, backup, 0)
+
+    def test_slot_pairs(self):
+        rows, offset = [], 6
+        for name, mib in (("boot", 96), ("init_boot", 8), ("vendor_boot", 128)):
+            for side in "ab":
+                length = mib * 256
+                rows.append((len(rows)+1, name+"_"+side, offset, offset+length-1))
+                offset += length
+        self.assertEqual(len(check.compare_gpt(*synthetic_gpt(rows), 4)), 6)
+        with self.assertRaises(ValueError):
+            check.compare_gpt(*synthetic_gpt(rows[:-1]), 4)
+        rows[-1] = (*rows[-1][:3], offset - 2)
+        with self.assertRaises(ValueError):
+            check.compare_gpt(*synthetic_gpt(rows), 4)
+
+    def test_padded_v4_size(self):
+        header = bytearray(4096)
+        struct.pack_into("<8s4I", header, 0, b"ANDROID!", 4097, 0, 0, 1584)
+        struct.pack_into("<I", header, 40, 4)
+        self.assertEqual(check.android_v4(header, 12288), 12288)
+        struct.pack_into("<I", header, 1580, 10)
+        with self.assertRaises(ValueError):
+            check.android_v4(header, 12288)
+        self.assertEqual(check.android_v4(header, 16384), 16384)
+        self.assertEqual(check.budget(100597760, 65536), 0)
+        for n, tail in [(100597761, 0), (100597760, 65537), (0, 0), (1, -1)]:
+            with self.assertRaises(ValueError):
+                check.budget(n, tail)
+
+    def test_encoded_command(self):
+        self.assertEqual(check.command_size(" ".join(check.BOARD["payload"]["kernel_args"])), 2)
+        self.assertEqual(check.command_size("a"*999), 999)
+        for text in ("a"*1000, "-v\x00bad", "测试"):
+            with self.assertRaises(ValueError):
+                check.command_size(text)
+
+    def test_stock_partition_sizes(self):
+        meta = json.loads((DEVICE / "evidence/stock.json").read_bytes())
+        self.assertEqual(len(meta["bases"]), 4)
+        for part in ("boot", "init_boot", "vendor_boot"):
+            self.assertEqual(meta["partitions"][part]["size"], check.LAYOUT["slots"][part])
+            self.assertEqual(len(bytes.fromhex(meta["partitions"][part]["sha256"])), 32)
+
+    def test_full_ota_reconstruction(self):
+        data = b"v" * 32
+        digest = sha256(data).digest()
+        operation = b"\x08\x00\x18\x20\x32\x04\x08\x00\x10\x01\x42\x20" + digest
+        part = {7: [b"\x08\x20\x12\x20" + digest], 8: [operation]}
+        def read():
+            return stock.reconstruct(BytesIO(data), 0, 32, part, "boot", 32)
+        self.assertEqual(read(), data)
+        part[8].append(operation)
+        with self.assertRaisesRegex(ValueError, "extent"):
+            read()
+        part[8] = [operation[:-1]+bytes([operation[-1] ^ 1])]
+        with self.assertRaisesRegex(ValueError, "digest"):
+            read()
+
+    def test_invalid_metadata(self):
+        for blob in (b"\x80", b"\x00", b"\x0a\x02a", b"\x08"+b"\x80"*9+b"\x02"):
+            with self.assertRaises(ValueError):
+                stock.fields(blob)
+        with self.assertRaises(ValueError):
+            stock.fdt(b"\xd0\r\xfe\xed")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Invoke from any directory in a clean sibling layout. Keep proprietary inputs out of artifacts.
+set -euo pipefail
+device=$(cd "$(dirname "$0")/.." && pwd)
+cd "$device/../UniXNU"
+work="$PWD/out/madrid/ios-27.0.1-24A446-v57ap/madrid"
+tree="$work/tree"
+out="$device/out"
+mkdir -p "$out"
+diagnose() {
+    status=$?
+    if [[ $status != 0 && -d "$work/logs" ]]; then
+        python3 - "$work" <<'PY'
+from pathlib import Path
+import sys
+work = Path(sys.argv[1])
+logs = list((work / 'logs').glob('*.log')) + list((work / 'tree/build/xnu/fileset-reference').glob('*/*.log'))
+for log in sorted(logs, key=lambda p: p.stat().st_mtime, reverse=True)[:3]:
+    print(log)
+    lines = log.read_text(errors='replace').splitlines()
+    for line in [s for s in lines if 'error:' in s or 'Undefined symbols' in s][:30] + lines[-35:]:
+        print(line[:700])
+PY
+    fi
+    exit "$status"
+}
+trap diagnose EXIT
+unixnu() { python3 ./unixnu "$@" -D "$device"; }
+case "$1" in
+    package)
+        unixnu defconfig madrid_defconfig
+        unixnu build package --target RELEASE -j 4
+        export UNIXNU_EDK2="$tree/refer/edk2" CONF_PATH="$work/package/Build/Conf" TARGET=RELEASE
+        bash "$tree/scripts/build-darwinboot.sh"
+        cp "$tree/build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi" "$out/"
+        python3 "$device/tools/verify_efi.py" "$out/DarwinBoot.efi"
+        ;;
+    native)
+        unixnu defconfig madrid_defconfig
+        unixnu fetch QcomQshSensors
+        git -C "$device" diff --exit-code -- unixnu.lock
+        unixnu build kernel --skip-prelink -j "$(sysctl -n hw.ncpu)"
+        cp "$work/kernel/kernel.macho" "$out/madrid.development.macho"
+        cp "$tree/build/madrid/"{libMadrid.a,objects.json} "$out/"
+        cp "$tree/build/native-ioa2-audio/manifest.json" "$out/ioaudio2.json"
+        ;;
+    reference)
+        export XNU_ARM64_16K_PAGES=1 XNU_NATIVE_CS_HASH_CACHE=0 UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0
+        python3 scripts/build-fileset-release-reference.py --tree "$tree" --lto
+        cp "$tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf" "$out/madrid.release.noctf"
+        ;;
+    inputs)
+        python3 "$device/tools/ci_inputs.py"
+        cache="$PWD/out/ipsw/24A446/kernelcache.decompressed"
+        python3 "$device/tools/verify_ipsw.py" --kernelcache "$cache" > "$out/donor.json"
+        ;;
+    audio)
+        cache="$PWD/out/ipsw/24A446/kernelcache.decompressed"
+        audio="$tree/build/native-ioa2-audio"
+        address=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["donor_audio_vtable"])' "$out/donor.json")
+        python3 "$tree/drivers/NativeIOA2Audio/scripts/patch_ioa2_asm.py" \
+            --abi ios27-24A446-v57ap --vtable-va "$address" --kernelcache "$cache" \
+            --in "$audio/NativeIOA2Audio.raw.s" --out "$audio/validated.s"
+        cmp "$audio/validated.s" "$audio/NativeIOA2Audio.s"
+        ;;
+    prelink)
+        unixnu build prelink --kernelcache "$PWD/out/ipsw/24A446/kernelcache.decompressed"
+        test -s "$work/kernel/kernel.macho"
+        shasum -a 256 "$work/kernel/kernel.macho" > "$out/prelinked.sha256"
+        ;;
+    signing)
+        # Test an unsigned local fixture larger than 16 KiB. Never modify IPSW members.
+        dir=$(mktemp -d)
+        printf '%s\n' 'const unsigned char madrid_page_probe[33000] = {1};' > "$dir/probe.c"
+        xcrun --sdk iphoneos clang -target arm64e-apple-ios27.0 -dynamiclib -nostdlib \
+            -Wl,-no_adhoc_codesign "$dir/probe.c" -o "$dir/probe.dylib"
+        python3 "$device/tools/runtime.py" --sign-new "$dir/probe.dylib" > "$out/signing.json"
+        cat "$out/signing.json"
+        ;;
+    *) echo 'Use package, native, reference, inputs, audio, prelink or signing.' >&2; exit 2 ;;
+esac

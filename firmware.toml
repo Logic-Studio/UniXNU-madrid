@@ -1,0 +1,26 @@
+# Names transcribed from this build's merged Madrid DT. No firmware blobs or authorization to load.
+[reference]
+product = "madrid"
+ota = "OS4.0.31.0.XEOCNXM"
+hash_manifest = "evidence/stock.json"
+base_index = 0
+soc_id = 707
+soc_revision = 0x20000
+
+[[endpoint]]
+node = "/soc/spi@1a80000/touchscreen@0"
+firmware = ["goodix9926_firmware_madrid"]
+configuration = "goodix9926_cfg_group_madrid"
+
+[[endpoint]]
+node = "/soc/spi@1a84000/touchscreen@0"
+firmware = ["goodix_firmware_madrid_csot"]
+configuration = "goodix_cfg_group_madrid_csot"
+
+[[endpoint]]
+node = "/soc/remoteproc@4000000"
+firmware = ["modem.mdt", "modem_dtb.mdt"]
+
+[[endpoint]]
+node = "/soc/remoteproc@7000000"
+firmware = ["adsp.mdt", "adsp_dtb.mdt"]

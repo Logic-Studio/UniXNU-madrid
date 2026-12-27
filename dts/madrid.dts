@@ -1,0 +1,152 @@
+/dts-v1/;
+/include/ "sm8975.dtsi"
+/include/ "art-v2.dtsi"
+/include/ "madrid-reserved.dtsi"
+/include/ "madrid-cameras.dtsi"
+
+// Reference SoC revision. DDR geometry must come from the firmware handoff.
+/ {
+    model = "Xiaomi 18 Pro Max (madrid)";
+    compatible = "xiaomi,madrid", "qcom,art", "qcom,sm8975";
+    qcom,board-id = <0x10008 0>;
+    xiaomi,miboard-id = <1 0>;
+
+    front_display: display-primary {
+        compatible = "qcom,dsi-display";
+        xiaomi,connector = "DSI-1";
+        xiaomi,panel-size = <1208 2624>;
+        xiaomi,refresh-rates-hz = <24 30 60 90 120>;
+        qcom,dsi-ctrl = <&dsi0 &dsi1>;
+        qcom,dsi-phy = <&phy0 &phy1>;
+        qcom,panel-te-source = <0>;
+        status = "disabled";
+    };
+
+    rear_display: display-secondary {
+        compatible = "qcom,dsi-display";
+        xiaomi,connector = "DSI-2";
+        xiaomi,panel-size = <596 976>;
+        xiaomi,refresh-rates-hz = <24 30 60 90 120>;
+        qcom,dsi-ctrl = <&dsi0 &dsi1>;
+        qcom,dsi-phy = <&phy0 &phy1>;
+        qcom,panel-te-source = <1>;
+        status = "disabled";
+    };
+};
+
+&cpu0 { status = "okay"; };
+
+&spi0 {
+    touchscreen@0 {
+        compatible = "goodix,gt9926";
+        reg = <0>;
+        spi-max-frequency = <15000000>;
+        interrupt-parent = <&tlmm>;
+        interrupts = <158 0x2008>;
+        goodix,irq-gpio = <&tlmm 158 0x2008>;
+        goodix,reset-gpio = <&tlmm 66 0>;
+        goodix,max-x = <1208>;
+        goodix,max-y = <2624>;
+        goodix,config-name = "goodix9926_cfg_group_madrid";
+        goodix,firmware-name = "goodix9926_firmware_madrid";
+        panel = <&front_display>;
+        status = "disabled";
+    };
+};
+
+&spi1 {
+    touchscreen@0 {
+        compatible = "goodix,gt9615";
+        reg = <0>;
+        spi-max-frequency = <15000000>;
+        interrupt-parent = <&tlmm>;
+        interrupts = <174 0x2008>;
+        goodix,irq-gpio = <&tlmm 174 0x2008>;
+        goodix,reset-gpio = <&tlmm 221 0>;
+        goodix,max-x = <976>;
+        goodix,max-y = <596>;
+        goodix,config-name = "goodix_cfg_group_madrid_csot";
+        goodix,firmware-name = "goodix_firmware_madrid_csot";
+        panel = <&rear_display>;
+        status = "disabled";
+    };
+};
+
+&amp_bus {
+    amplifier@34 {
+        compatible = "tfa,tfa98xx";
+        reg = <0x34>;
+        reset-gpio = <&tlmm 142 0>;
+        status = "disabled";
+    };
+    amplifier@35 {
+        compatible = "tfa,tfa98xx";
+        reg = <0x35>;
+        reset-gpio = <&tlmm 107 0>;
+        status = "disabled";
+    };
+    amplifier@36 {
+        compatible = "tfa,tfa98xx";
+        reg = <0x36>;
+        reset-gpio = <&tlmm 171 0>;
+        status = "disabled";
+    };
+};
+
+&{/soc} {
+    i2c@890000 {
+        compatible = "qcom,geni-i2c";
+        reg = <0 0x890000 0 0x4000>;
+        interrupts = <2 0x1a5 4>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+        status = "disabled";
+        haptics@5a {
+            compatible = "awinic,haptic_hv";
+            reg = <0x5a>;
+            irq-gpio = <&tlmm 97 0>;
+            reset-gpio = <&tlmm 222 0>;
+            status = "disabled";
+        };
+    };
+
+    video-codec@2000000 {
+        compatible = "qcom,art-vidc-v2";
+        reg = <0 0x2000000 0 0xf0000>;
+        interrupts = <2 0xee 4>;
+        memory-region = <&{/reserved-memory/video-region@9a600000}>;
+        status = "disabled";
+    };
+
+    remoteproc@4000000 {
+        compatible = "qcom,art-modem-pas";
+        reg = <0 0x4000000 0 0x10000>;
+        firmware-name = "modem.mdt", "modem_dtb.mdt";
+        memory-region = <&{/reserved-memory/mpss-region@89e00000}>,
+                        <&{/reserved-memory/q6-mpss-dtb-region@98400000}>,
+                        <&{/reserved-memory/linux,cma}>,
+                        <&{/reserved-memory/dsm-partition-1-region@83500000}>,
+                        <&{/reserved-memory/dsm-partition-2-region@88680000}>;
+        status = "disabled";
+    };
+
+    // Shared ADSP/SLPI memory alone does not identify QSH sensors or their SUIDs.
+    remoteproc@7000000 {
+        compatible = "qcom,art-adsp-pas";
+        reg = <0 0x7000000 0 0x10000>;
+        firmware-name = "adsp.mdt", "adsp_dtb.mdt";
+        memory-region = <&{/reserved-memory/adspslpi-region@a1400000}>,
+                        <&{/reserved-memory/q6-adsp-dtb-region@a1380000}>;
+        status = "disabled";
+    };
+};
+
+&ufs_phy {
+    compatible = "qcom,ufs-phy-qmp-v5-art";
+};
+
+&ufs {
+    reset-names = "rst";
+    resets = <&gcc 31>;
+    reset-gpios = <&tlmm 226 1>;
+};

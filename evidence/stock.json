@@ -1,0 +1,28 @@
+{
+  "metadata_sha256": "89f60712eb8c57c6f891db588b8f241c5c35efbf44e7b80a90b0957f205fdb5a",
+  "partitions": {
+    "boot": {
+      "size": 100663296,
+      "sha256": "c377a80e1abd9b71b8bbb27f1b5a25fb27587fd4fc895e1086a666df5a6a41b2"
+    },
+    "dtbo": {
+      "size": 8388608,
+      "sha256": "5675fc31ecb463a2b300fbc808c3152362a3ae49e6ccc49c61f1cc09dfae6896"
+    },
+    "init_boot": {
+      "size": 8388608,
+      "sha256": "8c251f5ae1e4bd5d7ef7cac4596b8dd27f239649659ac0997c750bb564294d89"
+    },
+    "vendor_boot": {
+      "size": 134217728,
+      "sha256": "3c5cc98678c678b64c21783eef3c3f349a9c720ef27162f25d0e739f65e14450"
+    }
+  },
+  "bases": [
+    "51317153fe7f7daf4baa0673eb8c779a5ad80146836a59511c52338d5c88406e",
+    "c79d99ad13c257298f5e5ea51cddbd7308d08e57113d9ec276035225ac01461c",
+    "f1f868ec386454c405af11e3fb3f6c302b380c0a45a715e9994d7192b42559ee",
+    "d6e226af2ef9b5b34448143df04d1507b6094d20c2aee720934db3cd47c39728"
+  ],
+  "overlay_sha256": "da5c679adc8d4a67e07a663b3c76ebb8c8cc1f02ab3fec1854433f868e791b9f"
+}

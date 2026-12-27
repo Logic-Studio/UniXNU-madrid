@@ -1,0 +1,6 @@
+CONFIG_XNU_ARM64_16K_PAGES=y
+CONFIG_XNU_NATIVE_CS_HASH_CACHE=n
+CONFIG_XNU_SHENG_PMGR=n
+CONFIG_XNU_NATIVE_UFS=n
+CONFIG_XNU_NATIVE_ADRENO=n
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/madrid/libMadrid.a {tree}/build/native-ioa2-audio/NativeIOA2Audio.late.o {tree}/build/native-ioa2-audio/libNativeIOA2Audio.a"

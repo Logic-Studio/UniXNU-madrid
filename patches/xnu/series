@@ -1,0 +1,8 @@
+# The progress patch is based on the guarded PMGR call site. Keep XNU_SHENG_PMGR off.
+arch:../../../patches/xnu/sheng-platform-power.patch
+arch:../../../patches/xnu-12377/zzz-boot-progress.patch
+arch:../../../patches/xnu-12377/darwin26-syscalls.patch
+arch:../../../patches/xnu-12377/darwin26-kpi.patch
+arch:../../../patches/xnu-12377/darwin26-launch-constraint-kpi.patch
+arch:../../../patches/xnu-12377/darwin26-shared-region.patch
+madrid-armcpu.patch

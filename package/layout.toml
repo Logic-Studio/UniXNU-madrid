@@ -1,0 +1,20 @@
+# This reference is intentionally separate from physical [userdata] in board.toml.
+[variant]
+device = "madrid"
+ram_gb = 16
+storage_tb = 1
+lba_bytes = 4096
+
+[reference]
+lun = 0
+node = "sda36"
+name = "userdata"
+index = 36
+first_lba = 4870151
+last_lba = 257824761
+
+[slots]
+lun = 4
+boot = 100663296
+init_boot = 8388608
+vendor_boot = 134217728

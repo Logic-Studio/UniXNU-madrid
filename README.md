@@ -1,0 +1,51 @@
+# Madrid · Xiaomi 18 Pro Max
+
+本仓库为 SM8975 Art v2 定义 iOS 27.0.1 24A446 的 V57AP 设备配置，使用标准版 iPhone 17 的 `iPhone18,3` 身份。板级接线来自本次提取的 Madrid 官方 OTA。构建、核验和硬件运行的范围分别记录在 [porting.toml](porting.toml)。
+
+**当前仅用于主机开发。** 真实内存范围、主备 GPT、固件交接和板级电源时序未确认。设备树保留 CPU0、计时器和中断控制器，其他控制器等待硬件核验。仓库不提供刷写或分区修改操作。
+
+## 从干净目录验证
+
+将本仓库、[UniXNU](https://github.com/UniXNU/UniXNU)、[SM8975 公共配置](https://github.com/Logic-Studio/UniXNU-sm8975-common) 和 [QcomQshSensors](https://github.com/UniXNU/QcomQshSensors) 放到同一上级目录。上游提交固定为 `1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb`。SoC 和 SSC 编解码器的提交见 [unixnu.lock](unixnu.lock)。使用 Python 3.11 及以上、dtc、libfdt、Clang 和 LLVM 工具。以下命令从本仓库执行。
+
+```sh
+git -C ../UniXNU submodule update --init --recursive
+python3 tools/test_hardware.py -v
+python3 ../UniXNU/scripts/porting-record.py check --device . --base origin/main
+python3 tools/test_drivers.py
+mkdir -p out
+python3 tools/check_board.py --dtb out/madrid.dtb
+python3 tools/build_drivers.py --standalone --tree ../UniXNU --out out
+```
+
+`tools/check_board.py` 通过上游 CLI 解析 defconfig、补丁与归档顺序，编译 DTB，检查硬件端点并与驱动头文件比较。修改接线后可以显式加 `--emit-header` 更新生成表。主机驱动测试使用真实 GENI、SSC、IOAudio2 Core 和 SMMU 实现。回调和寄存器输入由测试提供。独立交叉编译生成的静态库只含可移植部分。
+
+## 完整构建分段
+
+Linux 的 EDK II 与 macOS 的 XNU 构建依赖、固定工具版本和输出白名单见 [构建工作流](.github/workflows/build.yml)。在独立的干净工作目录按平台执行。
+
+```sh
+# Linux，使用匹配的 LLVM、LLD 和 EDK II 工具
+CLANG_BIN=/usr/lib/llvm-18/bin/ bash tools/build.sh package
+
+# macOS，使用 Xcode 26、iPhoneOS SDK、bison、unifdef 和 dtc
+bash tools/build.sh native
+bash tools/build.sh reference
+bash tools/build.sh signing
+bash tools/build.sh inputs
+bash tools/build.sh audio
+bash tools/build.sh prelink
+```
+
+`native` 生成 DEVELOPMENT 内核和板级归档。`reference` 单独构建 RELEASE LTO 参考。严格预链接使用 12 个根组件，保留上游完整性和匹配检查。签名测试仅对新编译的测试文件使用 `--pagesize 16384`，并核对实际 CodeDirectory。两份原厂信任缓存按原内容组合。固件、原厂内核集合和预链接产物不在 CI 上传清单内。
+
+## 固件与实机边界
+
+- [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check` 复核固定和动态保留区。
+- `python3 tools/verify_ipsw.py --ipsw RESTORE.ipsw --kernelcache kernelcache.decompressed` 检查整包、两种安装身份、六个成员和原厂 fileset。加密 AEA 成员的摘要与解包后的卷摘要相互独立。
+- 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。功放、触觉、摄像头、传感器仅验证现有接线和协议路径，未验证硬件启动。视频和基带只声明资源依赖。
+- CPU 使用 16 KiB 页。GPU 用 4 KiB 非活动页表验证四个叶项，目标为 Adreno 850 v2 和 NativeMetal。现有上游 NativeMetal 依赖其他平台，当前未启动该运行时或挂接 GPU 上下文。
+- 仅 16 GB + 1 TB 型号使用 [参考布局](package/layout.toml)。离线执行 `python3 package/check.py --variant madrid-16gb-1tb --gpt DIR`。每个 LUN 提供 `lun0-primary.bin`、`lun0-backup.bin` 和对应的 `lun4-*.bin`。主副本从 LBA 1 开始，含头和紧随的分区表。备份含分区表和最后一扇区的头。检查只读文件，不自动写回板级配置。
+- `python3 package/check.py --boot boot.img --payload payload.json` 核对最终 ASCII 参数、v4 头和填充。可加 `--trailer FILE` 计入槽内尾部数据。完整镜像上限 100597760 字节，为 96 MiB 槽预留 64 KiB。缺少实机 DRAM 时，正式 ADT 生成应当停止。测试内存仅存在于临时目录。
+
+参考 [UniXNU 移植指南](https://unixnu.com/porting/) 和 [V57AP 配置来源](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)。

@@ -1,0 +1,115 @@
+name: Madrid V57AP build
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+      - porting.toml
+      - '.github/workflows/porting-record.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  efi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CLANG_BIN: /usr/lib/llvm-18/bin/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: UniXNU-madrid
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb
+          path: UniXNU
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install EDK II tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 llvm-18 lld-18 uuid-dev nasm acpica-tools device-tree-compiler
+          python3 -m pip install antlr4-python3-runtime==4.13.2 regex
+      - name: Build EDK II package and DarwinBoot for AArch64
+        run: bash UniXNU-madrid/tools/build.sh package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-darwinboot
+          path: UniXNU-madrid/out/DarwinBoot.efi
+          if-no-files-found: error
+          retention-days: 14
+
+  kernel:
+    runs-on: macos-26
+    timeout-minutes: 150
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      UNIXNU_IPSW_JOBS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: UniXNU-madrid
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb
+          path: UniXNU
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Check Apple toolchain and install build dependencies
+        run: |
+          if [[ -d /Applications/Xcode_26.6.app ]]; then
+            echo 'DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer' >> "$GITHUB_ENV"
+          fi
+          brew install bison dtc
+          if ! command -v unifdef; then
+            brew install unifdef
+            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          fi
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+      - name: Build arm64e development XNU and board archives
+        id: native
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos clang --version
+          bash UniXNU-madrid/tools/build.sh native
+      - name: Compile RELEASE LTO reference
+        id: reference
+        if: always() && steps.native.outcome == 'success'
+        run: bash UniXNU-madrid/tools/build.sh reference
+      - name: Verify 16 KiB CodeDirectory
+        if: always() && !cancelled()
+        run: bash UniXNU-madrid/tools/build.sh signing
+      - name: Verify pinned IPSW members
+        id: inputs
+        if: always() && !cancelled()
+        run: bash UniXNU-madrid/tools/build.sh inputs
+      - name: Match IOAudio2 bindings to the actual donor
+        if: always() && steps.native.outcome == 'success' && steps.inputs.outcome == 'success'
+        run: bash UniXNU-madrid/tools/build.sh audio
+      - name: Strict V57AP prelink
+        if: always() && steps.reference.outcome == 'success' && steps.inputs.outcome == 'success'
+        run: bash UniXNU-madrid/tools/build.sh prelink
+      - name: Retain only source-built products and reports
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-xnu
+          path: |
+            UniXNU-madrid/out/madrid.development.macho
+            UniXNU-madrid/out/madrid.release.noctf
+            UniXNU-madrid/out/libMadrid.a
+            UniXNU-madrid/out/*.json
+            UniXNU-madrid/out/prelinked.sha256
+          if-no-files-found: warn
+          retention-days: 14

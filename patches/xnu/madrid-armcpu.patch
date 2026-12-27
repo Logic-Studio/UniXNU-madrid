@@ -1,0 +1,36 @@
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -73,7 +73,33 @@
+ 
+ #include <libkern/section_keywords.h>
+ 
++/* Optional ArmCpu providers for the Madrid static link. Storage for callbacks
++ * does not enable PSCI idle, secondary cores or system sleep. */
++#include <pexpert/pexpert.h>
++
++void (*arm64_platform_sleep_hook)(boolean_t);
++boolean_t (*arm64_platform_idle_enter_hook)(cpu_id_t, boolean_t, boolean_t (*)(void));
++void (*arm64_platform_idle_resume_hook)(cpu_id_t);
++volatile uint32_t native_legacy_panel_off;
++volatile uint32_t native_external_display_active;
++volatile uint32_t sheng_system_sleeping;
++
++bool sheng_sched_has_active_gpu_render(void);
++volatile uint32_t madrid_gpu_inflight;
++#if DEVELOPMENT || DEBUG
++volatile uint64_t madrid_gpu_idle_queries;
++#endif
++
++bool
++sheng_sched_has_active_gpu_render(void)
++{
++#if DEVELOPMENT || DEBUG
++	__atomic_fetch_add(&madrid_gpu_idle_queries, 1, __ATOMIC_RELAXED);
++#endif
++	return __atomic_load_n(&madrid_gpu_inflight, __ATOMIC_ACQUIRE) != 0;
++}
++
+ extern boolean_t        idle_enable;
+ extern uint64_t         wake_abstime;
+ 
+ #if WITH_CLASSIC_S2R

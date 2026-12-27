@@ -1,0 +1,70 @@
+schema_version = 2
+
+[board]
+name = "madrid"
+description = "Xiaomi 18 Pro Max, Art v2, 16 GB + 1 TB"
+soc = "SM8975"
+soc_source = "sm8975"
+os_profile = "ios-27.0.1-24A446-v57ap"
+kit = "madrid"
+
+[arch]
+page_size = 16384
+
+[components]
+include = [
+  "ArmDTPlatform", "ArmCpu", "DarwinBoot", "XnuPrelink",
+  "GopFramebuffer", "QcomGeniSpi", "NativeIOA2Audio", "ArmSmmu4K",
+]
+
+[device_tree]
+source = "device:dts/madrid.dts"
+include_dirs = ["soc:dts"]
+
+[kernel]
+defconfig = "madrid_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8975.config", "os:configs/ios.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/series"]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+  "build-native-ioa2-audio.py --abi ios27-24A446-v57ap",
+  "device:tools/build_drivers.py",
+]
+
+[kernel.embedded_components]
+NativeIOA2Audio = "build-native-ioa2-audio.py --abi ios27-24A446-v57ap"
+
+[package]
+boot_partition_bytes = 100663296
+
+[package.defconfig]
+"ios-27.0.1-24A446-v57ap" = "madrid_defconfig"
+
+[bootimg]
+# Cap the complete padded Android v4 file. Reserve one 64 KiB block for
+# optional in-slot packaging. package/check.py accounts for actual trailers.
+max_image_bytes = 100597760
+
+[bootimg.image]
+header_version = 4
+embed_ramdisk_in_kernel = true
+ramdisk_compression = "uefi-chunks"
+
+[payload]
+kernel_args = ["-v"]
+
+[payload.adt]
+chip_id = "8150"
+unique_chip_id = "required"
+
+[payload.runtime]
+# A kernel/EFI build does not create a Data seed or publish a GPU addon.
+enabled = false
+target = "ios27"
+gpu_backend = "native"
+trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache"]
+tool = "device:tools/runtime.py"

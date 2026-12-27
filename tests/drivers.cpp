@@ -1,0 +1,124 @@
+// Host-side exercise of the same codecs, table builder and board code linked in XNU.
+// No real register mappings, IOService publications, DMA, or firmware transfers.
+#include "Madrid.h"
+#include "NativeGOPWire.h"
+
+#define CHECK(expr) do { if (!(expr)) return __LINE__; } while (0)
+#ifdef _WIN32
+extern "C" void *memset(void *p, int c, size_t n) {
+    for (size_t i = 0; i < n; ++i) ((volatile unsigned char *)p)[i] = (unsigned char)c;
+    return p;
+}
+extern "C" void *memcpy(void *p, const void *q, size_t n) {
+    for (size_t i = 0; i < n; ++i) ((volatile unsigned char *)p)[i] = ((const unsigned char *)q)[i];
+    return p;
+}
+#endif
+
+static unsigned reads;
+static uint32_t read_serial(void *, uint32_t reg) {
+    ++reads;
+    if (reg == GENI_FW_REVISION_RO) return GENI_PROTO_SPI << GENI_FW_PROTO_SHIFT;
+    if (reg == SE_HW_PARAM_0) return (32u << 24) | (16u << 16);
+    return 0;
+}
+static int start(void *) { return 0; }
+static void enqueue(void *, uint8_t) {}
+static void cancel(void *) {}
+static void route(void *ctx, uint32_t mask, bool enabled) {
+    if (enabled) *(uint32_t *)ctx = mask;
+}
+extern "C" int native_ioa2_audio_publish_into(const NativeIOA2Config *cfg, NativeIOA2SharedState *state) {
+    if (!state || !cfg || !cfg->on_endpoint_active || !cfg->on_endpoint_active_ctx) return -2;
+    cfg->on_endpoint_active(cfg->on_endpoint_active_ctx, cfg->endpoint_mask, true);
+    return 0;
+}
+
+extern "C" int madrid_test() {
+    CHECK(!madrid_panel(0) && !madrid_panel(3));
+    const unsigned rates[] = {24, 30, 60, 90, 120};
+    for (unsigned id = 1; id <= 2; ++id) {
+        const auto *p = madrid_panel(id);
+        uint64_t w = id == 1 ? 1208 : 596, h = id == 1 ? 2624 : 976;
+        NGPMode mode{NGP_VERSION, NGP_BGRX8888, w, h, w*4, w*h*4};
+        for (unsigned rate : rates) CHECK(madrid_gop_accept(id, &mode, rate));
+        CHECK(!madrid_gop_accept(id, &mode, 144) && !madrid_gop_accept(3-id, &mode, 60));
+        mode.bytes -= 1;
+        CHECK(!madrid_gop_accept(id, &mode, 60));
+        mode.stride = ~(uint64_t)3;
+        CHECK(!madrid_gop_accept(id, &mode, 60));
+        geni_spi spi{};
+        spi.se.rd = spi.wrapper.rd = read_serial;
+        reads = 0;
+        CHECK(madrid_spi_probe(id, p->spi, false, &spi) == GENI_ERR_NODEV);
+        CHECK(madrid_spi_probe(id, madrid_panel(3-id)->spi, true, &spi) == GENI_ERR_NODEV);
+        CHECK(reads == 0 && madrid_spi_probe(id, p->spi, true, &spi) == 0);
+        CHECK(reads == 5 && spi.info.tx_fifo_depth == 16);
+    }
+    MadridPoint pt{};
+    CHECK(madrid_touch(1, 9926, 0, 1207, 2623, &pt) && pt.x == 1207 && pt.y == 2623);
+    CHECK(!madrid_touch(1, 9615, 0, 0, 0, &pt) && !madrid_touch(1, 9926, 0, 1208, 1, &pt));
+    CHECK(!madrid_touch(2, 9615, 0, 1, 1, &pt) && !madrid_touch(2, 9615, 90, 976, 0, &pt));
+    for (unsigned x = 0; x < 976; ++x) for (unsigned y = 0; y < 596; ++y) {
+        CHECK(madrid_touch(2, 9615, 90, x, y, &pt) && pt.x == 595-y && pt.y == x);
+        CHECK(madrid_touch(2, 9615, 270, x, y, &pt) && pt.x == y && pt.y == 975-x);
+    }
+    CHECK(!madrid_camera(4) && madrid_camera(0)->i2c != madrid_camera(1)->i2c);
+    const unsigned lamps[] = {1,0,3,2};
+    for (unsigned cam = 0; cam < 4; ++cam) for (unsigned lamp = 0; lamp < 5; ++lamp)
+        CHECK(madrid_flash_matches(cam, lamp) == (lamp && lamp == lamps[cam]));
+    CHECK(madrid_audio_node(0)->address == 0x34 && madrid_audio_node(2)->address == 0x36);
+    CHECK(madrid_audio_node(3)->address == 0x5a && !madrid_audio_node(4));
+    NativeIOA2Config cfg{};
+    NativeIOA2ActuatorOps motor{};
+    for (unsigned mask = 0; mask < 7; ++mask) CHECK(!madrid_audio_config(&cfg, mask, nullptr));
+    CHECK(madrid_audio_config(&cfg, 7, nullptr) && !cfg.enable_actuator && !cfg.publish_ahs_ready);
+    CHECK(!madrid_audio_config(&cfg, 7, &motor));
+    motor.start = start;
+    motor.enqueue_sample = enqueue;
+    motor.cancel = cancel;
+    CHECK(madrid_audio_config(&cfg, 7, &motor) && cfg.enable_actuator && !cfg.publish_ahs_ready);
+    NativeIOA2SharedState shared{};
+    uint32_t selected = 0;
+    CHECK(madrid_audio_publish(&shared, 7, &motor, route, &selected) == 0 && selected == NATIVE_IOA2_EP_SPEAKER);
+    SscSuid a{1,2}, b{1,3};
+    MadridSample sample{};
+    uint8_t near_event[] = {8,1,24,3};
+    SscEvent event{SSC_MSG_PROXIMITY_EVENT, 1, near_event, sizeof(near_event)};
+    CHECK(!madrid_qsh_event(&a, &b, &event, true, &sample));
+    CHECK(madrid_qsh_event(&a, &a, &event, true, &sample) && sample.values[0] == 1);
+    CHECK(!madrid_qsh_event(&a, &a, &event, true, &sample));
+    uint8_t vector[] = {10,12,0,0,128,63,0,0,0,64,0,0,64,64,16,3};
+    event = {SSC_MSG_SENSOR_EVENT, 2, vector, sizeof(vector)};
+    CHECK(madrid_qsh_event(&b, &b, &event, false, &sample) && sample.values[2] == 0x40400000);
+    event.timestamp++;
+    vector[5] = 127; // infinity
+    CHECK(!madrid_qsh_event(&b, &b, &event, false, &sample) && sample.ticks == 2);
+    vector[5] = 63;
+    event.length--;
+    CHECK(!madrid_qsh_event(&b, &b, &event, false, &sample));
+    static uint64_t pool[8 * 512];
+    ArmSmmu4KConfig smmu{40,40,0x100000,8};
+    ArmSmmu4KRange range{0x201000,0x400000,16384,ArmSmmu4KRead,1,3};
+    ArmSmmu4KResult result{};
+    constexpr uint32_t gpu = 0x44051401;
+    CHECK(madrid_gpu_tables(gpu-1,&smmu,&range,1,pool,8,&result) == ArmSmmu4KUnsupported);
+    CHECK(madrid_gpu_tables(gpu,&smmu,&range,1,pool,8,&result) == ArmSmmu4KSuccess);
+    CHECK(result.leaf_pages == 4 && result.table_pages == 4 && result.root_physical == smmu.table_physical);
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK((pool[3*512 + 1 + i] & 0xfffffffff003ULL) == 0x400003 + i*4096);
+    pool[0] = 42;
+    range.bytes = 4096;
+    CHECK(madrid_gpu_tables(gpu,&smmu,&range,1,pool,8,&result) == ArmSmmu4KBadRange);
+    range.bytes = 16384;
+    range.permissions |= ArmSmmu4KExecute;
+    CHECK(madrid_gpu_tables(gpu,&smmu,&range,1,pool,8,&result) == ArmSmmu4KBadRange);
+    range.permissions = ArmSmmu4KRead;
+    range.physical = smmu.table_physical;
+    CHECK(madrid_gpu_tables(gpu,&smmu,&range,1,pool,8,&result) != ArmSmmu4KSuccess);
+    CHECK(pool[0] == 42 && !result.leaf_pages);
+    return 0;
+}
+#ifndef _WIN32
+int main() { return madrid_test(); }
+#endif

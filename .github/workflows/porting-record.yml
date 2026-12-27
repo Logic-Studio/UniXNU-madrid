@@ -1,0 +1,75 @@
+name: Madrid hardware and porting record
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hardware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: UniXNU-madrid
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb
+          path: UniXNU
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Logic-Studio/UniXNU-sm8975-common
+          ref: 36007f910e32fad4331ccf1e4f435aaaa4af3a2c
+          path: UniXNU-sm8975-common
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/QcomQshSensors
+          ref: 6fd6328913a59247ad386d10496faa49011738b8
+          path: QcomQshSensors
+          persist-credentials: false
+      - name: Install device-tree tools and selected modules
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y device-tree-compiler clang llvm
+          git -C UniXNU submodule update --init --jobs 4 -- drivers/ArmCpu drivers/ArmDTPlatform \
+            drivers/DarwinBoot drivers/GopFramebuffer drivers/QcomGeniSpi drivers/NativeIOA2Audio \
+            kits/ArmSmmu4K kits/XnuPrelink
+      - name: Check hardware, ADT and partition limits
+        working-directory: UniXNU-madrid
+        run: |
+          python3 tools/test_hardware.py -v
+          mkdir -p out
+          python3 tools/check_board.py --dtb out/madrid.dtb
+          python3 package/check.py
+      - name: Validate porting coverage against the previous tree
+        working-directory: UniXNU-madrid
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}
+        run: |
+          if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then BASE=origin/main; fi
+          python3 ../UniXNU/scripts/porting-record.py check --device . --base "$BASE"
+      - name: Run native host tests under ASan and UBSan and cross-compile the kernel objects
+        working-directory: UniXNU-madrid
+        run: |
+          python3 tools/test_drivers.py
+          python3 tools/build_drivers.py --standalone --tree ../UniXNU --out out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-hardware
+          path: |
+            UniXNU-madrid/out/madrid.dtb
+            UniXNU-madrid/out/libMadridPortable.a
+            UniXNU-madrid/out/objects.json
+          if-no-files-found: error
+          retention-days: 14

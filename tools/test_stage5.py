@@ -359,5 +359,83 @@ class Platform(unittest.TestCase):
             s.validate_runtime({**result, "distinct_threads": False})
 
 
+class RestoreDependencies(unittest.TestCase):
+    def test_codeless_bundle_adds_no_machine_code(self):
+        import restore_dependencies as deps
+        hid, family = deps.HID, deps.FAMILY
+        bundle = dict(CFBundleIdentifier=hid, _CodelessKextBundlePath="Test.kext",
+                      IOKitPersonalities={"test": {"CFBundleIdentifierKernel": family}})
+        roots = [hid, family]
+        metadata = [bundle, dict(CFBundleIdentifier=family)]
+
+        def compare(rows, files=None, closure=None, reduced=None):
+            return deps.compare(roots, rows, {family} if files is None else files,
+                                set(roots) if closure is None else closure,
+                                {family} if reduced is None else reduced)
+
+        measured = compare(metadata)
+        self.assertEqual((measured["closure"], measured["fileset_entries"], measured["new_fileset_entries"]),
+                         (2, 1, 0))
+        self.assertEqual(measured["matching_targets"], {family: 1})
+        for incomplete in (metadata[1:], metadata + [bundle]):
+            with self.assertRaises(ValueError):
+                compare(incomplete)
+        for change in (dict(CFBundleExecutable="unexpected"), dict(_CodelessKextBundlePath=""),
+                       dict(IOKitPersonalities={}), dict(IOKitPersonalities={"bad": "unknown"}),
+                       dict(IOKitPersonalities={"other": {"CFBundleIdentifier": "missing"}})):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                compare([dict(bundle, **change), metadata[1]])
+        for kwargs in (dict(files=set(roots)), dict(files=set()), dict(closure={family}),
+                       dict(reduced=set(roots)), dict(reduced=set())):
+            with self.assertRaises(ValueError):
+                compare(metadata, **kwargs)
+
+    def test_five_original_collections(self):
+        import restore_dependencies as deps
+        folder = deps.ROOT / "evidence"
+        data = json.loads((folder / "restore-dependencies.json").read_bytes())
+        self.assertEqual(data["scope"], "metadata")
+        self.assertEqual(tuple(data["components"]), deps.COMPONENTS)
+        self.assertEqual(data["upstream"], json.loads((folder / "restore-variants.json").read_bytes())["upstream"])
+        rows = data["results"]
+        self.assertEqual(set(rows), {"D93AP-23F77", "J820AP-23F84", "D93AP-24A446",
+                                     "J820AP-24A446", "V57AP-24A446"})
+        for key in ("cache", "kernel_uuid_sha256"):
+            self.assertEqual(len({r[key] for r in rows.values()}), 5)
+        for name, row in rows.items():
+            latest = name.endswith("24A446")
+            self.assertEqual(row["comparison"], deps.PROFILES[int(latest)])
+            self.assertEqual(row["roots"], 31)
+            self.assertEqual(row["codeless_root"], deps.HID)
+            self.assertEqual(row["matching_targets"], {deps.FAMILY: 11})
+            self.assertEqual(row["closure"] - row["without_hid"], 1)
+            self.assertEqual(row["new_fileset_entries"], 0)
+            self.assertEqual((row["closure"], row["fileset_entries"]), (39, 31) if latest else (38, 30))
+            self.assertEqual(row["no_entry"], [] if latest else ["com.apple.security.Image4"])
+        self.assertEqual(len({r["component_uuids_sha256"] for k, r in rows.items() if k.endswith("24A446")}), 1)
+
+    def test_full_roots_and_storage_share_the_same_build(self):
+        folder = Path(__file__).resolve().parents[1] / "evidence"
+        strict = json.loads((folder / "d93-profile-roots.json").read_bytes())
+        storage = json.loads((folder / "root-io.json").read_bytes())["host_strict"]
+        matched, = (row for row in storage if row["workflow"] == strict["workflow"])
+        for name in ("source", "native", "reference"):
+            self.assertEqual(strict[name], matched[name])
+        self.assertEqual(strict["storage_report"], matched["prelink"])
+        self.assertEqual(strict["storage"]["owners"], matched["unresolved"])
+        self.assertIsNone(strict["stock_layout"]["mapping_complete"])
+        self.assertIs(strict["stock_layout"]["report"], False)
+        self.assertEqual(strict["stock_layout"]["conflict"], "__DATA_CONST")
+        self.assertEqual((strict["roots"], strict["closure"], strict["fileset_entries"]), (31, 39, 31))
+        self.assertEqual(strict["page_size"], 16384)
+        full = strict["madrid_layout"]
+        self.assertEqual((full["targets"], full["uses"]), (40, 51))
+        self.assertEqual(sum(full["owners"].values()), full["uses"])
+        self.assertEqual(full["owners"]["com.apple.security.Image4"], 4)
+        self.assertEqual(strict["generated_stubs"], 0)
+        for field in ("mapping_complete", "retained_image", "boot_attempted"):
+            self.assertIs(strict[field], False)
+
+
 if __name__ == "__main__":
     unittest.main()

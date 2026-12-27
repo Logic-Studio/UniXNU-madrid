@@ -1,0 +1,40 @@
+{
+  "boot_attempted": false,
+  "closure": 39,
+  "fileset_entries": 31,
+  "generated_stubs": 0,
+  "madrid_layout": {
+    "owners": {
+      "com.apple.iokit.IOAVFamily": 15,
+      "com.apple.iokit.IOGPUFamily": 5,
+      "com.apple.iokit.IOHIDFamily": 9,
+      "com.apple.iokit.IOSurface": 9,
+      "com.apple.security.Image4": 4,
+      "com.apple.security.sandbox": 9
+    },
+    "targets": 40,
+    "uses": 51
+  },
+  "mapping_complete": false,
+  "matcher": "6dec37ca58c32d5daf5a8cc966b618e10669104d0f984dc25fa71f88ba8f62c1",
+  "native": "ee254ffbe6f9e39b50722d64ef3c6e86b54945e60a5b1b15e590ef05eb8c32cf",
+  "page_size": 16384,
+  "reference": "4ac009eedd955548b5f25954d481f8ef1770f015486727a63d6962e3ffa2f2f2",
+  "retained_image": false,
+  "roots": 31,
+  "source": "35e6fb2fa5582049834fe97d666d28f211c9ffc1",
+  "stock_layout": {
+    "conflict": "__DATA_CONST",
+    "mapping_complete": null,
+    "report": false
+  },
+  "storage": {
+    "owners": {
+      "com.apple.security.Image4": 4
+    },
+    "targets": 4,
+    "uses": 4
+  },
+  "storage_report": "f57076e6788d0ef080f893c6be3d09de25f926a7b603b71d62f319b6d687162b",
+  "workflow": 52049489495
+}

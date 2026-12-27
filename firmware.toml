@@ -9,12 +9,14 @@ soc_revision = 0x20000
 
 [[endpoint]]
 node = "/soc/spi@1a80000/touchscreen@0"
+family = "BERLIN"
 firmware = ["goodix9926_firmware_madrid"]
 configuration = "goodix9926_cfg_group_madrid"
 thp = "madrid_goodix9926_thp_config"
 
 [[endpoint]]
 node = "/soc/spi@1a84000/touchscreen@0"
+family = "MARSEI"
 firmware = ["goodix_firmware_madrid_csot"]
 configuration = "goodix_cfg_group_madrid_csot"
 thp = "madrid_goodix_thp_config"

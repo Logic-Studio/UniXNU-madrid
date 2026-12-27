@@ -168,14 +168,5 @@
     };
 };
 
-&ufs_phy {
-    compatible = "qcom,ufs-phy-qmp-v5-art";
-};
-
-&ufs {
-    reset-names = "rst";
-    resets = <&gcc 31>;
-    reset-gpios = <&tlmm 226 1>;
-};
-
+/include/ "madrid-ufs.dtsi"
 /include/ "madrid-power.dtsi"

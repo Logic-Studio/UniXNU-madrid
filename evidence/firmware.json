@@ -3,68 +3,95 @@
     "/soc/spi@1a80000/touchscreen@0": {
       "odm/firmware/goodix9926_cfg_group_madrid.bin": {
         "bytes": 3806,
+        "declared_bytes": 3806,
         "sha256": "592cd6ab000fc4369e15c21f464417609d4494614b4f1f317f84148abbd4136e"
       },
       "odm/firmware/goodix9926_firmware_madrid.bin": {
         "bytes": 340480,
+        "family": "BERLIN",
+        "payload_bytes": 340472,
         "sha256": "cb83515097980aee6c026d89e1e4be23cf636c0f3fdbc5cf6f847f2734ef9dd6"
       },
       "odm/firmware/madrid_goodix9926_thp_config.cfg": {
         "bytes": 16828,
+        "container": "THPC",
+        "payload_bytes": 16812,
+        "revision": 1,
         "sha256": "e4f643962fb439512fae9e5e1fb365b268c3a8486d8d529d62e762e9ae10f155"
       }
     },
     "/soc/spi@1a84000/touchscreen@0": {
       "odm/firmware/goodix_cfg_group_madrid_csot.bin": {
         "bytes": 1397,
+        "declared_bytes": 1397,
         "sha256": "456e484af52d28410ae8fd1de9892e97624b8f3845fbd3a96522c2b887914590"
       },
       "odm/firmware/goodix_firmware_madrid_csot.bin": {
         "bytes": 125440,
+        "family": "MARSEI",
+        "payload_bytes": 125432,
         "sha256": "0bcf5e74358b3e901669eea0f969284db78165e1395de355828632afffb71234"
       },
       "odm/firmware/madrid_goodix_thp_config.cfg": {
         "bytes": 13712,
+        "container": "THPC",
+        "payload_bytes": 13696,
+        "revision": 1,
         "sha256": "f08e6f35484862b6fd9504c7c076090edf038ecf8d847bbb7aa674b8867b5520"
       }
     },
     "android_modules": {
       "vendor_dlkm/lib/modules/aw8693xs-i2c.ko": {
+        "android_kernel": "6.18.21-android17-5-g74f1da10461f-mi-4k",
         "bytes": 568400,
+        "exact_modalias": true,
         "observed_string": "awinic,haptic_hv",
         "sha256": "40e7386a9846003967c67290715fdab33953b688efbe45bebb1310699f015654"
       },
       "vendor_dlkm/lib/modules/camera.ko": {
+        "android_kernel": "6.18.21-android17-5-g74f1da10461f-mi-4k",
         "bytes": 7955264,
+        "exact_modalias": true,
         "observed_string": "qcom,cam-i2c-sensor",
         "sha256": "8c11464d6690ac39bf7685abb751b3d9bf77be8dc7b9358f73847df58d394cc0"
       },
       "vendor_dlkm/lib/modules/goodix_core.ko": {
+        "android_kernel": "6.18.21-android17-5-g74f1da10461f-mi-4k",
         "bytes": 690760,
+        "exact_modalias": false,
         "observed_string": "goodix,gt9615",
         "sha256": "668e2bcf21d7586328b5d6f894df71037d53cc2fd51378ac10e40a6007f1ff72"
       },
       "vendor_dlkm/lib/modules/goodix_core_9926.ko": {
+        "android_kernel": "6.18.21-android17-5-g74f1da10461f-mi-4k",
         "bytes": 792328,
+        "exact_modalias": false,
         "observed_string": "goodix,gt9926",
         "sha256": "61344b29481f58b2ea0b860ff4aa9d379713c61fba3d16e672f1212c9397e3cb"
       },
       "vendor_dlkm/lib/modules/msm_kgsl.ko": {
+        "android_kernel": "6.18.21-android17-5-g74f1da10461f-mi-4k",
         "bytes": 3606616,
+        "exact_modalias": true,
         "observed_string": "qcom,kgsl-3d0",
         "sha256": "7e0dc882bbfcd68cc568f230ac849ead0090bb21c9b5ded22d3fa1e5d139a801"
       },
       "vendor_dlkm/lib/modules/msm_video.ko": {
+        "android_kernel": "6.18.21-android17-5-g74f1da10461f-mi-4k",
         "bytes": 1737896,
+        "exact_modalias": true,
         "observed_string": "qcom,art-vidc-v2",
         "sha256": "a72eb627ffc2774cda19544079404d9696dcd99ee1bee18b8c1fe9bdd13df121"
       },
       "vendor_dlkm/lib/modules/tfa98xx_dlkm.ko": {
+        "android_kernel": "6.18.21-android17-5-g74f1da10461f-mi-4k",
         "bytes": 361080,
+        "exact_modalias": true,
         "observed_string": "i2c:tfa98xx",
         "sha256": "30173cd4b3b626ad2cd8e1d91ae5513e3bb51dc229b47f3b537b2023a632e953"
       },
       "vendor_dlkm/lib/modules/xiaomi_touch.ko": {
+        "android_kernel": "6.18.21-android17-5-g74f1da10461f-mi-4k",
         "bytes": 253072,
         "sha256": "919bcfc60a28df9d993e255f4fff89562219ad436804c6edada36d4fb802b380"
       }

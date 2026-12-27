@@ -143,10 +143,41 @@ def compare(board, stock, overlay):
                     and a[1:offset] == b[1:offset] and a[offset+1::3] == b[offset+1::3]
                     and a[offset+2::3] == b[offset+2::3], "PAS notifications")
     dst, src = nodes["/soc/ufshc@1d84000"], raw["/soc/ufshc@1d84000"]
-    match("ufs", dst, src, "reg interrupts")
+    match("ufs", dst, src, "reg reg-names interrupts phy-names dma-coherent dev-ref-clk-freq "
+          "qcom,iommu-dma qcom,iommu-msi-size reset-names interconnect-names")
     pins("ufs", dst, src, "reset-gpios")
-    links("ufs", dst, src, "resets", 2)
     links("ufs", dst, src, "iommus", 3)
+    links("ufs", dst, src, "interconnects", 2)
+    links("ufs", dst, src, "phys", 1)
+    links("ufs", dst, src, "depends-on-supply", 1)
+    links("ufs", local[dst.cells("interconnects")[0]], original[src.cells("interconnects")[0]], "clocks", 2)
+    for bus, handles in ((dst, local), (src, original)):
+        reserve = handles[bus.scalar("memory-region")].cells("iommu-addresses")
+        require(handles[reserve[0]] is bus and reserve[1:] == [0, 0, 0, 4096], "UFS null IOVA reservation")
+    dev_opp, ref_opp = local[dst.scalar("operating-points-v2")], original[src.scalar("operating-points-v2")]
+    require(len(dev_opp.children) == len(ref_opp.children) == 2, "UFS operating point count")
+    for opp in dev_opp.children:
+        other, = [n for n in ref_opp.children if n.name == opp.name]
+        match("ufs", opp, other, "opp-hz opp-level")
+
+    def ufs_clocks(bus, handles):
+        cells, entries = bus.cells("clocks"), []
+        while cells:
+            provider = handles[cells.pop(0)]
+            width = provider.scalar("#clock-cells")
+            require(width in (0, 1) and width <= len(cells), "UFS clock specifier")
+            fixed = provider.strings("clock-output-names") if not width else []
+            entries.append((provider.strings("compatible")[0], provider.cells("reg"), fixed, cells[:width]))
+            cells = cells[width:]
+        require(len(entries) == len(bus.strings("clock-names")) == 9, "UFS clock count")
+        return entries
+
+    for left, right in ((dst, src), (local[dst.scalar("phys")], original[src.scalar("phys")])):
+        match("ufs", left, right, "clock-names lanes-per-direction")
+        links("ufs", left, right, "power-domains", 2)
+        links("ufs", left, right, "resets", 2)
+        require(ufs_clocks(left, local) == ufs_clocks(right, original), "UFS clock routing")
+        counts["ufs"] += 9
     dst, src = [one(m.values(), "qcom,adreno-gpu-gen8-11-1") for m in (nodes, raw)]
     match("gpu", dst, src, "reg interrupts interrupt-names qcom,chipid qcom,gpu-model qcom,ubwc-mode "
           "qcom,min-access-length")

@@ -17,6 +17,7 @@ import firmware
 import verify_prelink
 import power
 import board_abi
+from build_drivers import service_command
 from wiring import compile_tree, endpoints, header, index, read_tree
 
 sys.path.insert(0, str(DEVICE))
@@ -71,7 +72,7 @@ class Hardware(unittest.TestCase):
         self.assertFalse(board["payload"]["runtime"]["enabled"])
         self.assertEqual(board["arch"]["page_size"], 16384)
         self.assertEqual(board["kernel"]["defconfig"], "madrid_defconfig")
-        self.assertEqual(len(self.patches), 108)
+        self.assertEqual(len(self.patches), 109)
 
     def test_pinned_feeds(self):
         sources = tomllib.loads((DEVICE / "feeds.toml").read_text("utf8"))["source"]
@@ -87,6 +88,8 @@ class Hardware(unittest.TestCase):
         self.assertEqual([spec[k] for k in ("product", "device_class", "version", "build", "chip_id", "board_id")],
                          ["iPhone18,3", "v57ap", "27.0.1", "24A446", 0x8150, 8])
         self.assertEqual(len(spec["sha256"]), 6)
+        self.assertEqual(self.board["payload"]["trust_cache_sha256"],
+                         ["1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b"])
         for digest in [spec["archive_sha256"], *spec["sha256"].values()]:
             self.assertEqual(len(bytes.fromhex(digest)), 32)
         prelink = self.board["kernel"]["prelink"]
@@ -96,6 +99,23 @@ class Hardware(unittest.TestCase):
         self.assertEqual(prelink["extra_args"], ["--fileset-reference",
                          "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"])
         self.assertEqual(self.board["root"]["os_volume_uuid"], self.board["payload"]["adt"]["root_match_volume_uuid"])
+
+    def test_iokit_compilation(self):
+        source, dest = "IOPlatformExpert.cpp", self.work / "MadridBoard.o"
+        args = ["clang++", "-target", "arm64e-apple-ios27", "-O2", "-Xclang", "-fno-rtti",
+                "-Wextra", "-Xclang", "-Wno-extra", "-c", source, "-o", "IOPlatformExpert.cpo"]
+        def recipe(command):
+            return service_command(dict(file=source, arguments=command), self.work, dest)
+        result = recipe(args)
+        self.assertEqual(result[:5], ["clang++", "-target", "arm64e-apple-ios27", "-Xclang", "-fno-rtti"])
+        self.assertIn(str(dest), result)
+        self.assertIn(str(DEVICE / "drivers/MadridBoard.cpp"), result)
+        self.assertEqual([s for s in result if s.startswith("-O")], ["-Oz"])
+        for item in (source, "IOPlatformExpert.cpo", "-Wno-extra"):
+            self.assertNotIn(item, result)
+        for invalid in (args[:-2], args + ["-o", "bad"], args + [source], [s for s in args if s != "-c"]):
+            with self.assertRaisesRegex(ValueError, "compile recipe"):
+                recipe(invalid)
 
     def test_platform_exports(self):
         symbol = board_abi.RESET_NAME
@@ -156,6 +176,11 @@ class Hardware(unittest.TestCase):
         reserved = nodes["/reserved-memory/splash-region@f8c60000"]
         self.assertEqual(reserved.cells("reg"), [0, int(splash["base"], 16), 0, splash["bytes"]])
         spec = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
+        modules = report["files"]["android_modules"]
+        self.assertEqual(len({rec["android_kernel"] for rec in modules.values()}), 1)
+        for file, rec in modules.items():
+            if "exact_modalias" in rec:
+                self.assertEqual(rec["exact_modalias"], "goodix_core" not in file)
         for group, paths in spec["files"].items():
             self.assertEqual(sorted(paths), sorted(report["files"][group]))
         for endpoint in spec["endpoint"]:
@@ -166,6 +191,13 @@ class Hardware(unittest.TestCase):
                 base = "odm/firmware/"
                 names = [base+f+".bin" for f in endpoint["firmware"] + [endpoint["configuration"]]]
                 self.assertEqual(set(names+[base+endpoint["thp"]+".cfg"]), set(report["files"][endpoint["node"]]))
+                rows = report["files"][endpoint["node"]]
+                fw, config, thp = rows[names[0]], rows[names[1]], rows[base+endpoint["thp"]+".cfg"]
+                self.assertEqual(fw["family"], endpoint["family"])
+                self.assertEqual(fw["bytes"], 8 + fw["payload_bytes"])
+                self.assertEqual(config["bytes"], config["declared_bytes"])
+                self.assertEqual((thp["container"], thp["revision"], thp["bytes"]),
+                                 ("THPC", 1, 16+thp["payload_bytes"]))
         self.assertEqual(sum(v["segment_count"] for v in report["pas"].values()), 86)
         files = [f for group in report["files"].values() for f in group.values()]
         self.assertEqual(len(files), 33)
@@ -183,6 +215,18 @@ class Hardware(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "GPU SMMU"):
             endpoints(tree)
 
+    def test_touch_file_envelopes(self):
+        fw = struct.pack("<II6sH", 8, 0, b"BERLIN", 0)
+        self.assertEqual(firmware.touch_header(fw, "firmware", "BERLIN")["payload_bytes"], 8)
+        with self.assertRaises(ValueError):
+            firmware.touch_header(fw, "firmware", "MARSEI")
+        with self.assertRaises(ValueError):
+            firmware.touch_header(struct.pack("<4sIII", b"THPC", 1, 2, 0), "thp", "BERLIN")
+        with self.assertRaises(ValueError):
+            firmware.touch_header(fw, "configuration", "BERLIN")
+        with self.assertRaises(ValueError):
+            firmware.module_identity(b"\x7fELF", None)
+
     def test_invalid_routing(self):
         for path, prop, cells in (
             ("/soc/spi@1a84000/touchscreen@0", "goodix,max-x", [596]),
@@ -190,6 +234,10 @@ class Hardware(unittest.TestCase):
             ("/soc/gpu@3d00000", "qcom,chipid", [0x43050A01]),
             ("/display-secondary", "xiaomi,refresh-rates-hz", [30, 60, 90, 120]),
             ("/soc/ufshc@1d84000", "reset-gpios", [0, 226, 1]),
+            ("/soc/ufshc@1d84000", "interconnects", [0, 65]),
+            ("/soc/phy@1d80000", "clocks", [0, 0]),
+            ("/ufshc-dma-resv-region", "iommu-addresses", [0, 0, 0, 0, 16384]),
+            ("/ufshc-opp-table/opp-450000000", "opp-level", [2]),
             ("/soc/video-codec@2000000/context-stream", "iommus", [0, 5443, 0]),
             ("/smp2p-adsp", "interrupts", [2, 2, 1]),
             ("/camera-flash-2", "leds", [0]),
@@ -258,8 +306,7 @@ class Hardware(unittest.TestCase):
         nodes = adt_nodes(generate(dtb, self.board, unique_chip_id="1", trust=True))
         root, chosen = nodes["/device-tree"], nodes["/device-tree/chosen"]
         self.assertEqual(root["model"], b"iPhone18,3\0")
-        self.assertTrue(root["compatible"].startswith(b"V57AP\0"))
-        self.assertIn(b"xiaomi,madrid\0", root["compatible"])
+        self.assertEqual(root["compatible"], b"V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975\0")
         self.assertEqual(chosen["chip-id"], struct.pack("<I", 0x8150))
         self.assertEqual(chosen["board-id"], struct.pack("<I", 8))
         self.assertIn(self.board["root"]["os_volume_uuid"].encode(), chosen["root-matching"])

@@ -1,6 +1,7 @@
 """Obtain the pinned V57AP members through UniXNU. Keep every Apple file in the staging cache."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -34,6 +35,12 @@ def main():
         members[key] = file
     subprocess.run([sys.executable, tree / "scripts/bundle-ipsw-trust.py", source.cache / "trust.bundle",
                     members["StaticTrustCache"], members["Cryptex1,SystemTrustCache"]], check=True)
+    trust = source.cache / "trust.bundle"
+    meta = json.loads((source.cache / "trust.bundle.json").read_bytes())
+    digest = hashlib.sha256(trust.read_bytes()).hexdigest()
+    require(meta["entries"] == [3825, 131] and meta["modified"] is False and
+            meta["bundle_sha256"] == digest and board["payload"]["trust_cache_sha256"] == [digest],
+            "V57AP unmodified trust bundle")
     cache = kernelcache(ctx, source)
     print(fileset(cache, board["kernel"]["prelink"], tree))
 

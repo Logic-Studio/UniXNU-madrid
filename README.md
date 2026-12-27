@@ -20,6 +20,8 @@ python3 tools/build_drivers.py --standalone --tree ../UniXNU --out out
 
 `tools/check_board.py` 通过上游 CLI 解析 defconfig、补丁与归档顺序，编译 DTB，检查硬件端点并与驱动头文件比较。修改接线后可以显式加 `--emit-header` 更新生成表。主机驱动测试使用真实 GENI、SSC、IOAudio2 Core 和 SMMU 实现。回调和寄存器输入由测试提供。独立交叉编译生成的静态库只含可移植部分。
 
+内核版还构建了一个 IOKit 服务 `MadridBoard`。它检查 ArmDTPlatform 提供的 V57AP 和 Madrid 机型信息，在注册表发布页大小、双屏尺寸、两条触控 SPI 和音频总线等 13 个数值。该服务不操作寄存器，硬件激活标记为假。Goodix 校验接口按屏幕、芯片和文件类型选择六份固件及配置的长度和摘要。UFS 复位、时钟、互连、性能档位和 DMA 保留区在设备树中保持禁用。
+
 ## 完整构建分段
 
 Linux 的 EDK II 与 macOS 的 XNU 构建依赖、固定工具版本和输出白名单见 [构建工作流](.github/workflows/build.yml)。在独立的干净工作目录按平台执行。
@@ -42,6 +44,12 @@ bash tools/build.sh frameworks
 `native` 生成 DEVELOPMENT 内核和板级归档。`reference` 单独构建 RELEASE LTO 参考。严格预链接使用 12 个根组件，保留上游完整性和匹配检查。签名测试仅对新编译的测试文件使用 `--pagesize 16384`，并核对实际 CodeDirectory。两份原厂信任缓存按原内容组合。固件、原厂内核集合和预链接产物不在 CI 上传清单内。
 
 `prelink` 会在本次构建目录校验并复制上游 XnuPrelink，再加入两条板级符号记录。它核对 ApplePMGR 的时钟接口、看门狗的调试钩子，以及 DEVELOPMENT 和 RELEASE 的不同初始化方式。不会修改上游子模块。`out/prelink.json` 对照两份内核、原厂集合和完整的依赖列表。发现缺失引用时构建失败，不输出预链接镜像。`frameworks` 在内存中单独链接 IOStorageFamily、IOAudio2Family、IOSurface 及其依赖，只记录 `out/frameworks.json`。这个测试不改变系统构建的结果。
+
+在 Windows 或 Linux 上复核同一份内核产物时，先将本次构建的 `madrid-xnu` 解压到独立目录。指定原始 V57AP 解压内核集合、产物目录和一个尚不存在的私有输出目录。脚本检查两个内核、静态库和预链接工具，依次生成 `prelink.json` 和 `frameworks.json`。任一检查失败都会返回非零状态。
+
+```sh
+python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
+```
 
 ## 离线复核固件
 

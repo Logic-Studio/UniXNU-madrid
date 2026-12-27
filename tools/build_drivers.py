@@ -27,7 +27,8 @@ def inputs(tree, qsh):
     require(identity(metal) == "100be55dc19f8387753a0dee00e3eee9fc9fedf5", "NativeMetal schema")
     include = [DEVICE / "drivers", audio / "include", spi, smmu, tree / "drivers/GopFramebuffer", qsh,
                metal / "schema/include"]
-    sources = [DEVICE / "drivers/Madrid.c", DEVICE / "drivers/MadridDisplay.cpp",
+    sources = [DEVICE / "drivers/Madrid.c", DEVICE / "drivers/MadridGoodix.c", DEVICE / "drivers/MadridPlatform.c",
+               DEVICE / "drivers/MadridDisplay.cpp",
                spi / "GeniSpi.c", smmu / "ArmSmmu4K.c", qsh / "SensorsPb.c", qsh / "SensorsSsc.c"]
     return include, sources
 
@@ -66,6 +67,31 @@ def check_object(path):
     return sha256(raw).hexdigest()
 
 
+def service_command(record, tree, destination):
+    """Compile IOKit against the same generated headers and target as the XNU platform expert."""
+    args = iter(record["arguments"])
+    command = []
+    sources = outputs = 0
+    for arg in args:
+        if arg == record["file"]:
+            sources += 1
+            command.append(str(DEVICE / "drivers/MadridBoard.cpp"))
+        elif arg == "-o":
+            next(args)
+            outputs += 1
+            command += ["-o", str(destination)]
+        elif arg == "-Xclang":
+            option = next(args)
+            if not option.startswith("-W"):
+                command += [arg, option]
+        elif not arg.startswith(("-W", "-O")):
+            command.append(arg)
+    require(sources == outputs == 1 and "-c" in command, "XNU platform compile recipe")
+    return [*command, "-Oz", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-c99-designator",
+            "-Wno-reorder-init-list", "-Wno-deprecated-enum-enum-conversion", "-Wno-unnecessary-virtual-specifier",
+            "-I", str(tree / ".cache/xnu-work/osfmk")]
+
+
 def build(tree, qsh, out, standalone):
     if not standalone:
         require(os.environ.get("UNIXNU_XNU_ARCH") == "arm64e" and os.environ.get("UNIXNU_IOS_VERSION") == "27.0"
@@ -79,7 +105,7 @@ def build(tree, qsh, out, standalone):
     compiler, ar = toolchain(qsh)
     out.mkdir(parents=True, exist_ok=True)
     include, sources = inputs(tree, qsh)
-    options = ["-target", TRIPLE, "-Oz", "-mkernel", "-ffreestanding", "-mgeneral-regs-only",
+    options = ["-target", TRIPLE, "-Oz", "-mkernel", "-DMADRID_KERNEL=1", "-ffreestanding", "-mgeneral-regs-only",
                "-Wall", "-Wextra", "-Werror", "-fno-common", *[f"-I{x}" for x in include]]
     built = []
     summary = {"triple": TRIPLE, "abi": ABI, "standalone": standalone, "objects": {}}
@@ -95,6 +121,13 @@ def build(tree, qsh, out, standalone):
             flags = ["-std=c11"]
         command = [*options, *flags] if source.suffix != ".S" else ["-target", TRIPLE]
         subprocess.run([compiler, *command, "-c", source, "-o", obj], check=True)
+        summary["objects"][obj.name] = check_object(obj)
+        built.append(obj)
+    if not standalone:
+        recipe = tree / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json"
+        record = json.loads(recipe.read_text("utf8").strip().rstrip(","))
+        obj = out / "MadridBoard.o"
+        subprocess.run(service_command(record, tree, obj), cwd=record["directory"], check=True)
         summary["objects"][obj.name] = check_object(obj)
         built.append(obj)
     library = out / ("libMadridPortable.a" if standalone else "libMadrid.a")

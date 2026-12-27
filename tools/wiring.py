@@ -1,7 +1,9 @@
 """Compile the board, validate its provider links, then generate the kernel's endpoint table."""
 from pathlib import Path
+import json
 import subprocess
 import sys
+import tomllib
 
 DEVICE = Path(__file__).resolve().parents[1]
 
@@ -89,8 +91,31 @@ def endpoints(tree):
 
     ufs = node("/soc/ufshc@1d84000", "qcom,ufshc")
     links(ufs, "phys", "/soc/phy@1d80000")
-    node("/soc/phy@1d80000", "qcom,ufs-phy-qmp-v5-art")
+    phy = node("/soc/phy@1d80000", "qcom,ufs-phy-qmp-v5-art")
     gpio(ufs, "reset-gpios", 226, 1)
+    links(ufs, "depends-on-supply", "/soc/iommu@2e00000")
+    links(ufs, "memory-region", "/ufshc-dma-resv-region")
+    providers(nodes["/ufshc-dma-resv-region"], "iommu-addresses", (ufs, 0, 0, 0, 4096))
+    providers(ufs, "interconnects", (nodes["/soc/interconnect@f00000"], 65), (nodes["/interconnect-ufs-mc"], 514),
+              (nodes["/soc/interconnect@31100000"], 3), (nodes["/interconnect-ufs-cfg"], 545))
+    links(ufs, "operating-points-v2", "/ufshc-opp-table")
+    opp = node("/ufshc-opp-table", "operating-points-v2")
+    require(len(opp.children) == 2 and not opp.enabled(), "UFS passive OPPs")
+    for level, hz, unipro in ((2, 100000000, 100000000), (6, 450000000, 403000000)):
+        point = nodes[f"/ufshc-opp-table/opp-{hz}"]
+        rates = [hz, 0, 0, unipro, unipro, 0, 0, 0, 0]
+        require(not point.enabled() and point.scalar("opp-level") == level and
+                point.cells("opp-hz") == [v for rate in rates for v in (0, rate)], "UFS clock table")
+    gcc = nodes["/soc/clock-controller@100000"]
+    rpmh = nodes["/soc/rsc@18900000/drv-2/clock-controller"]
+    providers(ufs, "clocks", (gcc, 168), (gcc, 2), (gcc, 167), (gcc, 183), (gcc, 171), (rpmh, 4),
+              (gcc, 181), (gcc, 177), (gcc, 179))
+    providers(phy, "clocks", (rpmh, 0), (gcc, 174), (nodes["/soc/clock-controller@3b13040"], 2),
+              (gcc, 178), (gcc, 180), (gcc, 182), (nodes["/clock-ufs-rx0"],),
+              (nodes["/clock-ufs-rx1"],), (nodes["/clock-ufs-tx0"],))
+    providers(phy, "resets", (ufs, 0))
+    providers(phy, "power-domains", (gcc, 4))
+    providers(ufs, "power-domains", (gcc, 5))
     for key, target, args in [("resets", "/soc/clock-controller@100000", [31]),
                               ("iommus", "/soc/iommu@2e00000", [0x60, 0]),
                               ("msi-parent", "/soc/interrupt-controller@17000000/msi-controller@17040000", [0x60])]:
@@ -199,7 +224,6 @@ def endpoints(tree):
     vidc = node("/soc/video-codec@2000000", "qcom,art-vidc-v2")
     props(vidc, reg=[0, 0x2000000, 0, 0xf0000], interrupts=[2, 0xee, 4])
     links(vidc, "memory-region", "/reserved-memory/video-region@9a600000")
-    gcc = nodes["/soc/clock-controller@100000"]
     vcc = node("/soc/clock-controller@20f0000", "qcom,art-videocc-v2")
     providers(vidc, "clocks", (gcc, 198), (gcc, 197),
               *((vcc, k) for k in (15, 19, 17, 18, 2, 9, 5, 13, 8, 10, 11, 16, 6, 14, 12)))
@@ -223,7 +247,6 @@ def endpoints(tree):
     ipcc = node("/soc/mailbox@1106000", "qcom,ipcc")
     props(ipcc, interrupts=[2, 310, 4])
     props(pdc, **{"qcom,pdc-ranges": [0, 256, 196]})
-    rpmh = nodes["/soc/rsc@18900000/drv-2/clock-controller"]
     for addr, subsystem, banks in [(0x4000000, "modem", ["mpss-region@89e00000", "q6-mpss-dtb-region@98400000",
                                                         "linux,cma", "dsm-partition-1-region@83500000",
                                                         "dsm-partition-2-region@88680000"]),
@@ -252,4 +275,20 @@ def endpoints(tree):
 def header(tree):
     def table(rows):
         return "{ " + ", ".join("{ " + ", ".join(map(str, row)) + " }" for row in rows) + " }"
-    return "".join(f"#define MADRID_{name.upper()} {table(rows)}\n" for name, rows in endpoints(tree).items())
+    wiring = "".join(f"#define MADRID_{name.upper()} {table(rows)}\n" for name, rows in endpoints(tree).items())
+    inventory = json.loads((DEVICE / "evidence/firmware.json").read_bytes())["files"]
+    spec = tomllib.loads((DEVICE / "firmware.toml").read_text("utf8"))
+    touch = {item["node"]: item for item in spec["endpoint"] if "configuration" in item}
+    records = []
+    for spi, family in (("1a80000", "BERLIN"), ("1a84000", "MARSEI")):
+        node = f"/soc/spi@{spi}/touchscreen@0"
+        files, group = inventory[node], touch[node]
+        fw, = group["firmware"]
+        for i, key in enumerate((fw+".bin", group["configuration"]+".bin", group["thp"]+".cfg")):
+            record = files["odm/firmware/" + key]
+            if not i:
+                require(record["family"] == group["family"] == family, "firmware family")
+            digest = bytes.fromhex(record["sha256"])
+            require(len(digest) == 32 and 0 < record["bytes"] <= 1 << 20, "touch file digest")
+            records.append("{ " + str(record["bytes"]) + ", { " + ", ".join(map(str, digest)) + " } }")
+    return wiring + "#define MADRID_GOODIX_FILES { " + ", ".join(records) + " }\n"

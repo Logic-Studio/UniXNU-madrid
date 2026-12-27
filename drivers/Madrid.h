@@ -12,6 +12,7 @@ extern "C" {
 
 enum MadridPanelId { MADRID_DSI1 = 1, MADRID_DSI2 = 2 };
 enum MadridRotation { MADRID_NATIVE = 0, MADRID_CW = 90, MADRID_CCW = 270 };
+enum MadridTouchFile { MADRID_FW, MADRID_CONFIG, MADRID_THP };
 
 struct MadridPanel {
     uint32_t spi, maximum_hz;
@@ -56,6 +57,9 @@ bool madrid_metal_scanout(unsigned connector, uint64_t panel_id, unsigned hz, ui
                           struct NGPMode *mode);
 bool madrid_touch(unsigned connector, unsigned chip, unsigned rotation,
                   unsigned x, unsigned y, struct MadridPoint *point);
+bool madrid_touch_identity(unsigned connector, unsigned chip, unsigned type, size_t bytes,
+                           const uint8_t digest[32]);
+bool madrid_goodix_check(unsigned connector, unsigned chip, unsigned type, const void *data, size_t bytes);
 int madrid_spi_probe(unsigned connector, uint32_t controller, bool clocks_running, struct geni_spi *spi);
 const struct MadridCamera *madrid_camera(unsigned index);
 bool madrid_flash_matches(unsigned index, unsigned flash);

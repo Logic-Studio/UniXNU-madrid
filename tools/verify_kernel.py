@@ -10,6 +10,8 @@ from check_board import UPSTREAM
 from wiring import require
 
 DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accept", "madrid_dsi_timing",
+           "madrid_goodix_check", "madrid_touch_identity", "ccsha256_di", "ccdigest",
+           "madrid_board_matches", "madrid_board_properties",
            "madrid_camera", "madrid_flash_claim", "madrid_flash_release", "madrid_video_buffer",
            "madrid_smp2p_event", "madrid_qsh_event", "madrid_gpu_tables", "madrid_metal_scanout",
            "madrid_audio_publish",
@@ -30,6 +32,11 @@ def audit(path, release=False):
     required = list(COMMON) if release else [*COMMON, *DRIVERS]
     missing = sorted(name for name in required if "_" + name not in symbols)
     require(not missing, "unlinked kernel inputs " + str(missing))
+    if not release:
+        for name in ("__ZN11MadridBoard5probeE", "__ZN11MadridBoard5startE", "__ZTV11MadridBoard"):
+            require(any(s.startswith(name) for s in symbols), "MadridBoard IOKit symbol " + name)
+        require(b"'IOClass'         = MadridBoard;" in data and b"'IOProviderClass' = ArmDTPlatform;" in data,
+                "missing Madrid IOKit personality")
     require(("_madrid_gpu_idle_queries" in symbols) == (not release), "development counter scope")
     require(image.base == 0xfffffff007004000, "V57AP audio link base")
     segments = {}

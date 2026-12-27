@@ -1,0 +1,69 @@
+// Passive Art v2 UFS dependencies. An OPP describes the vendor table, not a request.
+&{/soc} {
+    ufs_aggre: interconnect@f00000 {
+        compatible = "qcom,art-aggre_noc";
+        reg = <0 0xf00000 0 0x54400>;
+        #interconnect-cells = <1>;
+        clocks = <&gcc 2>, <&gcc 12>, <&rpmhcc 12>;
+        status = "disabled";
+    };
+
+    ufs_gem: interconnect@31100000 {
+        compatible = "qcom,art-gem_noc";
+        reg = <0 0x31100000 0 0x160200>;
+        #interconnect-cells = <1>;
+        status = "disabled";
+    };
+};
+
+/ {
+    ufs_mc: interconnect-ufs-mc {
+        compatible = "qcom,art-mc_virt";
+        #interconnect-cells = <1>;
+        status = "disabled";
+    };
+    ufs_cfg: interconnect-ufs-cfg {
+        compatible = "qcom,art-stdst_cfg";
+        #interconnect-cells = <1>;
+        status = "disabled";
+    };
+
+    ufs_opp: ufshc-opp-table {
+        compatible = "operating-points-v2";
+        status = "disabled";
+        opp-100000000 {
+            opp-hz = /bits/ 64 <100000000 0 0 100000000 100000000 0 0 0 0>;
+            opp-level = <2>;
+            status = "disabled";
+        };
+        opp-450000000 {
+            opp-hz = /bits/ 64 <450000000 0 0 403000000 403000000 0 0 0 0>;
+            opp-level = <6>;
+            status = "disabled";
+        };
+    };
+
+    // This reserves an IOVA range only. It must never become a DRAM carveout.
+    ufs_iova: ufshc-dma-resv-region {
+        iommu-addresses = <&ufs 0 0 0 4096>;
+        status = "disabled";
+    };
+};
+
+&ufs_phy {
+    compatible = "qcom,ufs-phy-qmp-v5-art";
+};
+
+&ufs {
+    reset-names = "rst";
+    resets = <&gcc 31>;
+    reset-gpios = <&tlmm 226 1>;
+    interconnects = <&ufs_aggre 65 &ufs_mc 514>, <&ufs_gem 3 &ufs_cfg 545>;
+    interconnect-names = "ufs-ddr", "cpu-ufs";
+    operating-points-v2 = <&ufs_opp>;
+    dev-ref-clk-freq = <0>;
+    depends-on-supply = <&apps_smmu>;
+    qcom,iommu-dma = "fastmap";
+    qcom,iommu-msi-size = <4096>;
+    memory-region = <&ufs_iova>;
+};

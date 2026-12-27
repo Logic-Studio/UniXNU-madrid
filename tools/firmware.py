@@ -142,6 +142,52 @@ def fingerprint(data):
     return {"bytes": len(data), "sha256": sha256(data).hexdigest()}
 
 
+def module_identity(data, marker):
+    """Keep string markers distinct from actual module aliases in .modinfo."""
+    require(data[:6] == b"\x7fELF\x02\x01" and len(data) >= 64, "ELF64 module")
+    kind, machine = struct.unpack_from("<HH", data, 16)
+    start, = struct.unpack_from("<Q", data, 40)
+    width, count, names = struct.unpack_from("<HHH", data, 58)
+    require((kind, machine, width) == (1, 183, 64) and names < count and start + width*count <= len(data),
+            "AArch64 module sections")
+
+    def section(index):
+        label, _, _, _, offset, size = struct.unpack_from("<IIQQQQ", data, start + index*width)
+        return label, offset, size
+
+    def contents(index):
+        _, offset, size = section(index)
+        require(offset + size <= len(data), "ELF section bounds")
+        return data[offset:offset+size]
+
+    table = contents(names)
+    index, = [i for i in range(count) if table.startswith(b".modinfo\0", section(i)[0])]
+    fields = contents(index).split(b"\0")
+    kernel, = [v[9:].split()[0].decode("ascii") for v in fields if v.startswith(b"vermagic=")]
+    require(kernel.endswith("-mi-4k"), "unexpected Android module build")
+    item = {"android_kernel": kernel}
+    if marker:
+        require(marker.encode()+b"\0" in data, marker + " module marker")
+        alias = marker if marker.startswith("i2c:") else "of:N*T*C" + marker
+        item.update(observed_string=marker, exact_modalias=("alias=" + alias).encode() in fields)
+    return item
+
+
+def touch_header(data, kind, family):
+    """Check vendor container boundaries only. Content hashes are recorded separately."""
+    require(len(data) >= 16, "Goodix header")
+    size, = struct.unpack_from("<I", data)
+    if kind == "firmware":
+        require(size + 8 == len(data) and data[8:14] == family.encode("ascii"), "Goodix firmware family")
+        return {"family": family, "payload_bytes": size}
+    if kind == "configuration":
+        require(size == len(data), "Goodix configuration size")
+        return {"declared_bytes": size}
+    magic, revision, size = struct.unpack_from("<4sII", data)
+    require(kind == "thp" and magic == b"THPC" and revision == 1 and size + 16 == len(data), "Goodix THPC")
+    return {"container": "THPC", "revision": revision, "payload_bytes": size}
+
+
 def uefi_maps(partition):
     require(partition.size < 1 << 20, "UEFI DTB size")
     blob = partition.read(0, partition.size)
@@ -183,12 +229,14 @@ def scan(ota, reader):
                  ("uefi_dtb", "vendor_dlkm", "vendor", "odm", "modem", "modemfirmware")}
         report = {"metadata_sha256": digest, "uefi": uefi_maps(parts["uefi_dtb"]),
                   "partition_pins": {name: part.digest for name, part in parts.items()}}
-        groups, split = {}, {}
+        groups, split, touch = {}, {}, {}
         for endpoint in inventory["endpoint"]:
             if "configuration" in endpoint:
                 names = endpoint["firmware"] + [endpoint["configuration"]]
                 groups[endpoint["node"]] = ["odm/firmware/" + key + ".bin" for key in names]
                 groups[endpoint["node"]].append("odm/firmware/" + endpoint["thp"] + ".cfg")
+                for path, kind in zip(groups[endpoint["node"]], ("firmware", "configuration", "thp"), strict=True):
+                    touch[path] = (kind, endpoint["family"])
             else:
                 name = endpoint["partition"]
                 volume = Fat16(parts[name])
@@ -212,12 +260,10 @@ def scan(ota, reader):
                 data = parts[partition].erofs(reader, "/" + relative)
                 require(data, "empty file " + name)
                 item = fingerprint(data)
-                if group == "android_modules":
-                    require(data[:6] == b"\x7fELF\x02\x01", "module ELF")
-                    marker = inventory["module_markers"].get(Path(name).name)
-                    if marker:
-                        require(marker.encode()+b"\0" in data, name + " marker")
-                        item["observed_string"] = marker
+                if name in touch:
+                    item.update(touch_header(data, *touch[name]))
+                elif group == "android_modules":
+                    item.update(module_identity(data, inventory["module_markers"].get(Path(name).name)))
                 matches[group][name] = item
         report["files"] = matches
         return report

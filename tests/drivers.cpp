@@ -1,6 +1,8 @@
 // Host-side exercise of the same codecs, table builder and board code linked in XNU.
 // No real register mappings, IOService publications, DMA, or firmware transfers.
 #include "Madrid.h"
+#include "MadridPlatform.h"
+#include "MadridWiring.inc"
 #include "NativeGOPWire.h"
 #include "native_metal/resource_contract.h"
 
@@ -35,7 +37,58 @@ extern "C" int native_ioa2_audio_publish_into(const NativeIOA2Config *cfg, Nativ
     return 0;
 }
 
+struct Properties {
+    size_t used, limit;
+};
+static bool receive(void *context, const char *key, uint32_t value) {
+    const char *const names[] = {"CPUPageBytes", "GPUPageBytes", "GPUChipID", "DSI1Width", "DSI1Height",
+        "DSI1TouchChip", "DSI1TouchSPI", "DSI2Width", "DSI2Height", "DSI2TouchChip", "DSI2TouchSPI",
+        "AmplifierBus", "ActuatorBus"};
+    const uint32_t values[] = {16384,4096,0x44051401,1208,2624,9926,27787264,596,976,9615,27803648,
+                               11059200,8978432};
+    Properties *p = static_cast<Properties *>(context);
+    const size_t slot = p->used++;
+    if (!key || slot >= p->limit || slot >= 13 || values[slot] != value) return false;
+    for (size_t i = 0;; ++i) {
+        if (key[i] != names[slot][i]) return false;
+        if (!key[i]) return true;
+    }
+}
+
 extern "C" int madrid_test() {
+    constexpr char identity[] = "V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975";
+    CHECK(madrid_board_matches(identity, sizeof(identity)));
+    CHECK(!madrid_board_matches(nullptr, sizeof(identity)));
+    CHECK(!madrid_board_matches(identity, 513));
+    for (size_t i = 0; i < sizeof(identity); ++i) CHECK(!madrid_board_matches(identity, i));
+    constexpr char prefix[] = "V57AP\0iPhone18,3\0AppleARM\0xiaomi,madridx\0qcom,art\0qcom,sm8975";
+    constexpr char other[] = "V57AP\0iPhone18,3\0AppleARM\0xiaomi,jinghu\0qcom,art\0qcom,sm8975";
+    constexpr char duplicate[] = "V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975\0V57AP";
+    constexpr char first[] = "AppleARM\0iPhone18,3\0V57AP\0xiaomi,madrid\0qcom,art\0qcom,sm8975";
+    CHECK(!madrid_board_matches(prefix, sizeof(prefix)) && !madrid_board_matches(other, sizeof(other)));
+    CHECK(!madrid_board_matches(duplicate, sizeof(duplicate)) && !madrid_board_matches(first, sizeof(first)));
+    CHECK(!madrid_board_properties(nullptr, nullptr));
+    for (size_t i = 0; i <= 13; ++i) {
+        Properties p{0, i};
+        CHECK(madrid_board_properties(receive, &p) == (i == 13));
+        CHECK(p.used == (i == 13 ? 13 : i+1));
+    }
+    struct File { uint32_t size; uint8_t sha[32]; };
+    File files[] = MADRID_GOODIX_FILES;
+    for (unsigned i = 0; i < 6; ++i) {
+        auto &file = files[i];
+        unsigned id = 1+i/3, chip = id == 1 ? 9926 : 9615, kind = i%3;
+        CHECK(madrid_touch_identity(id, chip, kind, file.size, file.sha));
+        CHECK(!madrid_touch_identity(3-id, chip, kind, file.size, file.sha));
+        CHECK(!madrid_touch_identity(id, chip, kind, file.size-1, file.sha));
+        CHECK(!madrid_touch_identity(id, chip, 3, file.size, file.sha));
+        CHECK(!madrid_touch_identity(id, chip, kind, file.size, nullptr));
+        for (auto &byte : file.sha) {
+            byte ^= 1;
+            CHECK(!madrid_touch_identity(id, chip, kind, file.size, file.sha));
+            byte ^= 1;
+        }
+    }
     CHECK(!madrid_panel(0) && !madrid_panel(3));
     const unsigned rates[] = {24, 30, 60, 90, 120};
     for (unsigned id = 1; id <= 2; ++id) {
@@ -179,5 +232,8 @@ extern "C" int madrid_test() {
     return 0;
 }
 #ifndef _WIN32
-int main() { return madrid_test(); }
+int main() {
+    const int result = madrid_test();
+    return result && !(result & 255) ? 255 : result;
+}
 #endif

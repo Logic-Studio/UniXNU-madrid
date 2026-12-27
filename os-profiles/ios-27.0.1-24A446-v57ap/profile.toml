@@ -80,6 +80,10 @@ os_image_sha256 = "5f4750d97cb86cd21ab8b0243948edc7ce350bb95b01992c87b3ca0e0b213
 systemos_volume_uuid = "1FF48D03-2062-45C0-BBAE-8E5634756B19"
 systemos_image_sha256 = "fc8357f0a5f9a93bca173712e803fcc915216196a61464059cf0f8c8f2beadb0"
 
+[payload]
+# Original StaticTrustCache then Cryptex1,SystemTrustCache with UniXNU's offset table.
+trust_cache_sha256 = ["1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b"]
+
 [payload.adt]
 root_match_volume_uuid = "A2237493-68A2-454A-BC51-E8F295BE13DF"
 

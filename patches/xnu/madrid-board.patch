@@ -1,0 +1,14 @@
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -50,6 +50,11 @@
+     "     'IONameMatch'     = 'device-tree';"
+     "     'IOProbeScore'    = 5000:32;"
+     "   },"
++    "   {"
++    "     'IOClass'         = MadridBoard;"
++    "     'IOProviderClass' = ArmDTPlatform;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
+     "   {"
+     "     'IOClass'         = IOPanicPlatform;"
+     "     'IOProviderClass' = IOPlatformExpertDevice;"

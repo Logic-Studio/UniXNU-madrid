@@ -170,7 +170,7 @@ next_action = ["核对带名称的动态保留区基址和固件占用"]
 id = "storage"
 status = "host-verified"
 components = []
-paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json", "evidence/pre-root.json", "evidence/userdata-cache.json", "tools/apfs_checkpoint.py", "evidence/active-checkpoints.json", "tools/root_vfs.py", "evidence/vfs-root.json", "tools/read_buffers.py", "evidence/read-buffers.json", "tools/storage_imports26.py", "evidence/23f77-imports.json", "evidence/qemu-calendar.json"]
+paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json", "evidence/pre-root.json", "evidence/userdata-cache.json", "tools/apfs_checkpoint.py", "evidence/active-checkpoints.json", "tools/root_vfs.py", "evidence/vfs-root.json", "tools/read_buffers.py", "evidence/read-buffers.json", "tools/storage_imports26.py", "evidence/23f77-imports.json", "evidence/qemu-calendar.json", "evidence/root-io.json"]
 inputs = ["D93AP 24A446 原厂 IPSW、23F77 独立主机输入、正常 Erase 和 Upgrade 身份、OS 与 SystemOS 原始只读卷，策略归档 17823885469，Madrid 31 与 36 的 DTBO 和八份基础树"]
 configuration = ["按上游成员名绑定 KernelCache、DeviceTree 和两份信任缓存。仅在独立 QEMU 配置接入只读 VirtioMmioBlock、VerifiedRoot 和 SoftwareAES，不启用 UFS 或 owner 根信任"]
 procedure = ["核对归档、卷名配对、每项 SHA-256 与清单 SHA-384。按对象映射读取卷头，解出 isys 原始载荷，重跑 5 次标准 ESP 和一次 Mu 同链双盘。比对审计参数与全局变量。另做 SystemOS 优先发布对照，按卷 UUID 及其 VirtIO 祖先核对窗口，再发布 OS。校验本地 DTB 摘要并重放两组覆盖层，按提供方而非 phandle 数值核对 UFS"]
@@ -311,6 +311,27 @@ reference = "docs/userland.md"
 revision = "35e6fb2fa5582049834fe97d666d28f211c9ffc1"
 command = "python3 tools/test_stage6.py -v"
 result = "验证通过原生认证之后才可安装用户态观测点。旧 QEMU 拒绝记录仍判定为根认证失败。合成事件覆盖加载器调用、不同 EL、错误偏移或文本和读取失败，对应的正向路径仅有主机测试。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/stage6.md"
+revision = "b9f0eddf0cf4b46827710aa3d71ebad63c806b3a"
+command = "python3 tools/test_stage6.py -v"
+result = "对照 QMP 与驱动读请求、验证块和字节数，原生 ioctl 前后均要求空闲队列。检查 16 KiB 多块请求、后续读盘、单盘头块、终点错误与早期漏采，保留原厂根审计证据。主机样本不能证明认证或用户态执行通过。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/stage6.md"
+revision = "add571d24781a6a792e185b174dcf0ea79b3a8b8"
+command = "python3 tools/test_stage6.py -v"
+result = "对照 QMP 与驱动读请求、验证块和字节数，原生 ioctl 前后均要求空闲队列。检查 16 KiB 多块请求、后续读盘、单盘头块、终点错误与早期漏采，保留原厂根审计证据。主机样本不能证明认证或用户态执行通过。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/root-io.json"
+revision = "e1056b99b8d484b850259ca2084068e238e38e33"
+command = "python3 tools/test_stage6.py PublishedRootIO -v"
+result = "复核 D93AP 24A446 的两组 QEMU 双卷边界记录与一组对照。三次都已发布 OS 与 SystemOS，调用和返回时的 VFS 表各有一个只读 OS 根，均未见 SystemOS 挂载。OS 199 次，SystemOS 82 次，原厂根认证调用区间新增读取为零，仍返回 80。两次独立主分支严格检查均剩四项 Image4，无候选输出，未启动。"
 
 [[area]]
 id = "display"

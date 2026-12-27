@@ -141,6 +141,8 @@ def main():
                      help="trace IOKit volume registration and selection before mounting root")
     cli.add_argument("--observe-queues", action="store_true",
                      help="correlate QEMU's VirtIO queues with XNU read-only block counters")
+    cli.add_argument("--observe-root-io", action="store_true",
+                     help="sample QMP queues and XNU counters at root ioctl call and return")
     cli.add_argument("--packed-userdata", action="store_true",
                      help="build a temporary SHNGROOT image, boot read-only slices and confirm them via QMP")
     cli.add_argument("--userdata-cache-parent", type=Path,
@@ -156,6 +158,10 @@ def main():
     cli.add_argument("--guest-userdata", action="store_true",
                      help="attach one complete SHNGROOT file and require guest window publication")
     a = cli.parse_args()
+    if a.observe_root_io:
+        if a.order == "os":
+            cli.error("--observe-root-io requires both OS and SystemOS")
+        a.observe_mounts = a.observe_queues = True
     if a.observe_mounts:
         a.observe_publication = True
     if a.observe_buffers:
@@ -186,8 +192,12 @@ def main():
                   cmd[cmd.index("-m") + 1] == "2048M", "expected the 2 GiB QEMU virt guest")
             buffers = read_buffers.Observer()
         early = EarlyTrace(buffers) if a.systemos_first else None
+        root_io = None
+        if a.observe_root_io:
+            import virtio_queues
+            root_io = virtio_queues.RootIO(packed)
         observer = root_trace.inspect_root(a.out, observe_publication=a.observe_publication or a.systemos_first,
-                                           early=early)
+                                           early=early, root_io=root_io)
         if a.observe_calendar or info["tree"].get("pl031"):
             from qemu_storage import clock
             check(cmd[cmd.index("-machine") + 1].split(",")[0] == "virt" and "-rtc" not in cmd,
@@ -198,7 +208,7 @@ def main():
             if a.observe_ranges:
                 trace = Path(resources.enter_context(tempfile.TemporaryDirectory())) / "reads.log"
                 cmd = [*cmd, "-d", "trace:virtio_blk_handle_read", "-D", str(trace)]
-            with virtio_queues.observe(cmd, observer, packed) as (command, probe):
+            with virtio_queues.observe(cmd, observer, packed, root_io=root_io) as (command, probe):
                 options = {"before_root": early.begin} if early else {}
                 xnu_chain.run(a, adapter, info, command, kernel, probe, **options)
             if a.observe_ranges:
@@ -217,6 +227,8 @@ def main():
     if a.systemos_first:
         check_sectors(info["serial"], media)
     result = root_trace.assess(info)
+    if a.observe_root_io:
+        result["root_io"] = virtio_queues.root_activity(info)
     if "calendar" in info:
         result["calendar"] = info["calendar"]
     if a.observe_mounts:
@@ -232,6 +244,10 @@ def main():
         result["checkpoint_reads"] = apfs_checkpoint.observed(console, media["volumes"], info["bsd_volume"], observed)
     if buffers:
         result["read_buffers"] = buffers.confirm(info, {"OS": a.os, "SystemOS": a.systemos}, media)
+        if a.observe_root_io:
+            initial = info["root_io"][0]["counts"]["native_virtio_verified_blocks"]
+            result["buffer_scope"] = dict(through="ioctl_call", verified_blocks=initial,
+                                          later_blocks=info["counts"]["native_virtio_verified_blocks"] - initial)
     if packed:
         result["packed_unchanged"] = True
         result["packed_sha256"] = packed[1]["image_sha256"]

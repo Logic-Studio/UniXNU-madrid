@@ -59,6 +59,18 @@ def audit(counts, args):
     return args[0]
 
 
+def audit_counters(info):
+    """Retain the root evidence even when more disk reads follow before the final stop."""
+    current = info["counts"]
+    if "audit_storage" not in info:
+        return current  # Historical records only contain the last sample.
+    initial = info["audit_storage"]["counts"]
+    for field in ("native_virtio_read_requests", "native_virtio_verified_blocks"):
+        check(0 < initial[field] <= current[field], "storage counters moved back after root audit")
+    check(audit(initial, info["audit"]) == audit(current, info["audit"]), "changed root observation")
+    return initial
+
+
 def assess(info):
     """Only validate the observations. A recorded EAUTH is a boot failure."""
     expected = {"native_aes_registered": 1, "madrid_qemu_aes_phase": 6, "madrid_qemu_aes_error": 0,
@@ -69,8 +81,9 @@ def assess(info):
                 "native_virtio_read_failures": 0, "native_verified_block_root_uuid_match": 1,
                 "native_owner_root_readonly": 1, "native_owner_root_decision": 1}
     counts = info["counts"]
+    initial = audit_counters(info)
     for key, value in expected.items():
-        check(counts[key] == value, "storage checkpoint failed: " + key)
+        check(initial[key] == counts[key] == value, "storage checkpoint failed: " + key)
     check(counts["native_virtio_read_requests"] > 0 and counts["native_virtio_verified_blocks"] > 0,
           "no authenticated reads")
     check(info["root_lookup_verified"] and info["os_mounted"] and info["root_hash_import_seen"]
@@ -124,7 +137,18 @@ def container_record(read, names):
                               bytes=number("bytes", i)) for i, role in enumerate(("OS", "SystemOS"))])
 
 
-def inspect_root(out, observe_publication=False, early=None):
+def sample_storage(info, read, names, *, at_audit=False):
+    """Read all counters at a stopped PC, including the final successful or panic stop."""
+    measured = dict(counts={k: int.from_bytes(read(names[k], n), "little") for k, n in FIELDS.items()})
+    if info.get("serial", {}).get("single_device"):
+        measured["container"] = container_record(read, names)
+    if at_audit:
+        check("audit_storage" not in info, "repeated root audit")
+        info["audit_storage"] = measured
+    info.update(measured)
+
+
+def inspect_root(out, observe_publication=False, early=None, root_io=None):
     from xnu_chain import memory_reader
 
     def probe(request, info, image, s):
@@ -155,8 +179,10 @@ def inspect_root(out, observe_publication=False, early=None):
         program = launchd_exec.Observer(image, names, info, request, read, breaks) if fields else None
 
         def finished():
-            return (info["launchd_observed"] and info["ignition_errno"] is not None
-                    and (program is None or program.complete))
+            if info["launchd_observed"] and info["ignition_errno"] is not None and (not program or program.complete):
+                sample_storage(info, read, names)
+                return True
+            return False
 
         if fields:
             info["process_samples"] = [process_trace.sample(read, names, fields, "IOFindBSDRoot")]
@@ -189,6 +215,12 @@ def inspect_root(out, observe_publication=False, early=None):
                     pending = None
                 if vfs:
                     vfs.snapshot(reason, vnode)
+                if root_io is not None:
+                    from virtio_queues import IO_COUNTERS
+                    check(vfs is not None, "root I/O requires a VFS observation")
+                    counts = {key: int.from_bytes(read(names[key], FIELDS[key]), "little") for key in IO_COUNTERS}
+                    single = info.get("serial", {}).get("single_device", False)
+                    root_io.snapshot(info, reason, counts, container_record(read, names) if single else None)
                 check(request(f"z1,{pc:x},4") == "OK", "remove " + reason)
                 continue
             if reason in launchd_exec.STOPS:
@@ -241,9 +273,7 @@ def inspect_root(out, observe_publication=False, early=None):
                     if finished():
                         return
                 continue
-            info["counts"] = {k: int.from_bytes(read(names[k], n), "little") for k, n in FIELDS.items()}
-            if info.get("serial", {}).get("single_device"):
-                info["container"] = container_record(read, names)
+            sample_storage(info, read, names, at_audit=reason == "root_audit")
             data = console(read, names)
             (out / "storage.log").write_bytes(data)
             log = data.decode("utf8", "replace")

@@ -26,6 +26,12 @@ def labels(values):
     return {item.split(":", 1)[0] for item in values}
 
 
+def valid_transfer(reads, size):
+    # NativeVirtioBlock verifies every 4 KiB block of one aligned transfer (up to 64 KiB).
+    return (type(reads) is int and type(size) is int and reads >= 0 and size % 4096 == 0
+            and reads * 4096 <= size <= reads * 65536)
+
+
 def measure(status, queue, counters, expected_bytes=None):
     """One modern read-only device with a single split queue, sampled at rest."""
     check(status["name"] == "virtio-blk" and status["device-id"] == 2 and status["num-vqs"] == 1 and
@@ -38,8 +44,8 @@ def measure(status, queue, counters, expected_bytes=None):
           queue["vring-num"] == 8 and queue["inuse"] == 0, "not an idle eight-entry queue")
     reads = counters["rd_operations"]
     check(0 < reads < 65536 and queue["last-avail-idx"] == queue["used-idx"] == reads and
-          counters["rd_bytes"] == (reads * 4096 if expected_bytes is None else expected_bytes)
-          and counters["rd_merged"] == 0,
+          valid_transfer(reads, counters["rd_bytes"]) and
+          (expected_bytes is None or counters["rd_bytes"] == expected_bytes) and counters["rd_merged"] == 0,
           "queue and backend read accounting disagree")
     for op in ("rd", "wr", "unmap", "zone_append"):
         check(counters["failed_" + op + "_operations"] == counters["invalid_" + op + "_operations"] == 0,
@@ -64,6 +70,10 @@ def check_container(filename, packed, guest, counts):
         filename = props["filename"]
     image, report = packed
     check(Path(filename).resolve(strict=True) == image.resolve(strict=True), "wrong backing file")
+    return window_bytes(report, guest, counts)
+
+
+def window_bytes(report, guest, counts):
     check(guest["header_verified"] == 1 and guest["manifest_sha256"] == report["manifest_sha256"] and
           guest["capacity"] == report["image_bytes"], "guest did not read the expected header")
     check([row["name"] for row in report["windows"]] == ["OS", "SystemOS"], "different window order")
@@ -71,13 +81,26 @@ def check_container(filename, packed, guest, counts):
     check(len(guest["windows"]) == 2, "wrong guest window count")
     for expected, window in zip(report["windows"], guest["windows"], strict=True):
         check(window["offset"] == expected["offset"] and window["name"] == expected["name"] and
-              window["reads"] > 0 and window["reads"] * 4096 <= window["bytes"] <= window["reads"] * 65536 and
-              window["bytes"] % 4096 == 0, "inconsistent window statistics")
+              window["reads"] > 0 and valid_transfer(window["reads"], window["bytes"]),
+              "inconsistent window statistics")
         requests += window["reads"]
         total += window["bytes"]
     check(requests == counts["native_virtio_read_requests"] and
           total == (counts["native_virtio_verified_blocks"] + 1) * 4096, "unexpected unverified reads")
     return total
+
+
+def check_windows(info, report):
+    """Check the guest container independently at the audit and terminal stops."""
+    previous = None
+    for sample in [*info.get("root_io", []), info["audit_storage"], info]:
+        container = sample["container"]
+        window_bytes(report, container, sample["counts"])
+        if previous is not None:
+            for start, end in zip(previous, container["windows"], strict=True):
+                check(valid_transfer(end["reads"] - start["reads"], end["bytes"] - start["bytes"]),
+                      "inconsistent container I/O timeline")
+        previous = container["windows"]
 
 
 def capture(query, order, counts, packed=None, guest=None):
@@ -109,8 +132,8 @@ def capture(query, order, counts, packed=None, guest=None):
         if packed and guest is None:
             result[role]["offset"] = check_slice(block["file"], packed, role)
     check(not roles and sum(row["reads"] for row in result.values()) ==
-          counts["native_virtio_read_requests"] and (guest is not None or
-          counts["native_virtio_read_requests"] == counts["native_virtio_verified_blocks"]),
+          counts["native_virtio_read_requests"] and sum(row["bytes_read"] for row in result.values()) ==
+          (counts["native_virtio_verified_blocks"] + int(guest is not None)) * 4096,
           "QEMU and XNU report different totals")
     return result
 
@@ -190,7 +213,73 @@ def check_slice(description, packed, role):
     return fields["offset"]
 
 
-def session(conn, replies, info, packed=None):
+IO_COUNTERS = ("native_virtio_read_requests", "native_virtio_verified_blocks",
+               "native_virtio_read_failures", "native_virtio_integrity_failures")
+
+
+class RootIO:
+    """Sample driver and QMP counters while the guest is stopped at each existing VFS observation."""
+    def __init__(self, packed=None):
+        self.packed = packed
+        self.query = None
+
+    def snapshot(self, info, event, counters, guest):
+        rows = info.setdefault("root_io", [])
+        check(self.query and len(rows) < 2 and event == ("ioctl_call", "ioctl_return")[len(rows)],
+              "unpaired root I/O stop")
+        check(bool(info.get("serial", {}).get("single_device")) == (guest is not None),
+              "different root I/O backend")
+        queues = capture(self.query, info["order"], counters, self.packed, guest)
+        row = dict(event=event, counts=counters, queues=queues)
+        if guest is not None:
+            row["container"] = guest
+        rows.append(row)
+
+
+def root_activity(info):
+    """Report elapsed I/O on each endpoint. Concurrent traffic need not originate in the ioctl."""
+    samples = info["root_io"]
+    check([row["event"] for row in samples] == ["ioctl_call", "ioctl_return"]
+          and [row["event"] for row in info["vfs_root"]["samples"]] == [s["event"] for s in samples],
+          "missing paired root I/O observations")
+    single = info.get("serial", {}).get("single_device", False)
+    check(len(info["order"]) == 2 and set(info["order"]) == set(WINDOWS), "expected both root volumes")
+    roles = {"userdata"} if single else set(info["order"])
+    last = None
+    for row in [*samples, info]:
+        queues, counts = row["queues"], row["counts"]
+        check(set(queues) == roles and all(type(counts[k]) is int and counts[k] >= 0 for k in IO_COUNTERS)
+              and counts["native_virtio_read_failures"] == counts["native_virtio_integrity_failures"] == 0,
+              "unexpected root I/O counters")
+        reads = size = 0
+        for role, current in queues.items():
+            submitted, done = current["submitted"], current["completed"]
+            check(current["in_use"] == 0 and current["read_only"] is True
+                  and current["writes"] == current["discards"] == 0
+                  and 0 < submitted == done == current["reads"] < 65536
+                  and valid_transfer(done, current["bytes_read"]),
+                  "inconsistent root I/O queue")
+            if last is not None:
+                previous = last[role]
+                n = submitted - previous["submitted"]
+                change = current["bytes_read"] - previous["bytes_read"]
+                check(valid_transfer(n, change), "inconsistent root I/O interval")
+            reads += done
+            size += current["bytes_read"]
+        check(reads == counts["native_virtio_read_requests"] and
+              size == (counts["native_virtio_verified_blocks"] + int(single)) * 4096,
+              "root I/O driver and QMP disagree")
+        last = queues
+    if "audit_storage" in info:
+        previous, audit = samples[-1]["counts"], info["audit_storage"]["counts"]
+        for key in IO_COUNTERS:
+            check(previous[key] <= audit[key] <= info["counts"][key], "inconsistent audit I/O counters")
+    before, after = (s["queues"] for s in samples)
+    fields = ("submitted", "completed", "bytes_read")
+    return {role: {key: after[role][key] - row[key] for key in fields} for role, row in before.items()}
+
+
+def session(conn, replies, info, packed=None, probe=None):
     """Negotiate QMP and issue only the required read-only queries."""
     def receive():
         line = replies.readline(1 << 20)
@@ -201,7 +290,9 @@ def session(conn, replies, info, packed=None):
         check(command in QUERIES, "unexpected QMP command")
         packet = dict(execute=command, arguments=arguments, id=command)
         conn.sendall(json.dumps(packet).encode() + b"\r\n")
-        for _ in range(32):
+        # A completed init trace can contain more than 16 debug stop/resume pairs.
+        limit = 96 if probe is not None and command == "query-status" else 32
+        for _ in range(limit):
             row = receive()
             if "event" in row:
                 continue
@@ -210,17 +301,32 @@ def session(conn, replies, info, packed=None):
             return row["return"]
         raise ValueError("QMP event limit reached")
 
-    version = receive()["QMP"]["version"]["qemu"]
-    release = ".".join(str(version[k]) for k in ("major", "minor", "micro"))
-    check(info["qemu"].startswith("QEMU emulator version " + release + " "), "QMP executable mismatch")
-    query("qmp_capabilities")
+    connected = False
+
+    def active(command, **kwargs):
+        # Negotiate only at the first actual sample. Earlier buffer tracing
+        # can produce hundreds of STOP/RESUME pairs before the first ioctl.
+        nonlocal connected
+        if not connected:
+            version = receive()["QMP"]["version"]["qemu"]
+            release = ".".join(str(version[k]) for k in ("major", "minor", "micro"))
+            check(info["qemu"].startswith("QEMU emulator version " + release + " "), "QMP executable mismatch")
+            query("qmp_capabilities")
+            connected = True
+        return query(command, **kwargs)
+
+    if probe is not None:
+        probe(active)
     single = info.get("serial", {}).get("single_device", False)
     check(single == ("container" in info), "missing or unexpected guest counters")
-    return capture(query, info["order"], info["counts"], packed, info.get("container"))
+    if single and "audit_storage" in info:
+        check(packed, "missing userdata report")
+        check_windows(info, packed[1])
+    return capture(active, info["order"], info["counts"], packed, info.get("container"))
 
 
 @contextmanager
-def observe(cmd, callback, packed=None):
+def observe(cmd, callback, packed=None, *, root_io=None):
     """QEMU connects out to a temporary loopback listener. No monitor server."""
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -232,7 +338,18 @@ def observe(cmd, callback, packed=None):
             conn, _ = listener.accept()
             with conn, conn.makefile("rb") as replies:
                 conn.settimeout(10)
-                callback(request, info, image, stage5)
-                info["queues"] = session(conn, replies, info, packed)
+                if root_io is None:
+                    callback(request, info, image, stage5)
+                    info["queues"] = session(conn, replies, info, packed)
+                    return
+
+                def watch(query):
+                    root_io.query = query
+                    try:
+                        callback(request, info, image, stage5)
+                    finally:
+                        root_io.query = None
+
+                info["queues"] = session(conn, replies, info, packed, watch)
 
         yield args, probe

@@ -181,6 +181,13 @@ result = "主分支 51977619912 重建后复验五次 ESP 和两次 Mu。单盘�
 
 [[area.evidence]]
 kind = "host"
+reference = "docs/stage6.md"
+revision = "66bf3df0fb421bea1cbcd915f835a51c9f32fc98"
+command = "python3 tools/test_userland.py -v"
+result = "对照 23F77 和 24A446 的四个 APFS 活动卷头。旧版 24A446 QEMU 存储构建在根认证前后两次采样均无快照标志，根认证返回 80。主机测试覆盖同轮编译布局、能力有效位、跨 CPU 或栈返回及旧布局兼容性。"
+
+[[area.evidence]]
+kind = "host"
 reference = "evidence/vfs-root.json"
 revision = "582ed5dae96983aaa9637255857f3e1d6544b4cf"
 command = "python3 tools/test_userland.py -v"
@@ -401,6 +408,13 @@ reference = "evidence/restore-variants.json"
 revision = "ebcb4d319080b8eb63c0a14f1353763af5de7e25"
 command = "python3 tools/check_inputs.py --os ios-26.5-23F77 --upstream ../UniXNU --ipsw ../iPhone17,1_26.5_23F77_Restore.ipsw"
 result = "23F77 本地整包、4 个启动成员及 2 个压缩卷文件的 SHA-256 均与独立配置一致。核对两条正常安装身份与逻辑盘 SHA-384，排除同名 Erase 行为的恢复环境。仅主机验收。"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/stage6.md"
+revision = "66bf3df0fb421bea1cbcd915f835a51c9f32fc98"
+command = "python3 tools/test_userland.py -v"
+result = "对照 23F77 和 24A446 的四个 APFS 活动卷头。旧版 24A446 QEMU 存储构建在根认证前后两次采样均无快照标志，根认证返回 80。主机测试覆盖同轮编译布局、能力有效位、跨 CPU 或栈返回及旧布局兼容性。"
 
 [[area.evidence]]
 kind = "host"

@@ -131,7 +131,7 @@ def main():
     cli.add_argument("--observe-processes", action="store_true",
                      help="inspect BSD bootstrap using the matching native kernel's process-layout.json")
     cli.add_argument("--observe-mounts", action="store_true",
-                     help="observe VFS_ROOT and both mount lists with the matching mount-layout.json")
+                     help="observe VFS_ROOT, mount lists and available volume attributes using mount-layout.json")
     cli.add_argument("--observe-publication", action="store_true",
                      help="trace IOKit volume registration and selection before mounting root")
     cli.add_argument("--observe-queues", action="store_true",
@@ -208,6 +208,9 @@ def main():
     if a.observe_mounts:
         import root_vfs
         result["vfs_mount_counts"] = root_vfs.confirm(info)
+        result["root_snapshots"] = [sample["entries"][0]["snapshot"] for sample in info["vfs_root"]["samples"]]
+        if "format" in info["vfs_root"]:
+            result["root_format"] = info["vfs_root"]["format"]
     if a.observe_ranges:
         import apfs_checkpoint
         result["read_ranges"] = ranges

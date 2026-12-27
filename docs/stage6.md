@@ -44,6 +44,14 @@
 
 [上游 userdata 说明](https://unixnu.com/concepts/userdata)描述原盘复制和卷发布。[UniXNU 收录的社区 QEMU 启动记录](https://unixnu.com/devices/qemu)使用所有者签名根卷。该记录能说明相应环境中的 launchd 启动状态，不能证明 Madrid 当前的原厂认证通过。上述实验也没有确定错误 80 的唯一原因。
 
+## 卷组特性和实际根挂载
+
+在 D93AP 两版恢复包的四个已固定摘要的原盘上，先重算完整 SHA-256，再用活动检查点和对象映射找到 APSB。[Apple File System Reference 第 58–59、67–68 页](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf)分别描述根事务、卷组 UUID 和系统卷的 inode 空间标志。两版 OS 的特性均为 `0x12`，其中 `0x10` 已置位，而卷组 UUID 均为零。两版 SystemOS 的特性均为 `0x2`。四个卷的 `apfs_root_to_xid`、快照数及 `apfs_snap_meta_ext_oid` 均为零。2020 年规范对未组卷的特性位有约束，这组较新的恢复输入不能仅凭该位判断安装状态。
+
+[UniXNU 的 SystemOS](https://github.com/UniXNU/UniXNU/blob/988d8affbe863b62a4101cef5164b8acfd1e555e/docs/concepts/userdata.md#L31-L68)承载 Cryptex，Data 另有来源。[Apple 的多卷说明](https://support.apple.com/guide/security/role-of-apple-file-system-seca6147599e/web)对 macOS 说明了系统快照启动，未给出适用于所有 iOS 恢复输入的相同要求。
+
+在下方命令中使用 `--observe-mounts`。以同次编译的 `vfs_subr.c` 测量字段位置，观测 [vfs_mountroot 的自然查询](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/vfs/vfs_subr.c#L1315-L1336)。检查请求、挂载对象、CPU、栈和调用返回点。仅当查询成功、[能力字段受支持](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/mount.h#L200-L268)且相应格式位有效时，分别解析[卷组与封印标志](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/sys/attr.h#L259-L299)。无有效值时保留 `null`。旧布局没有 `vfs_attr` 时只记录两次挂载采样中的 `MNT_SNAPSHOT`。这些标志描述文件系统，原厂根认证的返回值另行观察。
+
 ## 2026-12-27 核对 APFS 活动检查点
 
 [三次冷启动记录](../evidence/active-checkpoints.json)采用同一组 [51977619912 产物](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51977619912)。这是固定旧版本的对照，固件与内核使用 UniXNU `ef97191`，主机观察工具单独记录。对照目标是核实来宾实际读取的卷是否与主机选择的 APFS 事务一致。

@@ -208,6 +208,21 @@ class Container(unittest.TestCase):
         self.assertEqual((active["slot"], active["nx_block"], active["map_block"]), (1, 6, 5))
         self.assertEqual((active["ephemeral"], active["apsb"]), ([8], 4))
 
+    def test_features_are_from_the_active_volume_and_independent_of_group(self):
+        self.write(3, 40, "Q", 0x2)
+        self.write(4, 40, "Q", 0x12)
+        self.write(4, 968, "Q", 7)
+        self.write(4, 1000, "Q", 9)
+        row = self.inspect()
+        self.assertEqual((row["features"], row["system_inode_space"], row["group"]),
+                         ("0x12", True, "00000000-0000-0000-0000-000000000000"))
+        self.assertEqual((row["root_to_xid"], row["snap_meta_ext_oid"]), (7, 9))
+        self.write(4, 40, "Q", 0x2)
+        self.write(4, 1008, "16s", b"\x01" * 16)
+        other = self.inspect()
+        self.assertFalse(other["system_inode_space"])
+        self.assertNotEqual(row["group"], other["group"])
+
     def test_wrapped_descriptor_and_data_ring(self):
         self.data[7 * 4096:8 * 4096] = self.data[5 * 4096:6 * 4096]
         self.data[5 * 4096:6 * 4096] = self.data[6 * 4096:7 * 4096]

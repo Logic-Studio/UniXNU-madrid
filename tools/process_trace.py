@@ -62,6 +62,7 @@ class Bootstrap:
 
 
 MOUNT_WIDTHS = {"mount": (8, 8, 4, 16, 1024, 1024, 8), "vnode": (4, 1, 4)}
+VFS_WIDTHS = {**MOUNT_WIDTHS, "vfs_attr": (8, 8, 4, 4)}
 
 
 def validate(record, native, *, mounts=False):
@@ -70,6 +71,10 @@ def validate(record, native, *, mounts=False):
     for key in ("record", "source", "kernel"):
         check(re.fullmatch("[0-9a-f]{64}", record[key]), "invalid BSD build hash")
     fields = record["fields"]
+    # Earlier native archives contain mount and vnode only. Never infer the
+    # offset of a missing volume capability from another build.
+    if mounts and "vfs_attr" in fields:
+        schema, widths = process_layout.VFS_FIELDS, VFS_WIDTHS
     check(fields.keys() == schema.keys(), "wrong BSD records")
     for name, keys in schema.items():
         group = fields[name]
@@ -81,6 +86,11 @@ def validate(record, native, *, mounts=False):
             check(type(off) is int and type(n) is int and n == width and end <= off <= group["size"] - n
                   and (n not in (4, 8) or off % n == 0), "bad offset or width: " + key)
             end = off + n
+    if mounts and "vfs_attr" in fields:
+        attr = fields["vfs_attr"]
+        check(attr["size"] <= 16384 and attr["f_supported"][0] == 0 and attr["f_active"][0] == 8 and
+              attr["f_capabilities.valid[0]"][0] == attr["f_capabilities.capabilities[0]"][0] + 16,
+              "unexpected volume attribute layout")
 
 
 def layout(kernel, meta, *, mounts=False):

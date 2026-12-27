@@ -98,17 +98,26 @@ Capture (EFI_BLOCK_IO_PROTOCOL *Io, UINT32 Lun, UINT64 Last, CONST CHAR8 *Tag,
   UINT32 Id;
 
   if ((Io == NULL) || (Io->Media == NULL)) {
+    LOG ("MADRID-UFS FAIL no media");
     return FALSE;
   }
   Media = Io->Media;
   if (Media->LogicalPartition || !Media->MediaPresent || (Media->BlockSize != SECTOR) ||
       (Media->LastBlock != Last) || (Media->IoAlign > SECTOR)) {
+    LOG ("MADRID-UFS FAIL unexpected media geometry");
     return FALSE;
   }
   Id = Media->MediaId;
-  if (EFI_ERROR (Io->ReadBlocks (Io, Id, 1, CAPTURE, Buffer)) ||
-      EFI_ERROR (Io->ReadBlocks (Io, Id, Last - 4, CAPTURE, Buffer + CAPTURE)) ||
-      (CompareMem (Buffer + 56, Tag, 16) != 0) || (Id != Media->MediaId)) {
+  if (EFI_ERROR (Io->ReadBlocks (Io, Id, 1, CAPTURE, Buffer))) {
+    LOG ("MADRID-UFS FAIL primary read");
+    return FALSE;
+  }
+  if (EFI_ERROR (Io->ReadBlocks (Io, Id, Last - 4, CAPTURE, Buffer + CAPTURE))) {
+    LOG ("MADRID-UFS FAIL backup read");
+    return FALSE;
+  }
+  if ((CompareMem (Buffer + 56, Tag, 16) != 0) || (Id != Media->MediaId)) {
+    LOG ("MADRID-UFS FAIL unexpected identity");
     return FALSE;
   }
   *Gpt = (struct MadridGpt) { Buffer, Buffer + CAPTURE, CAPTURE, CAPTURE, 1,
@@ -140,6 +149,7 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   EFI_DEVICE_PATH_PROTOCOL *Path;
   EFI_STATUS Status;
   MEDIA Drive;
+  EFI_BLOCK_IO_PROTOCOL *BootIo;
   struct MadridGpt Data, Boot;
   struct MadridStorage Layout;
   UINT8 *Space, *Page;
@@ -159,7 +169,13 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   Drive.Id = Drive.Io->Media->MediaId;
   Drive.Reads = 0;
   LOG ("MADRID-UFS LUN0 4096-byte primary and backup PASS");
-  CHECK (Capture (FindUnit (Controller, 4), 4, 200000, "MadridVirtDisk04", Space + 2 * CAPTURE, &Boot));
+  for (I = 1; I < 4; ++I) {
+    CHECK (FindUnit (Controller, (UINT8)I) == NULL);
+  }
+  BootIo = FindUnit (Controller, 4);
+  CHECK ((BootIo != NULL) && (BootIo != Drive.Io));
+  LOG ("MADRID-UFS LUN4 after absent LUNs 1-3 PASS");
+  CHECK (Capture (BootIo, 4, 200000, "MadridVirtDisk04", Space + 2 * CAPTURE, &Boot));
   LOG ("MADRID-UFS LUN4 4096-byte primary and backup PASS");
 
   // Damage private RAM copies only and require failure before any data read.

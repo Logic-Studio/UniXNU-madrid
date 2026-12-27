@@ -64,6 +64,7 @@ PANELS = {"DSI-1": (1208, 2624), "DSI-2": (596, 976)}
 RAMDISKS = ("chosen32", "chosen64")
 CASES = ("headless", "mmu16k", "GOP", *PANELS, "ufs", *RAMDISKS)
 UFS = ("MADRID-UFS QEMU PCI 1b36:0013 PASS", "MADRID-UFS LUN0 4096-byte primary and backup PASS",
+       "MADRID-UFS LUN4 after absent LUNs 1-3 PASS",
        "MADRID-UFS LUN4 4096-byte primary and backup PASS", "MADRID-UFS sda36 and six slot budgets PASS",
        "MADRID-UFS 16KiB first, tail and stale generation PASS")
 

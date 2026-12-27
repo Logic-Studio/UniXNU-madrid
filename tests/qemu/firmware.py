@@ -45,7 +45,23 @@ def storage(dest):
         (dest / header).write_text("#pragma once\n" + source, encoding="ascii")
 
 
+def sparse_lun_scan(work):
+    # UfsRwDeviceDesc clears its in/out size on an absent unit. Restore
+    # capacity on each request in this private edk2-stable202502 copy so
+    # missing LUNs 1..3 cannot truncate the descriptor for LUN 4.
+    path = work / Path(UFS[1]).with_suffix(".c")
+    original = path.read_text("utf8")
+    capacity = "UnitDescriptorSize = sizeof (UFS_UNIT_DESC);"
+    loop = "  for (Index = 0; Index < 8; Index++) {\n"
+    read = "    Status = UfsRwDeviceDesc (Private, TRUE, UfsUnitDesc,"
+    anchor = "  " + capacity + "\n" + loop + read
+    if original.count(anchor) != 1:
+        raise ValueError("unexpected UFS descriptor enumeration")
+    path.write_text(original.replace(anchor, loop + "    " + capacity + "\n" + read), encoding="utf8")
+
+
 def configure(work):
+    sparse_lun_scan(work)
     src = work / RAMFB
     original = src.read_text("utf8")
     key = "STATIC EFI_GRAPHICS_OUTPUT_MODE_INFORMATION  mQemuRamfbModeInfo[] = {"

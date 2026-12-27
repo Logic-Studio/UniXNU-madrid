@@ -250,6 +250,7 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 
 - 16 KiB 页 0 从 LBA 4870151 开始。末页从 LBA 257824759 开始，只读 3 个 4 KiB 扇区，余下的 4096 字节置零。代次失效或超出范围不提交读取。回调失败时清空整页。接口没有写入操作，也不会自动配置 `[userdata]`。
 - [虚拟 UFS 检查](tests/qemu/UfsProbe.c) 只编入一次性测试环境。Linux 用两个临时稀疏文件模拟 [QEMU PCI UFS](https://www.qemu.org/docs/master/system/devices/ufs.html) 的 LUN 0 和 LUN 4。使用 EDK II 的 UFS 和 SCSI 驱动读取主备 GPT，并用与 XNU 一致的 C 代码读取合成的首尾页。这些地址和内容均为测试数据。硬件仍需验证 SM8975 UFS 控制器、PHY、时钟、SMMU、供电和实机 GPT。
+- 仅在 ArmVirt 临时副本中调整 [EDK II 的 UFS 枚举循环](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThru.c)。[描述符读取失败时会把缓冲区长度清零](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruHci.c)，因此每次查询前都重新设置长度。测试要求 LUN 1 至 3 缺席，LUN 4 仍可独立读取。
 
 ## 固件与实机边界
 

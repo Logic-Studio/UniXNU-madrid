@@ -156,7 +156,7 @@ next_action = ["核对带名称的动态保留区基址和固件占用"]
 id = "storage"
 status = "host-verified"
 components = []
-paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json", "evidence/pre-root.json", "evidence/userdata-cache.json", "tools/apfs_checkpoint.py", "evidence/active-checkpoints.json", "tools/root_vfs.py", "evidence/vfs-root.json"]
+paths = ["evidence/hardware.json", "tools/check_inputs.py", "evidence/d93-storage-abi.json", "tools/qemu_storage/**", "tools/root_media.py", "tools/transport.py", "tools/root_trace.py", "tools/stage6.py", "tools/test_stage6.py", "evidence/qemu-storage.json", "docs/stage6.md", "evidence/root-handoff.json", "tools/root_handoff.py", "tools/volume_publication.py", "evidence/volume-publication.json", "tools/virtio_queues.py", "evidence/virtio-queues.json", "evidence/d93-root-profile.json", "tools/packed_userdata.py", "evidence/packed-userdata.json", "evidence/systemos-first.json", "tools/ufs_inventory.py", "evidence/ufs.json", "docs/hardware.md", "evidence/guest-userdata.json", "evidence/pre-root.json", "evidence/userdata-cache.json", "tools/apfs_checkpoint.py", "evidence/active-checkpoints.json", "tools/root_vfs.py", "evidence/vfs-root.json", "tools/read_buffers.py", "evidence/read-buffers.json"]
 inputs = ["D93AP 24A446 原厂 IPSW、23F77 独立主机输入、正常 Erase 和 Upgrade 身份、OS 与 SystemOS 原始只读卷，策略归档 17823885469，Madrid 31 与 36 的 DTBO 和八份基础树"]
 configuration = ["按上游成员名绑定 KernelCache、DeviceTree 和两份信任缓存。仅在独立 QEMU 配置接入只读 VirtioMmioBlock、VerifiedRoot 和 SoftwareAES，不启用 UFS 或 owner 根信任"]
 procedure = ["核对归档、卷名配对、每项 SHA-256 与清单 SHA-384。按对象映射读取卷头，解出 isys 原始载荷，重跑 5 次标准 ESP 和一次 Mu 同链双盘。比对审计参数与全局变量。另做 SystemOS 优先发布对照，按卷 UUID 及其 VirtIO 祖先核对窗口，再发布 OS。校验本地 DTB 摘要并重放两组覆盖层，按提供方而非 phandle 数值核对 UFS"]
@@ -241,6 +241,13 @@ reference = "evidence/guest-userdata.json"
 revision = "6bd1bc60a373af9f7d4f6b2636005d1f34cb4fa9"
 command = "python3 tools/stage6.py --uefi ../uefi-madrid --bundle ../bundle --upstream ../UniXNU --kernel ../kernel --package ../package --collection ../collection --run ../esp-run --ipsw ../stock.ipsw --os ../OS.dmg --systemos ../SystemOS.dmg --policy ../policy --guest-userdata --observe-ranges --out ../mu-guest"
 result = "使用构建 51959572703 的 16 KiB 内核、符号参考及菜单，五次 ESP 验证通过。Mu 单个只读端点 282 次请求，含一次封装头读取。卷内读取范围摘要与双端点对照相同，原厂根认证均为 80。未进入用户空间，Stage 6 命令退出 1。"
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/read-buffers.json"
+revision = "ae7116cb87b7cc3c95316b1586bf62e5ca682763"
+command = "python3 tools/test_stage6.py -v"
+result = "在 24A446 的 Mu 链上验证两种双盘顺序及单盘双窗口，三次各有 279 次 IOKit 复制和 100 次 OS 的 BSD 完成与原盘一致。两次启动首扇区单独核对，无跨 16 KiB 页样本。VFS_ROOT 为 0，原厂认证为 80。未见 ignition_blob 返回或 PID 1。"
 
 [[area]]
 id = "display"

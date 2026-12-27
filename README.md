@@ -136,7 +136,7 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 1. 用 `python3 tools/stage_ramdisk.py --check` 核对固定版上游、DTB 和驱动源码散列。使用 `--output <新目录>` 可生成待集成的 DXE 副本。只有副本会移除固定邮箱访问。镜像检查另会拒绝在 BootShim 或固件中直接发现的已知字面值，无法借此排除压缩固件或分段生成的地址。
 2. 真实固件须在确认完整 DDR、动态保留区和实际分配后，给出独立的、页对齐的载荷分配，写入 [PI 内存分配 HOB](https://uefi.org/specs/PI/1.8/V3_HOB_Code_Definitions.html) 和 [载荷 HOB](package/MadridHandoff.h)。前者必须为 `EfiReservedMemoryType`，长度向上取整到 4 KiB。后者必须给出与 `linux,initrd-start`、`linux,initrd-end` 相同的原始边界，结束地址不含在内。固件必须从自己掌握的分配记录取得边界。
 3. [板级检查](package/MadridPayload.h) 在首次读取载荷前，核对上述信息和 DTB 中 64 个固定保留区，拒绝与 FDT 本身重叠。[运行时检查](package/MadridLiveMemory.h) 还会检查 FDT 所在页、载荷的完整 DRAM 范围、内存保留表和 `/reserved-memory`。载荷和 12 项动态申请必须各自由同一次 EFI 内存快照中的保留页覆盖。驱动拒绝重叠、缺项、重复、运行时页和禁止读取的页。检查通过后才会验证 `UNXNFAT1` 索引与填充。
-4. 动态申请总计 459,608,064 字节。固件须在交接前解析每一项，在实时树中提供唯一的 `reg`，并保留原有大小、对齐和允许范围。模板仅生成约束，无实机分配地址。两项无盘 QEMU 测试在虚拟机专有的 448 MiB 保留池内布置这 12 项，验证缺项、错误对齐、越界、页属性不符等情况。测试不会将此内存布局用于手机。
+4. 动态申请总计 459,608,064 字节。固件须在交接前解析每一项，在实时树中提供唯一的 `reg`，并保留原有大小、对齐和允许范围。模板仅生成约束，无实机分配地址。两项无盘 QEMU 测试将这 12 项放在虚拟机专用的 `[0x64000000, 0x80000000)` 保留池，远离 ArmVirt 的 PEI 设备树副本和压缩卷。测试验证缺项、错误对齐、越界和页属性不符等情况。测试不会将此内存布局用于手机。
 
 上游的 `WindowSize.h` 和 `Test/window-size.c` 将内存窗口上限定为 16 GiB。随附生成器仍把 8 GiB 加 2 MiB 当作超限输入。本测试按当前上限生成 16 GiB 加 2 MiB 的越界样本，并保留原值作为格式正确但虚拟机没有足够内存的样本。两种错误必须由原始验证驱动分别判定。未修改加载器和验证驱动。
 
@@ -218,6 +218,8 @@ Madrid 的 `odm/etc/audio/sku_art/resourcemanager_art_mtp.xml` 指定 `QAIF-QAIF
 数据包遵循 [GPR 消息头](https://github.com/torvalds/linux/blob/v6.18/include/linux/soc/qcom/apr.h)、[AudioReach V2 共享内存协议](https://github.com/torvalds/linux/blob/v6.18/sound/soc/qcom/qdsp6/audioreach.h)和[异步写入过程](https://github.com/torvalds/linux/blob/v6.18/sound/soc/qcom/qdsp6/q6apm.c)。客户端使用单调递增的令牌。完成消息必须匹配图代次、方向、端口、令牌、映射句柄和页地址。它只释放缓冲区，只有另外观测到的硬件帧数才会传给 IOA2 时钟。建立音频图、映射和传输由硬件提供方完成。主机和 QEMU 均使用合成音频与模拟回执。
 
 触觉控制器位于 `0x890000` 上的 `0x5a`。根据 [AW8693XS RAM 格式](https://github.com/NothingOSS/android_kernel_msm-6.6_nothing_sm8735/blob/031e8669eb198d93e69532b01af973a1c2a82710/drivers/misc/haptic_hv/aw8693xs.c#L1621-L1631) 和 [目录计数方式](https://github.com/NothingOSS/android_kernel_msm-6.6_nothing_sm8735/blob/031e8669eb198d93e69532b01af973a1c2a82710/drivers/misc/haptic_hv/haptic_hv.c#L530-L535)，两份候选的 RAM 基址均为 `0x800`，分别包含 11 段和 4 段波形。内核可以核对原始文件摘要、校验和及每一段地址。未选择默认马达、传输固件或声明 AHS 就绪。
+
+[触觉适配](drivers/MadridHaptic.c) 使用 [NativeIOA2 的峰值提取器](https://github.com/UniXNU/NativeIOA2Audio/blob/7811db0fe7c533d1b0bffa2031682211769430c5/src/NativeIOA2Core.c#L544)。提供方须核对控制器和固件、回读 RAM，并为具体马达提供已校准的单次波形、时长、保护状态及 128 项增益表，再把 `motor.ops` 交给 `madrid_audio_publish`。音频线程只更新最近的幅度。工作线程调用 `madrid_haptic_pump`，按 48 kHz 的帧时钟限制每 369 帧最多一次，丢弃来不及完成的请求。静音、取消和故障都会停止输出。提供方负责独立执行截止时间并禁止循环播放。重启前先等旧回调结束并处理停止请求。硬件保护、时钟、校准和 I²C 传输仍须在 Madrid 上验证。
 
 ## 传感器
 

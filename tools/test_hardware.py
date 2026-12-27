@@ -586,12 +586,12 @@ class Hardware(unittest.TestCase):
         def pending():
             return memory.outstanding(fixture, board, bank)
         self.assertEqual(pending(), sorted(specs))
-        cursor = 0x42000000
+        cursor = 0x64000000
         for name, (size, alignment, _, _) in sorted(specs.items()):
             start = (cursor + alignment - 1) & -alignment
             cursor = start + size
             by_name[name].properties["reg"] = struct.pack(">QQ", start, size)
-        self.assertLessEqual(cursor, 0x5e000000)
+        self.assertLessEqual(cursor, 0x80000000)
         self.assertFalse(pending())
         for name in specs:
             node = by_name[name]
@@ -608,7 +608,7 @@ class Hardware(unittest.TestCase):
                 pending()
             parent.children.pop()
             for address, length in ((start+1, size), (start, size-1),
-                                    (0x42000000 if start != 0x42000000 else 0x42c00000, size),
+                                    (0x64000000 if start != 0x64000000 else 0x64c00000, size),
                                     ((1 << 64)-4096, size)):
                 node.properties["reg"] = struct.pack(">QQ", address, length)
                 with self.assertRaises(ValueError):

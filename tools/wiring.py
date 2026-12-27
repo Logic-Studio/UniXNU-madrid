@@ -464,15 +464,22 @@ def header(tree):
     from speaker import graph as audio_graph
     audio = audio_graph(tree)
     wiring += f'#define MADRID_AUDIO_IOVA_MIN {audio["ion/excluded"][3]:#x}u\n'
-    audio_files = [amp]
+    audio_files, waves = [amp], []
     for file in ("haptic_ram.bin", "haptic_ram_0832_205.bin"):
         ram = inventory["haptic_candidates"]["odm/firmware/" + file]
         count = len(ram["waveform_bytes"])
         require(ram["selected"] is False and ram["base"] == 0x800 and 0 < count <= 127
+                and ram["base"] + ram["bytes"] - 4 <= 65536
                 and all(v > 0 for v in ram["waveform_bytes"])
                 and sum(ram["waveform_bytes"]) + 5 + 4*count == ram["bytes"], "Awinic RAM index")
+        offset = 5 + 4*count
+        for length in ram["waveform_bytes"]:
+            waves.append([ram["base"] + offset - 4, offset, length])
+            offset += length
         audio_files.append(ram)
     wiring += "#define MADRID_AUDIO_FILES { " + ", ".join(file_record(r) for r in audio_files) + " }\n"
+    wiring += f'#define MADRID_AW_COUNT {len(audio_files[1]["waveform_bytes"])}u\n'
+    wiring += f"#define MADRID_AW_WAVES {table(waves)}\n"
     types = ["accel", "gyro", "mag", "ambient_light", "proximity"]
     expected = dict(zip(types, [[19, 0]]*3 + [[16, 1]]*2, strict=True))
     require(firmware["ssc"]["default_attributes"] == expected, "Madrid SUID attributes")

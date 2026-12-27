@@ -60,11 +60,17 @@ MadridTestPayloadHob (VOID *Fdt)
       (Payload.End - Payload.Start > SIZE_16MB)) {
     return;
   }
+  // ArmVirt copies its FDT into the PEI heap below 0x48000000. Keep the
+  // entire copy below both test allocations even if PEI placement changes.
+  if ((Address < 0x40000000) || (Address >= Payload.Start) ||
+      (fdt_totalsize (Fdt) > Payload.Start - Address)) {
+    return;
+  }
   Metadata[0] = StartLength * 8;
   Metadata[1] = (UINT32)MadridTestCell (Data, Size);
   // Private QEMU reservation space used by the host's synthetic FDT.
   // The test never touches its contents or uses it for the packed volume.
-  BuildMemoryAllocationHob (0x42000000, 0x1c000000, EfiReservedMemoryType);
+  BuildMemoryAllocationHob (0x64000000, 0x1c000000, EfiReservedMemoryType);
   BuildMemoryAllocationHob (Payload.Start, EFI_PAGES_TO_SIZE (EFI_SIZE_TO_PAGES (Payload.End - Payload.Start)),
                             EfiReservedMemoryType);
   BuildGuidDataHob (&mMadridPayloadGuid, &Payload, sizeof (Payload));

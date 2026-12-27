@@ -236,20 +236,21 @@ def ufs_guest(esp, output, firmware):
 
 def reserve_fixture(dtb, board):
     from memory import requests, outstanding
-    # The disposable PEI owns [0x42000000,0x5e000000) below the packed disk.
+    # The disposable PEI owns [0x64000000,0x80000000) above the packed disk,
+    # outside the early ArmVirt heap that contains its working FDT.
     # Only this virtual machine uses these addresses.
     root = "/reserved-memory"
     for node, prop, cells in [(root, "#address-cells", ["2"]), (root, "#size-cells", ["2"]),
-                              (root, "ranges", []), (root + "/test@66000000", "reg",
-                                                     ["0", "66000000", "0", "1000"])]:
+                              (root, "ranges", []), (root + "/test@62000000", "reg",
+                                                     ["0", "62000000", "0", "1000"])]:
         subprocess.run(["fdtput", "-p", "-t", "x", dtb, node, prop, *cells], check=True)
-    cursor = 0x42000000
+    cursor = 0x64000000
     specs = requests(board)
     require(len(specs) == 12, "virtual DRAM reservation count")
     for name, (size, alignment, low, high) in sorted(specs.items()):
         start = (cursor + alignment - 1) & -alignment
         cursor = start + size
-        require(low <= start < cursor <= min(0x5e000000, high), "virtual DRAM pool")
+        require(low <= start < cursor <= min(0x80000000, high), "virtual DRAM pool")
         node = root + "/" + name.replace("-", "_") + f"@{start:x}"
         subprocess.run(["fdtput", "-p", "-t", "x", dtb, node, "reg", "0", f"{start:x}",
                         "0", f"{size:x}"], check=True)
@@ -257,7 +258,7 @@ def reserve_fixture(dtb, board):
     require(not outstanding(fixture, board, [(0x40000000, 0xa0000000)]), "missing fixture reservation")
     nodes, _ = index(fixture)
     require(nodes[root].properties["ranges"] == b"" and
-            nodes[root + "/test@66000000"].cells("reg") == [0, 0x66000000, 0, 4096],
+            nodes[root + "/test@62000000"].cells("reg") == [0, 0x62000000, 0, 4096],
             "ArmVirt resolved reservation")
 
 

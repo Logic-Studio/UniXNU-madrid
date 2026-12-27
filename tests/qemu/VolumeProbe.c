@@ -100,7 +100,7 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   CHECK (ARRAY_SIZE (mMadridRequests) == 12);
   CHECK (MadridLiveMap (Payload.Start, Limit - Payload.Start, TRUE, Leases));
   CHECK (!MadridTreeRange (Copy, 0x9ffff000, 0xa0000001, Leases));
-  Node = FdtPathOffset (Copy, "/reserved-memory/test@66000000");
+  Node = FdtPathOffset (Copy, "/reserved-memory/test@62000000");
   CHECK (Node >= 0);
   Cells[0] = SwapBytes64 (Limit - 1);
   Cells[1] = SwapBytes64 (4096);
@@ -113,11 +113,11 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   CHECK (FdtSetProperty (Copy, Node, "size", &Cells[1], sizeof (UINT64)) == 0);
   CHECK (!MadridTreeRange (Copy, Payload.Start, Limit, Leases));
   CHECK (FdtOpenInto ((VOID *)(UINTN)Tree, Copy, (UINT32)TreeBytes + 4096) == 0);
-  Node = FdtPathOffset (Copy, "/reserved-memory/adsp_heap_region@42000000");
+  Node = FdtPathOffset (Copy, "/reserved-memory/adsp_heap_region@64000000");
   CHECK (Node >= 0 && FdtSetProperty (Copy, Node, "status", "disabled", sizeof ("disabled")) == 0);
   CHECK (!MadridTreeRange (Copy, Payload.Start, Limit, Leases));
   CHECK (FdtDelProp (Copy, Node, "status") == 0);
-  Cells[0] = SwapBytes64 (0x42001000);
+  Cells[0] = SwapBytes64 (0x64001000);
   Cells[1] = SwapBytes64 (0xc00000);
   CHECK (FdtSetProperty (Copy, Node, "reg", Cells, sizeof (Cells)) == 0);
   CHECK (!MadridTreeRange (Copy, Payload.Start, Limit, Leases));

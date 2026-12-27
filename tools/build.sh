@@ -103,6 +103,14 @@ PY
             | tee "$out/prelink.json"
         (cd "$work/kernel" && shasum -a 256 kernel.macho) > "$out/prelinked.sha256"
         ;;
+    fileset-volume)
+        edk=("$PWD"/out/feeds/mu_basecore-*)
+        test "${#edk[@]}" = 1
+        test "$(git -C "${edk[0]}" rev-parse HEAD)" = cfb93724a06ff86ff5ba971413368a7809ee42a5
+        python3 "$device/tools/test_volume.py" "$work/volume-status.json" "$out" \
+            "$PWD/out/ipsw/24A446/trust.bundle" "${edk[0]}" --report "$out/fileset-volume.json" \
+            --fileset "$work/kernel/kernel.json" --donor "$PWD/out/ipsw/24A446/kernelcache.decompressed"
+        ;;
     frameworks)
         cache="$PWD/out/ipsw/24A446/kernelcache.decompressed"
         python3 "$device/tools/verify_prelink.py" "$cache" "$out" "$work/kernel/kernel.map.json" \
@@ -117,5 +125,5 @@ PY
         python3 "$device/tools/runtime.py" --sign-new "$dir/probe.dylib" > "$out/signing.json"
         cat "$out/signing.json"
         ;;
-    *) echo 'Use package, native, reference, inputs, audio, volume, prelink, frameworks or signing.' >&2; exit 2 ;;
+    *) echo 'Use package, native, reference, inputs, audio, volume, prelink, fileset-volume, frameworks or signing.' >&2; exit 2 ;;
 esac

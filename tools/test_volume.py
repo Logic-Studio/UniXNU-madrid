@@ -1,4 +1,4 @@
-"""Temporary payload round-trip with a source-built development kernel and an isolated ADT fixture."""
+"""Temporary native or strict fileset round-trip with the unmodified trust bundle and an isolated ADT."""
 import argparse
 from hashlib import sha256
 import json
@@ -60,7 +60,7 @@ def contents(folder, report, kernel, trust):
     core = base + "payloads/kernel.macho"
     require(set(files) == {base + "unixnu.toml", core, core + ".adt", core + ".trustcache"}, "FAT file inventory")
     require(sha256_file(files[core]) == report["kernel_sha256"] == report["payload_kernel_sha256"]
-            == sha256_file(kernel), "unchanged DEVELOPMENT kernel")
+            == sha256_file(kernel), "kernel changed during transport")
     require(sha256_file(files[core + ".trustcache"]) == report["trust_cache_sha256"] == sha256_file(trust),
             "unchanged original V57AP modules")
     menu = tomllib.loads(files[base + "unixnu.toml"].read_text("utf8"))
@@ -83,7 +83,7 @@ def contents(folder, report, kernel, trust):
             "command_limit": check.COMMAND_LIMIT}
 
 
-def run(ctx, kernel, trust, edk):
+def run(ctx, kernel, trust, edk, scope):
     scratch = ctx.work
     image = payload.build(ctx, kernel=kernel)
     report = json.loads(payload.paths(ctx)[2].read_bytes())
@@ -91,7 +91,7 @@ def run(ctx, kernel, trust, edk):
                  or report["panic_screen"] or report["hardware_tested"]), "unexpected payload option")
     packed, restored = scratch / "packed", scratch / "decoded.fat"
     ramdisk.encode(image, packed, edk)
-    require(ramdisk.packed(packed), "UNXNFAT1")
+    chunks = check.chunk_table(packed.read_bytes(), report["payload_bytes"])
     ramdisk.decode(packed, restored, edk)
     require(sha256_file(restored) == sha256_file(image) == report["payload_sha256"], "UEFI FAT round trip")
     output = scratch / "files"
@@ -101,9 +101,10 @@ def run(ctx, kernel, trust, edk):
     payload_cost = (packed.stat().st_size + 4095) & ~4095
     # Only this component is measured. The final gzip stream includes real firmware and a DTB.
     require(payload_cost + 4096 < ctx.board["bootimg"]["max_image_bytes"], "component size")
-    return dict(result, scope="temporary native kernel transport test", test_geometry=True,
+    return dict(result, scope=scope, test_geometry=True, runtime_qualified=False,
                 kernel_sha256=report["kernel_sha256"], trust_cache_sha256=report["trust_cache_sha256"],
-                payload_bytes=report["payload_bytes"], uefi_chunks=report["payload_bytes"] // ramdisk.CHUNK,
+                payload_bytes=report["payload_bytes"], uefi_chunks=chunks, adt_sha256=report["adt_sha256"],
+                fat_sha256=report["payload_sha256"], encoded_sha256=sha256_file(packed),
                 encoded_bytes=packed.stat().st_size, encoded_padded_bytes=payload_cost,
                 boot_image_created=False, hardware_tested=False)
 
@@ -114,15 +115,27 @@ def main():
     cli.add_argument("products", type=Path, help="source-built madrid-xnu directory")
     cli.add_argument("trust", type=Path)
     cli.add_argument("edk", type=Path, help="pinned mu_basecore tree with a built TianoCompress")
+    cli.add_argument("--fileset", type=Path, help="strict private kernel.json report for the second test")
+    cli.add_argument("--donor", type=Path, help="original V57AP kernelcache, only for the fileset test")
     cli.add_argument("--report", type=Path, required=True)
     args = cli.parse_args()
     kernel = (args.products / "madrid.development.macho").resolve(strict=True)
     recorded = json.loads((args.products / "kernels.json").read_bytes())["development"]
     require(audit(kernel) == recorded, "source-built kernel report")
+    require(bool(args.fileset) == bool(args.donor), "provide both private inputs for the fileset test")
+    scope = "temporary native kernel transport test"
+    if args.fileset:
+        from verify_prelink import check as verify_link
+        linked = verify_link(args.donor, args.products, args.fileset, False)
+        require(linked == json.loads((args.products / "prelink.json").read_bytes()) and
+                linked["candidate_written"] and linked["mapping_complete"] and linked["unresolved"] == 0
+                and not linked["loadable"] and not linked["runtime_qualified"], "strict fileset required")
+        kernel = args.fileset.with_suffix(".macho").resolve(strict=True)
+        scope = "temporary strict V57AP fileset transport test"
     trust = args.trust.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="madrid-volume-") as scratch:
         ctx = prepare(json.loads(args.status.read_bytes()), Path(scratch), trust)
-        result = run(ctx, kernel, trust, args.edk)
+        result = run(ctx, kernel, trust, args.edk, scope)
     require(not Path(scratch).exists(), "test output retention")
     args.report.write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
     print(args.report.read_text("utf8"))

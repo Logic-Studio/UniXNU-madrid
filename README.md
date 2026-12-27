@@ -38,6 +38,8 @@ bash tools/build.sh inputs
 bash tools/build.sh audio
 bash tools/build.sh volume
 bash tools/build.sh prelink
+# 严格链接通过后，在同一个构建目录测试完整文件
+bash tools/build.sh fileset-volume
 # 上一步产生 kernel.map.json 后，可单独核验三个接口的依赖
 bash tools/build.sh frameworks
 ```
@@ -52,7 +54,9 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
-`volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。目录退出时清理，只保留 `volume.json` 报告。该测试不构造 Android 启动镜像。
+`volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。
+
+`fileset-volume` 在严格预链接通过后，核验完整集合的来源、依赖、长度与摘要，再执行相同的打包和读回。两轮均在解压前检查 UNXNFAT1 的所有分块、长度、偏移和填充。临时目录退出时清理，分别保留 `volume.json` 与 `fileset-volume.json`。报告中的压缩体积只涵盖 FAT 部分，未计入 BootShim、UEFI 固件或 Android 头部。两项测试都不会构造启动镜像。
 
 ## 平台接口核验
 

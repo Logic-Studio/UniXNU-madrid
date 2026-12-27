@@ -34,6 +34,27 @@ def budget(image_bytes, trailer=0):
     return slot - image_bytes - trailer
 
 
+def chunk_table(blob, fat_bytes):
+    """Validate UniXNU's complete, 8-byte aligned UEFI FAT transport before decoding."""
+    check(len(blob) >= 24, "short packed FAT header")
+    magic, size, step, count = struct.unpack_from("<8sQII", blob)
+    check(magic == b"UNXNFAT1" and 0 < size == fat_bytes <= 1 << 30 and size % 512 == 0,
+          "packed FAT size or magic")
+    check(step == 1 << 20 and count == (size + step - 1) // step, "packed FAT geometry")
+    pos = 24 + count * 8
+    check(pos <= len(blob), "packed FAT index")
+    for i in range(count):
+        offset, length = struct.unpack_from("<II", blob, 24 + i*8)
+        check(offset == pos and 8 < length <= len(blob) - pos, "packed FAT chunk bounds")
+        compressed, original = struct.unpack_from("<II", blob, pos)
+        check(compressed + 8 == length and original == min(size - i*step, step), "UEFI chunk size")
+        end = pos + length
+        pos = (end + 7) & ~7
+        check(pos <= len(blob) and not any(blob[end:pos]), "packed FAT padding")
+    check(pos == len(blob), "packed FAT trailing data")
+    return count
+
+
 def android_v4(header, size):
     check(len(header) == 4096 and header[:8] == b"ANDROID!", "Android header page")
     kernel, ramdisk, _, used = struct.unpack_from("<IIII", header, 8)

@@ -100,6 +100,7 @@ jobs:
         if: always() && steps.native.outcome == 'success' && steps.inputs.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh audio
       - name: Test FAT and UEFI payload transport in temporary storage
+        id: volume
         if: always() && !cancelled() && steps.reference.outcome == 'success' && steps.inputs.outcome == 'success'
         run: |
           brew install mtools
@@ -108,6 +109,9 @@ jobs:
         id: prelink
         if: always() && steps.reference.outcome == 'success' && steps.inputs.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh prelink
+      - name: Round-trip the complete linked fileset and immutable V57AP trust bundle
+        if: always() && !cancelled() && steps.volume.outcome == 'success' && steps.prelink.outcome == 'success'
+        run: bash UniXNU-madrid/tools/build.sh fileset-volume
       - name: Independently link the storage, IOAudio2 and IOSurface frameworks in memory
         if: always() && !cancelled() && steps.prelink.outcome != 'skipped'
         run: bash UniXNU-madrid/tools/build.sh frameworks

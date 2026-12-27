@@ -459,6 +459,27 @@ class Packaging(unittest.TestCase):
         with self.assertRaises(ValueError):
             check.compare_gpt(*synthetic_gpt(rows), 4)
 
+    def test_uefi_chunks(self):
+        unit = 1 << 20
+        size = unit + 512
+        # Deliberately opaque payloads. This unit test exercises the envelope only.
+        encoded = bytearray(struct.pack("<8sQII4I", b"UNXNFAT1", size, unit, 2, 40, 10, 56, 11))
+        for raw, data in [(unit, b"xy"), (512, b"abc")]:
+            encoded.extend(struct.pack("<II", len(data), raw) + data)
+            encoded.extend(bytes(-len(encoded) % 8))
+        self.assertEqual(check.chunk_table(encoded, size), 2)
+        for pos in (0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 50, 56, 60, 70):
+            changed = bytearray(encoded)
+            changed[pos] ^= 1
+            with self.subTest(pos=pos), self.assertRaises(ValueError):
+                check.chunk_table(changed, size)
+        for truncated in (encoded + bytes(8), encoded[:21], encoded[:28], encoded[:33],
+                          encoded[:41], encoded[:59], encoded[:-1]):
+            with self.assertRaises(ValueError):
+                check.chunk_table(truncated, size)
+        with self.assertRaises(ValueError):
+            check.chunk_table(encoded, size - 512)
+
     def test_padded_v4_size(self):
         header = bytearray(4096)
         struct.pack_into("<8s4I", header, 0, b"ANDROID!", 4097, 0, 0, 1584)

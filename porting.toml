@@ -93,7 +93,7 @@ paths = ["package/layout.toml","package/check.py","dts/madrid-power.dtsi","dts/m
 inputs = ["LUN 0 GPT pair for the 16 GB and 1 TB variant and LUN 4 A/B partition tables."]
 configuration = ["Keep the sda36 reference isolated from the active board configuration."]
 procedure = ["Pass compact primary and backup captures for both LUNs to package/check.py with the explicit variant."]
-findings = ["The stock UFS reference passed 51 field comparisons including Art QMP v5, reset 31, TLMM 226, two OPP levels, two interconnects and a 4096-byte IOVA reservation. No live UFS geometry is inferred."]
+findings = ["The primary and backup GPT checks are still offline only. An independent UNXNFAT1 checker now requires exact sector geometry and non-overlapping compressed chunk bounds before decoding the temporary FAT volume."]
 completion = ["Validate the actual GPT pair, UFS link and read-only volume identity."]
 limits = ["The current default has no physical write window or active storage controller."]
 next_action = ["Capture layout metadata from a verified Madrid unit of this capacity."]
@@ -233,7 +233,7 @@ paths = ["package/*","tools/build.sh","tools/runtime.py","tools/verify_efi.py","
 inputs = ["Android v4 slots, DarwinBoot and the V57AP RELEASE LTO reference."]
 configuration = ["Limit the padded image to 100597760 bytes and independently account for any trailer."]
 procedure = ["Check the actual v4 file and final encoded kernel_args with package/check.py. Keep strict prelink enabled."]
-findings = ["Verify the native audio consumer symbols alongside the eight reviewed V57AP import identities, without adding proprietary audio data to the kernel or payload. The 12-root profile and both trustcache pins remain intact."]
+findings = ["The actual DEVELOPMENT kernel and original trust bundle completed a temporary FAT and UEFI round trip. The second test requires the complete strict V57AP fileset, a matching raw report and identical hashes of all input bytes. Neither volume leaves the temporary test directory."]
 completion = ["Produce a verified EFI driver, native and reference kernels, strict prelink and an in-budget image."]
 limits = ["No accepted physical DRAM map, final boot image or device execution is asserted."]
 next_action = ["Check each build stage and retain only source-built products and hashes."]
@@ -264,6 +264,13 @@ revision = "9b49663af41c8f8493102e0c341c5ac82538ae8a"
 command = "bash tools/build.sh prelink"
 result = "The 35-component strict profile on Xcode 26.6 reported six unresolved references across AppleARMPlatform, AppleImage4 and Image4. Candidate publication remained disabled."
 
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52139069457/job/161223484616"
+revision = "4c6afa0ecb5a041cd83c5bd4072f3ff70430bcfc"
+command = "bash tools/build.sh volume"
+result = "Passed the native kernel FAT and EDK II transport test on macOS. No board memory handoff, Android image or hardware boot was attempted."
+
 [[area]]
 id = "diagnostics"
 status = "implemented"
@@ -272,7 +279,7 @@ paths = ["tools/test_hardware.py","tests/*","tools/test_drivers.py","tools/verif
 inputs = ["Offline stock reconstruction fixtures, generated DTB and portable drivers."]
 configuration = ["Separate host checks from arm64e object audits and from device evidence."]
 procedure = ["Run the mandatory Python suite and native driver tests on clean inputs."]
-findings = ["The host exercised three TFA slots in shuffled order, a duplicate, wrong slots, incomplete groups, mixed profiles, wrong file digests and malformed RAM directories. The full OTA check repeated all 42 file comparisons. The no-monitor tests remain mandatory."]
+findings = ["The compact FAT transport tests reject changed headers, overlapping offsets, length disagreement, truncation, nonzero alignment and trailing data. The two reports distinguish the native kernel from the strict fileset and keep hardware qualification false."]
 completion = ["Pass the pre-push hardware suite and coverage checker."]
 limits = ["The host callbacks never access a real controller."]
 next_action = ["Add captured hardware traces only after confirming the device identity."]

@@ -22,6 +22,13 @@ next_action = ["真实后端接入前复核七个可选符号的提供者"]
 [[area.evidence]]
 kind = "host"
 reference = "tools/test_variants.py"
+revision = "722aace42e8c6a13a20c7b094df89bbd8f9ae60c"
+command = "python3 tools/test_variants.py -v"
+result = "限定只有 23F77 原生内核任务在构建完成后编译两个临时对象，不修改现有组件选择、链接参数、启动菜单或同轮原生与 RELEASE 配对清单。"
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_variants.py"
 revision = "0109385cf2b4fb39793d81352e00168c81465160"
 command = "python3 tools/test_variants.py -v"
 result = "10 项主机测试通过。23F77 构建跟踪共享工作流、板级文件、默认配置、依赖清单及 XNU 补丁。两个内核工作流均在归档前记录新配对摘要并向各自的 RELEASE 目录传递。"
@@ -164,6 +171,13 @@ findings = ["旧分支默认组在挂载后报 EAUTH 80，双匹配组在选根�
 completion = ["严格预链接无未绑定接口，根卷认证、ignition_blob 返回与 launchd 启动分别有证据"]
 limits = ["只验证主机模拟的只读传输和挂载，未启用 UFS。AppleARMPlatform 已绑定。严格检查仍有四处 Image4 缺项。原生认证拒绝，ignition_blob 与 launchd 未到达"]
 next_action = ["优先在正式 ESP 复验原厂根卷交接、ignition_blob 和 PID 1。可用单盘缓存减少复验空间。Image4 四项完整实现后置，严格链接仍待验"]
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_variants.py"
+revision = "722aace42e8c6a13a20c7b094df89bbd8f9ae60c"
+command = "python3 tools/test_variants.py StorageObjects -v"
+result = "对象解析器默认仍要求 iOS 27.0。只有显式请求 iOS 26.0 才接收对应对象，互换版本、截断和意外目标均拒绝。"
 
 [[area.evidence]]
 kind = "host"
@@ -338,7 +352,7 @@ next_action = ["整理温度监控和被动保护要求"]
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/apfs_imports.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json", "tools/phone_prelink26.py", "docs/23f77-prelink.md", "evidence/23f77-prelink.json"]
+paths = ["tools/extract.py", "tools/trees.py", "package/**", "tools/collection.py", "tools/apfs_imports.py", "tools/d93_layout.py", "tools/d93ap.py", "tools/platform_rpc.cpp", "tools/test_platform_rpc.py", "evidence/d93-platform-rpc.json", "tools/phone_prelink26.py", "docs/23f77-prelink.md", "evidence/23f77-prelink.json", "tools/virtio_abi26.py"]
 inputs = ["两份固定 OTA 前缀，madrid_defconfig 和同一提交的内核、符号参考及 EFI 组件"]
 configuration = ["OTA 仅离线还原 11 个分区。QEMU ESP 独立组装原厂 D93AP 依赖与本地 16 KiB 内核"]
 procedure = ["校验操作及最终分区摘要并解码镜像头。核对独立的设备、主框架、组件提交和三个归档，严格模式报告与 QEMU 诊断逐项对照", "同一提交生成多个系统的内核时，核对新内核与 RELEASE 参考中的 native-inputs.sha256，重新计算内核、元数据与配置的摘要"]
@@ -346,6 +360,13 @@ findings = ["boot 内核体相同，vendor_boot DTB 偏移有差异。上游 sta
 completion = ["两版 OTA 输入可重复核验。KPI 缺口和报告点相符，未执行任何未实现调用"]
 limits = ["诊断集合含不可返回的报告点，不能用作系统发布或手机启动包"]
 next_action = ["真机打包需独立评估入口与内存边界"]
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/virtio_abi26.py"
+revision = "722aace42e8c6a13a20c7b094df89bbd8f9ae60c"
+command = "python3 tools/test_variants.py StorageObjects -v"
+result = "23F77 的主机探针按实际 arm64e iOS 26.0 编译记录、页大小和头文件依赖核验。独立测试拒绝错架构、错目标和混入其他目录的同名头文件。不会把驱动链接进原生内核。"
 
 [[area.evidence]]
 kind = "host"

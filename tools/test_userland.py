@@ -469,6 +469,19 @@ class MountTrace(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 vfs.confirm(data)
 
+    def test_summary_and_source_must_match_record(self):
+        self.observe()
+        data = deepcopy(self.info)
+        data["vfs_root"]["same_summary"] = False
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            vfs.confirm(data)
+        for value in ("other", "/dev/disk3s1"):
+            data = deepcopy(self.info)
+            for sample in data["vfs_root"]["samples"]:
+                sample["entries"][0]["source"] = value
+            with self.subTest(source=value), self.assertRaisesRegex(ValueError, "mount summary"):
+                vfs.confirm(data)
+
     def test_second_mount_and_unrelated_strings(self):
         self.item("mnt_list.tqe_next", self.head + 4096)
         self.item("mnt_list.tqe_prev", self.head, 4096)
@@ -485,6 +498,7 @@ class MountTrace(unittest.TestCase):
         for key, value in (("mnt_list.tqe_prev", 0), ("mnt_list.tqe_next", self.head),
                            ("mnt_flag", 1), ("mnt_flag", 0x4000), ("mnt_devvp", 0),
                            ("mnt_vfsstat.f_mntfromname", b"/dev/disk3s1"),
+                           ("mnt_vfsstat.f_mntfromname", b"/unknown"),
                            ("mnt_vfsstat.f_mntonname", b"/dev"), ("mnt_vfsstat.f_fstypename", b"devfs")):
             with self.subTest(field=key, value=value), self.assertRaises(ValueError):
                 self.new_mount()
@@ -832,6 +846,53 @@ class InitExec(unittest.TestCase):
 
 
 class GuestEvidence(unittest.TestCase):
+    def test_observed_vfs_and_process_records(self):
+        report = json.loads((EVIDENCE / "vfs-root.json").read_bytes())
+        self.assertEqual(report["firmware"]["darwinboot"], report["modules"]["drivers/DarwinBoot"])
+        self.assertEqual((report["esp"]["boots"], report["esp"]["cpus"], report["esp"]["timer_irq"]), (5, 8, 27))
+        self.assertTrue(report["esp"]["distinct_threads"] and report["esp"]["timer_17"])
+        self.assertEqual(report["unbound_count"], 4)
+        native = report["process_layout"]["kernel"]
+        trace.validate(report["process_layout"], native)
+        trace.validate(report["mount_layout"], native, mounts=True)
+        self.assertNotEqual(report["mount_layout"]["record"], report["process_layout"]["record"])
+        runs = report["runs"]
+        self.assertEqual(len({row["chain"] for row in runs}), len(runs))
+        self.assertEqual({row["serial"] for row in runs}, {False, True})
+        self.assertEqual(len(runs), 4)
+        self.assertEqual({(r["single_queue"], r["serial"], tuple(r["order"])) for r in runs},
+                         {(False, False, ("OS", "SystemOS")), (False, True, ("OS", "SystemOS")),
+                          (True, True, ("OS", "SystemOS")), (False, True, ("SystemOS", "OS"))})
+        for row in runs:
+            if row["serial"]:
+                self.assertEqual(set(row["checkpoint_reads"]), {"OS", "SystemOS"})
+                for meta in row["checkpoint_reads"].values():
+                    self.assertEqual((meta["metadata_blocks"], meta["missing"]), (11, []))
+            else:
+                self.assertNotIn("checkpoint_reads", row)
+            self.assertEqual(vfs.confirm(row), [1, 1])
+            data = row["vfs_root"]
+            self.assertTrue(data["same_summary"])
+            sample, other = data["samples"]
+            self.assertEqual(sample["entries"], other["entries"])
+            self.assertTrue(sample["entries"][0]["root"])
+            self.assertEqual(sample["entries"][0]["source"], "/dev/" + row["publication"]["bsd"])
+            if row["single_queue"]:
+                self.assertTrue(row["packed_unchanged"])
+                self.assertEqual(row["device_reads"], {"userdata": 282})
+            else:
+                self.assertEqual(row["device_reads"], {"OS": 199, "SystemOS": 82})
+            self.assertEqual(row["audit"], [80, 1, row["publication"]["device"]])
+            volumes = row["publication"]["volumes"]
+            self.assertEqual(volumes["OS"]["bsd"], row["publication"]["bsd"])
+            self.assertTrue(volumes["OS"]["selected"] and not volumes["SystemOS"]["selected"])
+            self.assertEqual((row["write_requests"], row["verified"], row["owner_trust"]), (0, 281, 0))
+            self.assertEqual((row["root_errno"], row["ignition_errno"], row["exit_status"]), (80, None, 1))
+            self.assertEqual(row["events"], ["root_audit", "panic"])
+            self.assertEqual(row["init_attempts"], 0)
+            self.assertFalse(row["exec_confirmed"] or row["launchd"] or row["pid1"])
+            self.assertTrue(all(p[1:] == ["kernel_task", 0, None] for p in row["samples"]))
+
     def test_d93ap_native_calls_in_two_builds(self):
         runs = json.loads((EVIDENCE / "launchd-exec.json").read_bytes())
         baseline = json.loads((EVIDENCE / "userland.json").read_bytes())

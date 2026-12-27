@@ -2,6 +2,27 @@
 
 [UniXNU 的阶段验收](https://unixnu.com/porting/bring-up#stage-6-storage-and-root)要求内核能从系统卷启动 launchd。本页把存储链、原厂根认证、Image4 的 `ignition_blob` 返回和用户态入口分别记录。所有运行均在主机 QEMU 内，禁止将本页的内存窗口、VirtIO 地址或载荷用于手机。
 
+## 2026-12-27 认证前后的实际挂载表
+
+[本轮记录](../evidence/vfs-root.json)使用 [Mu 构建 51978865311](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51978865311) 与 [Madrid 构建 52022648810](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52022648810)。二者锁定 [UniXNU 988d8aff](https://github.com/UniXNU/UniXNU/tree/988d8affbe863b62a4101cef5164b8acfd1e555e) 和 DarwinBoot `e27fa7b0`。使用 24A446 的 D93AP 原始卷，保留原厂认证。Stage 5 在 EDK II 上独立检查同一 KC。四组存储实验各自从 Mu 进入 UniXNU 菜单、DarwinBoot 和 XNU，使用[新版 ArmCpu 的 QEMU SGI 设置](stage5.md)。
+
+[BSD 初始化](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L916-L951)先取得文件系统根目录，再调用根认证接口。为区分这两步，工作流从同一原生内核的 `vfs_subr` 和 `kern_exec` 编译记录分别生成 `mount-layout.json` 与 `process-layout.json`。在现有 Stage 6 命令上加 `--observe-mounts --observe-processes --observe-publication --observe-queues`。串行组使用 `--systemos-first --observe-ranges`，单盘组另加 `--guest-userdata`，反序组选择 `--order reverse`。旧构建缺少对应布局时停止该项观测。
+
+[只读观察器](../tools/root_vfs.py)在最终 KC 内查找 `bsd_init` 对 `VFS_ROOT` 的唯一直接调用，核实实际输出的根 vnode。随后在 `FSIOC_KERNEL_ROOTAUTH` 调用与返回两个断点读取挂载链表，核对双向链接、尾指针、根标志、设备号、设备 vnode、根目录和 vnode 代号。只记录已识别的名称和分类。
+
+| 冷启动 | OS | SystemOS | APFS 挂载数，调用前后 | VFS_ROOT | 原厂根认证 |
+| --- | --- | --- | --- | --- | --- |
+| 双盘，SystemOS 先发布 | disk3s1 | disk1s1 | 1 → 1 | 0 | 80 |
+| 双盘，并行发布 | disk2s1 | disk3s1 | 1 → 1 | 0 | 80 |
+| 单盘，SHNGROOT 双窗口 | disk3s1 | disk1s1 | 1 → 1 | 0 | 80 |
+| 双盘，反序接入，SystemOS 先发布 | disk3s1 | disk1s1 | 1 → 1 | 0 | 80 |
+
+四次均按 UUID 选择 OS。盘号随枚举变化，每次进入和离开认证接口的根目录都属于同一个只读 APFS 挂载，路径为 `/`。SystemOS 已在 IOKit 发布，两次快照均未显示它作为单独文件系统挂载。快照不能排除两次观察之间的变化，也不能证明 SystemOS 应在这个时点单独挂载。
+
+各次均核对 281 个卷内读块，单盘多读 1 个头块。写请求为 0。三组串行实验均覆盖两卷各 11 个检查点元数据块。所有来宾在认证返回 `EAUTH 80` 后进入 panic，观察器按失败退出。未见 `ignition_blob` 返回、PID 1 或执行 `/sbin/launchd` 的尝试。严格预链接仍有 4 个 Image4 引用缺少提供方，诊断 KC 不具备发布资格。
+
+[上游 userdata 说明](https://unixnu.com/concepts/userdata)描述原盘复制和卷发布。[UniXNU 收录的社区 QEMU 启动记录](https://unixnu.com/devices/qemu)使用所有者签名根卷。该记录能说明相应环境中的 launchd 启动状态，不能证明 Madrid 当前的原厂认证通过。上述实验也没有确定错误 80 的唯一原因。
+
 ## 2026-12-27 核对 APFS 活动检查点
 
 [三次冷启动记录](../evidence/active-checkpoints.json)采用同一组 [51977619912 产物](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/51977619912)。这是固定旧版本的对照，固件与内核使用 UniXNU `ef97191`，主机观察工具单独记录。对照目标是核实来宾实际读取的卷是否与主机选择的 APFS 事务一致。

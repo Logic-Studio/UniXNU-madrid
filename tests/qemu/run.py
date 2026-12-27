@@ -234,16 +234,42 @@ def ufs_guest(esp, output, firmware):
     return recorded_case(output, "ufs")
 
 
-def reserve_fixture(dtb, board):
-    from memory import requests, outstanding
-    # The disposable PEI owns [0x64000000,0x80000000) above the packed disk,
-    # outside the early ArmVirt heap that contains its working FDT.
-    # Only this virtual machine uses these addresses.
-    root = "/reserved-memory"
-    for node, prop, cells in [(root, "#address-cells", ["2"]), (root, "#size-cells", ["2"]),
-                              (root, "ranges", []), (root + "/test@62000000", "reg",
-                                                     ["0", "62000000", "0", "1000"])]:
-        subprocess.run(["fdtput", "-p", "-t", "x", dtb, node, prop, *cells], check=True)
+def reserve_fixture(dtb, board, props):
+    from memory import requests, outstanding, fdt_reservations
+
+    # Modify only the disposable QEMU tree. Some Windows fdtput builds
+    # translate binary 0x0a to CRLF, including the CDSP pd-type cell.
+    raw = dtb.read_bytes()
+    before, _ = index(read_tree(raw, UPSTREAM))
+    require(set(props) == {"linux,initrd-start", "linux,initrd-end", "madrid,crc32"} and
+            not set(props).intersection(before["/chosen"].properties), "unexpected ArmVirt properties")
+    source = subprocess.check_output(["dtc", "-q", "-I", "dtb", "-O", "dts", dtb])
+    # The PEI owns [0x64000000,0x80000000) above the disk, outside its early
+    # heap. The CDSP pair exercises only metadata and has no physical range.
+    extra = """
+    / {
+        soc {
+            remoteproc-cdsp@26300000 {
+                glink-edge {
+                    qcom,fastrpc {
+                        compatible = "qcom,fastrpc";
+                        #address-cells = <2>; #size-cells = <2>;
+                        qcom,dsp-iova-format = <1>;
+                        virt_cb: compute-cb@10 {
+                            compatible = "qcom,fastrpc-compute-cb";
+                            reg = <12>; pd-type = <10>;
+                            alloc-size-range = <0 0 3 0xffffffff>;
+                            memory-region = <&virt_far>;
+                        };
+                    };
+                };
+            };
+        };
+        reserved-memory {
+            #address-cells = <2>; #size-cells = <2>; ranges;
+            test@62000000 { reg = <0 0x62000000 0 0x1000>; };
+            virt_far: fastrpc_far_region { iommu-addresses = <&virt_cb 0 0 3 0xffffffff>; };
+    """
     cursor = 0x64000000
     specs = requests(board)
     require(len(specs) == 12, "virtual DRAM reservation count")
@@ -251,15 +277,26 @@ def reserve_fixture(dtb, board):
         start = (cursor + alignment - 1) & -alignment
         cursor = start + size
         require(low <= start < cursor <= min(0x80000000, high), "virtual DRAM pool")
-        node = root + "/" + name.replace("-", "_") + f"@{start:x}"
-        subprocess.run(["fdtput", "-p", "-t", "x", dtb, node, "reg", "0", f"{start:x}",
-                        "0", f"{size:x}"], check=True)
-    fixture = read_tree(dtb.read_bytes(), UPSTREAM)
-    require(not outstanding(fixture, board, [(0x40000000, 0xa0000000)]), "missing fixture reservation")
+        node = name.replace("-", "_") + f"@{start:x}"
+        extra += f"{node} {{ reg = <0 {start:#x} 0 {size:#x}>; }};\n"
+    extra += "}; chosen {\n"
+    for key, data in props.items():
+        extra += f"{key} = [{data.hex(' ')}];\n"
+    extra += "}; };\n"
+    # Use a binary output file even when the host console is in text mode.
+    subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-o", dtb, "-"],
+                   input=source + extra.encode("ascii"), check=True)
+    data = dtb.read_bytes()
+    fixture = read_tree(data, UPSTREAM)
     nodes, _ = index(fixture)
-    require(nodes[root].properties["ranges"] == b"" and
-            nodes[root + "/test@62000000"].cells("reg") == [0, 0x62000000, 0, 4096],
-            "ArmVirt resolved reservation")
+    protected = fdt_reservations(data)
+    require(fdt_reservations(raw) == protected and
+            all(p in nodes and nodes[p].properties == (n.properties | (props if p == "/chosen" else {}))
+                for p, n in before.items()), "original QEMU FDT changed")
+    require(not outstanding(fixture, board, [(0x40000000, 0xa0000000)], protected), "fixture reservation")
+    require(nodes["/reserved-memory/test@62000000"].cells("reg") == [0, 0x62000000, 0, 4096]
+            and nodes["/memory@40000000"].cells("reg") == [0, 0x40000000, 0, 0x60000000],
+            "ArmVirt reservation and DRAM")
 
 
 def packed_guests(esp, output, firmware, board):
@@ -314,18 +351,11 @@ def packed_guests(esp, output, firmware, board):
         dump = command.copy()
         dump[2] = f"virt,dumpdtb={dtb}"
         subprocess.run([*dump, "-serial", "none"], check=True, timeout=30)
-        reserve_fixture(dtb, board)
         width = int(name[-2:]) // 8
         props = {"linux,initrd-start": start.to_bytes(width, "big"),
                  "linux,initrd-end": (start + size).to_bytes(width, "big"),
                  "madrid,crc32": zlib.crc32(pair).to_bytes(4, "big")}
-        for prop, data in props.items():
-            cells = [data[i:i+4].hex() for i in range(0, len(data), 4)]
-            subprocess.run(["fdtput", "-p", "-t", "x", dtb, "/chosen", prop, *cells], check=True)
-        nodes, _ = index(read_tree(dtb.read_bytes(), UPSTREAM))
-        require(nodes["/memory@40000000"].cells("reg") == [0, 0x40000000, 0, 0x60000000]
-                and all(nodes["/chosen"].properties[key] == val for key, val in props.items()),
-                "ArmVirt chosen handoff")
+        reserve_fixture(dtb, board, props)
         log = output / f"qemu-{name}.log"
         observe([*command, "-dtb", str(dtb), "-serial", f"file:{log}"], log, milestones(name)[-1], runner)
         results.append(recorded_case(output, name))

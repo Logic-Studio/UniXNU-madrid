@@ -7,8 +7,10 @@ import struct
 import sys
 import tempfile
 import tomllib
+from typing import NamedTuple
 
 from check_board import DEVICE, SOC, UPSTREAM
+from reservations import FAR, validate_far
 from wiring import compile_tree, index, read_tree, require
 
 sys.path.insert(0, str(UPSTREAM / "scripts"))
@@ -36,16 +38,26 @@ def candidate(start, kernel_va):
     return ((start + BLOCK - 1) & -BLOCK) + (kernel_va & (BLOCK - 1))
 
 
+class Descriptor(NamedTuple):
+    start: int
+    end: int
+    conventional: bool
+    reserved: bool
+    tree_readable: bool
+
+
 def descriptors(raw, stride, version):
     """AArch64 EFI_MEMORY_DESCRIPTOR v1. DescriptorSize can exceed sizeof the fixed prefix."""
     require(version == 1 and 40 <= stride <= 4096 and stride % 8 == 0
-            and 0 < len(raw) <= stride * 65536 and len(raw) % stride == 0, "UEFI map dimensions")
+            and 0 < len(raw) <= 4 << 20 and len(raw) % stride == 0, "UEFI map dimensions")
     rows = []
     for offset in range(0, len(raw), stride):
         kind, base, _, pages, attributes = struct.unpack_from("<I4xQQQQ", raw, offset)
         require(base % EFI_PAGE == 0, "UEFI page alignment")
         lo, hi = bounds(base, pages * EFI_PAGE)
-        rows.append((lo, hi, kind == 7 and not (attributes & PROTECTED)))
+        readable = not attributes & (RUNTIME | 0x2000)
+        rows.append(Descriptor(lo, hi, kind == 7 and not (attributes & PROTECTED),
+                               readable and kind == 0, readable and kind in (0, 2, 4)))
     rows.sort()
     require(all(a[1] <= b[0] for a, b in zip(rows, rows[1:])), "overlapping UEFI descriptors")
     return rows
@@ -62,6 +74,7 @@ def fdt_reservations(data):
         base, size = struct.unpack_from(">QQ", data, offset)
         if not base and not size:
             return out
+        require(len(out) < 65536, "FDT reserve map limit")
         out.append(bounds(base, size))
         offset += 16
     raise ValueError("unterminated FDT memory reservations")
@@ -93,17 +106,18 @@ def requests(board):
     return result
 
 
-def outstanding(tree, board, banks):
+def placements(tree, board, banks, protected=()):
     pending = requests(board)
     parent, = [n for n in tree.children if n.name == "reserved-memory"]
     fixed, _ = reserved(board)
-    resolved, others = [], []
+    resolved, others = {}, list(protected)
     seen = set()
     for n in parent.children:
-        if not n.enabled():
+        if n.properties.get("status") == b"disabled\0":
             continue
         name = region_name(n)
         if name in pending:
+            require(n.properties.get("status") in (None, b"okay\0", b"ok\0"), "dynamic status " + name)
             require(name not in seen, "duplicate dynamic reservation " + name)
             seen.add(name)
             if "reg" not in n.properties:
@@ -114,15 +128,20 @@ def outstanding(tree, board, banks):
             start, length = regs[0]
             require(start and not start % alignment and length == size and low <= start <= end-size and
                     any(lo <= start and start+size <= hi for lo, hi in banks), "dynamic placement " + name)
-            resolved.append((start, start+size))
+            resolved[name] = (start, start+size)
         elif "reg" in n.properties:
             others.extend(bounds(*r) for r in registers(n))
-    for i, (lo, hi) in enumerate(resolved):
-        require(not any(lo < b and a < hi for a, b in fixed + others + resolved[:i]),
+    for lo, hi in resolved.values():
+        require(not any(lo < b and a < hi for a, b in fixed + others),
                 "overlapping dynamic placement")
+        others.append((lo, hi))
     _, dynamic = reserved(tree)
     # Missing and disabled requests remain unresolved even without a size property.
-    return sorted((set(pending) - seen) | dynamic)
+    return sorted((set(pending) - seen) | dynamic), resolved
+
+
+def outstanding(tree, board, banks, protected=()):
+    return placements(tree, board, banks, protected)[0]
 
 
 def reserved(tree):
@@ -131,9 +150,11 @@ def reserved(tree):
             and parent.properties.get("ranges") == b"", "unsupported reservation format")
     fixed, dynamic = [], set()
     for child in parent.children:
-        if not child.enabled():
+        if child.properties.get("status") == b"disabled\0":
             continue
-        if "reg" in child.properties:
+        if child.name == FAR:
+            validate_far(tree, child)
+        elif "reg" in child.properties:
             values = registers(child)
             require(values, "empty physical reservation")
             fixed.extend(bounds(base, size) for base, size in values)
@@ -142,7 +163,7 @@ def reserved(tree):
             require(len(size) == 2 and any(size), "dynamic reservation size")
             dynamic.add(region_name(child))
         else:
-            require(child.name == "fastrpc_far_region", "unknown reservation without bounds")
+            raise ValueError("unknown reservation without bounds " + child.name)
     return fixed, dynamic
 
 
@@ -177,7 +198,8 @@ def hardware(data, board):
         require(len(matches) == 1 and matches[0].strings("goodix,firmware-name") == [fw], "Madrid endpoint")
     banks = []
     for node in tree.children:
-        if node.enabled() and node.properties.get("device_type") == b"memory\0":
+        if (node.properties.get("status") in (None, b"okay\0", b"ok\0")
+                and node.properties.get("device_type") == b"memory\0"):
             ranges = registers(node)
             require(ranges and all(length > 0 for _, length in ranges), "placeholder DRAM bank")
             banks.extend(bounds(base, size) for base, size in ranges)
@@ -186,7 +208,8 @@ def hardware(data, board):
     fixed, _ = reserved(tree)
     baseline, _ = reserved(board)
     # A reservation in either source excludes the region, even if omitted in the other.
-    return banks, sorted(set(protected + fixed + baseline)), outstanding(tree, board, banks)
+    pending, resolved = placements(tree, board, banks, protected)
+    return banks, sorted(set(protected + fixed + baseline)), pending, resolved
 
 
 def windows(rows, banks, fixed, kernel_va, window):
@@ -194,8 +217,9 @@ def windows(rows, banks, fixed, kernel_va, window):
     require(DEFAULT <= window <= 16 << 30 and not (window % (2 << 20)), "unsupported DarwinBoot window")
     high, last_lo = 0, None
     candidates = set()
-    for lo, hi, conventional in reversed(rows):
-        if not conventional:
+    for row in reversed(rows):
+        lo, hi = row.start, row.end
+        if not row.conventional:
             last_lo = None
             continue
         if hi != last_lo:
@@ -265,14 +289,18 @@ def configured_window():
 
 
 def capture(board, fdt, efi, stride, version, window):
-    banks, fixed, dynamic = hardware(fdt, board)
+    banks, fixed, dynamic, resolved = hardware(fdt, board)
     rows = descriptors(efi, stride, version)
     count = windows(rows, banks, fixed, BASE, window)
+    uncovered = sorted(name for name, (lo, hi) in resolved.items()
+                       if not any(r.reserved and r.start <= lo and hi <= r.end for r in rows))
+    eligible = count if len(banks) == 1 and not dynamic and not uncovered else 0
     return {"fdt_sha256": sha256(fdt).hexdigest(), "map_sha256": sha256(efi).hexdigest(),
             "descriptor_version": version, "descriptor_stride": stride, "descriptors": len(rows),
             "dram_banks": len(banks), "contiguous_adt_geometry": len(banks) == 1,
             "fixed_exclusions": len(fixed), "unresolved_dynamic_requests": dynamic,
-            "possible_descriptor_starts": count}
+            "resolved_dynamic_requests": len(resolved), "missing_reserved_descriptors": uncovered,
+            "possible_descriptor_starts": count, "eligible_descriptor_starts": eligible}
 
 
 def main():
@@ -297,11 +325,11 @@ def main():
     if args.kernel:
         out["kernel"] = measure_kernel(args.kernel, window)
     if live:
-        out["capture"] = capture(board, read_blob(args.fdt, 16 << 20), read_blob(args.map, 32 << 20),
+        out["capture"] = capture(board, read_blob(args.fdt, 16 << 20), read_blob(args.map, 4 << 20),
                                  args.stride, args.version, window)
     print(json.dumps(out, indent=2))
-    if live and not out["capture"]["possible_descriptor_starts"]:
-        sys.exit("No possible contiguous window in the supplied capture")
+    if live and not out["capture"]["eligible_descriptor_starts"]:
+        sys.exit("No eligible contiguous window with complete EFI reservation coverage")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ import verify_prelink
 import verify_outputs
 import verify_efi
 import memory
+import reservations
 import stage_ramdisk
 from storage_fixture import synthetic_gpt, synthetic_luns, regions
 import bundle
@@ -737,7 +738,14 @@ class Hardware(unittest.TestCase):
             start, size = struct.unpack(">QQ", orig)
             node.properties["status"] = b"disabled\0"
             self.assertEqual(pending(), [name])
+            for status in (b"unknown\0", b"disabled", b"okay\0\0", b""):
+                node.properties["status"] = status
+                with self.assertRaisesRegex(ValueError, "dynamic status"):
+                    pending()
             del node.properties["status"]
+            for pos in (start, start+size-1):
+                with self.assertRaisesRegex(ValueError, "overlapping dynamic"):
+                    memory.outstanding(fixture, board, bank, [(pos, pos+1)])
             parent.children.remove(node)
             self.assertEqual(pending(), [name])
             parent.children.append(node)
@@ -753,6 +761,108 @@ class Hardware(unittest.TestCase):
                     pending()
             node.properties["reg"] = orig
         self.assertFalse(pending())
+
+    def test_cdsp_iova_without_physical_reservation(self):
+        from unixnu.devicetree import FdtNode
+        def add(parent, name, **properties):
+            child = FdtNode(name, parent, properties)
+            parent.children.append(child)
+            return child
+        def cells(*values):
+            return struct.pack(">" + "I" * len(values), *values)
+        tree = FdtNode("", properties={"qcom,msm-id": cells(0x2c3, 0x20000)})
+        widths = {"#address-cells": cells(2), "#size-cells": cells(2)}
+        mem = add(tree, "reserved-memory", ranges=b"", **widths)
+        aperture = cells(0, 0, 3, 0xffffffff)
+        far = add(mem, reservations.FAR, phandle=cells(21), **{"iommu-addresses": cells(22) + aperture})
+        parent = tree
+        for name in reservations.FASTRPC[1:].split("/"):
+            parent = add(parent, name)
+        parent.properties.update(widths, compatible=b"qcom,fastrpc\0", **{"qcom,dsp-iova-format": cells(1)})
+        cb = add(parent, "compute-cb@10", phandle=cells(22), reg=cells(12), compatible=b"qcom,fastrpc-compute-cb\0",
+                 **{"pd-type": cells(10), "alloc-size-range": aperture, "memory-region": cells(21)})
+        self.assertEqual(memory.reserved(tree), ([], set()))
+        self.assertNotIn(reservations.FAR, reservations.render(tree))
+        for node, key, bad in [(far, "phandle", cells(22)), (far, "iommu-addresses", cells(23)+aperture),
+                               (far, "iommu-addresses", cells(22)+aperture[:-4]), (far, "no-map", b""),
+                               (far, "size", cells(0, 4096)), (far, "reg", cells(0, 4096, 0, 4096)),
+                               (cb, "pd-type", cells(11)), (cb, "reg", cells(13)), (cb, "memory-region", cells(22)),
+                               (cb, "compatible", b"qcom,fastrpc\0"), (cb, "alloc-size-range", aperture[:-4]),
+                               (parent, "#size-cells", cells(1)), (parent, "qcom,dsp-iova-format", cells(0)),
+                               (tree, "linux,phandle", cells(21))]:
+            original = node.properties.copy()
+            node.properties[key] = bad
+            for parse in (memory.reserved, reservations.render):
+                with self.assertRaises(ValueError, msg=key):
+                    parse(tree)
+            node.properties = original
+        far.name = "other"
+        with self.assertRaisesRegex(ValueError, "without bounds"):
+            memory.reserved(tree)
+
+    def test_qemu_reservation_fixture(self):
+        board = read_tree(self.data, UPSTREAM)
+        make = runpy.run_path(str(DEVICE / "tests/qemu/run.py"))["reserve_fixture"]
+        dts = self.work / "virt.dts"
+        dtb = self.work / "virt.dtb"
+        dts.write_text("""/dts-v1/;
+        /memreserve/ 0x63fff000 0x1000;
+        / { #address-cells = <2>; #size-cells = <2>;
+            memory@40000000 { device_type = "memory"; reg = <0 0x40000000 0 0x60000000>; };
+            chosen { rng-seed = [1a 0d 0a 00 0a ff]; };
+        };
+        """, encoding="utf8")
+        for width in (4, 8):
+            compile_tree(dts, SOC, dtb)
+            props = {"linux,initrd-start": (0x60000000).to_bytes(width, "big"),
+                     "linux,initrd-end": (0x60000a0a).to_bytes(width, "big"),
+                     "madrid,crc32": bytes.fromhex("0a0d0a1a")}
+            make(dtb, board, props)
+            paths, _ = index(read_tree(dtb.read_bytes(), UPSTREAM))
+            self.assertEqual(paths[reservations.CONTEXT].cells("pd-type"), [10])
+            self.assertEqual(memory.fdt_reservations(dtb.read_bytes()), [(0x63fff000, 0x64000000)])
+            self.assertEqual(paths["/chosen"].properties, dict(props, **{"rng-seed": bytes.fromhex("1a0d0a000aff")}))
+
+    def test_live_reservation_map(self):
+        board = read_tree(self.data, UPSTREAM)
+        src = """/dts-v1/;
+        / { #address-cells = <2>; #size-cells = <2>;
+            compatible = "qcom,art"; qcom,msm-id = <0x2c3 0x20000>;
+            front { compatible = "goodix,gt9926"; goodix,firmware-name = "goodix9926_firmware_madrid"; };
+            rear { compatible = "goodix,gt9615"; goodix,firmware-name = "goodix_firmware_madrid_csot"; };
+            memory@40000000 { device_type = "memory"; reg = <0 0x40000000 0 0x60000000>; };
+            reserved-memory { #address-cells = <2>; #size-cells = <2>; ranges;
+        """
+        cursor = 0x64000000
+        for name, (size, align, _, _) in sorted(memory.requests(board).items()):
+            start = (cursor + align - 1) & -align
+            cursor = start + size
+            src += f"{name}@{start:x} {{ reg = <0 {start:#x} 0 {size:#x}>; }};\n"
+        src += "}; };"
+        def blob(text):
+            dts = self.work / "leases.dts"
+            dts.write_text(text, encoding="utf8")
+            return compile_tree(dts, SOC, self.work / "leases.dtb")
+        def row(start, pages, kind=0, attr=8):
+            return struct.pack("<I4xQQQQ8x", kind, start, 0, pages, attr)
+        conventional = row(0x40000000, 0x12000, 7)
+        tree = blob(src)
+        def audit(extra, data=tree):
+            return memory.capture(board, data, conventional + extra, 48, 1, memory.DEFAULT)
+        covered = row(0x64000000, 0x1c000)
+        good = audit(covered)
+        self.assertEqual((good["resolved_dynamic_requests"], good["missing_reserved_descriptors"],
+                          good["eligible_descriptor_starts"]), (12, [], 1))
+        for extra in (b"", row(0x64000000, 0x1c000, 4), row(0x64000000, 0x1c000, 0, memory.RUNTIME),
+                      row(0x64000000, 0x1c000, 0, 0x2000), row(0x64001000, 0x1bfff),
+                      row(0x64000000, 1) + row(0x64001000, 0x1bfff)):
+            bad = audit(extra)
+            self.assertEqual((bad["possible_descriptor_starts"], bad["eligible_descriptor_starts"]), (1, 0))
+            self.assertIn("adsp-heap-region", bad["missing_reserved_descriptors"])
+        with self.assertRaisesRegex(ValueError, "overlapping dynamic"):
+            audit(covered, blob(src.replace("/dts-v1/;", "/dts-v1/; /memreserve/ 0x64000000 0x1000;")))
+        multi = src.replace("0 0x60000000", "0 0x60000000 1 0 0 0x10000000")
+        self.assertEqual(audit(covered, blob(multi))["eligible_descriptor_starts"], 0)
 
     def test_memory_capture(self):
         # Fixture outside every physical range in the board DTS. Keep it in the temporary test tree.
@@ -770,6 +880,7 @@ class Hardware(unittest.TestCase):
             return memory.capture(board, compile_tree(dts, SOC, dtb), data, 48, 1, memory.DEFAULT)
         first, second = row(base, 0x8000), row(base + (128 << 20), 0xa000)
         good = report(src, second + first)
+        self.assertEqual(good["eligible_descriptor_starts"], 0)
         self.assertEqual((good["dram_banks"], good["fixed_exclusions"],
                           len(good["unresolved_dynamic_requests"]), good["possible_descriptor_starts"]),
                          (1, 64, 12, 1))

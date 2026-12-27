@@ -125,6 +125,7 @@ def milestones(name):
         expected[:0] = ["MADRID-DXE live handoff accepted",
                         "MADRID-RAMDISK ownership, overlap and overflow PASS",
                         "MADRID-RAMDISK live EFI descriptor and reserved pages PASS",
+                        "MADRID-RAMDISK FastRPC IOVA and physical reservations PASS",
                         "MADRID-RAMDISK FDT bank and reservation boundaries PASS",
                         "MADRID-RAMDISK twelve resolved dynamic allocations PASS",
                         "MADRID-RAMDISK packed table rejection PASS",

@@ -125,22 +125,99 @@ MadridActiveNode (CONST VOID *Fdt, INT32 Node)
 }
 
 STATIC BOOLEAN
-MadridMemoryNode (CONST VOID *Fdt, INT32 Node)
+MadridEnabled (CONST VOID *Fdt, INT32 Node)
 {
-  CONST FDT_PROPERTY *Type, *Status;
+  CONST FDT_PROPERTY *Status;
   INT32 Length;
 
-  Type = FdtGetProperty (Fdt, Node, "device_type", &Length);
-  if ((Type == NULL) || (Length != sizeof ("memory")) ||
-      (CompareMem (Type->Data, "memory", sizeof ("memory")) != 0)) {
-    return FALSE;
-  }
   Status = FdtGetProperty (Fdt, Node, "status", &Length);
   return ((Status == NULL) && (Length == -FDT_ERR_NOTFOUND)) ||
          ((Status != NULL) && (((Length == sizeof ("okay")) &&
                                 (CompareMem (Status->Data, "okay", sizeof ("okay")) == 0)) ||
                                ((Length == sizeof ("ok")) &&
                                 (CompareMem (Status->Data, "ok", sizeof ("ok")) == 0))));
+}
+
+STATIC BOOLEAN
+MadridPropertyIs (CONST VOID *Fdt, INT32 Node, CONST CHAR8 *Key, CONST VOID *Value, INT32 Bytes)
+{
+  CONST FDT_PROPERTY *Prop;
+  INT32 Length;
+
+  Prop = FdtGetProperty (Fdt, Node, Key, &Length);
+  return (Prop != NULL) && (Length == Bytes) && (CompareMem (Prop->Data, Value, Bytes) == 0);
+}
+
+STATIC BOOLEAN
+MadridWideCells (CONST VOID *Fdt, INT32 Node)
+{
+  // libfdt defaults a missing #address-cells to two. Require both declarations.
+  STATIC CONST UINT8 Two[4] = { 0, 0, 0, 2 };
+
+  return MadridPropertyIs (Fdt, Node, "#address-cells", Two, sizeof (Two)) &&
+         MadridPropertyIs (Fdt, Node, "#size-cells", Two, sizeof (Two));
+}
+
+STATIC BOOLEAN
+MadridMemoryNode (CONST VOID *Fdt, INT32 Node)
+{
+  return MadridPropertyIs (Fdt, Node, "device_type", "memory", sizeof ("memory")) &&
+         MadridEnabled (Fdt, Node);
+}
+
+// The vendor CDSP FAR points to an IOVA, with no CPU allocation. Accept
+// only the two reciprocal, unique phandles from the exact Madrid binding.
+STATIC BOOLEAN
+MadridSingleHandle (CONST VOID *Fdt, INT32 Node, CONST VOID *Cell)
+{
+  UINT32 Handle = Fdt32ToCpu (ReadUnaligned32 ((CONST UINT32 *)Cell));
+
+  return Handle && (Handle != 0xffffffffU) &&
+         (FdtNodeOffsetByPropertyValue (Fdt, -1, "phandle", Cell, 4) == Node) &&
+         (FdtNodeOffsetByPropertyValue (Fdt, Node, "phandle", Cell, 4) == -FDT_ERR_NOTFOUND) &&
+         (FdtNodeOffsetByPropertyValue (Fdt, -1, "linux,phandle", Cell, 4) == -FDT_ERR_NOTFOUND);
+}
+
+STATIC BOOLEAN
+MadridFar (CONST VOID *Fdt, INT32 Node)
+{
+  STATIC CONST UINT8 Aperture[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 255, 255, 255, 255 };
+  STATIC CONST UINT8 Format[4] = { 0, 0, 0, 1 };
+  STATIC CONST UINT8 Bank[4] = { 0, 0, 0, 12 };
+  STATIC CONST UINT8 Pd[4] = { 0, 0, 0, 10 };
+  CONST FDT_PROPERTY *Addresses, *Region;
+  INT32 Length, At, Cb, Parent;
+
+  // Exactly two properties, no possible reg, size, flags or child nodes.
+  At = FdtFirstPropertyOffset (Fdt, Node);
+  if (At < 0) {
+    return FALSE;
+  }
+  At = FdtNextPropertyOffset (Fdt, At);
+  if ((At < 0) || (FdtNextPropertyOffset (Fdt, At) != -FDT_ERR_NOTFOUND) ||
+      (FdtFirstSubnode (Fdt, Node) != -FDT_ERR_NOTFOUND)) {
+    return FALSE;
+  }
+  Cb = FdtPathOffset (Fdt, "/soc/remoteproc-cdsp@26300000/glink-edge/qcom,fastrpc/compute-cb@10");
+  if (Cb < 0) {
+    return FALSE;
+  }
+  Parent = FdtParentOffset (Fdt, Cb);
+  Addresses = FdtGetProperty (Fdt, Node, "iommu-addresses", &Length);
+  if ((Parent < 0) || (Addresses == NULL) || (Length != 20) ||
+      (CompareMem (Addresses->Data + 4, Aperture, sizeof (Aperture)) != 0) ||
+      !MadridSingleHandle (Fdt, Cb, Addresses->Data)) {
+    return FALSE;
+  }
+  Region = FdtGetProperty (Fdt, Cb, "memory-region", &Length);
+  return (Region != NULL) && (Length == 4) && MadridSingleHandle (Fdt, Node, Region->Data) &&
+         MadridWideCells (Fdt, Parent) &&
+         MadridPropertyIs (Fdt, Parent, "compatible", "qcom,fastrpc", sizeof ("qcom,fastrpc")) &&
+         MadridPropertyIs (Fdt, Parent, "qcom,dsp-iova-format", Format, sizeof (Format)) &&
+         MadridPropertyIs (Fdt, Cb, "compatible", "qcom,fastrpc-compute-cb", sizeof ("qcom,fastrpc-compute-cb")) &&
+         MadridPropertyIs (Fdt, Cb, "reg", Bank, sizeof (Bank)) &&
+         MadridPropertyIs (Fdt, Cb, "pd-type", Pd, sizeof (Pd)) &&
+         MadridPropertyIs (Fdt, Cb, "alloc-size-range", Aperture, sizeof (Aperture));
 }
 
 STATIC BOOLEAN
@@ -152,7 +229,7 @@ MadridDram (CONST VOID *Fdt, UINT64 Base, UINT64 Limit)
   BOOLEAN Found = FALSE;
 
   if ((Fdt == NULL) || (Limit <= Base) || (FdtCheckHeader (Fdt) != 0) ||
-      (FdtAddressCells (Fdt, 0) != 2) || (FdtSizeCells (Fdt, 0) != 2)) {
+      !MadridWideCells (Fdt, 0)) {
     return FALSE;
   }
   // Both Madrid and the ArmVirt fixture use 64-bit base/size tuples.
@@ -202,6 +279,7 @@ MadridTreeRange (CONST VOID *Fdt, UINT64 Base, UINT64 Limit, UINT64 *Leases)
   CONST FDT_PROPERTY *Prop;
   CONST CHAR8 *Name;
   INT32 Node, Parent, Length, At, NameLength;
+  INT32 Far = -1;
   INTN Index, Count;
   UINTN I, Request;
   UINT64 Start, Size;
@@ -214,14 +292,8 @@ MadridTreeRange (CONST VOID *Fdt, UINT64 Base, UINT64 Limit, UINT64 *Leases)
   if ((Count < 0) || (Count > 65536)) {
     return FALSE;
   }
-  for (Index = 0; Index < Count; ++Index) {
-    if ((FdtGetReserveMapEntry (Fdt, Index, &Start, &Size) != 0) || !Size ||
-        (Start > MAX_UINT64 - Size) || ((Start < Limit) && (Start + Size > Base))) {
-      return FALSE;
-    }
-  }
   Parent = FdtPathOffset (Fdt, "/reserved-memory");
-  if ((Parent < 0) || (FdtAddressCells (Fdt, Parent) != 2) || (FdtSizeCells (Fdt, Parent) != 2) ||
+  if ((Parent < 0) || !MadridWideCells (Fdt, Parent) ||
       (FdtGetProperty (Fdt, Parent, "ranges", &Length) == NULL) || (Length != 0)) {
     return FALSE;
   }
@@ -234,6 +306,14 @@ MadridTreeRange (CONST VOID *Fdt, UINT64 Base, UINT64 Limit, UINT64 *Leases)
     Name = FdtGetName ((VOID *)Fdt, Node, &NameLength);
     if ((Name == NULL) || (NameLength <= 0)) {
       return FALSE;
+    }
+    if ((NameLength == sizeof ("fastrpc_far_region") - 1) &&
+        (CompareMem (Name, "fastrpc_far_region", NameLength) == 0)) {
+      if ((Far >= 0) || !MadridFar (Fdt, Node)) {
+        return FALSE;
+      }
+      Far = Node;
+      continue;
     }
     for (Request = 0; Request < ARRAY_SIZE (mMadridRequests); ++Request) {
       if (MadridNameMatches (Name, NameLength, mMadridRequests[Request].Name)) {
@@ -251,7 +331,8 @@ MadridTreeRange (CONST VOID *Fdt, UINT64 Base, UINT64 Limit, UINT64 *Leases)
         return FALSE;
       }
       if (Request < ARRAY_SIZE (mMadridRequests)) {
-        if (Leases[Request] || (Length != 16) || (Size != mMadridRequests[Request].Size) ||
+        if (Leases[Request] || !MadridEnabled (Fdt, Node) ||
+            (Length != 16) || (Size != mMadridRequests[Request].Size) ||
             (Start % mMadridRequests[Request].Alignment) || (Start < mMadridRequests[Request].Low) ||
             (Start + Size > mMadridRequests[Request].End) || !MadridOutsideReserved (Start, Size) ||
             ((Start < (UINTN)Fdt + FdtTotalSize (Fdt)) && (Start + Size > (UINTN)Fdt)) ||
@@ -265,6 +346,18 @@ MadridTreeRange (CONST VOID *Fdt, UINT64 Base, UINT64 Limit, UINT64 *Leases)
   if (Node != -FDT_ERR_NOTFOUND) {
     return FALSE;
   }
+  // The binary reservation map is independent of the reserved-memory node.
+  for (Index = 0; Index < Count; ++Index) {
+    if ((FdtGetReserveMapEntry (Fdt, Index, &Start, &Size) != 0) || !Size ||
+        (Start > MAX_UINT64 - Size) || ((Start < Limit) && (Start + Size > Base))) {
+      return FALSE;
+    }
+    for (I = 0; I < ARRAY_SIZE (mMadridRequests); ++I) {
+      if ((Start < Leases[I] + mMadridRequests[I].Size) && (Start + Size > Leases[I])) {
+        return FALSE;
+      }
+    }
+  }
   // The tree is immutable for the entire handoff. Check the resolved regions
   // against every other active reg, including extra firmware reservations.
   for (I = 0; I < ARRAY_SIZE (mMadridRequests); ++I) {
@@ -272,14 +365,20 @@ MadridTreeRange (CONST VOID *Fdt, UINT64 Base, UINT64 Limit, UINT64 *Leases)
       return FALSE;
     }
     FdtForEachSubnode (Node, Fdt, Parent) {
-      if (!MadridActiveNode (Fdt, Node)) {
+      if ((Node == Far) || !MadridActiveNode (Fdt, Node)) {
         continue;
       }
       Name = FdtGetName ((VOID *)Fdt, Node, &NameLength);
+      if ((Name == NULL) || (NameLength <= 0)) {
+        return FALSE;
+      }
       if (MadridNameMatches (Name, NameLength, mMadridRequests[I].Name)) {
         continue;
       }
       Prop = FdtGetProperty (Fdt, Node, "reg", &Length);
+      if ((Prop == NULL) || (Length <= 0) || (Length % 16)) {
+        return FALSE;
+      }
       for (At = 0; At < Length; At += 16) {
         Start = Fdt64ToCpu (ReadUnaligned64 ((CONST UINT64 *)(Prop->Data + At)));
         Size  = Fdt64ToCpu (ReadUnaligned64 ((CONST UINT64 *)(Prop->Data + At + 8)));
@@ -287,6 +386,9 @@ MadridTreeRange (CONST VOID *Fdt, UINT64 Base, UINT64 Limit, UINT64 *Leases)
           return FALSE;
         }
       }
+    }
+    if (Node != -FDT_ERR_NOTFOUND) {
+      return FALSE;
     }
   }
   return TRUE;

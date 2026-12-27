@@ -3,6 +3,34 @@ import argparse
 from pathlib import Path
 import sys
 
+from wiring import index, require
+
+FAR = "fastrpc_far_region"
+FASTRPC = "/soc/remoteproc-cdsp@26300000/glink-edge/qcom,fastrpc"
+CONTEXT = FASTRPC + "/compute-cb@10"
+
+
+def validate_far(tree, node):
+    """Only this Madrid CDSP pair encodes a device aperture without a DRAM request."""
+    paths, _ = index(tree)
+    parent, cb = paths.get(FASTRPC), paths.get(CONTEXT)
+    require(paths.get("/reserved-memory/" + FAR) is node and not node.children
+            and set(node.properties) == {"phandle", "iommu-addresses"}
+            and parent is not None and cb is not None, "FastRPC FAR structure")
+    require(parent.properties.get("compatible") == b"qcom,fastrpc\0"
+            and parent.cells("#address-cells") == parent.cells("#size-cells") == [2]
+            and parent.cells("qcom,dsp-iova-format") == [1]
+            and cb.properties.get("compatible") == b"qcom,fastrpc-compute-cb\0"
+            and cb.cells("reg") == [12] and cb.cells("pd-type") == [10]
+            and "phandle" in cb.properties, "FastRPC FAR context")
+    aperture = [0, 0, 3, 0xffffffff]
+    pair = [cb.scalar("phandle"), node.scalar("phandle")]
+    aliases = {v.to_bytes(4, "big") for v in pair}
+    require(cb.cells("memory-region") == [pair[1]] and cb.cells("alloc-size-range") == aperture
+            and node.cells("iommu-addresses") == [pair[0], *aperture]
+            and all(n.properties.get("linux,phandle") not in aliases for n in paths.values()),
+            "FastRPC FAR reciprocal handles and aperture")
+
 
 def render(tree):
     if tree.cells("qcom,msm-id") != [0x2c3, 0x20000]:
@@ -16,8 +44,9 @@ def render(tree):
     fixed = []
     for node in reserved.children:
         reg, size = node.cells("reg"), node.cells("size")
-        if not reg and not size and node.name == "fastrpc_far_region":
-            continue  # IOVA only
+        if node.name == FAR:
+            validate_far(tree, node)
+            continue
         if (bool(reg) == bool(size) or (reg and len(reg) != 4) or (size and len(size) != 2)):
             raise ValueError(node.name)
         name = node.name.split("@")[0].replace("_", "-")

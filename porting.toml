@@ -256,6 +256,13 @@ revision = "92fb0f16c4f2143687e793bff77ca9e37b99149f"
 command = "python3 tools/test_stage6.py StrictPhonePrelink -v"
 result = "核对 25 个普通函数和 6 项数据的来源，原厂 190 项方法表的继承方法和指针属性均与既有记录吻合。复核后存储闭包仍缺 32 个目标。未更改 24A446 启动链。"
 
+[[area.evidence]]
+kind = "host"
+reference = "tools/qemu_storage/clock.py"
+revision = "384cae7cd60c2b7971c2c2e4e7f5c02bcb281abf"
+command = "python3 tools/test_stage6.py Calendar -v"
+result = "从 73 份既有 QEMU FDT 中核对 PL031 窗口和 16 KiB 页边界。主机通过设备识别、寄存器范围和日历来源判断。两次 24A446 旧内核读取均为构建时间减一天，未注册板级回调。"
+
 [[area]]
 id = "display"
 status = "planned"

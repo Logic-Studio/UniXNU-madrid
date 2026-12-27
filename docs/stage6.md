@@ -2,6 +2,8 @@
 
 [UniXNU 的阶段验收](https://unixnu.com/porting/bring-up#stage-6-storage-and-root)要求内核能从系统卷启动 launchd。本页把存储链、原厂根认证、Image4 的 `ignition_blob` 返回和用户态入口分别记录。所有运行均在主机 QEMU 内，禁止将本页的内存窗口、VirtIO 地址或载荷用于手机。
 
+[23F77 严格预链接对照](23f77-prelink.md)列出同机型的主机验证和剩余缺项。下文的真实 QEMU 启动记录使用 24A446。
+
 ## 2026-12-27 核对从块设备到 BSD 的读取内容
 
 [本轮数据](../evidence/read-buffers.json)来自 [Mu 固件](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51978865311)和[新的存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52030241472)。两者使用 UniXNU `988d8aff`。同一诊断 KC 通过 [Stage 5](stage5.md) 的七次独立冷启动，严格预链接仍缺四处 Image4 提供方，未达到发布条件。

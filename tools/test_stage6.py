@@ -19,6 +19,8 @@ import compression_status as decmpfs
 import launchd_media as files
 import launchd_trace as init
 import packed_userdata as packed
+import phone_prelink26 as pre26
+import storage_imports26 as imports26
 from check_inputs import volume_pins
 from collection import IMAGE4_IMPORTS, validate_report
 from qemu_storage import policy
@@ -1868,6 +1870,117 @@ class PublishedTrace(unittest.TestCase):
         self.assertIs(result["launchd_observed"], False)
         for key, value in trace.assess({**run, **result}).items():
             self.assertIs(result[key], value)
+
+
+class StrictPhonePrelink(unittest.TestCase):
+    def test_deployment(self):
+        command = struct.pack("<6I", 0x32, 24, 2, 26 << 16, 0, 0)
+        header = struct.pack("<8I", 0xfeedfacf, 0x100000c, 0xc0000002, 2, 1, len(command), 0, 0)
+        pre26.deployment(header + command)
+        for off, value in ((4, 12), (8, 0), (12, 12), (16, 2), (20, 8),
+                           (32, 2), (36, 16), (40, 1), (44, 27 << 16)):
+            changed = bytearray(header + command)
+            struct.pack_into("<I", changed, off, value)
+            with self.subTest(offset=off), self.assertRaises(ValueError):
+                pre26.deployment(changed)
+        for limit in (1, 32, 35, 55):
+            with self.assertRaises(ValueError):
+                pre26.deployment((header + command)[:limit])
+
+    def test_anchor_set_rejects_aliases_and_partial_matches(self):
+        sites = [{"symbol": "test", "sites": [["a", 16], ["b", 32]]}]
+        a = {("a", 24, 16): 42, ("b", 40, 32): 42}
+        b = {key: 43 for key in a}
+        self.assertEqual(imports26.sites(sites, a, b), {"test": (42, 43)})
+        for first, second in ((dict.fromkeys(a, 42), {}), (a, {**b, ("a", 24, 16): 44}),
+                              ({**a, ("a", 24, 8): 42}, b), ({**a, ("b", 48, 32): 48}, b),
+                              (a, {("a", 32, 16): 43, ("b", 40, 32): 43})):
+            with self.assertRaises(ValueError):
+                imports26.sites(sites, first, second)
+        with self.assertRaises(ValueError):
+            imports26.sites(sites * 2, a, b)
+
+    def test_vtable_must_be_one_contiguous_extent(self):
+        rows = {8: (20, 1, 2), 16: (21, 1, 3)}
+        obj = SimpleNamespace(segments=[dict(name="__DATA_CONST", va=8, filesize=16)])
+        attrs = [(1, 2), (1, 3)]
+        self.assertEqual(list(imports26.anchors(obj, rows, 2, attrs)), [8])
+        for ptr in ({8: rows[8]}, {**rows, 0: rows[8]}, {**rows, 24: rows[8]}, {**rows, 16: (21, 1, 4)}):
+            self.assertEqual(list(imports26.anchors(obj, ptr, 2, attrs)), [])
+        with self.assertRaises(ValueError):
+            imports26.unique([1, 2], "ambiguous table")
+
+    def test_storage_methods_and_attributes_are_separate(self):
+        names = [None] * 14 + ["___cxa_pure_virtual"] * 14 + ["test"] * 162
+        attrs = [(1, 0, i, 0) for i in range(190)]
+        local = list(range(14))
+        contract = dict(local_slots=local, pure_slots=list(range(14, 28)),
+                        methods_sha256=hashlib.sha256(json.dumps(names).encode()).hexdigest(),
+                        attributes_sha256=hashlib.sha256(json.dumps(attrs).encode()).hexdigest())
+        self.assertEqual(pre26.verify_table(names, attrs, local, contract)["inherited"], 162)
+        for n, a in ((names[:-1], attrs), (names[:-1]+["other"], attrs),
+                     (names, attrs[::-1]), (names[::-1], attrs)):
+            with self.assertRaises(ValueError):
+                pre26.verify_table(n, a, local, contract)
+
+    def test_summary_keeps_native_failure(self):
+        report = dict(closure=["a", "b"], missing={"a": {"t": 2}, "b": {"t": 5}},
+                      stubbed={}, stub_symbol=None, early_security_init=False, page_size=16384,
+                      mapping_complete=False, runtime_qualified=False, loadable=False, matcher_signature="test")
+        summary = pre26.summarize(report)
+        self.assertEqual((summary["targets"], summary["uses"]), (1, 7))
+        self.assertFalse(summary["candidate_written"])
+        for change in ({"stubbed": {"a": 1}}, {"stub_symbol": "anything"}, {"page_size": 4096},
+                       {"loadable": True}, {"mapping_complete": True}, {"early_security_init": True}):
+            with self.assertRaises(ValueError):
+                pre26.summarize(report | change)
+
+    def test_imports_may_only_shrink_in_the_same_closure(self):
+        before = dict(closure=["a", "b"], missing={"a": {"x": 3}, "b": {"x": 6}})
+        pre26.preserved(before, before | {"missing": {"a": {"x": 1}}})
+        for diff in ({"closure": ["a"]}, {"missing": {"a": {"x": 4}}},
+                     {"missing": {"b": {"y": 1}}}, {"missing": {"new": {"x": 1}}}):
+            with self.assertRaises(ValueError):
+                pre26.preserved(before, before | diff)
+
+    def test_retained_binding_must_not_change(self):
+        before = {"functions": {"0x8": {"native": "0x18", "name": "a"}}, "data": {}}
+        empty = {"functions": {}, "data": {}}
+        self.assertEqual(pre26.compare_maps(before, empty, set())["lost_outside_closure"], ["a"])
+        with self.assertRaises(ValueError):
+            pre26.compare_maps(before, empty, {8})
+        changed = copy.deepcopy(before)
+        changed["functions"]["0x8"]["native"] = "0x28"
+        with self.assertRaises(ValueError):
+            pre26.compare_maps(before, changed, set())
+
+    def test_real_reports(self):
+        folder = pre26.ROOT / "evidence"
+        record = json.loads((folder / "23f77-prelink.json").read_bytes())
+        ledger = json.loads((folder / "23f77-imports.json").read_bytes())
+        names = [item["symbol"] for item in ledger["records"]]
+        self.assertCountEqual(names, imports26.DATA | imports26.FUNCTIONS)
+        self.assertEqual(pre26.sha(folder / "23f77-imports.json"), record["review"])
+        self.assertEqual((ledger["phone"], ledger["peer"]), (record["phone"], record["comparison"]))
+        self.assertEqual(record["reviewed"], {"functions": 25, "data": 6})
+        self.assertEqual(record["block_table"]["slots"], 190)
+        self.assertEqual(record["block_table"]["inherited"], 162)
+        for name, roots, count, before, after in (("profile", 5, 13, 156, 24), ("storage", 8, 23, 609, 88)):
+            first, last = record["before"][name], record["after"][name]
+            self.assertEqual(len(record["roots"][name]), roots)
+            self.assertEqual(len(last["closure"]), count)
+            self.assertEqual(first["closure"], last["closure"])
+            self.assertEqual((first["uses"], last["uses"]), (before, after))
+            self.assertNotEqual(first["matcher"], last["matcher"])
+            for row in (first, last):
+                self.assertFalse(row["candidate_written"] or row["runtime_qualified"] or
+                                 row["generated_stubs"] or row["mapping_complete"])
+                self.assertEqual(row["uses"], sum(t["uses"] for t in row["owners"].values()))
+        storage = record["after"]["storage"]
+        self.assertEqual(storage["targets"], 32)
+        self.assertEqual(len(storage["owners"]), 4)
+        self.assertNotIn(imports26.STORAGE, storage["owners"])
+        self.assertNotIn("com.apple.filesystems.apfs", storage["owners"])
 
 
 if __name__ == "__main__":

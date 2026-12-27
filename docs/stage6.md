@@ -4,6 +4,16 @@
 
 [23F77 严格预链接对照](23f77-prelink.md)列出同机型的主机验证和剩余缺项。下文的真实 QEMU 启动记录使用 24A446。
 
+## QEMU 日历与系统计时
+
+[ArmDTPlatform](https://github.com/UniXNU/ArmDTPlatform/blob/8491e9868afb0571385a875a9c1a4cb3f0dadd18/ArmDTPlatform.cpp#L119-L130) 取板级时钟的读数与内核构建时间减一天两者中的较大值。未注册实时时钟时只用这个下限。[XNU 日历](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/kern/clock.c#L1049-L1107)还单独查询 `kern.monotonicclock_usecs` 以估算休眠时间。该查询失败不说明调度计时器停止，也不能推断实时时钟状态。
+
+在 [QEMU 存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52030241472)上，首次观察到开机时间为 1798245214 秒，正好等于构建时间 1798331614 减去 86400。读写回调均为空。计时器为 62.5 MHz。复验旧构建可在本页命令附加 `--observe-calendar`，在 IOFindBSDRoot 入口读取日历字段。秒数均为 Unix UTC。
+
+[虚拟板时钟](../tools/qemu_storage/MadridQemuClock.cpp)参考 [sheng 的初始化时序](https://github.com/UniXNU/UniXNU-sheng/blob/82b9ecf61bb4509fd69581cc8e160cc4a2e81272/package/BoardClock.cpp#L179-L191)。仅在 QEMU 专用构建中链接，在 [IOKitInitializeTime](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L697-L702) 前注册原生读取回调。没有写入回调，未设置或校正时间，未复用手机的电源管理接口。
+
+[主机](../tools/qemu_storage/clock.py)只从同一组 QEMU 参数生成的 FDT 接收唯一的 [PL031](https://github.com/qemu/qemu/blob/v11.2.0/hw/arm/virt.c#L201-L204)。检查整个 16 KiB 映射页与其他资源不重叠，向虚拟 ADT 传递 4 KiB 寄存器窗口。保留原有 IORTC 发布路径。来宾核对虚拟平台、窗口和[设备标识](https://github.com/qemu/qemu/blob/v11.2.0/hw/rtc/pl031.c#L83-L116)，只读八个标识寄存器和 RTC_DR，不使用中断或写入设备。新构建在启动时自动采样。先比较 PL031 读数和本次主机观测区间，再核对平台最终选择，保留上游时间下限。
+
 ## 2026-12-27 核对从块设备到 BSD 的读取内容
 
 [本轮数据](../evidence/read-buffers.json)来自 [Mu 固件](https://github.com/Logic-Studio/uefi-madrid/actions/runs/51978865311)和[新的存储构建](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52030241472)。两者使用 UniXNU `988d8aff`。同一诊断 KC 通过 [Stage 5](stage5.md) 的七次独立冷启动，严格预链接仍缺四处 Image4 提供方，未达到发布条件。

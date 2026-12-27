@@ -43,7 +43,7 @@ def blockdev(disks, order, packed=None):
     return options
 
 
-def describe(machine, drives, upstream, out, adt, root, root_uuid):
+def describe(machine, drives, upstream, out, adt, root, root_uuid, *, rtc=False):
     """Use the same machine and disk arguments when dumping the QEMU FDT."""
     from unixnu.devicetree import node
     check(root_uuid == WINDOWS["OS"]["uuid"], "OS profile and read policy disagree")
@@ -73,6 +73,12 @@ def describe(machine, drives, upstream, out, adt, root, root_uuid):
           "review transport match against changed QEMU FDT")
     mmap["RootPolicies"] = bytes(16)
     tree["/device-tree"].update({"model": b"iPhone17,1\0", "target-type": b"D93\0"})
+    if rtc:
+        from qemu_storage import clock
+        platform = tree["/device-tree"]
+        check(platform["compatible"] == clock.VIRT and clock.PROPERTY not in platform
+              and "/device-tree/arm-io/rtc" not in tree, "unexpected clock platform")
+        platform[clock.PROPERTY] = clock.resource(fdt.read_bytes())
     chosen["board-id"] = struct.pack("<I", 12)
     check(len(root) == 208 and "system-volume-auth-blob" not in chosen, "expected raw D93AP isys payload")
     chosen["system-volume-auth-blob"] = root

@@ -31,6 +31,7 @@ import hid_trace
 import verify_outputs
 import boot_observation
 import verify_efi
+import virtual_window
 import memory
 import handoff
 import reservations
@@ -75,7 +76,7 @@ class Hardware(unittest.TestCase):
         self.assertFalse(board["payload"]["runtime"]["enabled"])
         self.assertEqual(board["arch"]["page_size"], 16384)
         self.assertEqual(board["kernel"]["defconfig"], "madrid_defconfig")
-        self.assertEqual(len(self.patches), 111)
+        self.assertEqual(len(self.patches), 112)
 
     def test_pinned_feeds(self):
         sources = tomllib.loads((DEVICE / "feeds.toml").read_text("utf8"))["source"]
@@ -355,6 +356,17 @@ class Hardware(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compression type"):
             b.metadata(rows, deepcopy(rows), roots)
 
+    def test_root_device_transfers(self):
+        from verify_efi import check_roots, root_markers
+        a, b = root_markers()
+        check_roots(a+"\r\n"+b+"\r\n")
+        check_roots("MADRID-QEMU FAIL 08003", executed=False)
+        for bad in (a, b, b+"\n"+a, a+"\n"+b+"\n"+a, a+"\n"+b[:-1], a+"\n"+b+"x"):
+            with self.assertRaisesRegex(ValueError, "read trace"):
+                check_roots(bad)
+        with self.assertRaises(ValueError):
+            check_roots(a+"\n"+b, executed=False)
+
     def test_primary_kernel_discovery(self):
         base, offset = boot_collection.LINK, 16384
         va, pc = base+offset, base+3*offset
@@ -376,7 +388,7 @@ class Hardware(unittest.TestCase):
             section=lambda _: {"segment": "__TEXT_EXEC"})
         check = boot_collection.header
         self.assertEqual(check(primary, kernel)["name"], "__PRELINK_INFO")
-        for at in (offset+27, 56, offset+72, 48+272, offset+64+272):
+        for at in (offset+27, 11, offset+11, 56, offset+72, 48+272, offset+64+272):
             data[at] ^= 128
             with self.assertRaises(ValueError):
                 check(primary, kernel)
@@ -399,8 +411,51 @@ class Hardware(unittest.TestCase):
         self.assertFalse(t.OWNED & t.OVERRIDES)
         self.assertEqual(len(set(range(t.SLOTS))-t.OWNED-t.OVERRIDES), 161)
         self.assertEqual(t.INSTANCE, 144)
-        with self.assertRaisesRegex(ValueError, "header provenance"):
-            t.describe(b"", None, {t.PUBLIC: "0"*64})
+        headers = {**t.HEADERS, "TargetConditionals.h": "a"*64}
+        t.check_headers(headers)
+        for name in headers:
+            with self.subTest(header=name):
+                with self.assertRaisesRegex(ValueError, "header"):
+                    t.check_headers({k: v for k, v in headers.items() if k != name})
+                with self.assertRaisesRegex(ValueError, "header"):
+                    t.check_headers(headers | {name: "" if name == "TargetConditionals.h" else "0"*64})
+
+    def test_compile_headers_canonical_temp_path(self):
+        # Model two spellings of the same temporary root without creating a symlink.
+        root = self.work/"headers"
+        sub = root/"nested"
+        sub.mkdir(parents=True)
+        (root/"TargetConditionals.h").write_bytes(b"test")
+        deps = root/"kernel.d"
+        deps.write_text("obj: TargetConditionals.h\n", encoding="ascii")
+        self.assertEqual(hid_target.dependencies(deps, root, sub/".."),
+                         {"TargetConditionals.h": sha256(b"test").hexdigest()})
+
+    def test_local_storage_dispatch(self):
+        client = storage_target.CLIENT
+        method = "__ZN16MadridRootDevice12doEjectMediaEv"
+        table = b"\0"+client.vtable.encode()+b"\0"
+        strings = table+method.encode()+b"\0"
+        # One N_SECT method at +4, one exported vtable and one arm64e relocation.
+        def sample(addr=4, section=1, flags=0xbe000001):
+            hdr = struct.pack("<14I", 0xfeedfacf, 0x100000c, 2, 1, 3, 280, 0, 0, 0x32, 24, 2, 27 << 16, 0, 0)
+            seg = struct.pack("<II56xII", 25, 232, 2, 0)
+            code = struct.pack("<16s16sQQIIII16x", b"__text", b"__TEXT", 0, 16, 312, 2, 0, 0)
+            data = struct.pack("<16s16sQQIIII16x", b"__const", b"__DATA", 16, 24, 328, 3, 352, 1)
+            symbols = struct.pack("<6I", 2, 24, 360, 2, 392, len(strings))
+            return (hdr + seg + code + data + symbols + bytes(32)
+                    + struct.pack("<QII", 0x8001461600000000, 16, flags)
+                    + struct.pack("<IBBHQ", 1, 15, 2, 0, 16)
+                    + struct.pack("<IBBHQ", len(table), 14, section, 0, addr) + strings)
+        raw = sample()
+        self.assertNotIn(method, hid_target.symbols(client, raw)[0])
+        self.assertEqual(hid_abi.dispatch_slots(client, raw, 1, local_slots={0}), [(method, 0x4616)])
+        with self.assertRaises(ValueError):
+            hid_abi.dispatch_slots(client, raw, 1)
+        for bad in (sample(addr=16), sample(addr=5), sample(section=2), sample(flags=0x0e000001),
+                    raw.replace(b"MadridRootDevice12", b"ObjectRootDevice12")):
+            with self.assertRaises(ValueError):
+                hid_abi.dispatch_slots(client, bad, 1, local_slots={0})
 
     def test_primary_dependency_versions(self):
         version = boot_collection.version
@@ -1465,7 +1520,7 @@ class Hardware(unittest.TestCase):
     def test_adt_serialization_in_isolated_fixture(self):
         source, dtb = self.work / "test.dts", self.work / "test.dtb"
         source.write_text('/include/ "madrid.dts"\n/ { memory@1000000000 { device_type = "memory"; '
-                          'reg = <0x10 0 0 0x10000000>; }; };\n', encoding="ascii")
+                          'reg = <0x10 0 0 0x12000000>; }; };\n', encoding="ascii")
         compile_tree(source, SOC, dtb)
         with self.assertRaisesRegex(Error, "unique-chip-id"):
             generate(dtb, self.board)
@@ -1488,6 +1543,7 @@ class Hardware(unittest.TestCase):
         self.assertEqual(root["compatible"], b"V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975\0")
         self.assertEqual(chosen["chip-id"], struct.pack("<I", 0x8150))
         self.assertEqual(chosen["board-id"], struct.pack("<I", 8))
+        self.assertEqual(chosen["dram-size"], struct.pack("<Q", 288 << 20))
         volume = check_root(nodes, self.board)
         self.assertEqual(volume, self.board["root"]["os_volume_uuid"])
         match = chosen["root-matching"]
@@ -1527,6 +1583,7 @@ class Packaging(unittest.TestCase):
                 folder.mkdir()
                 setattr(args, label, folder)
                 for name in (*names, "kernel.macho", "root.trustcache", "boot.img", "donor.ipsw"):
+                    (folder / name).parent.mkdir(exist_ok=True)
                     (folder / name).write_bytes(b"sample")
             bundle.copy_products(out, args)
             index = bundle.checksums(out)
@@ -1534,6 +1591,8 @@ class Packaging(unittest.TestCase):
             self.assertIn("standalone/madrid.qemu.macho", index)
             self.assertIn("observation/native.json", index)
             self.assertIn("observation/serial.log", index)
+            self.assertIn("observation/collection/native.json", index)
+            self.assertIn("observation/collection/serial.log", index)
             for name in ("kernel.macho", ".trustcache", "boot.img", ".ipsw"):
                 self.assertNotIn(name, index)
             (out / "arm/madrid.dtb").write_bytes(b"changed")
@@ -1555,7 +1614,10 @@ class Packaging(unittest.TestCase):
                 audit("test.o", raw[:cut])
 
     def test_volume_evidence(self):
+        with self.assertRaisesRegex(ValueError, "aligned window"):
+            darwin_loader.bank_geometry(1 << 36, 256 << 20, 256 << 20, memory.BASE)
         loader = dict(parser_sha256=darwin_loader.PIN, executed=False, mappings=10, base=0xfffffff007004000,
+                      bank_bytes=288 << 20, alignment_bytes=0x1004000, bank_tail_bytes=0xffc000,
                       span=16384, entry_offset=4096, window=256 << 20, args_offset=16384, adt_offset=32768,
                       trust_offset=49152, used=147456, remaining=(224 << 20)-147456)
         data = dict(scope="temporary strict V57AP fileset transport test", test_geometry=True,
@@ -1628,6 +1690,23 @@ class Packaging(unittest.TestCase):
                 nodes = adt_nodes(path.read_bytes())
                 check = native["verify_virt"]
                 check(nodes, n, ram, owned)
+                config = native["configuration_hash"]
+                raw = path.read_bytes()
+                seed = nodes["/device-tree/chosen"]["random-seed"]
+                self.assertEqual(config(raw), config(raw.replace(seed, b"\x55"*256)))
+                self.assertNotEqual(config(raw), config(raw.replace(b"qemu-entry", b"other-name")))
+                with self.assertRaises(ValueError):
+                    config(raw.replace(seed, bytes(256)))
+                if owned == 768:
+                    new = virtual_window.qemu_span(raw, owned)
+                    expanded = adt_nodes(new)
+                    props = expanded["/device-tree/chosen"]
+                    self.assertEqual(props.pop("darwinboot-memory-excluded"), bytes(1024))
+                    self.assertEqual(props.pop("darwinboot-memory-floor"), struct.pack("<Q", 0x6e000000))
+                    self.assertEqual(expanded, nodes)
+                    for source, size in ((new, owned), (raw, 256)):
+                        with self.assertRaises(ValueError):
+                            virtual_window.qemu_span(source, size)
                 with self.assertRaises(ValueError):
                     check(nodes, 3-n, ram, owned)
                 for name, field in (("arm-io/intc", "reg"), ("chosen", "dram-size"),
@@ -1763,6 +1842,25 @@ class Packaging(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(cases, dict(baseline, early_execution_passed=True))
 
+    def test_qemu_exclusion_counter(self):
+        read = runpy.run_path(str(DEVICE / "tests/qemu/native.py"))["excluded_pages"]
+        va = 0xfffffff009010000
+        image = SimpleNamespace(symbols=lambda: {va: ["_vm_page_excluded_pages"]},
+                                segments=[{"name": "__DATA", "va": va, "size": 16384}])
+        def reply(msg):
+            def command(name, **options):
+                self.assertEqual((name, options), ("human-monitor-command", {"command-line": f"x /1wx {va:#x}"}))
+                return msg
+            return SimpleNamespace(command=command)
+        line = f"{va:x}: 0x00000208\r\n"
+        self.assertEqual(read(reply(line), image), 520)
+        for bad in (line+line, line.replace("10000", "10004"), "Cannot access memory", line.replace("0208", "")):
+            with self.assertRaises(ValueError):
+                read(reply(bad), image)
+        image.segments[0]["name"] = "__TEXT"
+        with self.assertRaises(ValueError):
+            read(reply(line), image)
+
     def test_qmp_stop_requires_ack_and_paused_cpu(self):
         monitor = runpy.run_path(str(DEVICE / "tests/qemu/native.py"))["Monitor"]
         replies = [{"QMP": {}}, {"id": "qmp_capabilities", "return": {}}, {"event": "RESUME"},
@@ -1856,6 +1954,30 @@ class Packaging(unittest.TestCase):
                     stop={"pc": hex(pcs["_halt_all_cpus"]+16), "symbol": "_halt_all_cpus", "offset": 16})
         classify = boot_observation.classification
         self.assertEqual(classify(info, watch), boot_observation.HALT)
+        with self.assertRaises(ValueError):
+            classify(info, watch, True)
+        pair = deepcopy(info)
+        observed = pair["executed"]
+        observed.insert(1, "_PE_set_kc_header")
+        i = observed.index(boot_observation.BOOTER)
+        xml = "__Z16OSUnserializeXMLPKcPP8OSString"
+        observed[i:i+1] = [boot_observation.PRELINK, xml, *boot_observation.READERS]
+        dual = {**watch, 0xfff0: xml}
+        pairs = {n: pc for pc, n in dual.items()}
+        pair["watched_without_entry"] = sorted(set(pairs)-set(observed))
+        sequence = [{"entry": n, "pc": hex(pairs[n])} for n in observed]
+        sequence.insert(-1, next(e for e in events if "exception" in e))
+        pair["chronology"] = sequence
+        self.assertEqual(classify(pair, dual, True), boot_observation.HALT)
+        with self.assertRaises(ValueError):
+            classify(pair, dual)
+        for method in boot_observation.READERS:
+            bad = deepcopy(pair)
+            bad["executed"].remove(method)
+            bad["chronology"].remove({"entry": method, "pc": hex(pairs[method])})
+            bad["watched_without_entry"] = sorted([*bad["watched_without_entry"], method])
+            with self.assertRaises(ValueError):
+                classify(bad, dual, True)
         for name in ("_img4_interface_register", "_amfi_interface_register", "_load_static_trust_cache",
                      "__ZN6OSKext5startEb", "_kern_timeout_try_panic"):
             bad = deepcopy(info)
@@ -1933,6 +2055,35 @@ class Packaging(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(left+pair+right, negative=True)
 
+    @staticmethod
+    def span_serial():
+        # Two 4 KiB EFI reservations partially cover the same 16 KiB CPU page.
+        return ["DARWINBOOT: window head=0x3000000 usable=0xFFFE000 excluded ranges=2 of 64",
+                "DARWINBOOT: excluded 0x76001000 + 0x1000",
+                "DARWINBOOT: excluded 0x76003000 + 0x1000",
+                "MADRID-SPAN " + struct.pack("<3Q", 0x6f004000, 256 << 20, 0x70004000).hex(),
+                "MADRID-USABLE " + struct.pack("<Q", 0xfffe000).hex(),
+                "MADRID-EXCLUDE " + struct.pack("<QQ", 0x76001000, 4096).hex(),
+                "MADRID-EXCLUDE " + struct.pack("<QQ", 0x76003000, 4096).hex()]
+
+    def test_efi_window(self):
+        check = virtual_window.guest_window
+        serial = "\n".join(self.span_serial() + [virtual_window.PASS])
+        before, after = check(serial, True).values()
+        self.assertEqual(before, after)
+        self.assertEqual((after["excluded_bytes"], after["withheld_16k_bytes"]), (8192, 16384))
+        with self.assertRaises(ValueError):
+            check(serial, False)
+        for a, b in (("FFFE000", "FFFC000"), ("of 64", "of 16"), ("76001000", "70001000"),
+                     ("76001000", "76003000"), ("76003000", "76003100"), ("76003000", "80000000")):
+            with self.subTest(reason=b), self.assertRaises(ValueError):
+                check(serial.replace(a, b), True)
+        for pos in (3, 4, 5, 6):
+            with self.assertRaises(ValueError):
+                check(serial.replace(self.span_serial()[pos], ""), True)
+        with self.assertRaises(ValueError):
+            check(serial.replace(self.span_serial()[6], self.span_serial()[5]), True)
+
     def test_guest_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -1956,7 +2107,7 @@ class Packaging(unittest.TestCase):
             self.assertEqual(case["gic_trace_sha256"], sha256(gic.read_bytes()).hexdigest())
             fileset = folder / "qemu-fileset.clean.log"
             (folder / "qemu-fileset.gic.clean.log").write_bytes(gic.read_bytes())
-            collection = [*steps[:3], *verify_efi.milestones("fileset")]
+            collection = [*steps[:3], *self.span_serial(), *verify_efi.milestones("fileset")]
             fileset.write_text("\n".join(collection), encoding="utf8")
             self.assertEqual(verify_efi.recorded_case(folder, "fileset")["irq_count"], 2)
             for invalid in (steps, collection+[verify_efi.COLLECTION], [verify_efi.COLLECTION, *steps]):

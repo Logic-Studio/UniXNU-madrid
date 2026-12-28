@@ -65,8 +65,8 @@ def revision(family=FAMILY):
     return lock
 
 
-def external_records(client, raw):
-    """Read nlist_64 in the actual object, including private external definitions."""
+def external_records(client, raw, *, local_methods=None):
+    """Read nlist_64 and optionally collect class-local methods separately from exports."""
     build_drivers.check_object_data(client.obj, raw)
     count, extent = struct.unpack_from("<II", raw, 16)
     pos, table = 32, None
@@ -87,12 +87,18 @@ def external_records(client, raw):
     records = {}
     for i in range(n):
         at, kind, section, _, value = struct.unpack_from("<IBBHQ", raw, offset + 16*i)
-        if kind & 0xe0 or not kind & 1:  # STAB or local
+        local = kind == 0xe and local_methods is not None
+        if kind & 0xe0 or (not kind & 1 and not local):  # STAB or unrelated local
             continue
         require(prefix <= at < length, "invalid symbol name")
         end = raw.find(b"\0", start + at, start + length)
         require(end > start + at, "unterminated symbol")
         name = raw[start + at:end].decode("ascii")
+        if local:
+            stem = str(len(client.name)) + client.name
+            if name.startswith(("__ZN"+stem, "__ZNK"+stem)):
+                local_methods[i] = name, kind, section, value
+            continue
         if kind & 0xe == 0:
             require(section == value == 0, "unexpected common symbol")
         elif kind & 0xe == 0xe:
@@ -133,6 +139,8 @@ def audit(client, raw, kernel, report):
 
 
 def dependencies(path, cwd, include):
+    # On macOS the temporary directory can be spelled /var or /private/var.
+    include = include.resolve(strict=True)
     text = path.read_text("utf8").replace("\\\n", "")
     used = {}
     for item in shlex.split(text.split(":", 1)[1]):

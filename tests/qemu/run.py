@@ -19,10 +19,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from check_board import UPSTREAM
 from adt import adt_nodes
+from virtual_window import guest_window, qemu_span
 from build_drivers import inputs
 from test_drivers import compile_tests
 from verify_efi import CASES, PANELS, RAMDISKS, TIMED, TRANSLATED, inspect, irq_window, milestones, recorded_case
-from verify_efi import release_driver, snapshot_checks, snapshot_record
+from verify_efi import check_roots, release_driver, snapshot_checks, snapshot_record
 import hid_trace
 from stage_ramdisk import DRIVER
 from wiring import DEVICE, index, read_tree, require
@@ -466,12 +467,19 @@ def packed_guests(esp, output, firmware, board):
     return results, snapshot_checks(results, captures)
 
 
+def install_collection(esp, collection):
+    fixture = esp / "EFI/UniXNU/Payloads/madrid-test.macho"
+    fixture.write_bytes(collection)
+    tree = fixture.with_suffix(".macho.adt")
+    tree.write_bytes(qemu_span(tree.read_bytes(), 256))
+
+
 def exercise(esp, output, name, panels=None):
     translated = name in TIMED
     if name == "fileset":
         esp = shutil.copytree(esp, esp.parent / "fileset-esp")
         fixture = esp / "EFI/UniXNU/Payloads/madrid-test.macho"
-        fixture.write_bytes(test_collection(fixture.read_bytes()))
+        install_collection(esp, test_collection(fixture.read_bytes()))
     gop = name != "headless" and not translated
     panel = PANELS.get(name)
     # Exercise both valid-but-unavailable sizes on the 1 GiB virtual machine.
@@ -535,7 +543,7 @@ def timer_checks(args, work, image, dtb):
         positive = [s for s in milestones(mode) if not s.startswith(
             ("DARWINBOOT-VALIDATION:", "DARWINBOOT-VIDEO-VALIDATION:"))]
         if mode == "fileset":
-            (esp / "EFI/UniXNU/Payloads/madrid-test.macho").write_bytes(collection)
+            install_collection(esp, collection)
         expected = (positive if cpus == 2 else
                     positive[:positive.index(SECOND)] + ["MADRID-QEMU FAIL 08003"])
         prefix = "fileset-" if mode == "fileset" else ""
@@ -545,6 +553,8 @@ def timer_checks(args, work, image, dtb):
         clean = log.with_suffix(".clean.log")
         data = clean.read_text("utf8")
         hid_trace.check_serial(data, executed=cpus == 2)
+        check_roots(data, executed=cpus == 2)
+        span = guest_window(data, mode == "fileset")
         require(all(data.count(tag) == 1 for tag in expected) and
                 [data.index(tag) for tag in expected] == sorted(data.index(tag) for tag in expected),
                 "incomplete or reordered CPU test")
@@ -552,7 +562,7 @@ def timer_checks(args, work, image, dtb):
         report["cases"].append({"mode": mode, "smp": cpus, "icount_shift": shift, "negative": cpus == 1,
                                 "gic_trace": gic.name, "gic_trace_sha256": hashlib.sha256(gic.read_bytes()).hexdigest(),
                                 "irq_count": 2 if cpus == 2 else 0,
-                                "markers": expected, "serial": clean.name,
+                                "markers": expected, "serial": clean.name, "memory": span,
                                 "serial_sha256": hashlib.sha256(clean.read_bytes()).hexdigest()})
     (args.timers / "timers.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf8")
 

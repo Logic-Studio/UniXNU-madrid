@@ -5,6 +5,8 @@ arch:../../../patches/xnu-12377/darwin26-syscalls.patch
 arch:../../../patches/xnu-12377/darwin26-kpi.patch
 arch:../../../patches/xnu-12377/darwin26-launch-constraint-kpi.patch
 arch:../../../patches/xnu-12377/darwin26-shared-region.patch
+# Pair DarwinBoot's span description with the XNU 12377 VM consumer.
+arch:../../../profiles/os/macos-27.3-26C5035r/patches/xnu-12377/window-memory-excluded-ranges.patch
 madrid-armcpu.patch
 madrid-stack-shift.patch
 madrid-board.patch

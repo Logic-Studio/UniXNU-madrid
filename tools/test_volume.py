@@ -53,7 +53,7 @@ def prepare(status, work, trust):
         raise ValueError("Review this test when a real memory handoff has been added")
     overlay = work / "fixture.dts"
     overlay.write_text('/include/ "madrid.dts"\n/ { memory@1000000000 { device_type = "memory"; '
-                       'reg = <0x10 0 0 0x10000000>; }; };\n', encoding="ascii")
+                       'reg = <0x10 0 0 0x12000000>; }; };\n', encoding="ascii")
     board["device_tree"] = dict(source=str(overlay), include_dirs=["device:dts", "soc:dts"])
     return ctx
 
@@ -80,7 +80,7 @@ def contents(folder, report, kernel, trust):
     profile = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))
     root_match = check_root(nodes, profile)
     chosen = nodes["/device-tree/chosen"]
-    require(chosen["dram-base"] == struct.pack("<Q", 1 << 36) and chosen["dram-size"] == struct.pack("<Q", 1 << 28)
+    require(chosen["dram-base"] == struct.pack("<Q", 1 << 36) and chosen["dram-size"] == struct.pack("<Q", 288 << 20)
             and nodes["/device-tree/chosen/memory-map"]["TrustCache"] == bytes(16)
             and nodes["/device-tree"]["compatible"].split(b"\0") ==
             [b"V57AP", b"iPhone18,3", b"AppleARM", b"xiaomi,madrid", b"qcom,art", b"qcom,sm8975", b""],

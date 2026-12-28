@@ -71,7 +71,7 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
-在本仓库内对照同一提交的离线包执行下列命令，假设解压目录为 `../private/verified`。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放九组串口记录、检查两份传输报告以及复核独立内核的诊断结果。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
+在本仓库内对照同一提交的离线包执行下列命令，假设解压目录为 `../private/verified`。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放九组串口记录、检查两份传输报告以及复核两条源码内核启动路径的诊断记录。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
 
 ```sh
 dir=../private/verified
@@ -89,7 +89,7 @@ python3 tools/verify_outputs.py --x86 "$dir/x86" --arm "$dir/arm" --efi "$dir/ef
 
 `fileset-volume` 在严格预链接通过后，核验完整集合的来源、依赖、长度与摘要，再执行相同的打包和读回。两轮均在解压前检查 UNXNFAT1 的所有分块、长度、偏移和填充。临时目录退出时清理，分别保留 `volume.json` 与 `fileset-volume.json`。报告中的压缩体积只涵盖 FAT 部分，未计入 BootShim、UEFI 固件或 Android 头部。两项测试都不会构造启动镜像。
 
-从 FAT 取出的内核、ADT 与信任缓存还要交给锁定版本的 [DarwinBoot](https://github.com/UniXNU/DarwinBoot/blob/e27fa7b0708023282b7bc9850e2b913efe96b51c/DarwinBootPkg/Driver/DarwinBoot.c) 解析。主机适配器只调用解析和布局函数，逐项比对入口、段范围、16 KiB 对齐、信任缓存占位和剩余空间。另行检查 `/chosen/root-matching` 的 `IOMedia` 条件与目标 OS 卷 UUID。报告中的 256 MiB 是测试用内存窗口，实机可用范围仍须由固件确认。
+从 FAT 取出的内核、ADT 与信任缓存还要交给锁定版本的 [DarwinBoot](https://github.com/UniXNU/DarwinBoot/blob/e27fa7b0708023282b7bc9850e2b913efe96b51c/DarwinBootPkg/Driver/DarwinBoot.c) 解析。主机适配器只调用解析和布局函数，逐项比对入口、段范围、16 KiB 对齐、信任缓存占位和剩余空间。另行检查 `/chosen/root-matching` 的 `IOMedia` 条件与目标 OS 卷 UUID。测试在 288 MiB 的合成内存中为 256 MiB 窗口留出 16,793,600 字节的起点偏移和 16,760,832 字节的尾部空间，实机可用范围仍须由固件确认。
 
 两次测试还使用真实压缩载荷和未加入虚拟 DRAM 的板级 DTB 在临时目录试验 [Android v4 数据布局](https://source.android.com/docs/core/architecture/bootloader/boot-image-header)。内核段只包含 gzip 封装的分块表和追加的 DTB，不含 BootShim 或 FD。上游读回程序和独立解析器均须逐字节还原。正式检查还要求存在 [ARM64 头](https://docs.kernel.org/arch/arm64/booting.html)及准确的 `image_size`，必须拒绝这份测试数据。报告中 `v4_transport.padded_bytes` 只代表临时容器的长度。
 
@@ -131,7 +131,9 @@ python3 tests/qemu/native.py --standalone ../private/madrid-standalone \
 
 QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/devel/tcg-icount.html)，避免主机翻译耗时被计入内核的延迟检查。该模式不能用于推算实机性能。测试 ADT 使用上游生成的 8192 字节空白 CHRP 数据和 `/options`。只对测试副本检查分区头、长度与校验和，不接触硬件 NVRAM。
 
-独立内核使用 Cortex-A710、1,536 MiB RAM 和 768 MiB 交接窗口。在 QEMU 8.2 和 11.2 上，使用 AAVMF 和按指令计时后，首次进入的 32 个观察点顺序一致。进入 `KLDBootstrap::readStartupExtensions` 后走 `readBooterExtensions`，随后完成源码 pthread 注册。进入 `mac_policy_initmach` 和 `KLDBootstrap::loadSecurityExtensions`，但未观察到读取预链接扩展、扩展启动或 Image4、AMFI、CoreTrust 注册。随后 `trust_cache_runtime_init` 报出 `image4 interface not available`，停在 `halt_all_cpus`。未执行 `load_static_trust_cache` 或 `bsd_init`。这次运行测试失败，无法据此判断完整预链接集合的运行结果。
+独立内核使用 Cortex-A710、1,536 MiB RAM 和 768 MiB 交接窗口。在 QEMU 8.2 和 11.2 上，使用 AAVMF 和按指令计时后，共同观察点的进入顺序一致。进入 `KLDBootstrap::readStartupExtensions` 后走 `readBooterExtensions`，随后完成源码 pthread 注册。进入 `mac_policy_initmach` 和 `KLDBootstrap::loadSecurityExtensions`，但未观察到读取预链接扩展、扩展启动或 Image4、AMFI、CoreTrust 注册。随后 `trust_cache_runtime_init` 报出 `image4 interface not available`，停在 `halt_all_cpus`。未执行 `load_static_trust_cache` 或 `bsd_init`。这次运行测试失败，无法据此判断完整预链接集合的运行结果。
+
+用同一次构建的 `madrid-xnu` 复查另一条路径时，在上述命令中增加 `--source-collection ../private/madrid-xnu`，并把输出目录改为 `../private/qemu-xnu/collection`。[测试生成器](tests/qemu/source_collection.py)只把本次编译的源码内核放入单成员集合，扩展列表为空。此时能观察到 `PE_set_kc_header`、`readPrelinkedExtensions`、XML 解析和 `OSKext::addKextsFromKextCollection`。两个实验在相同的 Image4 缺失检查处停机。它们可以区分内核入口和扩展发现路径，无法验证原厂扩展加载或根卷挂载。
 
 ### 对照 QEMU 的计时方式
 
@@ -164,11 +166,11 @@ python3 tests/qemu/guide.py --standalone ../private/madrid-standalone \
 
 查看 `madrid-qemu-clocks` 中的 `clocks.json` 和六份串口日志。对照程序允许速度足够的主机在默认设置下直接到达 Image4 诊断。缺少观察点、调试工具超时、指令计时仍触发内核超时，或与独立跟踪的 panic 调用位置不同，均使对照检查失败。检查成功仅说明在所测时钟下复现了同一个已知故障，`boot_passed` 保持为 `false`。
 
-### 独立内核的验证结果
+### 两条源码内核路径的验证结果
 
-读取离线包中的 `observation/native.json` 可查看实际执行顺序。每个入口只记录首次到达，异常最多保留八个。没有返回地址的异常也计入失败。程序用 `watched_without_entry` 区分已监视却没有执行的入口与当前构建没有的符号。不保存完整寄存器、原始跟踪或虚拟机变量。
+读取离线包中的 `observation/native.json` 和 `observation/collection/native.json` 可查看实际执行顺序。每个入口只记录首次到达，异常最多保留八个。没有返回地址的异常也计入失败。程序用 `watched_without_entry` 区分已监视却没有执行的入口与当前构建没有的符号。不保存完整寄存器、原始跟踪或虚拟机变量。 两次启动分别生成新的虚拟机随机种子。配置比对只在计算第二份摘要时将这 256 字节归零，保留两份原始 ADT 摘要，拒绝种子复用和其他配置差异。
 
-CI 用[启动核验程序](tools/boot_observation.py)复查同次构建的串口、EFI 和独立 XNU。它检查异常和调用者相对符号的偏移，还要确认调用指令确实跳到 `_panic`，且后续异常处的 `0xe7ffdeff` 与 XNU 的 `TRAP_DEBUGGER` 一致。源码内核在信任缓存初始化时缺少 Image4 接口，会先进入 `_panic`，再进入 `_DebuggerTrapWithState` 并停机。此时 `native.py` 仍返回非零，构建摘要和离线包均标明 `early_execution_passed = false`。未识别的异常、中断的观测、错误的输入摘要或顺序不符都会中止打包。
+CI 用[启动核验程序](tools/boot_observation.py)复查同次构建的两份串口、EFI 和两种源码 XNU 输入。它检查异常和调用者相对符号的偏移，还要确认调用指令确实跳到 `_panic`，且后续异常处的 `0xe7ffdeff` 与 XNU 的 `TRAP_DEBUGGER` 一致。源码内核在信任缓存初始化时缺少 Image4 接口，会先进入 `_panic`，再进入 `_DebuggerTrapWithState` 并停机。此时 `native.py` 仍返回非零，构建摘要和离线包均标明 `early_execution_passed = false`。未识别的异常、中断的观测、错误的输入摘要或顺序不符都会中止打包。
 
 归档成功只表示已复核本次观测。即使早期执行通过，也不代表已经挂载根卷、进入用户空间或在 Madrid 上启动。可单独复核，或在 Linux 安装 AArch64 QEMU 和 ArmVirt 固件后改用空的新目录并加 `--record` 重跑。
 
@@ -186,7 +188,8 @@ python3 tools/boot_observation.py --standalone "$dir/standalone" --xnu "$dir/xnu
 
 - `headless`、普通 `GOP` 和 `chosen32` 使用不支持 16 KiB 页的 Cortex-A72，作为对照。
 - `mmu16k` 使用 Cortex-A710、两个虚拟 CPU、GICv3 和指令计时。独立的 EL1 程序通过 PSCI HVC 检查 CPU1 初始状态，为它提供专用栈并启动它。CPU1 校验调用参数、核心编号和计时器状态后才回应。CPU0 进入 16 KiB 页表后再检查一次 62.5 MHz 虚拟计时器。两核都先检查屏蔽中断时的到期状态。
-- `fileset` 把同一段自编 EL1 程序放进单成员 `MH_FILESET` 测试容器，让文件偏移和虚拟地址偏移相差 16 KiB。通过 DarwinBoot 交接后重复上述检查。这项测试没有运行原厂扩展或原厂信任数据。
+- `fileset` 把同一段自编 EL1 程序放进单成员 `MH_FILESET` 测试容器，让文件偏移和虚拟地址偏移相差 16 KiB。通过 DarwinBoot 交接后重复上述检查。这项测试没有运行原厂扩展或原厂信任数据。 这一用例还会让 DarwinBoot 在 256 MiB 范围内填入最多 64 个 EFI 保留区。EL1 程序从最终的 `boot_args` 和 ADT 再读一次，核对表内顺序、未用槽位、连续头部以及 `memSizeActual`。
+- 双核用例要求出现两条 `MADRID-ROOT` 记录。使用内存中的合成介质，分别核对从第 31 块开始跨越 16 KiB 边界的 1024 字节读取，和从第 3 块开始的 16 KiB 读取。串口结果包含卷号、容量、起始块、实际字节数与数据 CRC32。单核反例应在读盘前停止。
 - 只有上述无屏测试会为 CPU0 映射三个虚拟 GICv3 页面，确认处理器编号后唤醒 Redistributor。计时器到期时先核对待处理中断，再解除屏蔽。EL1 向量连续两轮读取 PPI 27 并完成应答，每轮都要清除活动和待处理状态。清理时恢复计时器、向量表、优先级和中断配置。此项验证自建客体内的投递，不证明 XNU 次核或真机中断可用。
 - [QEMU GIC 事件](https://github.com/qemu/qemu/blob/v8.2.2/hw/intc/trace-events#L107-L111)会包含固件阶段的中断。因此检查程序按 [PL011 写入](https://github.com/qemu/qemu/blob/v8.2.2/hw/char/trace-events#L51) 确定测试范围。归档只保留 `qemu-mmu16k.gic.clean.log` 和 `qemu-fileset.gic.clean.log` 中的两条串口标记及其间的两次应答，复核时拒绝错误的中断号、CPU、次数或次序。
 - 两种屏幕、`ufs` 和 `chosen64` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
@@ -409,6 +412,10 @@ cargo test --locked --offline --manifest-path ../UniXNU/drivers/NativeMetal/Carg
 
 运行 `python3 tools/memory.py` 会按 [DarwinBoot 的连续窗口分配规则](https://github.com/UniXNU/DarwinBoot/blob/e27fa7b0708023282b7bc9850e2b913efe96b51c/DarwinBootPkg/Driver/DarwinBoot.c#L565-L601) 检查本地固件清单。加 `--kernel ../private/check/kernel.macho` 可量出实际 Mach-O 映射跨度。256 MiB 默认窗口还需扣除加载器的 32 MiB 余量、其他输入和对齐。原厂 UEFI 表的 `Kernel` 行是静态模板。若仅有这一段可用，按 32 MiB 对齐并加上 V57AP 内核的低位偏移，会短 25,182,208 字节，向后延伸还会覆盖 `TAGS`。
 
+Madrid 从固定版 UniXNU 引用 [XNU 12377 的内存排除补丁](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/window-memory-excluded-ranges.patch)，搭配架构系列里的 `memwired-booter-size-accounting.patch`。只有带 `/chosen/darwinboot-memory-excluded` 属性的测试设备树才让加载器选择分段窗口。实机配置仍走连续分配，未从模板推算可用 DRAM。
+
+在上面的源码内核命令中增加 `--span` 并使用新的输出目录，可单独测量 768 MiB 虚拟窗口。脚本在虚拟 CPU 停下后只读取 `vm_page_excluded_pages` 这一项 VM 计数，比较 EFI 区间向外对齐到 16 KiB 后的总页数。计数不一致或出现内核 panic 均返回失败。这个测试与 256 MiB 的 EL1 交接实验使用不同的客体和内存布局。
+
 离线复核同一次启动保存的文件时，除 `--kernel` 外提供 `--fdt boot-fixed.dtb --map GetMemoryMap.bin --stride SIZE --version VERSION`。后两个参数必须来自该次 [GetMemoryMap 调用](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)。工具检查实际 DDR 边界，合并相邻的普通可用页，排除运行时内存、读写受限的页、[FDT 保留表](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html)、板级和实机的固定保留区。
 
 `possible_descriptor_starts` 仅表示几何上能容纳窗口的起点数。若 DRAM 分多段、动态申请未全部解析，或任何一项缺少完整覆盖它的单一 EFI 保留内存描述符，`eligible_descriptor_starts` 为零并返回失败。即使有候选，仍需检查实际 AllocatePages 结果和退出固件服务前的所有权。程序不填写物理地址或生成启动参数。
@@ -443,7 +450,7 @@ python3 tools/handoff.py ../private/capture --variant madrid-16gb-1tb \
 
 `root-device` 使用固定版本的 [IOBlockStorageDevice](https://github.com/apple-oss-distributions/IOStorageFamily/blob/7edb88fbae296fb7c8ce2f64e115e116e566d51c/IOBlockStorageDevice.h) 头文件和同一次 XNU 的编译参数。板端 [MadridRootDevice](drivers/MadridRootDevice.cpp) 为两份卷提供只读接口。两者共用一把锁和两页临时空间，全部初始化完成后才发布。每次接受的请求都在释放锁后回调一次。拒绝的请求由上层完成。关闭两个设备前先断开底层介质，避免遗留引用触发新传输。
 
-`root-device.json` 记录独立对象，`prelink.json` 的 `storage_abi` 对照 190 个虚函数槽位和 144 字节的父类实例。`storage-link.json` 记录 Apple 链接器的临时链接。设备尚未安装到启动内核。合成测试覆盖读请求、拒绝写入、部分初始化失败、关闭重试和过期引用。实机还需要可用的 UFS 控制器、GPT 和正常的根卷验证。
+`root-device.json` 记录独立对象，`prelink.json` 的 `storage_abi` 对照 190 个虚函数槽位和 144 字节的父类实例。13 个内联实现须位于该客户端的代码段内，15 个来自 IOStorageFamily 的导入包含父类虚表。`storage-link.json` 记录 Apple 链接器的临时链接。设备尚未安装到启动内核。合成测试覆盖读请求、拒绝写入、部分初始化失败、关闭重试和过期引用。实机还需要可用的 UFS 控制器、GPT 和正常的根卷验证。
 
 主机和内核使用同一份 [16 GB + 1 TB 参考布局](package/layout.toml)。[内核代码](drivers/MadridStorage.c) 只接收同一控制器代次的不可变元数据。它对照独立取得的块大小和末尾 LBA，检查两块逻辑盘各自的 [GPT 头与表项](https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html)、主备一致性、分区范围和唯一性。只有 LUN 0 第 36 项 `userdata` 和 LUN 4 两槽的 `boot`、`init_boot`、`vendor_boot` 全部符合时，才允许计算相对页号。只有 GPT 文件时可做结构检查。加 `--media media.json` 会额外核对独立采集的容量。文件顶层使用 `lun0`、`lun4` 两个键，各含整数 `block_bytes` 和 `last_block`。不要从 GPT 反填这些值。
 

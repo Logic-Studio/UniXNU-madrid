@@ -77,7 +77,17 @@ def kernel(lib, raw):
     return dict(base=base, span=end-base, entry_offset=entry-base, mappings=count)
 
 
+def bank_geometry(base, size, window, kernel_va):
+    """Model the first aligned start in a single synthetic free descriptor."""
+    from memory import bounds, candidate
+    _, end = bounds(base, size)
+    start = candidate(base, kernel_va)
+    require(base <= start and start+window <= end, "aligned window exceeds test DRAM")
+    return dict(bank_bytes=size, alignment_bytes=start-base, bank_tail_bytes=end-start-window)
+
+
 def volume(lib, image, adt, bundle):
+    from adt import adt_nodes
     meta = kernel(lib, image)
     from kc_image import Image
     parsed = Image(image)
@@ -92,7 +102,11 @@ def volume(lib, image, adt, bundle):
     require(status == 0, f"DarwinBoot transport status {status}")
     window, args, tree, trust, used, slot = fields
     require(adt[slot:slot+16] == bytes(16), "DarwinBoot trust placeholder")
-    result = dict(**meta, parser_sha256=PIN, window=window, args_offset=args, adt_offset=tree, trust_offset=trust,
+    chosen = adt_nodes(adt)["/device-tree/chosen"]
+    base, size = (struct.unpack("<Q", chosen["dram-"+k])[0] for k in ("base", "size"))
+    require(base == 1 << 36, "isolated fixture address")
+    geometry = bank_geometry(base, size, window, meta["base"])
+    result = dict(**meta, **geometry, parser_sha256=PIN, window=window, args_offset=args, adt_offset=tree, trust_offset=trust,
                   used=used, remaining=window-(32 << 20)-used, executed=False)
     validate(result, len(adt), len(bundle))
     return result
@@ -112,3 +126,5 @@ def validate(result, tree_size, trust_size):
     require(result["window"] == 256 << 20 and result["args_offset"] == args and result["adt_offset"] == tree
             and result["trust_offset"] == trust and result["used"] == used
             and result["remaining"] == (224 << 20)-used >= 0, "DarwinBoot placement evidence")
+    geometry = bank_geometry(1 << 36, 288 << 20, result["window"], result["base"])
+    require(all(result[k] == v for k, v in geometry.items()), "aligned test bank evidence")

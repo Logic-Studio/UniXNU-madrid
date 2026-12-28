@@ -14,6 +14,7 @@ struct Disk {
 static Disk data, boot;
 static uint16_t scratch[128];
 static uint8_t output[16384];
+static uint8_t transfers[2][24];
 
 void integer(uint8_t *p, uint64_t value, unsigned bytes = 8)
 {
@@ -34,6 +35,20 @@ uint32_t checksum(const uint8_t *p, unsigned n)
     uint32_t result = 0;
     for (unsigned i = 0; i < 32; ++i) result |= ((r >> i) & 1u) << (31-i);
     return ~result;
+}
+
+bool record_transfer(unsigned index, unsigned block, uint64_t bytes)
+{
+    uint64_t last;
+    if (index > 1 || rootfixture::clients[index]->reportMaxValidBlock(&last) != 0 ||
+        !bytes || bytes > sizeof(output)) return false;
+    auto *row = transfers[index];
+    integer(row, index, 4);
+    integer(row+4, last+1);
+    integer(row+12, block, 4);
+    integer(row+16, bytes, 4);
+    integer(row+20, checksum(output, (unsigned)bytes), 4);
+    return true;
 }
 
 uint8_t *entry(Disk &d, unsigned index)
@@ -274,9 +289,11 @@ int transport()
         CHECK(clients[0]->doAsyncReadWrite(&buffer, 31, 2, nullptr, nullptr) == kIOReturnBadArgument);
         CHECK(!event.calls && target.step == 12 && !send(0, 31, 2));
         CHECK(event.calls == 1 && !event.status && event.actual == 1024 && target.step == 14);
+        CHECK(record_transfer(0, 31, event.actual));
         for (unsigned i = 0; i < 1024; ++i) CHECK(output[i] == 0x20+31+i/512);
         buffer.length = sizeof(output);
         CHECK(!send(1, 3, 32) && event.calls == 2 && !event.status && event.actual == sizeof(output));
+        CHECK(record_transfer(1, 3, event.actual));
         for (unsigned i = 0; i < sizeof(output); ++i) CHECK(output[i] == 0x80+3+i/512);
         CHECK(target.step == 16 && !invalid);
         target.step = 12;
@@ -337,6 +354,11 @@ int transport()
     return 0;
 }
 } // namespace
+
+extern "C" const uint8_t *madrid_test_root_trace(unsigned index)
+{
+    return index < 2 && rootfixture::idle() ? transfers[index] : nullptr;
+}
 
 int madrid_storage_test()
 {

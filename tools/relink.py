@@ -69,6 +69,7 @@ def main():
         run = subprocess.run(call + (["--libraries"] if test else []), capture_output=True, text=True)
         if run.stderr:
             print(run.stderr, file=sys.stderr)
+        require(run.stdout.strip(), f"{name} verifier produced no report (exit {run.returncode})")
         parsed = json.loads(run.stdout)
         (out / (name + ".json")).write_text(json.dumps(parsed, indent=2) + "\n", encoding="utf8")
         print(f"{parsed['scope']}: {parsed['closure_count']} components, {parsed['unresolved']} unresolved")

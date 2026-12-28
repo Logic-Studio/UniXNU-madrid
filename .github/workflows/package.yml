@@ -103,7 +103,7 @@ jobs:
           cmp UniXNU/templates/package.sh UniXNU-madrid/scripts/package.sh
           UniXNU-madrid/scripts/package.sh --no-deps --check --out "$RUNNER_TEMP/release-check" \
             --local-module "soc:sm8975=$GITHUB_WORKSPACE/UniXNU-sm8975-common"
-      - name: Record the independent XNU boot outcome in an isolated ArmVirt guest
+      - name: Compare standalone XNU and a single-member source collection in isolated ArmVirt guests
         run: |
           python3 UniXNU-madrid/tools/boot_observation.py --record \
             --standalone artifacts/standalone --xnu artifacts/xnu --efi artifacts/efi \
@@ -113,12 +113,12 @@ jobs:
           from pathlib import Path
           report = json.loads(Path("artifacts/observation/native.json").read_bytes())
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              print("### Standalone source-only XNU in QEMU", file=out)
+              print("### Standalone and single-member source XNU in QEMU", file=out)
               if report["early_execution_passed"]:
                   print("The early observation window completed without a recorded panic or exception.", file=out)
               else:
                   print("**Boot failed.** The Image4 interface was unavailable at trust cache initialization. BSD was not observed.", file=out)
-              print("The offline archive contains the diagnostic. No fileset, root volume or physical hardware was run.", file=out)
+              print("The archive includes both traces. The test collection contains only the source kernel. No original extensions, trust bundle, root volume or physical device were used.", file=out)
           PY
       - name: Verify and collect only redistributable source build outputs
         run: |
@@ -160,6 +160,8 @@ jobs:
           path: |
             artifacts/observation/native.json
             artifacts/observation/serial.log
+            artifacts/observation/collection/native.json
+            artifacts/observation/collection/serial.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Preserve serial logs and sanitized stop metadata separately

@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path
 import re
 import struct
+import virtual_window
 import uuid
 import zlib
 import hid_trace
@@ -203,7 +204,7 @@ def milestones(name):
                         f"MADRID-RAMDISK {name} PASS",
                         "MADRID-RAMDISK FAT application PASS"]
     if name == "fileset":
-        expected.insert(5, COLLECTION)
+        expected[5:5] = [COLLECTION, virtual_window.PASS]
     if name in TIMED:
         expected.append(SECOND)
     if name in TRANSLATED:
@@ -219,7 +220,7 @@ def milestones(name):
         expected += [f"MADRID-QEMU {name} {pages} CPU pages and {4*pages} GPU leaves PASS",
                      f"MADRID-QEMU {name} NativeMetal wait {value} pitch {stride} pages {source} leaves {source*4} retired PASS",
                      f"MADRID-QEMU {name} BGRX scanout PASS"]
-    return expected + hid_trace.markers() + ["MADRID-QEMU portable drivers PASS"]
+    return expected + root_markers() + hid_trace.markers() + ["MADRID-QEMU portable drivers PASS"]
 
 
 def snapshot_record(serial):
@@ -262,15 +263,31 @@ def snapshot_checks(cases, captures):
     return captures
 
 
+def root_markers():
+    result = []
+    for index, sectors, start, count, tag in ((0, 33, 31, 2, 0x20), (1, 35, 3, 32, 0x80)):
+        expected = b"".join(bytes([tag + block])*512 for block in range(start, start+count))
+        result.append("MADRID-ROOT " + struct.pack("<IQIII", index, sectors, start, len(expected),
+                                                   zlib.crc32(expected)).hex())
+    return result
+
+
+def check_roots(serial, executed=True):
+    lines = [line for line in serial.splitlines() if "MADRID-ROOT" in line]
+    require(lines == (root_markers() if executed else []), "root volume read trace")
+
+
 def recorded_case(directory, name):
     expected = milestones(name)
     source = directory / f"qemu-{name.lower()}.clean.log"
     blob = source.read_bytes()
     serial = blob.decode("utf8")
     hid_trace.check_serial(serial)
+    check_roots(serial)
     translated = name in TRANSLATED
     gop = name not in ("headless", *TIMED)
     require(serial.count(COLLECTION) == int(name == "fileset"), "incorrect synthetic fileset mode")
+    window = virtual_window.guest_window(serial, name == "fileset")
     require(serial.count(SECOND) == serial.count(TIMER) == serial.count(IRQ) == int(name in TIMED),
             "missing or misplaced virtual CPU test")
     require(serial.count("MADRID-UFS ") == (len(UFS) if name == "ufs" else 0), "unexpected UFS probe")
@@ -304,6 +321,8 @@ def recorded_case(directory, name):
             "serial_sha256": hashlib.sha256(blob).hexdigest()}
     if name in TIMED:
         trace = (directory/f"qemu-{name}.gic.clean.log").read_bytes()
+        if window:
+            case["memory"] = window
         require(irq_window(trace.decode("ascii")) == trace, "unfiltered virtual interrupt trace")
         case["gic_trace_sha256"] = hashlib.sha256(trace).hexdigest()
         case.update(smp=2, second_cpu_executed=True, virtual_timer_hz=62500000,

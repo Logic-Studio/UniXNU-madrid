@@ -56,8 +56,14 @@ def resolved(upstream, soc, work):
     require(len(patches) == len(set(patches)) and all(p.is_file() for p in patches), "patch series")
     local = ["madrid-armcpu.patch", "madrid-stack-shift.patch", "madrid-board.patch",
              "madrid-no-monitor.patch", "madrid-platform-function.patch"]
-    require([p.name for p in patches[-len(local):]] == local and len(patches) == 106 + len(local),
+    require([p.name for p in patches[-len(local):]] == local and len(patches) == 107 + len(local),
             "XNU patch baseline")
+    consumer = patches[-len(local)-1]
+    require(consumer.name == "window-memory-excluded-ranges.patch"
+            and hashlib.sha256(consumer.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            == "a53fdc0d23cdac9d8764e81e64a37cbfa8cb46967ea1151ca7eedd20467fb9e0"
+            and any(p.name == "memwired-booter-size-accounting.patch" for p in patches),
+            "DarwinBoot memory exclusions and wired memory accounting")
     return board, patches
 
 

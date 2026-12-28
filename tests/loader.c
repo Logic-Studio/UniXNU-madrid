@@ -86,7 +86,8 @@ int madrid_parse_volume(const UINT8 *image, UINTN size, const UINT8 *tree, UINTN
     if (!AdtNode(tree, treeSize, &offset, 0, 3, &disk, &trust, &addon, &policy, &window, &floor,
                  &packed, &excluded, &capacity, &inputs) || offset != treeSize ||
         !AdtWindowConsistent(floor, excluded)) return 2;
-    if (disk != MAX_UINTN || addon != MAX_UINTN || policy != MAX_UINTN || packed || floor) return 3;
+    if (disk != MAX_UINTN || addon != MAX_UINTN || policy != MAX_UINTN || packed || floor ||
+        excluded != MAX_UINTN || capacity) return 3;
     if (trust == MAX_UINTN || !IsZeroBuffer(tree+trust, 16) || !ValidTrustCaches(bundle, bundleSize)) return 4;
     if (!window) window = WINDOW_SIZE;
     if (k.Base > MAX_UINT64-window) return 5;

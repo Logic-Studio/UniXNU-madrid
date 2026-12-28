@@ -20,17 +20,21 @@ HALT = "stopped_missing_image4"
 EARLY = "early_window_only"
 # osfmk/kern/debug.c in the pinned arm64 XNU emits this exact TRAP_DEBUGGER word.
 TRAP_DEBUGGER = 0xe7ffdeff
+BOOTER = "__ZN12KLDBootstrap20readBooterExtensionsEv"
+PRELINK = "__ZN12KLDBootstrap23readPrelinkedExtensionsEP14mach_header_647kc_kind"
+ADD = "__ZN6OSKext26addKextsFromKextCollectionEP14mach_header_64P12OSDictionaryPKc"
+READERS = (ADD+"R11OSSharedPtrI6OSDataE7kc_kind", ADD+"PP6OSData7kc_kind")
 # A standalone MH_EXECUTE takes the booter path. The loader itself still runs.
 SOURCE_PATH = (
     "_arm_init", "_arm_vm_init", "_kernel_bootstrap", "_mac_policy_init", "_kernel_bootstrap_thread",
     "_source_corecrypto14_bootstrap", "_PE_init_iokit", "_OSlibkernInit", "__ZN6OSKext10initializeEv",
     "__ZL32bootstrapRecordStartupExtensionsv", "__ZN12KLDBootstrap21readStartupExtensionsEv",
-    "__ZN12KLDBootstrap20readBooterExtensionsEv", "__ZN12KLDBootstrap24loadKernelComponentKextsEv",
+    BOOTER, "__ZN12KLDBootstrap24loadKernelComponentKextsEv",
     "__ZN12KLDBootstrap28loadKernelExternalComponentsEv", "_source_pthread_bootstrap", "_pthread_kext_register",
     "_mac_policy_initmach", "__ZL31bootstrapLoadSecurityExtensionsv", "__ZN12KLDBootstrap22loadSecurityExtensionsEv",
     "_trust_cache_runtime_init", "_panic", "_DebuggerTrapWithState", "_halt_all_cpus")
 NO_ENTRY = {
-    "__ZN12KLDBootstrap23readPrelinkedExtensionsEP14mach_header_647kc_kind",
+    PRELINK, *READERS, "_PE_set_kc_header",
     "__ZN6OSKext25initWithPrelinkedInfoDictEP12OSDictionaryb7kc_kind",
     "__ZN6OSKext22loadKextWithIdentifierEPKcbbhhP7OSArray", "__ZN6OSKext5startEb",
     "_img4_interface_register", "_image4_v2_interface_register", "_amfi_interface_register",
@@ -39,7 +43,7 @@ NO_ENTRY = {
     "_pthread_init", "_decmpfs_init", "_kern_timeout_try_panic"}
 
 
-def classification(report, watch):
+def classification(report, watch, collection=False):
     """Cross-check two views of the first entries and all reported traps."""
     visits, faults = report["executed"], report["first_faults"]
     names = {name: hex(pc) for pc, name in watch.items()}
@@ -64,8 +68,15 @@ def classification(report, watch):
                 and int(report["stop"]["pc"], 16) > 0,
                 "unexplained early fault")
         return EARLY
-    require([n for n in visits if n in SOURCE_PATH] == list(SOURCE_PATH)
-            and NO_ENTRY <= set(report["watched_without_entry"]), "unexpected source-only panic sequence")
+    path, absent = list(SOURCE_PATH), NO_ENTRY
+    if collection:
+        path.insert(1, "_PE_set_kc_header")
+        index = path.index(BOOTER)
+        path[index:index+1] = [PRELINK, *READERS]
+        absent = (NO_ENTRY - {PRELINK, *READERS, "_PE_set_kc_header"}) | {BOOTER}
+        require("__Z16OSUnserializeXMLPKcPP8OSString" in visits, "no collection XML reader")
+    require([n for n in visits if n in path] == path
+            and absent <= set(report["watched_without_entry"]), "unexpected source-only panic sequence")
     site = report["panic_site"]
     require(report["early_execution_passed"] is False and site and site.get("format") == MISSING
             and re.fullmatch(r"_trust_cache_runtime_init\.cold\.\d+", site["caller"]["symbol"])
@@ -107,23 +118,37 @@ def addresses(image, report, outcome):
         require(MISSING.encode("ascii") + b"\0" in image.data, "unverified panic diagnostic")
 
 
-def audit(directory, efi, image, meta):
+def audit(directory, efi, image, meta, *, payload=None, span=False):
+    collection = payload is not None
+    if payload is None:
+        payload = image
     native = runpy.run_path(str(SCRIPT))
     report = json.loads((directory/"native.json").read_bytes())
     serial = (directory/"serial.log").read_bytes()
     expected = {name: inspect((efi/name).read_bytes(), application=name == "UniXNU.efi")
                 for name in ("UniXNU.efi", "DarwinBoot.efi")}
-    require(report["kernel_sha256"] == meta["sha256"] and report["production_sha256"] == meta["fileset_input_sha256"]
+    require(report["source_collection"] is collection
+            and report["collection_members"] == sorted(payload.entries) == (["com.apple.kernel"] if collection else [])
+            and report["kernel_sha256"] == sha256(payload.data).hexdigest()
+            and (collection or report["kernel_sha256"] == meta["sha256"])
+            and report["production_sha256"] == meta["fileset_input_sha256"]
             and report["efi_sha256"] == expected and report["serial_sha256"] == sha256(serial).hexdigest()
-            and report["handoff"] == native["handoff"](image, serial.decode("utf8")),
+            and report["handoff"] == native["handoff"](payload, serial.decode("utf8"), span=span),
             "wrong native test inputs")
+    if span:
+        require(report["exclusions_match"] is True and type(report["vm_page_excluded_pages"]) is int
+                and report["vm_page_excluded_pages"] * 16384 == report["handoff"]["pre_exit"]["withheld_16k_bytes"],
+                "XNU VM exclusion count")
+    else:
+        require("exclusions_match" not in report and "vm_page_excluded_pages" not in report, "mixed span record")
     require(all(report[k] is False for k in ("hardware_tested", "root_volume_supplied", "runtime_qualified"))
             and report["qemu"].startswith("QEMU emulator version ") and report["cpu"] == "cortex-a710"
             and report["monitor"] == "qmp-stdio" and report["machine"] == native["MACHINE"]
             and report["icount"] == native["ICOUNT"]
             and (report["variables_sha256"] is None or re.fullmatch("[0-9a-f]{64}", report["variables_sha256"]))
             and type(report["deadline_seconds"]) is int and 5 <= report["deadline_seconds"] <= 120
-            and all(re.fullmatch("[0-9a-f]{64}", report[k]) for k in ("adt_sha256", "firmware_sha256")),
+            and all(re.fullmatch("[0-9a-f]{64}", report[k])
+                    for k in ("adt_sha256", "adt_config_sha256", "firmware_sha256")),
             "unexpected native test scope")
     layout = report["virtual_layout"]
     require(layout["smp"] == 1 and layout["psci"] is None and
@@ -131,14 +156,35 @@ def audit(directory, efi, image, meta):
             layout["gicv3"] == [[0x8000000, 0x10000], [0x80a0000, 0xf60000]] and
             layout["virtual_timer_ppi"] == 27 and layout["pl011"] == "0x9000000" and
             re.fullmatch("[0-9a-f]{64}", layout["dtb_sha256"]), "unexpected ArmVirt FDT")
-    outcome = classification(report, native["checkpoints"](image))
+    outcome = classification(report, native["checkpoints"](image), collection)
     addresses(image, report, outcome)
     return {"outcome": outcome, "early_execution_passed": report["early_execution_passed"],
-            "kernel_sha256": meta["sha256"], "report_sha256": sha256((directory/"native.json").read_bytes()).hexdigest(),
+            "kernel_sha256": report["kernel_sha256"], "report_sha256": sha256((directory/"native.json").read_bytes()).hexdigest(),
             "serial_sha256": report["serial_sha256"], "executed": report["executed"],
             "watched_without_entry": report["watched_without_entry"],
             "first_faults": report["first_faults"], "panic_site": report["panic_site"], "stop": report["stop"],
             "source_only": True, "hardware_tested": False, "runtime_qualified": False}
+
+
+def audit_pair(directory, efi, image, meta, xnu):
+    first = audit(directory, efi, image, meta)
+    generator = runpy.run_path(str(SCRIPT.with_name("source_collection.py")))
+    payload, member = generator["source_input"](xnu, meta)
+    other = directory/"collection"
+    second = audit(other, efi, member, meta, payload=payload)
+    before, after = (json.loads((folder/"native.json").read_bytes()) for folder in (directory, other))
+    for key in ("qemu", "cpu", "machine", "adt_config_sha256", "firmware_sha256", "variables_sha256",
+                "efi_sha256", "icount", "deadline_seconds", "production_sha256"):
+        require(before[key] == after[key], "different source test environment " + key)
+    require(before["adt_sha256"] != after["adt_sha256"], "guest entropy reused")
+    require(first["kernel_sha256"] != second["kernel_sha256"] and first["outcome"] == second["outcome"],
+            "inconsistent single-member comparison")
+    if first["outcome"] == HALT:
+        for key in ("symbol", "offset"):
+            require(first["panic_site"]["caller"][key] == second["panic_site"]["caller"][key],
+                    "different source panic callers")
+    first["collection"] = second
+    return first
 
 
 def main():
@@ -158,18 +204,24 @@ def main():
             cmd += ["--variables", variables]
         # native.py always exits unsuccessfully for a panic. Only a complete,
         # independently classified measurement can enter an offline archive.
-        result = subprocess.run(cmd, timeout=165, check=False)
-        require(result.returncode in (0, 1) and (args.observation/"native.json").is_file()
-                and (args.observation/"serial.log").is_file(),
-                f"QEMU observation failed before producing evidence (exit {result.returncode})")
-    summary = audit(args.observation, args.efi, image, meta)
+        exits = []
+        for folder in (args.observation, args.observation/"collection"):
+            run = cmd.copy()
+            if folder != args.observation:
+                run[run.index("--output")+1] = folder
+                run += ["--source-collection", args.xnu]
+            code = subprocess.run(run, timeout=180, check=False).returncode
+            require(code in (0, 1) and (folder/"native.json").is_file() and (folder/"serial.log").is_file(),
+                    f"QEMU observation failed before producing evidence (exit {code})")
+            exits.append(code)
+    summary = audit_pair(args.observation, args.efi, image, meta, args.xnu)
     stopped = summary["outcome"] == HALT
     if args.record:
-        require(result.returncode == (1 if stopped else 0), "native exit status contradicts observation")
+        require(exits == ([1, 1] if stopped else [0, 0]), "native exit status contradicts observation")
     if stopped:
-        print("::warning title=Source-only XNU did not boot::The booter and security extension loader ran. "
-              "No prelinked extension read or Image4 registration was observed. "
-              "Stopped at trust_cache_runtime_init before static trust cache loading and BSD.")
+        print("::warning title=Source-only XNU did not boot::Both loader paths ran. The single-member "
+              "collection read its empty extension list. Both stopped at trust_cache_runtime_init "
+              "without an Image4 registration, before static trust cache loading and BSD.")
     print(json.dumps(summary, sort_keys=True))
 
 

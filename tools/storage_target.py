@@ -21,6 +21,11 @@ FAMILY = "IOStorageFamily"
 PROVIDER = "com.apple.iokit." + FAMILY
 PUBLIC = "IOKit/storage/IOBlockStorageDevice.h"
 HEADER = "afe6609327355c84a70f764c55291d41931e47dedbfb49dc9a2b3601902cdd9c"
+HEADERS = {PUBLIC: HEADER,
+           "IOKit/storage/IOMedia.h": "f8d96b002ec37bdc32e8b715394b8324e399f73ede88ac5d2d9770780e7a3bab",
+           "IOKit/storage/IOStorage.h": "28a83281984b4ba81e1bbb2455b6e55c3881095de06c5b92c32d1b64536da123"}
+TABLE = "__ZTV20IOBlockStorageDevice"
+METHODS = "ee50180a12dfe77d1aad5d225ef8608482be83c6a61be8411965f183be13f434"
 TEXT = "5690500a7824dda43ddbd6d6255d019cef89acd925d03a4c6d92410c4a0fc5f1"
 CLIENT = target.Client("MadridRootDevice", "root-device",
                        frozenset(("_madrid_roots_open", "_madrid_roots_close")),
@@ -31,20 +36,34 @@ OVERRIDES = PURE | {0, 1, 7, 14}  # destructors, getMetaClass, free
 OWNED = {21, 33, 44, 171, 182, 183, 185, 186, 187, 188, 189}
 
 
+def dispatch(raw):
+    # Clang may emit the 13 inline overrides as N_SECT locals in __TEXT,__text.
+    methods = abi.dispatch_slots(CLIENT, raw, SLOTS, local_slots=PURE - {184})
+    names = [name for name, _ in methods]
+    require(sha256("\n".join(names).encode("ascii")).hexdigest() == METHODS
+            and {i for i, n in enumerate(names) if CLIENT.name in n} == OVERRIDES,
+            "storage method order, implementation or prototype")
+    return methods
+
+
+def check_headers(headers):
+    for name, digest in HEADERS.items():
+        require(headers.get(name) == digest, "mismatched storage header " + name)
+    require("TargetConditionals.h" in headers and all(re.fullmatch("[0-9a-f]{64}", h) for h in headers.values()),
+            "storage SDK header provenance")
+
+
 def describe(raw, kernel, headers):
-    require(headers.get(PUBLIC) == HEADER and "TargetConditionals.h" in headers
-            and "IOKit/storage/IOStorage.h" in headers
-            and all(re.fullmatch("[0-9a-f]{64}", h) for h in headers.values()), "storage header provenance")
+    check_headers(headers)
     defined, imports = target.symbols(CLIENT, raw)
     native = abi.kernel_names(kernel)
     require(CLIENT.entries | {CLIENT.vtable} <= defined and CLIENT.bridge <= imports & native.keys()
             and not (CLIENT.entries | {CLIENT.vtable}) & native.keys(), "storage kernel boundary")
-    methods = abi.dispatch_slots(CLIENT, raw, SLOTS)
+    methods = dispatch(raw)
     required = imports - native.keys()
-    require(len(required) == len(OWNED)+3 and all("20IOBlockStorageDevice" in n for n in required),
+    require(TABLE in required and len(required) == len(OWNED)+4 and all("20IOBlockStorageDevice" in n for n in required),
             "storage family import set " + str(sorted(required)))
-    require({i for i, (n, _) in enumerate(methods) if n in defined} == OVERRIDES
-            and {i for i, (n, _) in enumerate(methods) if n in required} == OWNED
+    require({i for i, (n, _) in enumerate(methods) if n in required} == OWNED
             and "___cxa_pure_virtual" not in imports, "abstract storage implementation")
     sources = (CLIENT.source, DEVICE/"drivers/MadridRootDevice.h", DEVICE/"drivers/MadridStorage.h")
     return dict(sources={p.name: sha256(p.read_bytes()).hexdigest() for p in sources},
@@ -87,17 +106,19 @@ def provider(collection):
         elif i not in PURE:
             require(i < abi.SERVICE_SLOTS and pointers.get(base+i*8) == row, "storage inheritance")
     special = abi.class_metadata(image, pointers, table, rows[7][0], starts, names, "IOBlockStorageDevice", INSTANCE)
+    # class_metadata verified the exact vtable reference in the base constructor.
+    special[TABLE] = table - 16
     return image, rows, special, names
 
 
 def inspect(collection, raw):
     image, rows, family, native = provider(collection)
-    defined, imports = target.symbols(CLIENT, raw)
-    methods = abi.dispatch_slots(CLIENT, raw, SLOTS)
+    _, imports = target.symbols(CLIENT, raw)
+    methods = dispatch(raw)
     for i, ((name, tag), row) in enumerate(zip(methods, rows, strict=True)):
         require(row[1:] == (1, 0, tag, 1), f"storage method prototype {i}")
         if i in OVERRIDES:
-            require(name in defined, f"missing root override {i}")
+            require(name not in imports, f"missing root override {i}")
         elif i in OWNED:
             require(name not in family and name in imports and "20IOBlockStorageDevice" in name,
                     f"storage method {i}")
@@ -121,8 +142,8 @@ def link_report(raw, record, digest):
     require(re.fullmatch("[0-9a-f]{64}", record["map_sha256"])
             and record == dict(provider=PROVIDER, text_sha256=TEXT, object_sha256=sha256(raw).hexdigest(),
                                map_sha256=record["map_sha256"], slots=190, instance_bytes=144,
-                               overrides=18, inherited=161, provider_methods=11, provider_imports=14,
-                               kernel_imports=len(imports)-14, installed=False, runtime_qualified=False,
+                               overrides=18, inherited=161, provider_methods=11, provider_imports=15,
+                               kernel_imports=len(imports)-15, installed=False, runtime_qualified=False,
                                hardware_tested=False), "storage dispatch evidence")
     return dict(linker="ld-classic -r", output="MH_OBJECT", fileset_sha256=digest,
                 object_sha256=record["object_sha256"], map_sha256=record["map_sha256"],
@@ -168,4 +189,4 @@ if __name__ == "__main__":
         cli.add_argument("--"+key, type=Path, required=True)
     args = cli.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        compile_object(args.tree.resolve(), args.family.resolve(), args.out.resolve(), Path(tmp))
+        compile_object(args.tree.resolve(), args.family.resolve(), args.out.resolve(), Path(tmp).resolve())

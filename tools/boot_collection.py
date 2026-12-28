@@ -97,6 +97,7 @@ def header(collection, kernel):
     primary = {s["name"]: s for s in collection.segments}
     native = {s["name"]: s for s in kernel.segments}
     require(collection.kind == 12 and kernel.kind == 2 and flags & IN_CACHE
+            and collection.data[4:12] == collection.data[offset+4:offset+12]
             and len(primary) == len(collection.segments) and len(native) == len(kernel.segments)
             and collection.base == primary["__TEXT"]["va"] == LINK and primary["__TEXT"]["fileoff"] == 0
             and kernel.commands[0][:2] == (0x19, offset+32) and kernel.segments[0]["name"] == "__TEXT"

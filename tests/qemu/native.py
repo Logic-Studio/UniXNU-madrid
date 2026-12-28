@@ -19,6 +19,7 @@ from adt import adt_nodes, check_platform
 from check_board import UPSTREAM
 from standalone import verified_input
 from verify_efi import inspect
+import virtual_window
 from wiring import require
 
 WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_init_platform",
@@ -46,7 +47,11 @@ WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_
          "_decmpfs_init", "_pthread_init",
          "_load_static_trust_cache", "_trust_cache_static_init", "_DebuggerTrapWithState", "_IOKitInitializeTime",
          "_kernel_image4_get_monitor_exports", "_xnu_image4_get_monitor_exports",
-         "_kern_timeout_try_panic")
+         "_kern_timeout_try_panic", "_PE_set_kc_header", "_PE_get_kc_header", "_PE_get_primary_kc_format",
+         "_source_corecrypto14_original", "__Z16OSUnserializeXMLPKcPP8OSString",
+         "__Z16OSUnserializeXMLPKcR11OSSharedPtrI8OSStringE",
+         "__ZN6OSKext26addKextsFromKextCollectionEP14mach_header_64P12OSDictionaryPKcPP6OSData7kc_kind",
+         "__ZN6OSKext26addKextsFromKextCollectionEP14mach_header_64P12OSDictionaryPKcR11OSSharedPtrI6OSDataE7kc_kind")
 RAM, OWNED = 1536, 768
 MACHINE = "virt,virtualization=off,secure=off,gic-version=3"
 COMMAND = "-v serial=3"
@@ -127,7 +132,17 @@ def probe(root, cpus, ram, firmware, qemu="qemu-system-aarch64"):
     return virtual_layout((root / "virt.dtb").read_bytes(), adt, cpus)
 
 
-def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED):
+def configuration_hash(raw):
+    """Compare all serialized properties except the per-boot entropy. Never reuse a seed."""
+    seed = adt_nodes(raw)["/device-tree/chosen"].get("random-seed")
+    require(seed is not None and len(seed) == 256 and any(seed), "ArmVirt random seed")
+    field = struct.pack("<32sI", b"random-seed", len(seed)) + seed
+    require(raw.count(field) == 1, "ambiguous entropy property")
+    start = raw.index(field) + 36
+    return sha256(raw[:start] + bytes(len(seed)) + raw[start+len(seed):]).hexdigest()
+
+
+def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False):
     boot = temp / "esp/EFI/BOOT"
     boot.mkdir(parents=True)
     base = temp / "esp/EFI/UniXNU"
@@ -146,6 +161,10 @@ def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED):
                     "--owned-memory-size", hex(owned << 20)], check=True)
     raw = tree.read_bytes()
     verify_virt(adt_nodes(raw), cpus, ram, owned)
+    if span:
+        require((cpus, ram, owned) == (1, RAM, OWNED), "unexpected virtual span topology")
+        raw = virtual_window.qemu_span(raw, owned)
+        tree.write_bytes(raw)
     (base / "unixnu.toml").write_text(f"""version = 1
 [boot]
 timeout = 1
@@ -161,7 +180,8 @@ title = "Madrid XNU test"
 path = "Payloads/kernel.macho"
 args = "{COMMAND}"
 """, encoding="utf8")
-    return {"adt_sha256": sha256(raw).hexdigest(), "efi_sha256": {n: hashes[n] for n in ("UniXNU.efi", "DarwinBoot.efi")}}
+    return {"adt_sha256": sha256(raw).hexdigest(), "adt_config_sha256": configuration_hash(raw),
+            "efi_sha256": {n: hashes[n] for n in ("UniXNU.efi", "DarwinBoot.efi")}}
 
 
 class Monitor:
@@ -213,17 +233,28 @@ class Monitor:
         return int(pc[1], 16)
 
 
-def run_vm(temp, args, symbols):
+def excluded_pages(monitor, image):
+    # Only read this single public VM statistic from the stopped open-source guest.
+    address, = [a for a, names in image.symbols().items() if "_vm_page_excluded_pages" in names]
+    require(address % 4 == 0 and any(s["name"] == "__DATA" and s["va"] <= address <= s["va"]+s["size"]-4
+                                     for s in image.segments), "unexpected VM counter layout")
+    response = monitor.command("human-monitor-command", **{"command-line": f"x /1wx {address:#x}"})
+    row = re.fullmatch(r"\s*(?:0x)?([a-fA-F0-9]+):\s+0x([a-fA-F0-9]{8})\s*", response)
+    require(row and int(row[1], 16) == address, "QEMU could not read the VM exclusion counter")
+    return int(row[2], 16)
+
+
+def run_vm(temp, args, symbols, sample=None):
     boot = ["-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}"]
     if args.variables:
         shutil.copyfile(args.variables, temp / "variables.fd")
         boot += ["-drive", "if=pflash,format=raw,file=variables.fd"]
     boot += ["-drive", "if=none,id=esp,format=raw,readonly=on,file=fat:esp",
              "-device", "virtio-blk-pci,drive=esp"]
-    return observe(temp, args.qemu, boot, symbols, args.timeout)
+    return observe(temp, args.qemu, boot, symbols, args.timeout, sample)
 
 
-def observe(temp, qemu, boot, symbols, timeout):
+def observe(temp, qemu, boot, symbols, timeout, sample=None):
     log, trace = temp / "serial.log", temp / "tcg.log"
     filters = ",".join(hex(a) + "+4" for a in symbols)
     cmd = [qemu, "-M", MACHINE, "-accel", "tcg,thread=single", "-icount", ICOUNT, "-cpu", "cortex-a710",
@@ -244,6 +275,8 @@ def observe(temp, qemu, boot, symbols, timeout):
                     raise RuntimeError("QEMU log limit reached")
                 time.sleep(0.25)
             pc = monitor.stop_pc()
+            if sample is not None:
+                sample(monitor)
             monitor.command("quit")
             require(vm.wait(timeout=10) == 0 and trace.is_file() and log.is_file(), "incomplete QEMU run")
         finally:
@@ -267,7 +300,7 @@ def checkpoints(image):
     return watched
 
 
-def handoff(image, serial, *, ram=RAM, owned_mib=OWNED):
+def handoff(image, serial, *, ram=RAM, owned_mib=OWNED, span=False):
     entry, = [struct.unpack_from("<Q", image.data, offset + 272)[0]
               for cmd, offset, length in image.commands if cmd == 5 and length == 288]
     pattern = r"DARWINBOOT: ARM64 va=0x(\w+) pa=0x(\w+) args=0x(\w+) entry=0x(\w+) owned=0x(\w+)"
@@ -286,8 +319,14 @@ def handoff(image, serial, *, ram=RAM, owned_mib=OWNED):
         at = serial.find(tag, pos)
         require(at >= pos and serial.count(tag) == 1, "XNU handoff: " + tag.strip())
         pos = at + len(tag)
-    return {"base": hex(va), "entry": hex(entry), "physical_entry": hex(physical_entry),
-            "command": COMMAND, "owned_bytes": owned}
+    result = {"base": hex(va), "entry": hex(entry), "physical_entry": hex(physical_entry),
+              "command": COMMAND, "owned_bytes": owned}
+    if span:
+        require(pa == virtual_window.PA and owned_mib == OWNED and ram == RAM, "unexpected span base")
+        result["pre_exit"] = virtual_window.loader_window(serial, owned)
+    else:
+        require("DARWINBOOT: window head=" not in serial, "unexpected span allocator")
+    return result
 
 
 def panic_site(image, fragment, address, locate):
@@ -377,6 +416,9 @@ def analyze(image, trace, pc):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--standalone", required=True, type=Path, help="Extracted madrid-standalone")
+    parser.add_argument("--source-collection", type=Path, metavar="XNU",
+                        help="Build a one-member source-only test from the matching madrid-xnu directory")
+    parser.add_argument("--span", action="store_true", help="Test EFI exclusions on the 768 MiB ArmVirt span")
     parser.add_argument("--efi", required=True, type=Path, help="Extracted madrid-darwinboot")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--firmware", type=Path, required=True, help="64 MiB AArch64 ArmVirtQemu pflash")
@@ -391,32 +433,45 @@ def main():
                     "use a regular ArmVirtQemu firmware file")
     args.qemu = shutil.which(args.qemu)
     require(args.qemu is not None, "qemu-system-aarch64")
-    image, kernel_info = verified_input(args.standalone)
+    image, kernel_info = verified_input(args.standalone, args.source_collection)
+    payload = image
+    if args.source_collection:
+        from source_collection import source_input
+        payload, image = source_input(args.source_collection, kernel_info)
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="madrid-tcg-") as tmp:
-        inputs = prepare(Path(tmp), args.efi, image)
+        inputs = prepare(Path(tmp), args.efi, payload, span=args.span)
         inputs["virtual_layout"] = probe(Path(tmp), 1, RAM, args.firmware, args.qemu)
-        serial, trace, pc, reason = run_vm(Path(tmp), args, checkpoints(image))
+        def sample(monitor):
+            inputs["vm_page_excluded_pages"] = excluded_pages(monitor, image)
+        serial, trace, pc, reason = run_vm(Path(tmp), args, checkpoints(image), sample if args.span else None)
     raw = serial.encode("utf8")
     (args.output / "serial.log").write_bytes(raw)
     # Do not export HMP registers, host translation addresses, firmware variables or the guest random seed.
-    result = {"kernel_sha256": kernel_info["sha256"], **inputs, "serial_sha256": sha256(raw).hexdigest(),
+    result = {"kernel_sha256": sha256(payload.data).hexdigest(), **inputs, "serial_sha256": sha256(raw).hexdigest(),
+              "source_collection": bool(args.source_collection), "collection_members": sorted(payload.entries),
               "production_sha256": kernel_info["fileset_input_sha256"],
               "firmware_sha256": sha256(args.firmware.read_bytes()).hexdigest(),
               "variables_sha256": sha256(args.variables.read_bytes()).hexdigest() if args.variables else None,
               "qemu": subprocess.check_output([args.qemu, "--version"], text=True).splitlines()[0],
               "machine": MACHINE, "cpu": "cortex-a710", "icount": ICOUNT,
               "monitor": "qmp-stdio", "deadline_seconds": args.timeout, "end": reason,
-              "handoff": handoff(image, serial), **analyze(image, trace, pc),
+              "handoff": handoff(payload, serial, span=args.span), **analyze(image, trace, pc),
               "hardware_tested": False, "root_volume_supplied": False, "runtime_qualified": False}
+    if args.span:
+        result["exclusions_match"] = (result["vm_page_excluded_pages"] * virtual_window.PAGE ==
+                                      result["handoff"]["pre_exit"]["withheld_16k_bytes"])
     stopping = {"_halt_all_cpus", "_panic_spin_forever", "_DebuggerTrapWithState"}
     halted = bool(stopping.intersection(result["executed"]) or (result["stop"] or {}).get("symbol") in stopping)
-    result["early_execution_passed"] = bool(result["kernel_bootstrap_observed"] and not result["panic_observed"]
+    result["early_execution_passed"] = bool(result.get("exclusions_match", True)
+                                             and result["kernel_bootstrap_observed"] and not result["panic_observed"]
                                              and not result["first_faults"] and reason == "deadline" and pc
                                              and not halted)
     text = json.dumps(result, indent=2) + "\n"
     (args.output / "native.json").write_text(text, encoding="utf8")
     print(text)
+    if not result.get("exclusions_match", True):
+        sys.exit("VM page count differs from the observed pre-exit EFI map")
     if not result["kernel_bootstrap_observed"]:
         sys.exit("QEMU observation ended before kernel_bootstrap")
     if result["panic_observed"] or result["first_faults"]:

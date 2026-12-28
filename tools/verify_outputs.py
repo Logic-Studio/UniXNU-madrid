@@ -245,7 +245,7 @@ def inspect_outputs(args):
         summary["standalone"] = {k: info[k] for k in ("sha256", "thread_starts_bytes", "fileset_input_sha256")}
         if observation:
             import boot_observation
-            summary["observation"] = boot_observation.audit(observation, args.efi, image, info)
+            summary["observation"] = boot_observation.audit_pair(observation, args.efi, image, info, args.xnu)
     return summary
 
 

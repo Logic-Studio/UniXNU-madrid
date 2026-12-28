@@ -33,9 +33,10 @@ def one(items, why):
     return choices[0]
 
 
-def dispatch_slots(client, raw, count_expected):
-    """Resolve each external ARM64_RELOC_AUTHENTICATED_POINTER by nlist index."""
-    records = hid_target.external_records(client, raw)
+def dispatch_slots(client, raw, count_expected, *, local_slots=()):
+    """Resolve each ARM64_RELOC_AUTHENTICATED_POINTER by nlist index and owner."""
+    local = {}
+    records = hid_target.external_records(client, raw, local_methods=local if local_slots else None)
     _, kind, index, start = one((r for r in records.values() if r[0] == client.vtable), "HID class table")
     require(kind == 14 and index, "undefined HID vtable")
     pos, tables = 32, []
@@ -63,9 +64,18 @@ def dispatch_slots(client, raw, count_expected):
         if not first <= off < end:
             continue
         symbol = bits & 0xffffff
-        require(bits >> 24 == 0xbe and symbol in records and off % 8 == 0 and off not in slots,
-                "unexpected HID relocation")
-        name, kind, _, _ = records[symbol]
+        require(bits >> 24 == 0xbe and off % 8 == 0 and off not in slots, "unexpected vtable relocation")
+        slot = (off-first)//8
+        if symbol in local:
+            name, kind, sect, addr = local[symbol]
+            require(slot in local_slots and 0 < sect <= len(tables), "unapproved local vtable method")
+            sec, seg, base, span, start = unpack_from("<16s16sQQI", raw, tables[sect-1])
+            require((sec.rstrip(b"\0"), seg.rstrip(b"\0")) == (b"__text", b"__TEXT")
+                    and pos <= start < start+span <= len(raw) and addr % 4 == 0
+                    and base <= addr <= base+span-4, "local method outside object text")
+        else:
+            require(symbol in records, "unknown method symbol")
+            name, kind, _, _ = records[symbol]
         require(kind == (14 if client.name in name else 0), "unexpected HID method ownership")
         word, = unpack_from("<Q", raw, offset + off)
         require(word & 0xffff0000ffffffff == 0x8001000000000000, "HID pointer format or addend")

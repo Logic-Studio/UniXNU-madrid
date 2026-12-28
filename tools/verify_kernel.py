@@ -59,6 +59,8 @@ def audit(path, release=False):
     # scripts/check-native-arch-timer-checkpoints.py. Neither target uses BCM.
     bcm = bytes.fromhex("af0038d5ef1d4092000088d200bc70d30000019100080f8b011e8052010000b9df3f03d5")
     require(bcm not in data, "legacy BCM timer routing in arm64e kernel")
+    require(b"darwinboot-memory-excluded\0" in data and b"pages_excluded\0" in data,
+            "missing DarwinBoot exclusion table reader or VM accounting")
     magic, cpu, subtype, filetype = struct.unpack_from("<4I", data)
     require((magic, cpu, subtype & 0xffffff, filetype) == (0xfeedfacf, 0x100000c, 2, 2),
             "expected arm64e MH_EXECUTE")

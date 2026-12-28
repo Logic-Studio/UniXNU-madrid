@@ -27,7 +27,7 @@ KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "pr
           *[name + ".json" for name in ("kernels", "objects", "standalone", "signing", "prelink", "frameworks",
                                          "audio-verification", "ioaudio2", "donor", "volume", "fileset-volume")])
 STANDALONE = ("madrid.qemu.macho", "standalone.json")
-OBSERVATION = ("native.json", "serial.log")
+OBSERVATION = ("native.json", "serial.log", "collection/native.json", "collection/serial.log")
 FILES = {"x86": PORTABLE, "arm": PORTABLE, "efi": EFI, "xnu": KERNEL, "standalone": STANDALONE,
          "observation": OBSERVATION}
 
@@ -54,7 +54,9 @@ def copy_products(target, args):
         dest.mkdir()
         for name in names:
             f = getattr(args, label) / name
-            require(f.is_file() and not f.is_symlink() and f.stat().st_size, "missing artifact " + name)
+            require(f.is_file() and not f.is_symlink() and not f.parent.is_symlink()
+                    and f.stat().st_size, "missing artifact " + name)
+            (dest / name).parent.mkdir(exist_ok=True)
             shutil.copyfile(f, dest / name)
     return argparse.Namespace(**{label: target / label for label in FILES}, linked=args.linked)
 
@@ -97,7 +99,7 @@ def main():
                     "独立源码内核启动失败。初始化信任缓存时 Image4 接口不可用，未进入 BSD 初始化。")
         summary = f"""# Madrid · {PROFILE}
 
-**{observed}** 详见 `observation/native.json` 和 `observation/serial.log`。本项和 EFI 合成交接分开验证。
+**{observed}** `observation` 与 `observation/collection` 分别记录独立内核和单成员源码集合的首次执行轨迹与串口日志。两者都没有加载原厂扩展、信任数据或根卷。
 
 源码版本 [`{rev[:12]}`](https://github.com/{origin['repository']}/commit/{rev})。
 

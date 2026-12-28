@@ -35,6 +35,7 @@ DRIVER = {name: 4 for name in ("_madrid_qemu_storage_stage", "_madrid_qemu_stora
 WAIT = "__ZN9IOService14waitForServiceEP12OSDictionaryP13mach_timespec"
 ROOT = "_IOFindBSDRoot"
 STORAGE = "com.apple.iokit.IOStorageFamily"
+PUBLICATION = ("_bdevsw_add", "_devfs_make_node", "_devfs_remove", "_vfs_fsadd", "_vfs_rootmountalloc")
 MODULES = boot_extensions.SECURITY | {STORAGE, boot_extensions.APFS, boot_extensions.DECMPFS}
 IO_FRAMEWORKS = {STORAGE, "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOGPUFamily", "com.apple.iokit.IOSurface"}
 EXTRA = ("_ml_unsafe_kernel_text_init", "_ml_unsafe_kernel_text", "_sdt_init", "_fbt_init",
@@ -238,6 +239,47 @@ def root_ioctl(image):
     return hits[0]
 
 
+def publication_calls(trace, watch, ranges):
+    """Count calls from measured executable ranges, without recording device numbers, names or registers."""
+    points = {pc: name for pc, name in watch.items() if name in PUBLICATION}
+    require(set(points.values()) == set(PUBLICATION), "missing publication checkpoints")
+    counts = {name: Counter() for name in ranges}
+    devices = {name: (set(), set()) for name in ranges}
+    for event in re.finditer(r"^Trace \d+: [^\[\n]+\[[\da-fA-F]+/([\da-fA-F]+)/", trace, re.M):
+        address = int(event[1], 16)
+        if address not in points:
+            continue
+        block = trace[event.start():event.start()+1500].split("\nTrace ", 1)[0]
+        registers = {k: int(v, 16) for k, v in re.findall(r"\b(PC|X0?[01]|X30)\s*=\s*([0-9a-fA-F]+)", block)}
+        site = registers.get("X30", 0)-4
+        if site < 0 or site % 4 or registers.get("PC") != address:
+            continue
+        for name, (start, end) in ranges.items():
+            if not start <= site < end:
+                continue
+            symbol = points[address]
+            counts[name][symbol] += 1
+            if symbol == "_devfs_make_node":
+                dev = registers.get("X00", registers.get("X0"))
+                kind = registers.get("X01", registers.get("X1"))
+                if dev is not None and kind in (0, 1):  # DEVFS_CHAR, DEVFS_BLOCK
+                    devices[name][kind].add(dev & 0xffffffff)
+    return {name: dict(calls=dict(counts[name]), char_requests=len(char), block_requests=len(block),
+                       paired_requests=len(char & block)) for name, (char, block) in devices.items()}
+
+
+def storage_sections(payload):
+    ranges = {}
+    for name in (STORAGE, boot_extensions.APFS):
+        module = Image(payload.data, payload.entries[name][1])
+        code, = (s for s in module.sections if (s["segment"], s["name"]) == ("__TEXT_EXEC", "__text"))
+        low, high = code["va"], code["va"]+code["size"]
+        require(low < high and not (low | high) & 3 and
+                all(end <= low or high <= start for start, end in ranges.values()), "storage text ranges")
+        ranges[name] = (low, high)
+    return ranges
+
+
 def root_result(trace, address):
     event = re.search(r"^Trace \d+: [^\[]+\[[\da-fA-F]+/0*" + f"{address:x}" + "/", trace, re.M)
     if event:
@@ -370,7 +412,7 @@ def run(args):
         info["volumes"] = records
         disks = volumes.drives(args.os_image, args.systemos_image)
     fields = snapshot_fields(image, virtio=info["virtio_kernel"])
-    watch = native.checkpoints(image, EXTRA)
+    watch = native.checkpoints(image, EXTRA + (PUBLICATION if attached else ()))
     require(not modules.keys() & watch.keys(), "extension and kernel entries overlap")
     watch.update(modules)
     require(("_madrid_qemu_storage_start" in watch.values()) == info["virtio_kernel"],
@@ -443,6 +485,7 @@ def run(args):
     if attached:
         info["after_boot"] = samples[-1]["disks"]
         info["rootauth_errno"] = root_result(trace, auth)
+        info["publication_requests"] = publication_calls(trace, watch, storage_sections(payload))
     raw = serial.encode("utf8")
     (args.output/"serial.log").write_bytes(raw)
     info.update(summarize(image, trace, pc, watch, samples), end=reason, serial_sha256=sha256(raw).hexdigest(),

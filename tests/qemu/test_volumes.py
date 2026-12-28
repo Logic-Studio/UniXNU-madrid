@@ -28,6 +28,29 @@ class QueueMonitor:
 
 
 class MediaTests(unittest.TestCase):
+    def test_publication_requests(self):
+        watch = {0x400 + 4*i: label for i, label in enumerate(v57ap.PUBLICATION)}
+        addresses = {label: pc for pc, label in watch.items()}
+        ranges = {"storage": (0x1000, 0x2000), "apfs": (0x3000, 0x4000)}
+
+        def event(caller, kind=1, device=0xa01, label="_devfs_make_node"):
+            pc = addresses[label]
+            return (f"Trace 0: 0x4000 [0000/{pc:016x}/0000/0000]\n"
+                    f" PC={pc:016x} X00={device:x} X01={kind:x} X30={caller+4:x}\n")
+
+        trace = event(0x1000) + event(0x1ffc, 0) + event(0x1ffc, 0)
+        trace += event(0x2000) + event(0x3ffc, 1) + event(0x3000, 0, 0xa00)
+        trace += event(0x3000, label="_vfs_fsadd") + event(0x1001)
+        trace += event(0x1000).replace(" PC=", " OTHER=")
+        trace += event(0x1000).split(" PC=")[0] + event(0x2ffc)
+        report = v57ap.publication_calls(trace, watch, ranges)
+        self.assertEqual(report["storage"], dict(calls={"_devfs_make_node": 3},
+                                                char_requests=1, block_requests=1, paired_requests=1))
+        self.assertEqual(report["apfs"], dict(calls={"_devfs_make_node": 2, "_vfs_fsadd": 1},
+                                             char_requests=1, block_requests=1, paired_requests=0))
+        with self.assertRaises(ValueError):
+            v57ap.publication_calls(trace, {}, ranges)
+
     def test_firmware_comparison(self):
         profile = dict(guest_sha256="a"*64, dtb_sha256="b"*64, firmware_sha256="c"*64)
         replacement = dict(profile, firmware_sha256="d"*64)

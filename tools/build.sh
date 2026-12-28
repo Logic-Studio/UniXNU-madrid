@@ -25,6 +25,32 @@ PY
     exit "$status"
 }
 trap diagnose EXIT
+# Older Apple Clang releases reject two warning suppressions from the locked
+# upstream recipes. Remove only a suppression that this compiler rejects.
+# Leave -Werror and every diagnostic supported by the selected toolchain intact.
+probe_kernel_warnings() {
+    local flag output edits=""
+    local compiler=(xcrun --sdk iphoneos clang++ -fsyntax-only -Werror -x c++ /dev/null)
+    "${compiler[@]}"
+    for flag in -Wno-unnecessary-virtual-specifier -Wno-ms-bitfield-padding; do
+        if ! output=$("${compiler[@]}" "$flag" 2>&1); then
+            if [[ "$output" != *"unknown warning option '$flag'"* ]]; then
+                printf '%s\n' "$output" >&2
+                return 1
+            fi
+            echo "Omitting unsupported Clang option $flag"
+            edits="${edits:+$edits }x$flag"
+        fi
+    done
+    if [[ -n "$edits" ]]; then
+        test -z "${CCC_OVERRIDE_OPTIONS:-}"
+        export CCC_OVERRIDE_OPTIONS="#$edits"
+        "${compiler[@]}" -Wno-unnecessary-virtual-specifier -Wno-ms-bitfield-padding
+    fi
+}
+case "$1" in
+    native|standalone|qemu-storage|digitizer|root-device|reference|frameworks) probe_kernel_warnings ;;
+esac
 unixnu() { python3 ./unixnu "$@" -D "$device"; }
 fetch_locked() {
     mkdir -p "$work"

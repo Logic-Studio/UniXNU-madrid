@@ -397,5 +397,89 @@
     "xnu_executed": false,
     "windows": 16,
     "requests": 30
+  },
+  "firmware_controls": {
+    "kernel_revision": "4455cdb40ef2aa89d2db6f02a5dc6832c64d50ec",
+    "kernel_sha256": "ab037a025f334d5581f793b34abb5a56e7dcf5b24711c7e95f3f6139d1614327",
+    "firmware_revision": "0210ca5e2e8717f96498f145c60cea496b646b73",
+    "firmware_sha256": "16c7407a044f0f0ef65afc90a2e03132d769fa2b8e588d91690d0f9cec5fd6bd",
+    "comparison": {
+      "bundle_firmware_sha256": "89d33b82cdf2c9d88efe651ff12b12cd054b92dfde77000f8d4b1770019c9837",
+      "efi_record_sha256": "2bcfba6b9fb199e005082248ecf78c79128d8de8b5dd8aeef3ec813a12d0928c",
+      "fixed_efi_and_dtb": true,
+      "witness_sha256": "13b70d42515fc3227dc27912ccc5d67ff1baa5bfd718fd3e2abd3b9334c42733"
+    },
+    "boot_option": "0000",
+    "esp": false,
+    "owned_bytes": 268435456,
+    "adt_config_sha256": "0e1d5a2c011ca91979eddd3e2109d566a8c611437142b4ef3548e16da91c2485",
+    "unchanged_aavmf_entry_order": true,
+    "executed_count": 75,
+    "bus_devices": 35,
+    "root_wait_offset": 1512,
+    "rootauth_errno": null,
+    "transport_driver": false,
+    "per_vm_io": {
+      "v57os": {
+        "rd_bytes": 8192,
+        "rd_operations": 10,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      },
+      "v57systemos": {
+        "rd_bytes": 8192,
+        "rd_operations": 10,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      }
+    },
+    "outcome": "no_transport_control",
+    "measurements": [
+      {
+        "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+        "host_seconds": 128,
+        "packed_bytes": 29141376,
+        "unreturned_faults": 0,
+        "faults": 49,
+        "volumes_rechecked": true
+      },
+      {
+        "qemu": "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)",
+        "host_seconds": 245,
+        "packed_bytes": 29141376,
+        "unreturned_faults": 0,
+        "faults": 49,
+        "volumes_rechecked": true
+      }
+    ]
+  },
+  "bsd_publication_control": {
+    "kernel_sha256": "ab037a025f334d5581f793b34abb5a56e7dcf5b24711c7e95f3f6139d1614327",
+    "revision": "4455cdb40ef2aa89d2db6f02a5dc6832c64d50ec",
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "host_timeout_seconds": 108,
+    "virtio_kernel": false,
+    "publication_requests": {
+      "com.apple.filesystems.apfs": {
+        "block_requests": 0,
+        "calls": {
+          "_bdevsw_add": 1,
+          "_vfs_fsadd": 1
+        },
+        "char_requests": 0,
+        "paired_requests": 0
+      },
+      "com.apple.iokit.IOStorageFamily": {
+        "block_requests": 0,
+        "calls": {
+          "_bdevsw_add": 1
+        },
+        "char_requests": 0,
+        "paired_requests": 0
+      }
+    },
+    "outcome": "no_transport_control",
+    "volumes_rechecked": true,
+    "rootauth_errno": null
   }
 }

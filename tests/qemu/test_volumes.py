@@ -8,6 +8,7 @@ from unittest.mock import patch
 import uuid
 
 import native
+import fvboot
 import media_audit
 import ufs_media
 import v57ap
@@ -27,6 +28,27 @@ class QueueMonitor:
 
 
 class MediaTests(unittest.TestCase):
+    def test_firmware_bounds(self):
+        self.assertEqual(fvboot.payload_limit(64), 16 << 20)
+        self.assertEqual(fvboot.payload_limit(192), 32 << 20)
+        for size in (0, 128, 256):
+            with self.assertRaises(ValueError):
+                fvboot.payload_limit(size)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            payload = root/"payload.packed"
+            with payload.open("xb") as f:
+                f.truncate(29 << 20)
+            with self.assertRaises(ValueError):
+                fvboot.placement(root, root, payload)
+            boot = fvboot.placement(root, root, payload, fileset=True)
+            self.assertEqual(struct.unpack("<QQ", (root/"placement.bin").read_bytes()), (0x60000000, 0x61d00000))
+            self.assertTrue(any("readonly=on" in a and "QEMU_BOOT.fd" in a for a in boot))
+            with payload.open("wb") as f:
+                f.truncate(32 << 20)
+            with self.assertRaises(ValueError):
+                fvboot.placement(root, root, payload, fileset=True)
+
     def test_pinned_source(self):
         blob = b"driver\nsource\n"
         pin = sha256(blob).hexdigest()

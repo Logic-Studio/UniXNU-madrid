@@ -52,8 +52,10 @@ MadridTestPayloadHob (VOID *Fdt)
   }
   QemuFwCfgSelectItem (Item);
   QemuFwCfgReadBytes (sizeof (Payload), &Payload);
+  // The V57AP collection occupies about 28 MiB after chunk compression.
+  // Leave at least 32 MiB before the first test reservation at 0x64000000.
   if ((Payload.Start != 0x60000000) || (Payload.End <= Payload.Start) ||
-      (Payload.End - Payload.Start > SIZE_16MB)) {
+      (Payload.End - Payload.Start > SIZE_32MB)) {
     return;
   }
   // ArmVirt copies its FDT into the PEI heap below 0x48000000. Keep the

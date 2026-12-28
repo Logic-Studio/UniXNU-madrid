@@ -11,6 +11,11 @@ on:
       - '!tests/qemu/**'
       - 'tests/qemu/MadridVirtio.cpp'
       - 'tests/qemu/virtio_link.py'
+      # The collected bundle verifies the ROM and its same-revision EL1 witness.
+      - 'tests/qemu/PayloadHob.h'
+      - 'tests/qemu/fv_image.py'
+      - 'tests/qemu/fvboot.py'
+      - 'tests/qemu/native.py'
       - '!tools/verify_efi.py'
   workflow_dispatch:
 

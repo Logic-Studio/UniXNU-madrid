@@ -145,14 +145,21 @@ def checked(args):
             set(payload.entries) == {"com.apple.kernel"} | {k for k in rows if not k.startswith("com.apple.kpi.")} and
             {k for k, r in rows.items() if r.get("AppleSecurityExtension") is True} == boot_extensions.SECURITY,
             "incomplete startup extensions")
-    for name, expected in FIRMWARE.items():
-        path = args.aavmf/name
-        require(path.is_file() and path.stat().st_size == 64 << 20 and digest(path) == expected, "AAVMF " + name)
+    if args.armvirt:
+        import fvboot
+        witness = fvboot.audit_profile(args.efi)
+        firmware = {"QEMU_BOOT.fd": witness["firmware_sha256"]}
+    else:
+        firmware = FIRMWARE
+    for name, expected in firmware.items():
+        path = (args.armvirt or args.aavmf)/name
+        require(path.is_file() and not path.is_symlink() and path.stat().st_size == 64 << 20
+                and digest(path) == expected, "firmware " + name)
     for name, expected in APPLICATIONS.items():
         require(inspect((args.efi/name).read_bytes(), application=name == "UniXNU.efi") == expected, "EFI " + name)
     fixups = payload.fixups()
     info = dict(revision=build["revision"], kernel_sha256=kernel_id, trust_sha256=trust_id,
-                profile=PROFILE, firmware=FIRMWARE, components=len(rows), data_imports=data_imports(payload, kernel, fixups))
+                profile=PROFILE, firmware=firmware, components=len(rows), data_imports=data_imports(payload, kernel, fixups))
     return payload, kernel, trust, module_starts(payload, rows, fixups), info
 
 
@@ -320,7 +327,14 @@ def summarize(image, trace, pc, watch, samples):
 
 def run(args):
     args.efi = args.bundle/"efi"
-    args.firmware, args.variables = (args.aavmf/name for name in FIRMWARE)
+    embedded = args.armvirt is not None
+    require(embedded == bool(args.compressor_dir), "the firmware boot option requires its compressor directory")
+    owned = native.FV_OWNED if embedded else native.OWNED
+    if embedded:
+        args.firmware = args.armvirt/"QEMU_BOOT.fd"
+        args.firmware_dtb = args.bundle/"x86/madrid.dtb"
+    else:
+        args.firmware, args.variables = (args.aavmf/name for name in FIRMWARE)
     require(40 <= args.timeout <= 1200 and "," not in str(args.firmware.resolve()), "invalid observation settings")
     args.qemu = shutil.which(args.qemu)
     require(args.qemu, "qemu-system-aarch64")
@@ -364,7 +378,7 @@ def run(args):
         if attached:
             boot = ["-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}", *disks]
             blob = native.dump_virt(work, 1, native.RAM, args.firmware, args.qemu, boot)
-        info.update(native.prepare(work, args.efi, payload, trust=True, volumes=OS if attached else None))
+        info.update(native.prepare(work, args.efi, payload, owned=owned, trust=True, volumes=OS if attached else None))
         esp = work/"esp"
         base = esp/"EFI/UniXNU/Payloads"
         (base/"kernel.macho.trustcache").write_bytes(trust)
@@ -380,14 +394,26 @@ def run(args):
         bus = "/device-tree/arm-io"
         require(adt[bus].get("device_type") == b"qemu-virt\0", "QEMU transport parent")
         info["declared_bus_devices"] = sum(key.startswith(bus+"/") and key.count("/") == 3 for key in adt)
-        if attached:
-            layout = native.virtual_layout(blob, adt, 1)
-            info["virtual_layout"] = dict(layout, **volumes.check_tree(blob, adt))
+        if embedded:
+            import fvboot
+            boot, crc = fvboot.source_disk(work, args, info, fileset=True)
+            boot.extend(disks)
+            native.dump_virt(work, 1, native.RAM, args.firmware, args.qemu, boot)
+            fvboot.source_tree(work, args.firmware_dtb, crc)
+            blob = (work/"virt.dtb").read_bytes()
+            boot += ["-dtb", "virt.dtb"]
+        if attached or embedded:
+            info["virtual_layout"] = native.virtual_layout(blob, adt, 1)
+            if attached:
+                info["virtual_layout"].update(volumes.check_tree(blob, adt))
         else:
             info["virtual_layout"] = native.probe(work, 1, native.RAM, args.firmware, args.qemu)
         try:
-            serial, trace, pc, reason = native.run_vm(work, args, watch, progress=progress,
-                                                    initial=initial if attached else None, disks=disks)
+            callbacks = dict(progress=progress, initial=initial if attached else None)
+            if embedded:
+                serial, trace, pc, reason = native.observe(work, args.qemu, boot, watch, args.timeout, **callbacks)
+            else:
+                serial, trace, pc, reason = native.run_vm(work, args, watch, disks=disks, **callbacks)
         finally:
             if attached:
                 require(volumes.verify_pair(args.os_image, args.systemos_image) == records, "guest changed original media")
@@ -398,7 +424,8 @@ def run(args):
     raw = serial.encode("utf8")
     (args.output/"serial.log").write_bytes(raw)
     info.update(summarize(image, trace, pc, watch, samples), end=reason, serial_sha256=sha256(raw).hexdigest(),
-                handoff=native.handoff(payload, serial), qemu=subprocess.check_output(
+                handoff=native.handoff(payload, serial, owned_mib=owned, firmware_option=embedded),
+                qemu=subprocess.check_output(
                     [args.qemu, "--version"], text=True).splitlines()[0],
                 machine=native.MACHINE, icount=native.ICOUNT, host_timeout_seconds=args.timeout,
                 hardware_tested=False, root_volume_supplied=attached, runtime_qualified=False, boot_passed=False)
@@ -422,8 +449,12 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("bundle", "linked", "trust-cache", "aavmf", "output"):
+    for option in ("bundle", "linked", "trust-cache", "output"):
         parser.add_argument("--" + option, type=Path, required=True)
+    firmware = parser.add_mutually_exclusive_group(required=True)
+    firmware.add_argument("--aavmf", type=Path, help="Directory containing the pinned AAVMF pair")
+    firmware.add_argument("--armvirt", type=Path, help="Matched madrid-qemu-armvirt directory for FV boot")
+    parser.add_argument("--compressor-dir", type=Path, help="Directory containing TianoCompress for --armvirt")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--virtio-kernel", type=Path, help="Separate madrid-qemu-storage artifact for this build")
     parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")

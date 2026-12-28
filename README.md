@@ -161,6 +161,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
 
 `ufs_media.py` 要求 QEMU 11。它在临时目录用合成的主备 GPT、`SHNGROOT` 头和两个原始文件组成只读 LUN 0，另提供合成的 LUN 4。空白范围只存储稀疏映射。启动前用 QMP 检查各段、源文件身份和所有节点的只读状态。Madrid 的 UFS 和 SCSI 代码在 EL1 下核对了 30 条命令，其中包含两条容量查询和 28 条读命令。16 个读取窗口覆盖两个容器的首尾、跨 16 KiB 页的范围及六处带有效校验和的 APSB。此项测试不运行 XNU，不证明真机 GPT 或主控可用。QEMU 8.2 的 UFS 响应长度异常仍由 `ufs.py --legacy-control` 单独检查。
 
+还可以用同一提交的 `madrid-qemu-armvirt` 固件卷做独立交接测试。将上述 `v57ap.py` 的 `--aavmf "$p/AAVMF"` 换成 `--armvirt "$p/armvirt" --compressor-dir "$p/edk2-tools"`，并选择新的输出目录。工具目录需提供 `TianoCompress`，系统需提供 mtools 和 dtc。测试先比对离线包的固件记录、模块及 DTB，再把配置、内核集合、ADT 和信任缓存放入 192 MiB FAT 卷。内核从固件内的 UniXNU 菜单进入，不接入 ESP。完整测试卷压缩后须小于 32 MiB，原有的小型测试仍须小于 16 MiB。查看 `handoff.boot_option` 和客户机执行点确认进入了哪个阶段。
+
 读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
 
 ### 通用固件场景

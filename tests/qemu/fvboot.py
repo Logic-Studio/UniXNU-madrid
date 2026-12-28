@@ -25,9 +25,16 @@ sys.path.insert(0, str(UPSTREAM/"scripts"))
 from unixnu import ramdisk
 
 
+def payload_limit(mib):
+    # The complete V57AP disk uses the same logical size as the package check.
+    require(mib in (16, 64, 192), "unknown virtual FAT size")
+    return (32 if mib == 192 else 16) << 20
+
+
 def packed(work, folder, firmware, mib=16):
     # The only files are a boot configuration and its data. The VM cannot
     # fall back to a removable boot application or load a driver from disk.
+    limit = payload_limit(mib)
     files = [p.relative_to(folder) for p in folder.rglob("*") if p.is_file()]
     require(files and not any(p.suffix.lower() == ".efi" for p in files), "unexpected disk EFI")
     fat, result = work/"payload.fat", work/"payload.packed"
@@ -56,14 +63,15 @@ def packed(work, folder, firmware, mib=16):
     with fat.open("rb") as f:
         f.seek(2047*512)
         crc = zlib.crc32(f.read(1024))
-    require(24 < result.stat().st_size < 16 << 20 and ramdisk.packed(result), "packed boot option fixture")
+    require(24 < result.stat().st_size < limit and ramdisk.packed(result), "packed boot option fixture")
     return result, crc, source
 
 
-def placement(work, firmware, payload):
+def placement(work, firmware, payload, *, fileset=False):
     start = 0x60000000
     size = payload.stat().st_size
-    require(24 < size < 16 << 20, "ArmVirt PEI placement")
+    require(24 < size < payload_limit(192 if fileset else 16) and start+size <= 0x62000000,
+            "ArmVirt PEI placement")
     record = work/"placement.bin"
     record.write_bytes(struct.pack("<QQ", start, start+size))
     return ["-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_BOOT.fd'}",
@@ -102,8 +110,8 @@ def data_disk(work, esp, names):
     return work/"disk"
 
 
-def source_disk(work, args, inputs):
-    """Supply only a measured source kernel, freshly generated ArmVirt ADT and boot configuration."""
+def source_disk(work, args, inputs, *, fileset=False):
+    """Package a measured kernel and ADT, adding the verified trust cache for a local fileset only."""
     directory = args.firmware.resolve().parent
     require(args.firmware.name == "QEMU_BOOT.fd", "unexpected boot option ROM")
     recorded = json.loads((directory/"embedded.json").read_bytes())
@@ -117,11 +125,21 @@ def source_disk(work, args, inputs):
             recorded["firmware_sha256"] == sha256(raw).hexdigest() != recorded["control_sha256"] and
             recorded["edk2"] == fv_image.EDK2 and all(recorded["modules"][k] == v for k, v in hashes.items()) and
             fv_image.audit(raw, recorded["modules"]) == recorded["volume"], "ArmVirt release readback")
-    data = data_disk(work, work/"esp", ("kernel.macho", "kernel.macho.adt"))
-    payload, crc, files = packed(work, data, args.compressor_dir, mib=64)
+    names = ("kernel.macho", "kernel.macho.adt")
+    if fileset:
+        names += ("kernel.macho.trustcache",)
+    data = data_disk(work, work/"esp", names)
+    payload, crc, files = packed(work, data, args.compressor_dir, mib=192 if fileset else 64)
+    if fileset:
+        from native import kernel_config
+        require(files == {"efi/unixnu/unixnu.toml": sha256(kernel_config(embedded=True)).hexdigest(),
+                          "efi/unixnu/payloads/kernel.macho": inputs["kernel_sha256"],
+                          "efi/unixnu/payloads/kernel.macho.adt": inputs["adt_sha256"],
+                          "efi/unixnu/payloads/kernel.macho.trustcache": inputs["trust_sha256"]},
+                "unexpected V57AP firmware disk contents")
     inputs["embedded"] = dict(recorded, files=files, packed_bytes=payload.stat().st_size,
                               dtb_sha256=original["dtb_sha256"], packed_sha256=sha256(payload.read_bytes()).hexdigest())
-    return placement(work, directory, payload), crc
+    return placement(work, directory, payload, fileset=fileset), crc
 
 
 def source_tree(work, dtb, crc):

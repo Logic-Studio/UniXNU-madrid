@@ -100,6 +100,9 @@ static uint32_t crc32(const uint8_t *bytes, uint32_t length) {
 }
 
 #ifdef MADRID_LUNS_EL1
+#ifdef MADRID_LUN_CLIENT_EL1
+#include "root_client.inc"
+#else
 static bool readBlocks(void *owner, unsigned index, uint64_t sector, void *out, uint32_t bytes) {
     auto *pair = static_cast<NativeVirtioBlock **>(owner);
     NativeVirtioBlock *unit = pair[index];
@@ -107,14 +110,18 @@ static bool readBlocks(void *owner, unsigned index, uint64_t sector, void *out, 
     memcpy(out, unit->transferMemory->getBytesNoCopy(), bytes);
     return true;
 }
+#endif
 
 static void testLuns() {
+    static unsigned char page[MADRID_STORAGE_PAGE], result[MADRID_STORAGE_PAGE];
+    NativeVirtioBlock disks[2]{}, *units[2]{};
+#ifndef MADRID_LUN_CLIENT_EL1
     constexpr uint64_t epoch = 37;
-    static unsigned char workspace[20*MADRID_UFS_LBA], page[MADRID_STORAGE_PAGE], result[MADRID_STORAGE_PAGE];
+    static unsigned char workspace[20*MADRID_UFS_LBA];
     static uint16_t indexes[128];
     static const uint8_t pins[2][32] = MADRID_ROOT_HASHES;
-    NativeVirtioBlock disks[2]{}, *units[2]{};
     MadridVirtualLuns bus{epoch, {}, readBlocks, units};
+#endif
     unsigned found = 0;
     for (unsigned i = 0; i < 32; i++) {
         uintptr_t mmio = 0x0a000000 + 512*i;
@@ -129,9 +136,22 @@ static void testLuns() {
         const unsigned n = disk.capacity == 8ULL*257824767 ? 0 : 1;
         CHECK(!units[n] && (!n || disk.capacity == 8ULL*200001));
         units[n] = &disk;
+#ifndef MADRID_LUN_CLIENT_EL1
         bus.sectors[n] = disk.capacity;
+#endif
     }
     CHECK(found == 2);
+#ifdef MADRID_LUN_CLIENT_EL1
+    bool rejected = false;
+    CHECK(lunfixture::exercise(units, page, result, rejected));
+    if (rejected) {
+        CHECK(!native_virtio_read_failures && native_virtio_read_requests == 9);
+        CHECK(disks[0].reset() && disks[1].reset());
+        print("Madrid SHNGROOT rejected before publication\n");
+        return;
+    }
+    print("Madrid root clients and SHNGROOT SHA-256 verified\n");
+#else
     MadridScsiPort port{epoch, madrid_virtual_receive, &bus};
     MadridScsiVolume volume{};
     CHECK(madrid_scsi_open(&volume, 16, 1, &port, workspace, sizeof(workspace), indexes, 128));
@@ -159,8 +179,10 @@ static void testLuns() {
     CHECK(!port.receive(&bus, epoch, 0, command, result, 512, &response));
     memset(command+2, 0xff, 8);
     CHECK(!port.receive(&bus, epoch, 0, command, result, 4096, &response));
+    CHECK(madrid_scsi_close(&volume, epoch));
+#endif
     CHECK(native_virtio_read_requests == TestRequests-2 && !native_virtio_read_failures);
-    CHECK(madrid_scsi_close(&volume, epoch) && disks[0].reset() && disks[1].reset());
+    CHECK(disks[0].reset() && disks[1].reset());
     print("Virtual LUNs APFS windows verified\n");
     print("V57AP VirtIO read-only PASS\n");
 }

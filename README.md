@@ -163,6 +163,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
 
 加上 `--virtual-luns` 后，测试通过 [SCSI 只读接口](drivers/MadridStorage.c) 读两块合成磁盘。与下方 UFS 测试共用分区布局、原始卷、读取窗口和预期命令序列。QEMU 8.2 和 11.2 各自从 LUN 0 读出 364544 字节，从 LUN 4 读出 40960 字节，均为零写入。这条路径可在不依赖 QEMU UFS 控制器的情况下检查分区寻址。
 
+在 `virtio_read.py --virtual-luns` 后追加 `--xnu-source "$p/xnu"` 并指定新输出文件，可以测试两套 Madrid 客户端。传入的本地 Git 仓库须含 `unixnu.lock` 指定的 XNU 提交。测试提取该版本的 SHA-256 源码，用真实的 `madrid_root_open` 核对临时头部，并通过 `MadridRootDevice` 检查每次完成回调、拒绝写入和资源释放。IOKit 使用测试替身。每个 QEMU 版本都会另跑两次，分别模拟临时头部摘要错误和带有效头部摘要的错误 OS 标识，两种情况都必须在发布前停止。
+
 `ufs_media.py` 要求 QEMU 11。它在临时目录用合成的主备 GPT、`SHNGROOT` 头和两个原始文件组成只读 LUN 0，另提供合成的 LUN 4。空白范围只存储稀疏映射。启动前用 QMP 检查各段、源文件身份和所有节点的只读状态。Madrid 的 UFS 和 SCSI 代码在 EL1 下核对了 30 条命令，其中包含两条容量查询和 28 条读命令。16 个读取窗口覆盖两个容器的首尾、跨 16 KiB 页的范围及六处带有效校验和的 APSB。此项测试不运行 XNU，不证明真机 GPT 或主控可用。QEMU 8.2 的 UFS 响应长度异常仍由 `ufs.py --legacy-control` 单独检查。
 
 还可以用同一提交的 `madrid-qemu-armvirt` 固件卷做独立交接测试。将上述 `v57ap.py` 的 `--aavmf "$p/AAVMF"` 换成 `--armvirt "$p/armvirt" --compressor-dir "$p/edk2-tools"`，并选择新的输出目录。工具目录需提供 `TianoCompress`，系统需提供 mtools 和 dtc。测试先比对离线包的固件记录、模块及 DTB，再把配置、内核集合、ADT 和信任缓存放入 192 MiB FAT 卷。内核从固件内的 UniXNU 菜单进入，不接入 ESP。完整测试卷压缩后须小于 32 MiB，原有的小型测试仍须小于 16 MiB。查看 `handoff.boot_option` 和客户机执行点确认进入了哪个阶段。

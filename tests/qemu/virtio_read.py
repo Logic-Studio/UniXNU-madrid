@@ -10,6 +10,7 @@ import time
 import zlib
 
 import native
+import ufs
 import ufs_media
 import virtio_link
 import volumes
@@ -17,6 +18,7 @@ from check_board import DEVICE, UPSTREAM
 from wiring import require
 
 PASS = "V57AP VirtIO read-only PASS"
+REJECTED = "Madrid SHNGROOT rejected before publication"
 
 
 def queue(path):
@@ -60,7 +62,7 @@ def expected(files, records):
     return "\n".join(rows+["};", ""]), counts
 
 
-def build(work, driver, files, records, *, luns=False):
+def build(work, driver, files, records, *, luns=False, xnu=None):
     code = queue(driver/"NativeVirtioBlock.cpp")
     (work/"Queue.inc").write_text(code, encoding="utf8")
     extra, objects = [], []
@@ -70,6 +72,10 @@ def build(work, driver, files, records, *, luns=False):
         counts = ufs_media.read_counts(log)
         extra = ["-DMADRID_LUNS_EL1=1", "-I", DEVICE/"drivers"]
         objects.append(work/"storage.o")
+        if xnu:
+            import root_client
+            extra += ["-DMADRID_LUN_CLIENT_EL1=1", "-DMADRID_KERNEL=1"]
+            objects += root_client.build(work, xnu)
         subprocess.run(["clang", "--target=aarch64-none-elf", "-Oz", "-ffreestanding", "-fno-stack-protector",
                         "-mgeneral-regs-only", "-mstrict-align", "-Wall", "-Wextra", "-Werror", "-std=c11",
                         *extra, "-c", DEVICE/"drivers/MadridStorage.c", "-o", objects[0]], check=True)
@@ -94,11 +100,27 @@ def lun_drives():
     return drives
 
 
-def run(work, qemu, elf, files, records, expected_stats, *, luns=False):
+def fixture_header(records, fault):
+    header, size = ufs_media.root_header(records)
+    if fault:
+        require(fault in ("digest", "identity"), "unknown synthetic error")
+        bad = bytearray(header)
+        if fault == "digest":
+            bad[4064] ^= 1
+        else:
+            bad[24+56] ^= 1  # OS image digest in the first entry of the generated manifest
+            bad[4064:] = sha256(bad[:4064]).digest()
+        header = bytes(bad)
+    return header, size
+
+
+def run(work, qemu, elf, files, records, expected_stats, *, luns=False, client=False, fault=None):
+    require(not fault or (luns and client), "negative test requires the root clients")
     if luns:
-        capacities = ufs_media.compose(work, files, *ufs_media.root_header(records))
+        capacities = ufs_media.compose(work, files, *fixture_header(records, fault))
         drives = lun_drives()
-        expected = {"Virtual LUNs GPT and SHNGROOT verified", "Virtual LUNs APFS windows verified"}
+        expected = {"Madrid root clients and SHNGROOT SHA-256 verified" if client else
+                    "Virtual LUNs GPT and SHNGROOT verified", "Virtual LUNs APFS windows verified"}
     else:
         drives = volumes.drives(*files)
         expected = {"OS verified", "SystemOS verified"}
@@ -122,7 +144,7 @@ def run(work, qemu, elf, files, records, expected_stats, *, luns=False):
                 if serial.exists():
                     require(serial.stat().st_size < 4096, "unexpected guest log length")
                     raw = serial.read_bytes().decode("ascii")
-                    if "FAIL " in raw or PASS+"\n" in raw:
+                    if "FAIL " in raw or PASS+"\n" in raw or REJECTED+"\n" in raw:
                         break
                 time.sleep(0.05)
             monitor.stop_pc()
@@ -135,6 +157,9 @@ def run(work, qemu, elf, files, records, expected_stats, *, luns=False):
                 vm.wait()
     lines = serial.read_text("ascii").splitlines()
     print(lines, stats, flush=True)
+    if fault:
+        require(stats == expected_stats and lines == [REJECTED], "invalid SHNGROOT was not rejected cleanly")
+        return stats
     require(stats == expected_stats and len(lines) == 3 and lines[-1] == PASS and
             set(lines[:2]) == expected, "queue or APFS window comparison")
     return stats
@@ -146,28 +171,44 @@ def main():
     cli.add_argument("--systemos-image", required=True, type=Path)
     cli.add_argument("--qemu", action="append", required=True)
     cli.add_argument("--virtual-luns", action="store_true", help="Use Madrid SCSI and SHNGROOT over the same queue")
+    cli.add_argument("--xnu-source", type=Path, help="Use pinned digest sources with Madrid clients and IOKit doubles")
     cli.add_argument("--driver", type=Path, default=UPSTREAM/"drivers/VirtioMmioBlock")
     cli.add_argument("--output", type=Path, required=True)
     args = cli.parse_args()
+    require(not args.xnu_source or args.virtual_luns, "root clients require --virtual-luns")
     files = args.os_image, args.systemos_image
-    results = {}
+    results, rejected = {}, {}
     records = volumes.verify_pair(*files)
     with tempfile.TemporaryDirectory(prefix="madrid-queue-") as tmp:
         work = Path(tmp)
-        elf, counts = build(work, args.driver, files, records, luns=args.virtual_luns)
+        elf, counts = build(work, args.driver, files, records, luns=args.virtual_luns, xnu=args.xnu_source)
         try:
             for number, exe in enumerate(args.qemu):
                 run_dir = work/str(number)
                 run_dir.mkdir()
                 version = subprocess.check_output([exe, "--version"], text=True).splitlines()[0]
                 require(version not in results, "duplicate QEMU version")
-                results[version] = run(run_dir, exe, elf, files, records, counts, luns=args.virtual_luns)
+                results[version] = run(run_dir, exe, elf, files, records, counts, luns=args.virtual_luns,
+                                       client=bool(args.xnu_source))
+                if args.xnu_source:
+                    fail_stats = ufs_media.read_counts("\n".join(ufs.sequence("header")))
+                    rejected[version] = {}
+                    for fault in ("digest", "identity"):
+                        check_dir = run_dir/fault
+                        check_dir.mkdir()
+                        rejected[version][fault] = run(check_dir, exe, elf, files, records, fail_stats,
+                                                       luns=True, client=True, fault=fault)
         finally:
             require(volumes.verify_pair(*files) == records, "media changed during test")
         evidence = dict(transport_sha256=virtio_link.TRANSPORT, source_guest_sha256=sha256(elf.read_bytes()).hexdigest(),
                         volumes=records, observed=results, hardware_tested=False, xnu_executed=False, boot_passed=False)
         if args.virtual_luns:
             evidence.update(synthetic_gpt=True, scsi_over_virtio=True)
+        if args.xnu_source:
+            import root_client
+            evidence.update(digest_source=root_client.REVISION, iokit_test_doubles=True,
+                            root_clients=len(records), rejected_before_publication=rejected,
+                            completion_count=sum(5+len(r["superblocks"]) for r in records.values()))
     with args.output.open("x", encoding="utf8") as out:
         json.dump(evidence, out, indent=2, sort_keys=True)
         out.write("\n")

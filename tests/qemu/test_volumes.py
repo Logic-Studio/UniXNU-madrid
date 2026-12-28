@@ -13,6 +13,7 @@ import media_audit
 import ufs_media
 import v57ap
 import virtio_link
+import virtio_read
 import volumes
 
 
@@ -127,6 +128,19 @@ class MediaTests(unittest.TestCase):
         self.assertEqual((len(page), size), (4096, 16503537664))
         self.assertEqual(sha256(page).hexdigest(), "12372fb6a093cce2932d61dee1d7cbc0a1122635cfa3e005a1d5cad2a0b322f7")
         self.assertEqual(page[4064:], sha256(page[:4064]).digest())
+        digest, size1 = virtio_read.fixture_header(records, "digest")
+        identity, size2 = virtio_read.fixture_header(records, "identity")
+        self.assertEqual(size1, size)
+        self.assertEqual(size2, size)
+        self.assertEqual(page, virtio_read.fixture_header(records, None)[0])
+        self.assertEqual(page[:4064], digest[:4064])
+        self.assertNotEqual(sha256(digest[:4064]).digest(), digest[4064:])
+        self.assertEqual(sha256(identity[:4064]).digest(), identity[4064:])
+        self.assertEqual(page[80:112], bytes.fromhex(records["v57os"]["sha256"]))
+        self.assertNotEqual(page[80:112], identity[80:112])
+        self.assertEqual(page[:80]+page[112:4064], identity[:80]+identity[112:4064])
+        with self.assertRaises(ValueError):
+            virtio_read.fixture_header(records, "unknown")
         with self.assertRaises(ValueError):
             ufs_media.root_header(dict(records, v57os=dict(records["v57os"], bytes=512)))
         for gap in (-512, 0, 1, 1 << 40):

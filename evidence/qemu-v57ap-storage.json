@@ -521,5 +521,66 @@
     "virtio_kernel": false,
     "synthetic_gpt": true,
     "bus_publication_complete": true
+  },
+  "bare_el1_root_clients": {
+    "boot_passed": false,
+    "completion_count": 16,
+    "digest_source": "ac9718fb1af618d5ce8678d0dc6e8a58f252216f",
+    "hardware_tested": false,
+    "iokit_test_doubles": true,
+    "observed": {
+      "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)": {
+        "d0": {
+          "rd_bytes": 364544,
+          "rd_operations": 24,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        },
+        "d4": {
+          "rd_bytes": 40960,
+          "rd_operations": 4,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        }
+      },
+      "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)": {
+        "d0": {
+          "rd_bytes": 364544,
+          "rd_operations": 24,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        },
+        "d4": {
+          "rd_bytes": 40960,
+          "rd_operations": 4,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        }
+      }
+    },
+    "root_clients": 2,
+    "scsi_over_virtio": true,
+    "source_guest_sha256": "967b905c1640836d8cb7fe1e307b107706c43dc7595887c6d9a9f499fbc0da91",
+    "synthetic_gpt": true,
+    "transport_sha256": "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5",
+    "xnu_executed": false,
+    "rejected_before_publication": [
+      "identity",
+      "digest"
+    ],
+    "each_rejection_io": {
+      "d0": {
+        "rd_bytes": 57344,
+        "rd_operations": 5,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      },
+      "d4": {
+        "rd_bytes": 40960,
+        "rd_operations": 4,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      }
+    }
   }
 }

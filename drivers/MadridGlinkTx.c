@@ -25,7 +25,7 @@ bool madrid_glink_tx_open(struct MadridGlinkTx *tx, const struct MadridGlinkChan
 
 static bool live(const struct MadridGlinkTx *tx, uint64_t epoch)
 {
-    return tx && !tx->publishing && channel_ok(&tx->channel) &&
+    return tx && !tx->publishing && !tx->aborted && channel_ok(&tx->channel) &&
            tx->channel.client_epoch == epoch && tx->count <= MADRID_TX_INTENTS;
 }
 
@@ -141,6 +141,8 @@ bool madrid_glink_tx_pcm(struct MadridGlinkTx *tx, uint64_t generation, struct M
         !separate(tx, sizeof(*tx), pcm->io, sizeof(*pcm->io)) ||
         !separate(tx, sizeof(*tx), pcm->ring, 2 * sizeof(int16_t) * NATIVE_IOA2_RING_FRAMES) ||
         !madrid_pcm_prepare(pcm, generation, tx->storage + HEADER, MADRID_GPR_WRITE_BYTES)) return false;
+    tx->pcm = pcm;
+    tx->pcm_token = pcm->staged;
     begin(tx, intent, MADRID_GPR_WRITE_BYTES);
     return true;
 }
@@ -177,6 +179,11 @@ enum MadridGlinkResult madrid_glink_tx_pump(struct MadridGlinkTx *tx, uint64_t e
     const unsigned index = find_intent(tx, tx->active);
     if (index == tx->count || !tx->intents[index].busy || tx->intents[index].bytes < tx->length)
         return MADRID_GLINK_REJECT;
+    const bool audio = tx->channel.pool->service == MADRID_ADSP_APPS;
+    if (audio && !madrid_pcm_ready(tx->pcm, epoch, tx->pcm_token)) {
+        tx->aborted = true;
+        return MADRID_GLINK_ABORT;
+    }
     const uint32_t size = (uint32_t)s->fifo_bytes;
     const uint32_t free_bytes = tail > head ? tail-head : size-head+tail;
     const uint32_t overhead = RING_RESERVE + NOTIFY_RESERVE + HEADER;
@@ -200,10 +207,25 @@ enum MadridGlinkResult madrid_glink_tx_pump(struct MadridGlinkTx *tx, uint64_t e
     tx->publishing = true;
     const bool committed = commit(context, s, &write);
     tx->publishing = false;
+    if (committed) {
+        tx->sequence = sequence;
+        tx->sent += part;
+    }
+    // A callback can race a change in IOA2. Record any publication before
+    // aborting so even an already committed final fragment cannot be retried.
+    if (audio) {
+        const bool valid = committed && part == left
+            ? madrid_pcm_sent(tx->pcm, epoch, tx->pcm_token)
+            : madrid_pcm_ready(tx->pcm, epoch, tx->pcm_token);
+        if (!valid) {
+            tx->aborted = true;
+            return MADRID_GLINK_ABORT;
+        }
+    }
     if (!committed) return MADRID_GLINK_WAIT;
-    tx->sequence = sequence;
-    tx->sent += part;
     if (part < left) return MADRID_GLINK_FRAGMENT;
+    tx->pcm = NULL;
+    tx->pcm_token = 0;
     tx->active = tx->length = tx->sent = 0;
     return MADRID_GLINK_COMPLETE;
 }

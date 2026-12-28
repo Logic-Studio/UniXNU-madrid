@@ -48,6 +48,42 @@ typedef bool (*MadridReadBlocks)(void *context, uint64_t generation, unsigned lu
 bool madrid_userdata_read(const struct MadridStorage *layout, uint64_t generation, uint64_t page,
                           MadridReadBlocks read_blocks, void *context, void *destination, size_t bytes);
 
+// Synchronous SCSI data-in provider. Only READ CAPACITY(16) and READ(16)
+// are generated. The provider owns DMA, mappings and any bounce buffer.
+// Verify controller generation before and after I/O, fill every completion
+// field and retire all DMA before returning, including on failure.
+struct MadridScsiResult {
+    uint64_t generation;
+    uint32_t transferred, lun;
+    uint8_t host_status, target_status, sense_bytes;
+};
+
+typedef bool (*MadridScsiReceive)(void *context, uint64_t generation, unsigned lun,
+                                   const uint8_t cdb[16], void *buffer, uint32_t bytes,
+                                   struct MadridScsiResult *result);
+
+struct MadridScsiPort {
+    uint64_t generation;
+    MadridScsiReceive receive;
+    void *context;
+};
+
+struct MadridScsiVolume {
+    struct MadridScsiPort port;
+    struct MadridStorage layout;
+    bool busy, failed;
+};
+
+// Zero-initialize and serialize all access. The workspace holds four equal
+// GPT windows, each a multiple of 4 KiB and at least 20 KiB. Scratch is
+// separate and holds one index per entry. Only the layout is retained.
+bool madrid_scsi_open(struct MadridScsiVolume *volume, unsigned ram_gb, unsigned storage_tb,
+                       const struct MadridScsiPort *port, void *workspace, size_t bytes,
+                       uint16_t *scratch, size_t entries);
+bool madrid_scsi_read(struct MadridScsiVolume *volume, uint64_t generation, uint64_t page,
+                       void *destination, size_t bytes);
+bool madrid_scsi_close(struct MadridScsiVolume *volume, uint64_t generation);
+
 #ifdef __cplusplus
 }
 #endif

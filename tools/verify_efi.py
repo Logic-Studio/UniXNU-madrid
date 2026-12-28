@@ -101,6 +101,8 @@ TRANSLATED = ("mmu16k", *PANELS, "ufs", "chosen64")
 UFS = ("MADRID-UFS QEMU PCI 1b36:0013 PASS", "MADRID-UFS LUN0 4096-byte primary and backup PASS",
        "MADRID-UFS LUN4 after absent LUNs 1-3 PASS",
        "MADRID-UFS LUN4 4096-byte primary and backup PASS", "MADRID-UFS sda36 and six slot budgets PASS",
+       "MADRID-UFS SCSI RC16 x2 and READ16 x8 match 81920 GPT bytes PASS",
+       "MADRID-UFS SCSI READ16 x2 match Block IO first and tail PASS",
        "MADRID-UFS 16KiB first, tail and stale generation PASS")
 
 
@@ -276,7 +278,8 @@ def recorded_case(directory, name):
         require(case["screenshot_sha256"] != case["scanout_sha256"], "unchanged menu")
     if name == "ufs":
         case.update(virtual_media=True, logical_units=[0, 4], block_bytes=4096, read_page_bytes=16384,
-                    tail_bytes=12288, slot_count=6)
+                    tail_bytes=12288, slot_count=6, scsi={"read_capacity16": 2, "read16": 10,
+                                                        "matched_gpt_bytes": 81920, "matched_pages": 2})
     if name in RAMDISKS:
         _, size, crc = snapshot_record(serial)
         case.update(read_only=True, block_bytes=512, blocks=32768, chunk_bytes=1 << 20,

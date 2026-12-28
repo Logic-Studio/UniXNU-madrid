@@ -1440,6 +1440,8 @@ class Packaging(unittest.TestCase):
             log.write_text("\n".join(trace), encoding="utf8")
             result = verify_efi.recorded_case(folder, "ufs")
             self.assertEqual(result["logical_units"], [0, 4])
+            self.assertEqual(result["scsi"], {"read_capacity16": 2, "read16": 10,
+                                               "matched_gpt_bytes": 81920, "matched_pages": 2})
             self.assertEqual(result["read_page_bytes"] - result["tail_bytes"], 4096)
             self.assertTrue(result["virtual_media"])
             for marker in verify_efi.UFS:

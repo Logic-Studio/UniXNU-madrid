@@ -40,8 +40,9 @@ def storage(dest):
     for header, source in {
         "stdbool.h": "#define bool _Bool\n#define true 1\n#define false 0\n",
         "stddef.h": "typedef __SIZE_TYPE__ size_t;\n",
-        "stdint.h": "".join(f"typedef __UINT{n}_TYPE__ uint{n}_t;\n#define UINT{n}_MAX __UINT{n}_MAX__\n"
-                            for n in (8, 16, 32, 64)),
+        "stdint.h": ("typedef __UINTPTR_TYPE__ uintptr_t;\n#define UINTPTR_MAX __UINTPTR_MAX__\n"
+                     + "".join(f"typedef __UINT{n}_TYPE__ uint{n}_t;\n#define UINT{n}_MAX __UINT{n}_MAX__\n"
+                               for n in (8, 16, 32, 64))),
     }.items():
         (dest / header).write_text("#pragma once\n" + source, encoding="ascii")
 

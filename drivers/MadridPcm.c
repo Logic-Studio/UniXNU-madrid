@@ -111,7 +111,7 @@ static int32_t mix(int16_t left, int16_t right, const struct MadridPcmChannel *r
 
 bool madrid_pcm_prepare(struct MadridPcm *s, uint64_t generation, void *packet, size_t bytes)
 {
-    if (!current(s, generation) || bytes != MADRID_GPR_WRITE_BYTES ||
+    if (!current(s, generation) || s->staged || bytes != MADRID_GPR_WRITE_BYTES ||
         s->sequence == UINT32_MAX || s->cursor > UINT64_MAX-MADRID_PCM_FRAMES) return false;
     const struct MadridPcmGraph *g = &s->graph;
     if (!separate(packet, bytes, g->pool, g->pool_bytes) || !separate(packet, bytes, s, sizeof(*s)) ||
@@ -155,9 +155,32 @@ bool madrid_pcm_prepare(struct MadridPcm *s, uint64_t generation, void *packet, 
     put32(p+36, MADRID_PCM_TRANSFER);
     for (size_t i = 40; i < bytes; ++i) p[i] = 0;
     s->pending[slot] = token;
+    s->staged = token;
+    s->staged_volume = volume;
     s->cursor += MADRID_PCM_FRAMES;
-    s->submitted += MADRID_PCM_FRAMES;
     s->last_client = after;
+    return true;
+}
+
+// The ring may already have wrapped by a retry. The copied page is pinned,
+// but a stop, route switch or gain change invalidates its contents. Never
+// let a later change back to the original value resume a rejected request.
+bool madrid_pcm_ready(struct MadridPcm *s, uint64_t generation, uint32_t token)
+{
+    if (!s || !generation || s->graph.generation != generation || !token || s->staged != token)
+        return false;
+    if (!current(s, generation) || READ(s->io->speaker_volume) != s->staged_volume) {
+        s->failed = true;
+        return false;
+    }
+    return true;
+}
+
+bool madrid_pcm_sent(struct MadridPcm *s, uint64_t generation, uint32_t token)
+{
+    if (!madrid_pcm_ready(s, generation, token)) return false;
+    s->submitted += MADRID_PCM_FRAMES;
+    s->staged = s->staged_volume = 0;
     return true;
 }
 
@@ -174,7 +197,7 @@ bool madrid_pcm_complete(struct MadridPcm *s, uint64_t generation, const void *p
     if (!token || address % MADRID_PCM_PAGE || address < g->iova || address-g->iova >= g->pool_bytes)
         return false;
     const unsigned slot = (unsigned)((address-g->iova)/MADRID_PCM_PAGE);
-    if (s->pending[slot] != token) return false;
+    if (s->pending[slot] != token || s->staged == token) return false;
     if (get32(p+36) || get32(p+52)) {
         s->failed = true;
         return false;
@@ -196,6 +219,9 @@ bool madrid_pcm_progress(struct MadridPcm *s, uint64_t generation, uint64_t fram
 bool madrid_pcm_close(struct MadridPcm *s, uint64_t generation, bool quiesced)
 {
     if (!s || !generation || s->graph.generation != generation || !quiesced) return false;
+    // Pool ownership returns only after DMA and all callbacks have drained.
+    volatile int32_t *page = s->graph.pool;
+    for (size_t i = 0; i < s->graph.pool_bytes / sizeof(*page); ++i) page[i] = 0;
     *s = (struct MadridPcm){0};
     return true;
 }

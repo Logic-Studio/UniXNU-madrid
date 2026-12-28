@@ -56,7 +56,9 @@ def build(work, dtb):
             and b"xiaomi,madrid\0" in dtb and 0 < len(dtb) < 1 << 20, "Madrid test DTB")
     flags = ["--target=aarch64-none-elf", "-mstrict-align", "-mno-outline-atomics", "-mgeneral-regs-only",
              "-fpie", "-fno-stack-protector", "-ffreestanding", "-fvisibility=hidden", "-DMADRID_QEMU=1"]
-    objects = compile_tests(UPSTREAM, DEVICE.parent/"QcomQshSensors", work, flags)
+    # Use the board archive's size optimization for the portable objects
+    # and their fixtures. Keep the existing 1 MiB EL1 mapping bound.
+    objects = compile_tests(UPSTREAM, DEVICE.parent/"QcomQshSensors", work, [*flags, "-Oz"])
     include, _ = inputs(UPSTREAM, DEVICE.parent/"QcomQshSensors")
     for source in ("entry.S", "guest.c", "chart.c", "mmu.c"):
         obj = work / (source + ".o")

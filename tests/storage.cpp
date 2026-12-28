@@ -114,6 +114,123 @@ bool read(void *context, uint64_t epoch, unsigned lun, uint64_t lba, uint32_t bl
     for (size_t i = 0; i < bytes; ++i) output[i] = (uint8_t)(1 + i / sector);
     return o->complete;
 }
+
+// An independent SCSI target, with no generic read or write fallback.
+// During discovery exactly five commands are valid per logical unit.
+struct Target {
+    MadridScsiVolume *volume;
+    unsigned step, fault, at;
+};
+
+bool scsi(void *ctx, uint64_t epoch, unsigned lun, const uint8_t *cmd, void *dst,
+          uint32_t bytes, MadridScsiResult *r)
+{
+    auto &t = *static_cast<Target *>(ctx);
+    if (epoch != generation || !t.volume->busy || madrid_scsi_close(t.volume, epoch) ||
+        madrid_scsi_read(t.volume, epoch, 0, output, sizeof(output))) return false;
+    unsigned step = ++t.step;
+    if (lun != (step >= 6 && step <= 10 ? 4u : 0u)) return false;
+    const Disk &disk = lun ? boot : data;
+    uint64_t end = disk.snapshot.last_block;
+    unsigned phase = (step-1)%5;
+    uint8_t *p = static_cast<uint8_t *>(dst);
+    if (step <= 10 && !phase) {
+        const uint8_t expected[16] = {0x9e,0x10,0,0,0,0,0,0,0,0,0,0,0,32,0,0};
+        if (bytes != 32) return false;
+        for (unsigned i = 0; i < 16; ++i) if (cmd[i] != expected[i]) return false;
+        for (unsigned i = 0; i < 32; ++i) p[i] = 0;
+        for (int i = 7; i >= 0; --i) {
+            p[i] = (uint8_t)end;
+            end >>= 8;
+        }
+        p[10] = 0x10;
+    } else {
+        uint64_t lba = 0;
+        for (int i = 2; i < 10; ++i) lba = (lba << 8) + cmd[i];
+        if (cmd[0] != 0x88 || cmd[1] || cmd[10] || cmd[11] || cmd[12] ||
+            bytes != unsigned(cmd[13]) * sector || cmd[14] || cmd[15]) return false;
+        if (step <= 10) {
+            if ((phase <= 2 ? sector : table) != bytes) return false;
+            uint64_t expected[] = {0, 1, end, 2, end-4};
+            if (lba != expected[phase]) return false;
+            const uint8_t *pages[] = {nullptr, disk.primary, disk.backup+table, disk.primary+sector, disk.backup};
+            for (unsigned i = 0; i < bytes; ++i) p[i] = pages[phase][i];
+        } else {
+            if ((step == 11 && (lba != first || bytes != 4*sector)) ||
+                (step == 12 && (lba != last-2 || bytes != 3*sector)) || step > 12) return false;
+            for (unsigned i = 0; i < bytes; ++i) p[i] = (uint8_t)(step + i / sector);
+        }
+    }
+    *r = MadridScsiResult{generation, bytes, lun, 0, 0, 0};
+    if (step != t.at) return true;
+    switch (t.fault) {
+        case 1: return false;
+        case 2: --r->transferred; break;
+        case 3: ++r->transferred; break;
+        case 4: ++r->generation; break;
+        case 5: r->lun ^= 4; break;
+        case 6: r->host_status = 1; break;
+        case 7: r->target_status = 2; break;
+        case 8: r->sense_bytes = 18; break;
+        case 9: p[10] = 2; break;  // 512-byte media
+        case 10: p[12] = 1; break; // protection information unsupported
+        case 11: p[0] ^= 1; break; // wrong capacity, header or GPT array
+        case 12: p[7] = 3; for (int i = 0; i < 7; ++i) p[i] = 0; break;
+    }
+    return true;
+}
+
+int transport()
+{
+#ifdef _WIN32
+    static uint8_t work[4*capture];
+#else
+    // Use the same temporary guest stack as the PCM test. No GPT arrays
+    // are owned by the board driver or kept after this fixture returns.
+    uint8_t work[4*capture];
+#endif
+    MadridScsiVolume v{};
+    Target target{&v, 0, 0, 0};
+    MadridScsiPort port{generation, scsi, &target};
+    auto open = [&]() { return madrid_scsi_open(&v, 16, 1, &port, work, sizeof(work), scratch, 128); };
+    auto page = [&](uint64_t index) { return madrid_scsi_read(&v, generation, index, output, sizeof(output)); };
+    constexpr uint64_t tail = (last-first) / 4;
+    CHECK(!madrid_scsi_open(&v, 12, 1, &port, work, sizeof(work), scratch, 128));
+    CHECK(!madrid_scsi_open(&v, 16, 1, &port, work, sizeof(work)-1, scratch, 128));
+    CHECK(!madrid_scsi_open(&v, 16, 1, &port, work, sizeof(work), (uint16_t *)work, 128));
+    CHECK(!madrid_scsi_open(&v, 16, 1, &port, &v, sizeof(work), scratch, 128));
+    CHECK(!target.step && open() && !open() && target.step == 10);
+    CHECK(!madrid_scsi_close(&v, generation+1) && !page(tail+1));
+    CHECK(!madrid_scsi_read(&v, generation-1, 0, output, sizeof(output)) && target.step == 10);
+    CHECK(page(0) && output[0] == 11 && output[16383] == 14);
+    CHECK(page(tail) && output[0] == 12 && output[12287] == 14);
+    for (unsigned i = 3*sector; i < sizeof(output); ++i) CHECK(!output[i]);
+    CHECK(target.step == 12 && madrid_scsi_close(&v, generation) && !page(0));
+    for (unsigned at = 1; at <= 12; ++at) {
+        for (unsigned failure = 1; failure <= 8; ++failure) {
+            target = {&v, 0, failure, at};
+            if (at <= 10) {
+                CHECK(!open() && !v.port.generation && !v.layout.generation && !page(0));
+            } else {
+                CHECK(open());
+                if (at == 12) CHECK(page(0));
+                CHECK(!page(at == 11 ? 0 : tail) && v.failed);
+                for (auto b : output) CHECK(!b);
+                CHECK(!page(0) && madrid_scsi_close(&v, generation));
+            }
+            CHECK(target.step == at && !v.busy);
+        }
+    }
+    for (unsigned at = 1; at <= 10; ++at) {
+        const bool capacity = at == 1 || at == 6;
+        for (unsigned failure = capacity ? 9u : 11u; failure <= (capacity ? 12u : 11u); ++failure) {
+            target = {&v, 0, failure, at};
+            CHECK(!open() && !v.port.generation && !v.layout.generation);
+            if ((at-1)%5 <= 2) CHECK(target.step <= ((at-1)/5)*5+3);
+        }
+    }
+    return 0;
+}
 } // namespace
 
 int madrid_storage_test()
@@ -121,6 +238,7 @@ int madrid_storage_test()
     MadridStorage layout = {};
     MadridPageRead page = {};
     prepare();
+    if (int failed = transport()) return failed;
     CHECK(qualify(&layout));
     CHECK(layout.first_lba == first && layout.last_lba == last && layout.generation == generation);
     CHECK(layout.sector_bytes == sector && layout.partition_index == 36);

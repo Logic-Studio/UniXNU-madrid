@@ -228,3 +228,119 @@ bool madrid_userdata_read(const struct MadridStorage *layout, uint64_t generatio
     for (size_t i = 0; i < bytes; ++i) buffer[i] = 0;
     return false;
 }
+
+// SCSI block commands follow EDK II UefiScsiLib. Keep the CDB builder
+// private: consumers may request only verified 16 KiB pages of LUN 0.
+static bool disjoint(const void *first, size_t a, const void *second, size_t b)
+{
+    uintptr_t x = (uintptr_t)first, y = (uintptr_t)second;
+    return x && y && a <= UINTPTR_MAX-x && b <= UINTPTR_MAX-y &&
+           (x+a <= y || y+b <= x);
+}
+
+static bool receive(const struct MadridScsiPort *port, unsigned lun, const uint8_t cdb[16],
+                    void *buffer, uint32_t bytes)
+{
+    struct MadridScsiResult r = {0, 0, UINT32_MAX, 255, 255, 255};
+    return port->receive(port->context, port->generation, lun, cdb, buffer, bytes, &r) &&
+           r.generation == port->generation && r.lun == lun && r.transferred == bytes &&
+           !r.host_status && !r.target_status && !r.sense_bytes;
+}
+
+static bool read16(const struct MadridScsiPort *port, unsigned lun, uint64_t lba,
+                   uint32_t blocks, uint8_t *buffer)
+{
+    if (!blocks || blocks > MADRID_STORAGE_PAGE / MADRID_UFS_LBA) return false;
+    uint8_t cdb[16] = {0x88};
+    for (unsigned i = 0; i < 8; ++i) cdb[9-i] = (uint8_t)(lba >> (8*i));
+    cdb[13] = (uint8_t)blocks;
+    return receive(port, lun, cdb, buffer, blocks * MADRID_UFS_LBA);
+}
+
+static bool capture(const struct MadridScsiPort *port, unsigned lun, uint8_t *p, size_t span,
+                    size_t entries, struct MadridGpt *gpt)
+{
+    const uint8_t capacity[16] = {0x9e, 0x10, [13] = 32};
+    if (!receive(port, lun, capacity, p, 32)) return false;
+    uint64_t last = 0;
+    for (unsigned i = 0; i < 8; ++i) last = (last << 8) | p[i];
+    if (last < 11 || last >= UINT64_MAX / MADRID_UFS_LBA ||
+        p[8] || p[9] || p[10] != 16 || p[11] || (p[12] & 1)) return false;
+
+    // Never follow a single device-supplied LBA. Read only the fixed header
+    // positions and check both CRCs before reading either partition array.
+    uint8_t *q = p + 2*span - MADRID_UFS_LBA;
+    if (!read16(port, lun, 1, 1, p) || !read16(port, lun, last, 1, q)) return false;
+    uint32_t count = get32(p+80), stride = get32(p+84);
+    uint64_t bytes = (uint64_t)count * stride;
+    if (count > entries || stride < 128 || (stride & (stride-1)) ||
+        bytes < MADRID_STORAGE_PAGE || bytes > span - MADRID_UFS_LBA) return false;
+    uint32_t sectors = (uint32_t)((bytes + MADRID_UFS_LBA - 1) / MADRID_UFS_LBA);
+    if (last < 2 * sectors + 3 ||
+        !header(p, false, last, sectors) || !header(q, true, last, sectors) ||
+        compare(p+40, q+40, 32) || compare(p+80, q+80, 12)) return false;
+    uint8_t *backup = q - sectors*MADRID_UFS_LBA;
+    for (uint32_t i = 0; i < sectors;) {
+        unsigned blocks = sectors-i < 4 ? sectors-i : 4;
+        if (!read16(port, lun, 2+i, blocks, p + (1+i)*MADRID_UFS_LBA) ||
+            !read16(port, lun, last-sectors+i, blocks, backup + i*MADRID_UFS_LBA)) return false;
+        i += blocks;
+    }
+    size_t length = (1+sectors) * MADRID_UFS_LBA;
+    *gpt = (struct MadridGpt){p, backup, length, length, port->generation, last, lun, MADRID_UFS_LBA};
+    return true;
+}
+
+bool madrid_scsi_open(struct MadridScsiVolume *v, unsigned ram_gb, unsigned storage_tb,
+                       const struct MadridScsiPort *port, void *workspace, size_t bytes,
+                       uint16_t *scratch, size_t entries)
+{
+    if (!v || v->busy || v->port.generation || !port || !port->generation || !port->receive ||
+        ram_gb != 16 || storage_tb != 1 || bytes < 20 * MADRID_UFS_LBA ||
+        bytes > 4 * CAPTURE_LIMIT || bytes % (4 * MADRID_UFS_LBA) ||
+        !entries || entries > CAPTURE_LIMIT/128 || (uintptr_t)scratch % sizeof(*scratch)) return false;
+    size_t indices = entries * sizeof(*scratch);
+    if (!disjoint(v, sizeof(*v), port, sizeof(*port)) ||
+        !disjoint(v, sizeof(*v), workspace, bytes) || !disjoint(v, sizeof(*v), scratch, indices) ||
+        !disjoint(port, sizeof(*port), workspace, bytes) || !disjoint(port, sizeof(*port), scratch, indices) ||
+        !disjoint(workspace, bytes, scratch, indices)) return false;
+    struct MadridGpt data, boot;
+    *v = (struct MadridScsiVolume){.port = *port, .busy = true};
+    if (!capture(&v->port, 0, workspace, bytes/4, entries, &data) ||
+        !capture(&v->port, 4, (uint8_t *)workspace + bytes/2, bytes/4, entries, &boot) ||
+        !madrid_verify_storage(ram_gb, storage_tb, &data, &boot, scratch, entries, &v->layout)) {
+        *v = (struct MadridScsiVolume){0};
+        return false;
+    }
+    v->busy = false;
+    return true;
+}
+
+static bool page_in(void *context, uint64_t generation, unsigned lun, uint64_t lba,
+                    uint32_t blocks, void *buffer, size_t bytes)
+{
+    struct MadridScsiVolume *v = context;
+    if (!v->busy || v->failed || lun || generation != v->port.generation ||
+        bytes != blocks * MADRID_UFS_LBA) return false;
+    if (read16(&v->port, 0, lba, blocks, buffer)) return true;
+    v->failed = true;
+    return false;
+}
+
+bool madrid_scsi_read(struct MadridScsiVolume *v, uint64_t generation, uint64_t page,
+                       void *destination, size_t bytes)
+{
+    if (!v || v->busy || bytes != MADRID_STORAGE_PAGE ||
+        !disjoint(v, sizeof(*v), destination, bytes)) return false;
+    v->busy = true;
+    bool ok = madrid_userdata_read(&v->layout, generation, page, page_in, v, destination, bytes);
+    v->busy = false;
+    return ok;
+}
+
+bool madrid_scsi_close(struct MadridScsiVolume *v, uint64_t generation)
+{
+    if (!v || v->busy || !generation || v->port.generation != generation) return false;
+    *v = (struct MadridScsiVolume){0};
+    return true;
+}

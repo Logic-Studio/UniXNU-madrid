@@ -41,6 +41,7 @@ struct MadridPcm {
     const int16_t *ring;
     uint64_t anchor, cursor, submitted, played, last_tick, last_client;
     uint32_t epoch, sequence, pending[MADRID_PCM_MAX_PAGES];
+    uint32_t staged, staged_volume;
     bool failed;
 };
 
@@ -49,10 +50,13 @@ struct MadridPcm {
 // graph generation on every rebind. The initial frame is an absolute cursor.
 bool madrid_pcm_open(struct MadridPcm *stream, const struct NativeIOA2SharedState *io,
                      const struct MadridPcmGraph *graph, uint64_t initial_frame);
-// Success leases one page. Only then may the provider transmit the returned
-// GPR request. Transport failure, restart or lost calibration requires a
-// quiescent close. Never reuse a page before the matching completion.
+// Prepare leases a single page without advancing the DMA limit. Recheck
+// its token before each transmission, then report the full GPR publication
+// exactly once. The GLINK adapter owns these calls when bound to a stream.
+// Failed streams need a quiescent close and a new graph generation.
 bool madrid_pcm_prepare(struct MadridPcm *stream, uint64_t generation, void *packet, size_t bytes);
+bool madrid_pcm_ready(struct MadridPcm *stream, uint64_t generation, uint32_t token);
+bool madrid_pcm_sent(struct MadridPcm *stream, uint64_t generation, uint32_t token);
 bool madrid_pcm_complete(struct MadridPcm *stream, uint64_t generation, const void *packet, size_t bytes);
 struct MadridGlinkRx;
 bool madrid_pcm_glink(struct MadridPcm *stream, uint64_t generation, struct MadridGlinkRx *rx,

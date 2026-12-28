@@ -31,6 +31,9 @@ struct MadridGlinkTx {
     uint32_t count, next_tail, active, length, sent;
     bool publishing;
     uint8_t storage[16 + MADRID_TX_PACKET];
+    struct MadridPcm *pcm;
+    uint32_t pcm_token;
+    bool aborted;
 };
 
 struct MadridGlinkWrite {
@@ -53,13 +56,16 @@ bool madrid_glink_tx_open(struct MadridGlinkTx *tx, const struct MadridGlinkChan
 enum MadridGlinkResult madrid_glink_tx_control(struct MadridGlinkTx *tx, uint64_t client_epoch,
                                                const struct MadridGlinkSnapshot *snapshot);
 // Acquire one remote intent for the entire typed request before touching
-// PCM state. A GLINK RX_DONE never releases the AudioReach data page.
+// PCM state. Pin the stream until COMPLETE or a quiescent shutdown.
+// A GLINK RX_DONE never releases the AudioReach data page.
 bool madrid_glink_tx_pcm(struct MadridGlinkTx *tx, uint64_t generation, struct MadridPcm *pcm);
 bool madrid_glink_tx_qsh(struct MadridGlinkTx *tx, uint32_t generation, const struct MadridSensors *hub,
                          const struct MadridQshRoute *route, unsigned conn,
                          const uint8_t *request, uint32_t bytes, bool confirm);
 // WAIT preserves the unsent portion. FRAGMENT commits one prefix. COMPLETE
 // leaves the intent busy until the matching remote RX_DONE[_W_REUSE].
+// ABORT means the PCM page was invalidated. Even the last fragment may
+// have reached the peer. Quiesce graph, link and callbacks before close.
 enum MadridGlinkResult madrid_glink_tx_pump(struct MadridGlinkTx *tx, uint64_t client_epoch,
                                             const struct MadridGlinkSnapshot *snapshot,
                                             MadridGlinkCommit commit, void *context);

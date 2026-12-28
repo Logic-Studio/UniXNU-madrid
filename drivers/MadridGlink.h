@@ -45,7 +45,7 @@ struct MadridGlinkRx {
 
 enum MadridGlinkResult {
     MADRID_GLINK_REJECT, MADRID_GLINK_WAIT, MADRID_GLINK_OTHER,
-    MADRID_GLINK_FRAGMENT, MADRID_GLINK_COMPLETE
+    MADRID_GLINK_FRAGMENT, MADRID_GLINK_COMPLETE, MADRID_GLINK_ABORT
 };
 
 // Use one zeroed state and one private, pinned buffer per advertised intent.

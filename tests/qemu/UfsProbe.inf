@@ -27,3 +27,4 @@
   gEfiDevicePathProtocolGuid
   gEfiBlockIoProtocolGuid
   gEfiPciIoProtocolGuid
+  gEfiScsiIoProtocolGuid

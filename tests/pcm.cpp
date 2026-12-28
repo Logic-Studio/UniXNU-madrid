@@ -117,6 +117,7 @@ int madrid_pcm_test() {
     VERIFY(!madrid_pcm_prepare(&s, 14, ring, sizeof(packet)));
     VERIFY(!s.sequence && s.cursor == initial && pool[0] == -1);
     static GlinkSender sender;
+    __builtin_memset(&sender, 0, sizeof(sender));
     VERIFY(sender.open(14, false, false));
     VERIFY(!madrid_glink_tx_pcm(&sender.tx, 14, &s) && !s.sequence && pool[0] == -1);
     VERIFY(sender.grant() && !madrid_glink_tx_pcm(&sender.tx, 15, &s));
@@ -134,19 +135,26 @@ int madrid_pcm_test() {
         0x60,68,0,0, 2,3,0,0, 4,3,2,1, 5,4,3,2, 1,0,0,0, 10,16,0,4,
         0,0,0,0x18, 0,0,0,0, 0x60,0x70,0x80,0x90, 0x80,0x16,0,0
     };
+    uint8_t done[56] = {
+        0x60,56,0,0, 3,2,0,0, 5,4,3,2, 4,3,2,1, 1,0,0,0, 4,16,0,5,
+        0,0,0,0x18, 0,0,0,0, 0x60,0x70,0x80,0x90
+    };
+    auto complete = [&]() { return madrid_pcm_complete(&s, 14, done, sizeof(done)); };
+    VERIFY(!complete() && !s.submitted && s.staged == 1 && !s.failed);
+    VERIFY(!madrid_pcm_sent(&s, 14, 0) && !madrid_pcm_sent(&s, 14, 2) && !madrid_pcm_sent(&s, 15, 1));
+    VERIFY(madrid_pcm_ready(&s, 14, 1) && !madrid_pcm_progress(&s, 14, 1, 200) && !calls);
     VERIFY(sender.transfer(expected, sizeof(expected), false));
+    VERIFY(!sender.tx.pcm && !sender.tx.pcm_token && !s.staged && s.submitted == 480);
+    VERIFY(!madrid_pcm_sent(&s, 14, 1));
     VERIFY(s.pending[0] == 1 && !s.pending[1] && !calls); // Transport ACK is not GPR WRITE_DONE.
     produced += 480;
     io.speaker_volume = 0;
     VERIFY(stage() && packet[16] == 2 && packet[25] == 0x40);
     for (unsigned i = page; i < page*2; ++i) VERIFY(!pool[i]);
     produced += 480;
+    VERIFY(!stage() && !madrid_pcm_progress(&s, 14, 481, 200));
+    VERIFY(madrid_pcm_sent(&s, 14, 2));
     VERIFY(!stage()); // no free page
-    uint8_t done[56] = {
-        0x60,56,0,0, 3,2,0,0, 5,4,3,2, 4,3,2,1, 1,0,0,0, 4,16,0,5,
-        0,0,0,0x18, 0,0,0,0, 0x60,0x70,0x80,0x90
-    };
-    auto complete = [&]() { return madrid_pcm_complete(&s, 14, done, sizeof(done)); };
     VERIFY(!madrid_pcm_complete(&s, 15, done, sizeof(done)));
     VERIFY(!madrid_pcm_complete(&s, 14, done, sizeof(done)-1));
     for (unsigned i = 0; i < 56; ++i) {
@@ -166,6 +174,7 @@ int madrid_pcm_test() {
     }
     io.speaker_volume = 50;
     VERIFY(stage() && packet[16] == 3 && !packet[25]);
+    VERIFY(madrid_pcm_sent(&s, 14, 3) && s.submitted == 1440);
     VERIFY(pool[1] == (int32_t)(959 * 2 * native_ioa2_volume_q15(50)));
     VERIFY(!complete()); // stale completion on the reused address
     VERIFY(!madrid_pcm_progress(&s, 14, 1441, 200) && !madrid_pcm_progress(&s, 14, 480, 99));
@@ -186,5 +195,64 @@ int madrid_pcm_test() {
     VERIFY(!stage() && !madrid_pcm_progress(&s, 14, 960, 300));
     VERIFY(!madrid_pcm_close(&s, 14, false) && !madrid_pcm_close(&s, 13, true));
     VERIFY(madrid_pcm_close(&s, 14, true) && !stage());
+    for (unsigned i = 0; i < page*2; ++i) VERIFY(!pool[i]);
+
+    // Interrupt a 68-byte GPR packet before each possible continuation
+    // boundary. Never reuse a partial packet or count a speculative frame.
+    done[16] = 1;
+    done[25] = 0;
+    for (unsigned split = 0; split <= 64; split += 8) {
+        for (unsigned why = 0; why < 6; ++why) {
+            __builtin_memset(&sender, 0, sizeof(sender));
+            ++g.generation;
+            ++io.output_epoch;
+            io.speaker_running = 1;
+            io.speaker_volume = 100;
+            const uint64_t id = g.generation;
+            VERIFY(start() && sender.open(id, false) && sender.grant());
+            VERIFY(madrid_glink_tx_pcm(&sender.tx, id, &s));
+            auto &snapshot = sender.snapshot;
+            ++snapshot.sequence;
+            snapshot.fifo_item = 479;
+            GlinkSender::put(sender.desc+5, 120);
+            if (split) {
+                GlinkSender::put(sender.desc+1, 24+split);
+                VERIFY(sender.pump() == MADRID_GLINK_FRAGMENT && sender.tx.sent == split);
+                ++snapshot.sequence;
+            }
+            VERIFY(!s.submitted && !madrid_pcm_complete(&s, id, done, sizeof(done)));
+            VERIFY(!madrid_pcm_progress(&s, id, 1, 200) && s.pending[0] == 1 && !s.failed);
+            GlinkSender::put(sender.desc+1, 120);
+            if (why < 3) {
+                if (why == 0) io.speaker_volume = 0;
+                if (why == 1) io.speaker_running = 0;
+                if (why == 2) ++io.output_epoch;
+                VERIFY(sender.pump() == MADRID_GLINK_ABORT);
+                VERIFY(sender.callbacks == (split ? 1u : 0u) && sender.tx.sent == split);
+            } else {
+                // Simulate an IOA2 stop during refusal, a final commit
+                // or the first of two remaining fragments.
+                if (why == 5) GlinkSender::put(sender.desc+1, 32);
+                struct Race { NativeIOA2SharedState *io; bool accepted, ran; } race{&io, why != 3, false};
+                auto stop = [](void *p, const MadridGlinkSnapshot *, const MadridGlinkWrite *) {
+                    auto *r = static_cast<Race *>(p);
+                    r->ran = true;
+                    r->io->speaker_running = 0;
+                    return r->accepted;
+                };
+                VERIFY(madrid_glink_tx_pump(&sender.tx, id, &snapshot, stop, &race) == MADRID_GLINK_ABORT);
+                unsigned sent = why == 3 ? split : (why == 5 && split < 64 ? split+8 : 68);
+                VERIFY(race.ran && sender.tx.sent == sent);
+            }
+            io.speaker_running = 1;
+            io.speaker_volume = 100;
+            VERIFY(sender.tx.aborted && s.failed && !s.submitted && s.pending[0] == 1);
+            ++snapshot.sequence;
+            VERIFY(sender.pump() == MADRID_GLINK_REJECT && !madrid_pcm_sent(&s, id, 1));
+            VERIFY(!madrid_pcm_complete(&s, id, done, sizeof(done)) && !madrid_pcm_close(&s, id, false));
+            VERIFY(pool[1] == 2147418112 && madrid_pcm_close(&s, id, true));
+            for (unsigned i = 0; i < page*2; ++i) VERIFY(!pool[i]);
+        }
+    }
     return 0;
 }

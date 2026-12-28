@@ -231,6 +231,8 @@ python3 tools/test_drivers.py --hid
 
 只有匹配的 `RX_DONE` 才能移除已提交的编号，协商允许时 `RX_DONE_W_REUSE` 可将它归还列表。音频页仍须等 GPR 完成通知。主机和虚拟机测试在独立缓冲区执行回环，未向实体 ADSP 发布数据。
 
+从 `madrid_glink_tx_pcm` 接收请求起，提供方须固定流、图和缓冲区，串行处理所有发送及回执。每次重试和每个分段提交前后都会复核端点、路由、代次及音量。最后一段成功后才把 480 帧计入硬件进度上限。尚未发完的令牌不能释放页面。若静音或停流与发布同时发生，`MADRID_GLINK_ABORT` 表示必须停止并排空传输，即便最后一段已到达对端也不得重试。待图、DMA 和回调全部静止后，`madrid_pcm_close` 清零独占页。再次启动须更换代次。
+
 ## Adreno 850 v2
 
 [GPU 接线](dts/madrid-adreno.dtsi) 连接 GPUCC、GX、GMU、GEM 到 MC 的互连、QFPROM 分组字段、共享同步区和 GPU SMMU。部分寄存器窗口是同一硬件的不同视图。QMP 时钟参数个数为零，原厂时钟数组末尾的额外零不代表第四个时钟。只描述 user、LPAC 和 GMU 的流 ID 0、1、5。双端口 TBU 声明 49 位 IOVA，三级 4 KiB 页表仅接受 32 至 39 位输入。设备树保持禁用。
@@ -362,6 +364,8 @@ python3 tools/handoff.py ../private/capture --variant madrid-16gb-1tb \
 主机和内核使用同一份 [16 GB + 1 TB 参考布局](package/layout.toml)。[内核代码](drivers/MadridStorage.c) 只接收同一控制器代次的不可变元数据。它对照独立取得的块大小和末尾 LBA，检查两块逻辑盘各自的 [GPT 头与表项](https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html)、主备一致性、分区范围和唯一性。只有 LUN 0 第 36 项 `userdata` 和 LUN 4 两槽的 `boot`、`init_boot`、`vendor_boot` 全部符合时，才允许计算相对页号。只有 GPT 文件时可做结构检查。加 `--media media.json` 会额外核对独立采集的容量。文件顶层使用 `lun0`、`lun4` 两个键，各含整数 `block_bytes` 和 `last_block`。不要从 GPT 反填这些值。
 
 - 16 KiB 页 0 从 LBA 4870151 开始。末页从 LBA 257824759 开始，只读 3 个 4 KiB 扇区，余下的 4096 字节置零。代次失效或超出范围不提交读取。回调失败时清空整页。接口没有写入操作，也不会自动配置 `[userdata]`。
+- [SCSI 读取端](drivers/MadridStorage.h)依据 [EDK II 的命令格式](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdePkg/Library/UefiScsiLib/UefiScsiLib.c#L843-L859)仅构造 `READ CAPACITY(16)` 和 [`READ(16)`](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdePkg/Library/UefiScsiLib/UefiScsiLib.c#L1143-L1156)。先从两个逻辑盘分别取得末扇区和块大小，再读 LBA 1 和最后一个扇区。两个表头一致且 CRC、位置、表大小通过检查之后才读取表项。每次传输最多 16 KiB。返回长度、逻辑盘、代次或状态不符时终止探测。已打开的卷遇到传输错误会停止后续 I/O，直到关闭并重新检查。控制器、电源、DMA 和代次检查由底层提供方负责。
+- 虚拟机的 [SCSI I/O](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdePkg/Include/Protocol/ScsiIo.h) 测试仅接收两块合成盘的 12 条预期命令。2 次容量查询、8 次 GPT 读取和首尾页各 1 次。程序将 81,920 字节的两套主备 GPT 和两页结果与独立的 Block I/O 请求逐字节比较。两个接口共享虚拟 UFS 控制器。
 - [虚拟 UFS 检查](tests/qemu/UfsProbe.c) 只编入一次性测试环境。Linux 用两个临时稀疏文件模拟 [QEMU PCI UFS](https://www.qemu.org/docs/master/system/devices/ufs.html) 的 LUN 0 和 LUN 4。使用 EDK II 的 UFS 和 SCSI 驱动读取主备 GPT，并用与 XNU 一致的 C 代码读取合成的首尾页。这些地址和内容均为测试数据。硬件仍需验证 SM8975 UFS 控制器、PHY、时钟、SMMU、供电和实机 GPT。
 - 仅在 ArmVirt 临时副本中调整 [EDK II 的 UFS 枚举循环](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThru.c)。[描述符读取失败时会把缓冲区长度清零](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruHci.c)，因此每次查询前都重新设置长度。测试要求 LUN 1 至 3 缺席，LUN 4 仍可独立读取。
 

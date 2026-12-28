@@ -9,6 +9,7 @@
 #include <Protocol/BlockIo.h>
 #include <Protocol/LoadedImage.h>
 #include <Protocol/PciIo.h>
+#include <Protocol/ScsiIo.h>
 #include "MadridStorage.h"
 
 #define LOG(Message) SerialPortWrite ((UINT8 *)(Message "\r\n"), sizeof (Message "\r\n") - 1)
@@ -53,7 +54,7 @@ ConnectTestController (VOID)
 }
 
 STATIC EFI_BLOCK_IO_PROTOCOL *
-FindUnit (EFI_HANDLE Controller, UINT8 Lun)
+FindUnit (EFI_HANDLE Controller, UINT8 Lun, EFI_SCSI_IO_PROTOCOL **Scsi)
 {
   EFI_HANDLE *Handles;
   EFI_BLOCK_IO_PROTOCOL *Io, *Found = NULL;
@@ -81,6 +82,10 @@ FindUnit (EFI_HANDLE Controller, UINT8 Lun)
     }
     if (EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiBlockIoProtocolGuid, (VOID **)&Io)) ||
         (Found != NULL)) {
+      FreePool (Handles);
+      return NULL;
+    }
+    if ((Scsi != NULL) && EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiScsiIoProtocolGuid, (VOID **)Scsi))) {
       FreePool (Handles);
       return NULL;
     }
@@ -141,6 +146,81 @@ Read (void *Context, uint64_t Generation, unsigned Lun, uint64_t Lba, uint32_t B
          (Drive->Id == Io->Media->MediaId);
 }
 
+// Independent target for the portable SCSI reader. Permit only this
+// synthetic pair's exact discovery sequence and two userdata pages.
+typedef struct {
+  EFI_SCSI_IO_PROTOCOL  *Scsi[2];
+  EFI_BLOCK_IO_PROTOCOL *Block[2];
+  UINT32                Id[2];
+  UINT8                 *Sense;
+  UINTN                 Requests;
+} TEST_BUS;
+
+STATIC bool
+Receive (void *Context, uint64_t Generation, unsigned Lun, const uint8_t Cdb[16],
+         void *Buffer, uint32_t Bytes, struct MadridScsiResult *Result)
+{
+  TEST_BUS                          *Bus = Context;
+  EFI_SCSI_IO_SCSI_REQUEST_PACKET    Packet;
+  EFI_SCSI_IO_PROTOCOL               *Device;
+  EFI_BLOCK_IO_MEDIA                 *Media;
+  EFI_STATUS                         Status;
+  UINT8                              Command[16];
+  UINTN                              Step = Bus->Requests;
+  UINTN                              Disk = (Step >= 5) && (Step < 10);
+  UINT64                             Lba = 0;
+  UINTN                              I;
+  CONST UINT32                       Blocks[] = {0, 1, 1, 4, 4, 0, 1, 1, 4, 4, 4, 3};
+  CONST UINT64                       Address[] = {
+    0, 1, 257824766, 2, 257824762, 0, 1, 200000, 2, 199996, 4870151, 257824759
+  };
+
+  if ((Generation != 1) || (Step >= 12) || (Lun != Disk * 4)) {
+    return false;
+  }
+  Device = Bus->Scsi[Disk];
+  Media = Bus->Block[Disk]->Media;
+  if ((Device == NULL) || (Media == NULL) || !Media->MediaPresent ||
+      (Media->MediaId != Bus->Id[Disk]) || (Device->IoAlign > SECTOR)) {
+    return false;
+  }
+  if (Blocks[Step] == 0) {
+    CONST UINT8 Expected[16] = {0x9e, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0};
+    if ((Bytes != 32) || (CompareMem (Cdb, Expected, 16) != 0)) {
+      return false;
+    }
+  } else {
+    for (I = 2; I < 10; ++I) {
+      Lba = (Lba << 8) | Cdb[I];
+    }
+    if ((Cdb[0] != 0x88) || Cdb[1] || Cdb[10] || Cdb[11] || Cdb[12] || Cdb[14] || Cdb[15] ||
+        (Lba != Address[Step]) || (Cdb[13] != Blocks[Step]) || (Bytes != Blocks[Step] * SECTOR)) {
+      return false;
+    }
+  }
+  ZeroMem (&Packet, sizeof (Packet));
+  ZeroMem (Bus->Sense, 32);
+  CopyMem (Command, Cdb, sizeof (Command));
+  Packet.Timeout = 50000000;
+  Packet.InDataBuffer = Buffer;
+  Packet.InTransferLength = Bytes;
+  Packet.Cdb = Command;
+  Packet.CdbLength = sizeof (Command);
+  Packet.DataDirection = EFI_SCSI_IO_DATA_DIRECTION_READ;
+  Packet.SenseData = Bus->Sense;
+  Packet.SenseDataLength = 18;
+  ++Bus->Requests;
+  Status = Device->ExecuteScsiCommand (Device, &Packet, NULL);
+  if ((Status != EFI_SUCCESS) || (Media != Bus->Block[Disk]->Media) || !Media->MediaPresent ||
+      (Media->MediaId != Bus->Id[Disk])) {
+    LOG ("MADRID-UFS FAIL SCSI execution");
+    return false;
+  }
+  *Result = (struct MadridScsiResult) {Generation, Packet.InTransferLength, Lun,
+                                       Packet.HostAdapterStatus, Packet.TargetStatus, Packet.SenseDataLength};
+  return true;
+}
+
 EFI_STATUS EFIAPI
 UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
 {
@@ -149,10 +229,13 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   EFI_DEVICE_PATH_PROTOCOL *Path;
   EFI_STATUS Status;
   MEDIA Drive;
+  TEST_BUS Bus = {0};
+  struct MadridScsiVolume Volume = {0};
+  struct MadridScsiPort Port = {1, Receive, &Bus};
   EFI_BLOCK_IO_PROTOCOL *BootIo;
   struct MadridGpt Data, Boot;
   struct MadridStorage Layout;
-  UINT8 *Space, *Page;
+  UINT8 *Space, *Page, *Copy, *ScsiPage;
   UINT16 Index[128];
   UINTN I;
   const UINT64 Last = (257824761ULL - 4870151ULL) / 4;
@@ -160,19 +243,22 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   Controller = ConnectTestController ();
   CHECK (Controller != NULL);
   LOG ("MADRID-UFS QEMU PCI 1b36:0013 PASS");
-  Space = AllocatePages (24);
+  Space = AllocatePages (49);
   CHECK (Space != NULL);
   Page = Space + 4 * CAPTURE;
-  Drive.Io = FindUnit (Controller, 0);
+  Copy = Page + 4 * SECTOR;
+  ScsiPage = Copy + 4 * CAPTURE;
+  Bus.Sense = ScsiPage + 4 * SECTOR;
+  Drive.Io = FindUnit (Controller, 0, &Bus.Scsi[0]);
   CHECK (Drive.Io != NULL);
   CHECK (Capture (Drive.Io, 0, 257824766, "MadridVirtDisk00", Space, &Data));
   Drive.Id = Drive.Io->Media->MediaId;
   Drive.Reads = 0;
   LOG ("MADRID-UFS LUN0 4096-byte primary and backup PASS");
   for (I = 1; I < 4; ++I) {
-    CHECK (FindUnit (Controller, (UINT8)I) == NULL);
+    CHECK (FindUnit (Controller, (UINT8)I, NULL) == NULL);
   }
-  BootIo = FindUnit (Controller, 4);
+  BootIo = FindUnit (Controller, 4, &Bus.Scsi[1]);
   CHECK ((BootIo != NULL) && (BootIo != Drive.Io));
   LOG ("MADRID-UFS LUN4 after absent LUNs 1-3 PASS");
   CHECK (Capture (BootIo, 4, 200000, "MadridVirtDisk04", Space + 2 * CAPTURE, &Boot));
@@ -187,18 +273,36 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   CHECK (Layout.first_lba == 4870151 && Layout.last_lba == 257824761 && Layout.partition_index == 36);
   LOG ("MADRID-UFS sda36 and six slot budgets PASS");
 
+  Bus.Block[0] = Drive.Io;
+  Bus.Block[1] = BootIo;
+  Bus.Id[0] = Drive.Id;
+  Bus.Id[1] = BootIo->Media->MediaId;
+  CHECK (Bus.Scsi[0] && Bus.Scsi[1] && (Bus.Scsi[0] != Bus.Scsi[1]));
+  CHECK (madrid_scsi_open (&Volume, 16, 1, &Port, Copy, 4 * CAPTURE, Index, 128));
+  CHECK ((Bus.Requests == 10) && (CompareMem (Space, Copy, 4 * CAPTURE) == 0));
+  CHECK ((Layout.first_lba == Volume.layout.first_lba) && (Layout.last_lba == Volume.layout.last_lba));
+  LOG ("MADRID-UFS SCSI RC16 x2 and READ16 x8 match 81920 GPT bytes PASS");
+
   CHECK (madrid_userdata_read (&Layout, 1, 0, Read, &Drive, Page, 4 * SECTOR));
+  CHECK (madrid_scsi_read (&Volume, 1, 0, ScsiPage, 4 * SECTOR));
+  CHECK (CompareMem (Page, ScsiPage, 4 * SECTOR) == 0);
   for (I = 0; I < 4 * SECTOR; ++I) {
     CHECK (Page[I] == (UINT8)(0x41 + I / SECTOR));
   }
   CHECK (madrid_userdata_read (&Layout, 1, Last, Read, &Drive, Page, 4 * SECTOR));
+  CHECK (madrid_scsi_read (&Volume, 1, Last, ScsiPage, 4 * SECTOR));
+  CHECK (CompareMem (Page, ScsiPage, 4 * SECTOR) == 0);
   for (I = 0; I < 4 * SECTOR; ++I) {
     CHECK (Page[I] == (I < 3 * SECTOR ? (UINT8)(0x61 + I / SECTOR) : 0));
   }
   CHECK (!madrid_userdata_read (&Layout, 1, Last + 1, Read, &Drive, Page, 4 * SECTOR));
   CHECK (!madrid_userdata_read (&Layout, 2, 0, Read, &Drive, Page, 4 * SECTOR));
   CHECK (Drive.Reads == 2 && IsZeroBuffer (Page, 4 * SECTOR));
-  FreePages (Space, 24);
+  CHECK (!madrid_scsi_read (&Volume, 1, Last + 1, ScsiPage, 4 * SECTOR));
+  CHECK (!madrid_scsi_read (&Volume, 2, 0, ScsiPage, 4 * SECTOR));
+  CHECK (madrid_scsi_close (&Volume, 1) && IsZeroBuffer (ScsiPage, 4 * SECTOR) && (Bus.Requests == 12));
+  LOG ("MADRID-UFS SCSI READ16 x2 match Block IO first and tail PASS");
+  FreePages (Space, 49);
   LOG ("MADRID-UFS 16KiB first, tail and stale generation PASS");
 
   CHECK (!EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded)));

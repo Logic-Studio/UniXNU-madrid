@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -99,6 +100,7 @@ def firmware(efi, dtb):
     require(hashes[DRIVER] == result["efi_sha256"][DRIVER], "release DXE digest")
     require(handoff == result["ramdisk"], "UEFI RAM disk stage or reserved ranges mismatch")
     return {"efi_sha256": hashes, "dtb_sha256": digest(dtb), "ramdisk": handoff,
+            "ufs": runpy.run_path(str(DEVICE / "tests/qemu/ufs.py"))["audit"](efi/"ufs"),
             "handoffs": snapshot_checks(checks, result["handoffs"]),
             "guest_checks": {case["mode"]: len(case["milestones"]) for case in checks}}
 
@@ -245,7 +247,7 @@ def inspect_outputs(args):
         summary["standalone"] = {k: info[k] for k in ("sha256", "thread_starts_bytes", "fileset_input_sha256")}
         if observation:
             import boot_observation
-            summary["observation"] = boot_observation.audit_pair(observation, args.efi, image, info, args.xnu)
+            summary["observation"] = boot_observation.audit_suite(observation, args.efi, image, info, args.xnu)
     return summary
 
 

@@ -71,7 +71,7 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
-在本仓库内对照同一提交的离线包执行下列命令，假设解压目录为 `../private/verified`。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放九组串口记录、检查两份传输报告以及复核两条源码内核启动路径的诊断记录。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
+在本仓库内对照同一提交的离线包执行下列命令，假设解压目录为 `../private/verified`。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放九组固件记录和两组 PCI UFS 记录、检查两份传输报告以及复核三组源码内核诊断记录。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
 
 ```sh
 dir=../private/verified
@@ -416,9 +416,13 @@ Madrid 从固定版 UniXNU 引用 [XNU 12377 的内存排除补丁](https://gith
 
 在上面的源码内核命令中增加 `--span` 并使用新的输出目录，可单独测量 768 MiB 虚拟窗口。脚本在虚拟 CPU 停下后只读取 `vm_page_excluded_pages` 这一项 VM 计数，比较 EFI 区间向外对齐到 16 KiB 后的总页数。计数不一致或出现内核 panic 均返回失败。这个测试与 256 MiB 的 EL1 交接实验使用不同的客体和内存布局。
 
+在 QEMU 8.2.0 和 11.2.0 的一次对照中，4 段共 8,192,000 字节，向外取整后占 8,224,768 字节。XNU 报告排除 502 页。两次都停在同一处 Image4 缺失检查。页数随 EFI 内存图变化，脚本从当次串口记录计算期望值。离线包的 `observation/span` 保存这项对照，核验时根据锁定的生成器重新计算剔除随机种子后的两份 ADT 摘要。
+
 离线复核同一次启动保存的文件时，除 `--kernel` 外提供 `--fdt boot-fixed.dtb --map GetMemoryMap.bin --stride SIZE --version VERSION`。后两个参数必须来自该次 [GetMemoryMap 调用](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)。工具检查实际 DDR 边界，合并相邻的普通可用页，排除运行时内存、读写受限的页、[FDT 保留表](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html)、板级和实机的固定保留区。
 
-`possible_descriptor_starts` 仅表示几何上能容纳窗口的起点数。若 DRAM 分多段、动态申请未全部解析，或任何一项缺少完整覆盖它的单一 EFI 保留内存描述符，`eligible_descriptor_starts` 为零并返回失败。即使有候选，仍需检查实际 AllocatePages 结果和退出固件服务前的所有权。程序不填写物理地址或生成启动参数。
+`loader_descriptor_starts` 是 [DarwinBoot 的 AllocateWindow](https://github.com/UniXNU/DarwinBoot/blob/e27fa7b0708023282b7bc9850e2b913efe96b51c/DarwinBootPkg/Driver/DarwinBoot.c#L565-L617) 可能尝试的起点数。`possible_descriptor_starts` 只计入通过 DRAM、保留区和页属性检查的起点。若两者有差异，`unsafe_descriptor_starts` 会指出有多少次选择可能不安全。即使存在合格的连续空间，固件也可能先尝试另一段。只要存在这样的候选、DRAM 分多段、动态申请尚未解析或缺少整段 EFI 保留内存覆盖，`eligible_descriptor_starts` 即为零。即使有候选，仍需核对实际页分配与退出固件时的内存图。
+
+在提供全部采集文件时，可加 `--compare-span fileset-volume.json`，配合本地复核过的 `--kernel kernel.macho`。独立 DEVELOPMENT 输入使用同次构建的 `volume.json`。工具从相符的传输报告推算增加 64 项排除表后的占用，调用锁定的 [MemoryWindow.h](https://github.com/UniXNU/DarwinBoot/blob/e27fa7b0708023282b7bc9850e2b913efe96b51c/DarwinBootPkg/Driver/MemoryWindow.h) 和 `DescribeWindow`。两组试算分别使用自动高地址内存策略和配置值，报告首选窗口大小、连续头部、合并损失、按 16 KiB 保留的字节数和冲突。最多重放 2048 个 EFI 描述符。仅比较同一快照，不生成物理地址、不执行分配，也不改变连续窗口检查的退出状态。
 
 ### 复核同一轮固件交接
 
@@ -456,7 +460,7 @@ python3 tools/handoff.py ../private/capture --variant madrid-16gb-1tb \
 python3 tests/qemu/ufs.py --output ../private/ufs-qemu-11
 ```
 
-[测试客体](tests/qemu/ufs_el1.c) 只操作虚拟 PCI UFS。主机核对 16 条容量和读取请求、响应头、两个卷的跨页内容检查结果以及磁盘摘要。破坏 LUN 4 备用分区表的用例必须在第 10 条请求后停止，不能读根卷。工作流上传 `madrid-qemu-ufs`，仅含串口记录和报告。
+[测试客体](tests/qemu/ufs_el1.c) 只操作虚拟 PCI UFS。主机核对 16 条容量和读取请求、响应头、两个卷的跨页内容检查结果以及磁盘摘要。破坏 LUN 4 备用分区表的用例必须在第 10 条请求后停止，不能读根卷。工作流上传 `madrid-qemu-ufs`，仅含串口记录和报告。 汇总离线包时再次独立校验，文件位于 `efi/ufs`。
 
 QEMU 8.2.0 的 [逻辑单元](https://github.com/qemu/qemu/blob/v8.2.0/hw/ufs/lu.c#L51-L54) 和 [响应头编码](https://github.com/qemu/qemu/blob/v8.2.0/hw/ufs/ufs.c#L415-L420) 各转换一次长度字段的字节序。小端主机上首次容量查询会返回 `02 00`，驱动按 512 字节拒绝它。[QEMU 11](https://github.com/qemu/qemu/blob/v11.0.0/hw/ufs/lu.c#L51-L53) 返回 `00 02`。若要在未回移修复的 8.2.0 上复现，给上述命令另选目录并加 `--legacy-control`。这个反例要求首次请求就被拒绝，不能计作读盘或启动通过。
 

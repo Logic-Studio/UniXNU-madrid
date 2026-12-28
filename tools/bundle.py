@@ -19,6 +19,7 @@ from wiring import require
 
 PORTABLE = ("madrid.dtb", "libMadridPortable.a", "objects.json")
 EFI = ("DarwinBoot.efi", "UniXNU.efi", DRIVER, "uefi-test.json",
+       "ufs/ufs.json", "ufs/read.log", "ufs/backup.log",
        *[f"qemu-{mode}.gic.clean.log" for mode in TIMED], *[f"qemu-{name.lower()}.clean.log" for name in CASES],
        *[f"qemu-{name.lower()}{suffix}.png" for name in PANELS for suffix in ("", "-scanout")])
 KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "prelinked.sha256",
@@ -27,7 +28,8 @@ KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "pr
           *[name + ".json" for name in ("kernels", "objects", "standalone", "signing", "prelink", "frameworks",
                                          "audio-verification", "ioaudio2", "donor", "volume", "fileset-volume")])
 STANDALONE = ("madrid.qemu.macho", "standalone.json")
-OBSERVATION = ("native.json", "serial.log", "collection/native.json", "collection/serial.log")
+OBSERVATION = ("native.json", "serial.log", "collection/native.json", "collection/serial.log",
+               "span/native.json", "span/serial.log")
 FILES = {"x86": PORTABLE, "arm": PORTABLE, "efi": EFI, "xnu": KERNEL, "standalone": STANDALONE,
          "observation": OBSERVATION}
 
@@ -99,7 +101,7 @@ def main():
                     "独立源码内核启动失败。初始化信任缓存时 Image4 接口不可用，未进入 BSD 初始化。")
         summary = f"""# Madrid · {PROFILE}
 
-**{observed}** `observation` 与 `observation/collection` 分别记录独立内核和单成员源码集合的首次执行轨迹与串口日志。两者都没有加载原厂扩展、信任数据或根卷。
+**{observed}** `observation` 和 `observation/collection` 分别记录独立内核和单成员源码集合的执行轨迹与串口日志。`observation/span` 另用同一独立内核核对 EFI 保留区和 XNU 排除页数。三组均未加载原厂扩展、信任数据或根卷。
 
 源码版本 [`{rev[:12]}`](https://github.com/{origin['repository']}/commit/{rev})。
 
@@ -108,6 +110,7 @@ def main():
 - 解压 UniXNU-madrid.zip 后查看 README.md、AGENTS.md 和 porting.toml。
 - build.json 记录三个构建任务。verification.json 汇总交叉核验结果。可在此目录执行 `sha256sum -c SHA256SUMS`。
 - x86 和 arm 包含两种 Linux 主机编译的同一设备树和 arm64e 库。
+- efi/ufs 包含独立 EL1 测试的两份串口记录和报告。核对了虚拟 UFS 的 16 次正常传输，以及损坏 LUN 4 备用 GPT 后在第 10 次请求停止的反例。
 - efi 包含 UniXNU.efi、DarwinBoot.efi、{DRIVER} 及 {len(CASES)} 组虚拟交接测试记录。每种屏幕尺寸有一张菜单截图和一张交接后的测试图，后者按可见像素核验。chosen32 和 chosen64 从压缩内存卷启动，并逐字节比对固件卷内的 Mu RELEASE 驱动。DXE 只供固件集成，依赖受信任的 PEI 分配记录。不要直接启动它或使用与 ADSP/SLPI 冲突的上游固定邮箱。
 - xnu 包含预链接输入、RELEASE 参考内核、板级库和报告。prelinked.sha256 指向未随包发布的本地文件。
 - MadridDigitizer.o 和 MadridQshDevice.o 是触控和传感器的独立客户端。digitizer.json 和 qsh-device.json 记录源码编译，prelink.json 中的 hid_abi 核验 V57AP 虚函数和类布局，hid-link.json 记录 Apple 链接器的临时对象验证。客户端均未安装到启动内核。

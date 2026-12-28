@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -56,6 +57,26 @@ def check(log, case):
     return dict(requests=sum(s.startswith("MR-UFS RX ") for s in expected),
                 terminal=expected[-1], read_passed=case=="read",
                 serial_sha256=sha256(log.encode("ascii")).hexdigest())
+
+
+def disk_hashes(case):
+    return {f"lun{lun}.qcow2": sha256(virtual_qcow(lun, bad_backup=case == "backup" and lun == 4)).hexdigest()
+            for lun in (0, 4)}
+
+
+def audit(directory):
+    """Require fresh reconstruction of both read-only trials when collecting an offline build."""
+    report = json.loads((directory/"ufs.json").read_bytes())
+    require(re.fullmatch(r"QEMU emulator version [0-9]+\.[0-9]+\.[0-9]+(?: [ -~]+)?", report["qemu"])
+            and re.fullmatch("[a-f0-9]{64}", report["source_guest_sha256"])
+            and report["read_passed"] is True and report["boot_passed"] is False
+            and report["xnu_executed"] is False and report["hardware_tested"] is False
+            and set(report["cases"]) == {"read", "backup"}, "UFS test scope")
+    for name in ("read", "backup"):
+        log = (directory/(name+".log")).read_bytes().decode("ascii")
+        expected = dict(check(log, name), disks=disk_hashes(name))
+        require(report["cases"][name] == expected, "UFS serial or disk evidence")
+    return report
 
 
 def build(work):
@@ -138,6 +159,8 @@ def main():
                       cases=results, read_passed=not control, hardware_tested=False,
                       xnu_executed=False, boot_passed=False)
         (output/"ufs.json").write_text(json.dumps(report, indent=2, sort_keys=True)+"\n", encoding="utf8")
+        if not control:
+            audit(output)
         print(version, "legacy length rejection only" if control else "16 transfers and bad backup rejection verified")
 
 

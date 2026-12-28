@@ -142,6 +142,16 @@ def configuration_hash(raw):
     return sha256(raw[:start] + bytes(len(seed)) + raw[start+len(seed):]).hexdigest()
 
 
+def armvirt_tree(tree, cpus=1, ram=RAM, owned=OWNED):
+    subprocess.run([sys.executable, UPSTREAM/"scripts/qemu-entry/make-dt.py", "--output", tree, "--armvirt",
+                    "--armcpu", "--qemu-accel", "tcg", "--smp", str(cpus),
+                    "--qemu-vmm-present", "--nvram-proxy", "--dram-size", str(ram << 20),
+                    "--owned-memory-size", hex(owned << 20)], check=True, stdout=subprocess.PIPE)
+    raw = tree.read_bytes()
+    verify_virt(adt_nodes(raw), cpus, ram, owned)
+    return raw
+
+
 def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False):
     boot = temp / "esp/EFI/BOOT"
     boot.mkdir(parents=True)
@@ -155,12 +165,7 @@ def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False):
         dest.write_bytes(source)
     (files / "kernel.macho").write_bytes(image.data)
     tree = files / "kernel.macho.adt"
-    subprocess.run([sys.executable, UPSTREAM/"scripts/qemu-entry/make-dt.py", "--output", tree, "--armvirt",
-                    "--armcpu", "--qemu-accel", "tcg", "--smp", str(cpus),
-                    "--qemu-vmm-present", "--nvram-proxy", "--dram-size", str(ram << 20),
-                    "--owned-memory-size", hex(owned << 20)], check=True)
-    raw = tree.read_bytes()
-    verify_virt(adt_nodes(raw), cpus, ram, owned)
+    raw = armvirt_tree(tree, cpus, ram, owned)
     if span:
         require((cpus, ram, owned) == (1, RAM, OWNED), "unexpected virtual span topology")
         raw = virtual_window.qemu_span(raw, owned)

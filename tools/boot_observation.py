@@ -8,6 +8,7 @@ import runpy
 import struct
 import subprocess
 import sys
+import tempfile
 
 from check_board import DEVICE, UPSTREAM
 from standalone import verified_input
@@ -187,6 +188,36 @@ def audit_pair(directory, efi, image, meta, xnu):
     return first
 
 
+def compare_windows(direct, span, base_config, span_config):
+    """The standalone guests must differ only in window policy and per-boot state."""
+    for key in ("qemu", "cpu", "machine", "firmware_sha256", "variables_sha256", "efi_sha256",
+                "icount", "deadline_seconds", "production_sha256", "kernel_sha256"):
+        require(direct[key] == span[key], "different window control " + key)
+    require(base_config != span_config and direct["adt_config_sha256"] == base_config
+            and span["adt_config_sha256"] == span_config and direct["adt_sha256"] != span["adt_sha256"],
+            "unexpected window control ADT")
+    require(direct["panic_site"] == span["panic_site"]
+            and direct["early_execution_passed"] == span["early_execution_passed"],
+            "window policy changed the source stop")
+
+
+def audit_suite(directory, efi, image, meta, xnu):
+    summary = audit_pair(directory, efi, image, meta, xnu)
+    folder = directory/"span"
+    extra = audit(folder, efi, image, meta, span=True)
+    native = runpy.run_path(str(SCRIPT))
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = native["armvirt_tree"](Path(tmp)/"check.adt")
+        config = native["configuration_hash"]
+        expected = native["virtual_window"].qemu_span(raw, native["OWNED"])
+        direct, span = (json.loads((p/"native.json").read_bytes()) for p in (directory, folder))
+        compare_windows(direct, span, config(raw), config(expected))
+    extra.update(vm_page_excluded_pages=span["vm_page_excluded_pages"],
+                 pre_exit=span["handoff"]["pre_exit"], exclusions_match=True)
+    summary["span"] = extra
+    return summary
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     for name in ("standalone", "xnu", "efi", "observation"):
@@ -205,22 +236,24 @@ def main():
         # native.py always exits unsuccessfully for a panic. Only a complete,
         # independently classified measurement can enter an offline archive.
         exits = []
-        for folder in (args.observation, args.observation/"collection"):
+        for folder in (args.observation, args.observation/"collection", args.observation/"span"):
             run = cmd.copy()
-            if folder != args.observation:
-                run[run.index("--output")+1] = folder
+            run[run.index("--output")+1] = folder
+            if folder == args.observation/"collection":
                 run += ["--source-collection", args.xnu]
+            elif folder == args.observation/"span":
+                run.append("--span")
             code = subprocess.run(run, timeout=180, check=False).returncode
             require(code in (0, 1) and (folder/"native.json").is_file() and (folder/"serial.log").is_file(),
                     f"QEMU observation failed before producing evidence (exit {code})")
             exits.append(code)
-    summary = audit_pair(args.observation, args.efi, image, meta, args.xnu)
+    summary = audit_suite(args.observation, args.efi, image, meta, args.xnu)
     stopped = summary["outcome"] == HALT
     if args.record:
-        require(exits == ([1, 1] if stopped else [0, 0]), "native exit status contradicts observation")
+        require(exits == [int(stopped)] * 3, "native exit status contradicts observation")
     if stopped:
         print("::warning title=Source-only XNU did not boot::Both loader paths ran. The single-member "
-              "collection read its empty extension list. Both stopped at trust_cache_runtime_init "
+              "collection read its empty extension list. All three guests stopped at trust_cache_runtime_init "
               "without an Image4 registration, before static trust cache loading and BSD.")
     print(json.dumps(summary, sort_keys=True))
 

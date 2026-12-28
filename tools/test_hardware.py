@@ -1300,6 +1300,11 @@ class Hardware(unittest.TestCase):
         good = audit(covered)
         self.assertEqual((good["resolved_dynamic_requests"], good["missing_reserved_descriptors"],
                           good["eligible_descriptor_starts"]), (12, [], 1))
+        trial = memory.capture(board, tree, conventional, 48, 1, memory.DEFAULT, compare=96 << 20)
+        self.assertFalse(trial["eligible_descriptor_starts"])
+        self.assertFalse(trial["span_trial"]["enabled_on_board"])
+        for mode in ("automatic", "configured"):
+            self.assertEqual(trial["span_trial"][mode]["usable_after_head"], 128 << 20)
         for extra in (b"", row(0x64000000, 0x1c000, 4), row(0x64000000, 0x1c000, 0, memory.RUNTIME),
                       row(0x64000000, 0x1c000, 0, 0x2000), row(0x64001000, 0x1bfff),
                       row(0x64000000, 1) + row(0x64001000, 0x1bfff)):
@@ -1310,6 +1315,19 @@ class Hardware(unittest.TestCase):
             audit(covered, blob(src.replace("/dts-v1/;", "/dts-v1/; /memreserve/ 0x64000000 0x1000;")))
         multi = src.replace("0 0x60000000", "0 0x60000000 1 0 0 0x10000000")
         self.assertEqual(audit(covered, blob(multi))["eligible_descriptor_starts"], 0)
+        # The first 288 MiB run is usable. The second may still be tried by
+        # AllocateWindow if it precedes it in the map or AllocatePages fails.
+        second = row(0x52000000, 0x12000, 7)
+        self.assertEqual(audit(covered + second)["eligible_descriptor_starts"], 2)
+        protected = blob(src.replace("/dts-v1/;", "/dts-v1/; /memreserve/ 0x61fff000 0x1000;"))
+        for candidate, fdt in [(second, protected), (row(1 << 36, 0x12000, 7), tree),
+                               *((row(0x52000000, 0x12000, 7, attr), tree)
+                                 for attr in (0x1000, 0x2000, 0x20000, memory.RUNTIME))]:
+            for efi in (conventional+candidate+covered, candidate+covered+conventional):
+                check = memory.capture(board, fdt, efi, 48, 1, memory.DEFAULT)
+                self.assertEqual((check["loader_descriptor_starts"], check["unsafe_descriptor_starts"],
+                                  check["possible_descriptor_starts"], check["eligible_descriptor_starts"]),
+                                 (2, 1, 1, 0))
 
     @staticmethod
     def pi_records(base, size, address):
@@ -1593,6 +1611,11 @@ class Packaging(unittest.TestCase):
             self.assertIn("observation/serial.log", index)
             self.assertIn("observation/collection/native.json", index)
             self.assertIn("observation/collection/serial.log", index)
+            self.assertIn("observation/span/native.json", index)
+            self.assertIn("observation/span/serial.log", index)
+            self.assertIn("efi/ufs/read.log", index)
+            self.assertIn("efi/ufs/backup.log", index)
+            self.assertIn("efi/ufs/ufs.json", index)
             for name in ("kernel.macho", ".trustcache", "boot.img", ".ipsw"):
                 self.assertNotIn(name, index)
             (out / "arm/madrid.dtb").write_bytes(b"changed")
@@ -1633,6 +1656,11 @@ class Packaging(unittest.TestCase):
         def validate(d):
             return verify_outputs.verify_volume(d, 16384, "a"*64, True)
         self.assertEqual(validate(data), 45056)
+        measured = dict(kind=12, file_bytes=16384, mapped_span=16384, sha256="a"*64)
+        self.assertEqual(memory.trial_size(measured, data), loader["used"])
+        for key, wrong in (("kind", 2), ("kind", 7), ("file_bytes", 1), ("mapped_span", 3), ("sha256", "e"*64)):
+            with self.assertRaises(ValueError):
+                memory.trial_size({**measured, key: wrong}, data)
         for key in loader:
             with self.subTest(loader_field=key), self.assertRaises(ValueError):
                 validate(data | {"loader": {**loader, key: 1}})
@@ -1647,6 +1675,69 @@ class Packaging(unittest.TestCase):
                                uefi_chunks=191, encoded_padded_bytes=40968, encoded_bytes=40967).items():
             with self.subTest(field=key), self.assertRaises(ValueError):
                 validate(data | {key: value})
+
+    def test_darwinboot_span_replay(self):
+        mib, page, efi = 1 << 20, 16384, 4096
+        replay = darwin_loader.replay_span
+        base = 1 << 36
+        size = memory.DEFAULT
+        start = memory.candidate(base, memory.BASE)
+        banks = [(base, base+288*mib)]
+        used = 96*mib
+        self.assertEqual(darwin_loader.span_bytes(used, page-1060), used)
+        self.assertEqual(darwin_loader.span_bytes(used, page-1059), used+page)
+        def region(lo, hi, kind=7, attr=8):
+            return struct.pack("<I4xQQQQ8x", kind, lo, 0, (hi-lo)//efi, attr)
+        def rows(*parts):
+            return memory.descriptors(b"".join(reversed(parts)), 48, 1)
+        end = start+size
+        with darwin_loader.parser() as lib:
+            # Reproduce the low address bits and length of an isolated
+            # template region at a synthetic location. No real board pages.
+            low = base+24*mib
+            isolated = rows(region(low, low+size))
+            self.assertEqual(memory.windows(isolated, banks, [], memory.BASE, size), 0)
+            report = replay(lib, isolated, [(low, low+size)], [], used)
+            self.assertFalse(report["inside_dram"] or report["allocated"] or report["hardware_tested"])
+            self.assertEqual((report["excluded_bytes"], report["head_bytes"]), (0x1804000, 128*mib))
+            for length in (128*mib-efi, 128*mib):
+                head = rows(region(base, start+length))
+                self.assertEqual(replay(lib, head, banks, [], used)["first_choice_found"], length==128*mib)
+            # Boot services memory and unmapped gaps stay out. Loader data
+            # is included only in the tail. Round the two holes as one CPU page.
+            a = start+160*mib
+            fragments = rows(region(base, a+efi), region(a+efi, a+2*efi, 4),
+                             region(a+2*efi, a+3*efi, 2), region(a+page, end))
+            self.assertEqual(memory.windows(fragments, banks, [], memory.BASE, size), 0)
+            report = replay(lib, fragments, banks, [(a+efi, a+2*efi)], used)
+            self.assertEqual((report["exclusions"], report["excluded_bytes"], report["withheld_16k_bytes"],
+                              report["usable_after_head"]), (2, 8192, page, 128*mib-page))
+            self.assertTrue(report["inside_dram"])
+            self.assertFalse(report["reserved_overlap"] or report["protected_overlap"])
+            self.assertTrue(replay(lib, fragments, banks, [(a, a+1)], used)["reserved_overlap"])
+            for attr in (memory.RUNTIME, 0x1000, 0x2000, 0x20000):
+                flagged = rows(region(base, end, attr=attr))
+                self.assertTrue(replay(lib, flagged, banks, [], used)["protected_overlap"])
+            parts = [region(base, a)]
+            for i in range(65):
+                p = a+i*2*page
+                parts.extend([region(p, p+efi, 0), region(p+efi, p+2*page)])
+            parts.append(region(p+2*page, end))
+            merged = replay(lib, rows(*parts), banks, [], used)
+            self.assertEqual((merged["exclusions"], merged["merged_bytes"], merged["withheld_16k_bytes"]),
+                             (64, 7*efi, 66*page))
+            high = rows(region(base, base+3*1024*mib))
+            auto = replay(lib, high, banks, [], used)
+            self.assertEqual((auto["window_bytes"], auto["head_bytes"]), (3*1024*mib, 144*mib))
+            self.assertFalse(auto["inside_dram"])
+            self.assertEqual(replay(lib, high, banks, [], used, auto=False)["window_bytes"], size)
+            self.assertFalse(replay(lib, high, banks, [], used, floor=base+4096*mib)["first_choice_found"])
+            for bad in ([], high*2049, fragments[::-1], fragments*2):
+                with self.assertRaises(ValueError):
+                    replay(lib, bad, banks, [], used)
+            for bad in (0, -page, page-1, size, 1<<64):
+                with self.assertRaises(ValueError):
+                    replay(lib, high, banks, [], bad)
 
     def test_darwinboot_collection(self):
         guest = runpy.run_path(str(DEVICE / "tests/qemu/run.py"))
@@ -1699,6 +1790,10 @@ class Packaging(unittest.TestCase):
                     config(raw.replace(seed, bytes(256)))
                 if owned == 768:
                     new = virtual_window.qemu_span(raw, owned)
+                    independent = native["armvirt_tree"](Path(tmp) / "independent.adt")
+                    self.assertEqual(config(independent), config(raw))
+                    self.assertNotEqual(independent, raw)
+                    self.assertEqual(config(virtual_window.qemu_span(independent, owned)), config(new))
                     expanded = adt_nodes(new)
                     props = expanded["/device-tree/chosen"]
                     self.assertEqual(props.pop("darwinboot-memory-excluded"), bytes(1024))
@@ -2066,6 +2161,25 @@ class Packaging(unittest.TestCase):
                 "MADRID-EXCLUDE " + struct.pack("<QQ", 0x76001000, 4096).hex(),
                 "MADRID-EXCLUDE " + struct.pack("<QQ", 0x76003000, 4096).hex()]
 
+    def test_window_controls(self):
+        common = dict(qemu="same", cpu="cortex-a710", machine="virt", firmware_sha256="firmware",
+                      variables_sha256="variables", efi_sha256={}, icount="same", deadline_seconds=60,
+                      production_sha256="native", kernel_sha256="executable", panic_site={"offset": 40},
+                      early_execution_passed=False)
+        direct = dict(common, adt_sha256="a", adt_config_sha256="normal")
+        span = dict(common, adt_sha256="b", adt_config_sha256="excluded")
+        def check(test, original="normal", changed="excluded"):
+            boot_observation.compare_windows(direct, test, original, changed)
+        check(span)
+        for key in common:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check({**span, key: "different"})
+        for key in ("adt_sha256", "adt_config_sha256"):
+            with self.assertRaisesRegex(ValueError, "control ADT"):
+                check({**span, key: direct[key]})
+        with self.assertRaises(ValueError):
+            check(span, "excluded", "normal")
+
     def test_efi_window(self):
         check = virtual_window.guest_window
         serial = "\n".join(self.span_serial() + [virtual_window.PASS])
@@ -2252,6 +2366,33 @@ class Packaging(unittest.TestCase):
                         serial + serial, serial.replace("00210000", "00210004", 1)):
                 with self.assertRaises(ValueError):
                     test["check"](bad, case)
+
+    def test_ufs_offline_records(self):
+        test = runpy.run_path(str(DEVICE / "tests/qemu/ufs.py"))
+        cases = {}
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="madrid-ufs-records-")))
+        for name in ("read", "backup"):
+            log = "\n".join(test["sequence"](name))+"\n"
+            (folder/(name+".log")).write_bytes(log.encode("ascii"))
+            cases[name] = dict(test["check"](log, name), disks=test["disk_hashes"](name))
+        report = dict(cases=cases, qemu="QEMU emulator version 11.0.3 (fixture)", source_guest_sha256="a"*64,
+                      read_passed=True, hardware_tested=False, boot_passed=False, xnu_executed=False)
+        def audit(data):
+            (folder/"ufs.json").write_text(json.dumps(data), encoding="utf8")
+            return test["audit"](folder)
+        self.assertEqual(audit(report), report)
+        for key in ("hardware_tested", "boot_passed", "xnu_executed", "read_passed"):
+            with self.assertRaises(ValueError):
+                audit({**report, key: not report[key]})
+        with self.assertRaises(ValueError):
+            audit({**report, "cases": {"length": {}}})
+        cases["backup"]["disks"] = cases["read"]["disks"]
+        with self.assertRaises(ValueError):
+            audit(report)
+        cases["backup"]["disks"] = test["disk_hashes"]("backup")
+        (folder/"backup.log").write_bytes((folder/"read.log").read_bytes())
+        with self.assertRaises(ValueError):
+            audit(report)
 
     def test_sparse_lun_descriptor_capacity(self):
         stage = runpy.run_path(str(DEVICE / "tests/qemu/firmware.py"))["sparse_lun_scan"]

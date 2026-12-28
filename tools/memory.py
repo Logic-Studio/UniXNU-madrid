@@ -44,6 +44,8 @@ class Descriptor(NamedTuple):
     conventional: bool
     reserved: bool
     tree_readable: bool
+    kind: int
+    attributes: int
 
 
 def descriptors(raw, stride, version):
@@ -57,7 +59,7 @@ def descriptors(raw, stride, version):
         lo, hi = bounds(base, pages * EFI_PAGE)
         readable = not attributes & (RUNTIME | 0x2000)
         rows.append(Descriptor(lo, hi, kind == 7 and not (attributes & PROTECTED),
-                               readable and kind == 0, readable and kind in (0, 2, 4)))
+                               readable and kind == 0, readable and kind in (0, 2, 4), kind, attributes))
     rows.sort()
     require(all(a[1] <= b[0] for a, b in zip(rows, rows[1:])), "overlapping UEFI descriptors")
     return rows
@@ -212,14 +214,14 @@ def hardware(data, board):
     return banks, sorted(set(protected + fixed + baseline)), pending, resolved
 
 
-def windows(rows, banks, fixed, kernel_va, window):
-    """Count plausible descriptor starts. Allocation order and post-allocation state remain unknown."""
+def window_starts(rows, kernel_va, window, *, loader=False):
+    """AllocateWindow considers every conventional descriptor, including retries after allocation failure."""
     require(DEFAULT <= window <= 16 << 30 and not (window % (2 << 20)), "unsupported DarwinBoot window")
     high, last_lo = 0, None
     candidates = set()
     for row in reversed(rows):
         lo, hi = row.start, row.end
-        if not row.conventional:
+        if not (row.kind == 7 if loader else row.conventional):
             last_lo = None
             continue
         if hi != last_lo:
@@ -227,11 +229,19 @@ def windows(rows, banks, fixed, kernel_va, window):
         last_lo = lo
         start = candidate(lo, kernel_va)
         end = start + window
-        if end > high or not any(b <= start and end <= e for b, e in banks):
-            continue
-        if not any(start < e and end > b for b, e in fixed):
+        if end <= high:
             candidates.add(start)
-    return len(candidates)
+    return candidates
+
+
+def safe_starts(rows, banks, fixed, kernel_va, window):
+    return {start for start in window_starts(rows, kernel_va, window)
+            if any(b <= start and start+window <= e for b, e in banks)
+            and not any(start < e and start+window > b for b, e in fixed)}
+
+
+def windows(rows, banks, fixed, kernel_va, window):
+    return len(safe_starts(rows, banks, fixed, kernel_va, window))
 
 
 def read_blob(path, limit):
@@ -288,19 +298,44 @@ def configured_window():
     return struct.unpack("<Q", value[0][1])[0] if value else DEFAULT
 
 
-def capture(board, fdt, efi, stride, version, window):
+def trial_size(kernel, volume):
+    """Use just the measured footprint of the isolated transport, never its bank or ADT as board data."""
+    import darwin_loader
+    from verify_outputs import verify_volume
+    require(kernel["kind"] in (2, 12), "kernel type for replay")
+    verify_volume(volume, kernel["file_bytes"], kernel["sha256"], kernel["kind"] == 12)
+    loader = volume["loader"]
+    require(loader["span"] == kernel["mapped_span"], "window replay kernel size")
+    return darwin_loader.span_bytes(loader["used"], volume["adt_bytes"])
+
+
+def capture(board, fdt, efi, stride, version, window, *, compare=None):
     banks, fixed, dynamic, resolved = hardware(fdt, board)
     rows = descriptors(efi, stride, version)
-    count = windows(rows, banks, fixed, BASE, window)
+    valid = safe_starts(rows, banks, fixed, BASE, window)
+    attempted = window_starts(rows, BASE, window, loader=True)
+    unsafe = attempted - valid
     uncovered = sorted(name for name, (lo, hi) in resolved.items()
                        if not any(r.reserved and r.start <= lo and hi <= r.end for r in rows))
-    eligible = count if len(banks) == 1 and not dynamic and not uncovered else 0
-    return {"fdt_sha256": sha256(fdt).hexdigest(), "map_sha256": sha256(efi).hexdigest(),
-            "descriptor_version": version, "descriptor_stride": stride, "descriptors": len(rows),
-            "dram_banks": len(banks), "contiguous_adt_geometry": len(banks) == 1,
-            "fixed_exclusions": len(fixed), "unresolved_dynamic_requests": dynamic,
-            "resolved_dynamic_requests": len(resolved), "missing_reserved_descriptors": uncovered,
-            "possible_descriptor_starts": count, "eligible_descriptor_starts": eligible}
+    # A safe alternative cannot prevent a different first choice or fallback
+    # by the unmodified loader. No target is safe to recommend in that case.
+    eligible = len(valid) if len(banks) == 1 and not dynamic and not uncovered and not unsafe else 0
+    report = {"fdt_sha256": sha256(fdt).hexdigest(), "map_sha256": sha256(efi).hexdigest(),
+              "descriptor_version": version, "descriptor_stride": stride, "descriptors": len(rows),
+              "dram_banks": len(banks), "contiguous_adt_geometry": len(banks) == 1,
+              "fixed_exclusions": len(fixed), "unresolved_dynamic_requests": dynamic,
+              "resolved_dynamic_requests": len(resolved), "missing_reserved_descriptors": uncovered,
+              "loader_descriptor_starts": len(attempted), "unsafe_descriptor_starts": len(unsafe),
+              "possible_descriptor_starts": len(valid), "eligible_descriptor_starts": eligible}
+    if compare is not None:
+        import darwin_loader
+        require(window == DEFAULT, "review span comparison for a different window")
+        with darwin_loader.parser() as lib:
+            cases = {name: darwin_loader.replay_span(lib, rows, banks, fixed, compare, auto=auto)
+                     for name, auto in (("automatic", True), ("configured", False))}
+        report["span_trial"] = dict(cases, enabled_on_board=False, slots=64, estimated_used_bytes=compare,
+                                    memory_window_sha256=darwin_loader.MEMORY_WINDOW)
+    return report
 
 
 def main():
@@ -310,9 +345,11 @@ def main():
     parser.add_argument("--map", type=Path, help="Raw GetMemoryMap descriptor array, same boot as --fdt")
     parser.add_argument("--stride", type=int, help="Returned DescriptorSize, in bytes")
     parser.add_argument("--version", type=int, help="Returned DescriptorVersion")
+    parser.add_argument("--compare-span", type=Path, metavar="VOLUME_JSON",
+                        help="Compare first span choices on the same EFI map using the matching volume report")
     args = parser.parse_args()
     fields = [args.fdt, args.map, args.stride, args.version]
-    live = any(x is not None for x in fields)
+    live = any(x is not None for x in fields) or args.compare_span is not None
     if live and (None in fields or not args.kernel):
         parser.error("supply --kernel, --fdt, --map, --stride and --version together for a capture")
     window = configured_window()
@@ -325,8 +362,11 @@ def main():
     if args.kernel:
         out["kernel"] = measure_kernel(args.kernel, window)
     if live:
+        trial = None
+        if args.compare_span:
+            trial = trial_size(out["kernel"], json.loads(read_blob(args.compare_span, 1 << 20)))
         out["capture"] = capture(board, read_blob(args.fdt, 16 << 20), read_blob(args.map, 4 << 20),
-                                 args.stride, args.version, window)
+                                 args.stride, args.version, window, compare=trial)
     print(json.dumps(out, indent=2))
     if live and not out["capture"]["eligible_descriptor_starts"]:
         sys.exit("No eligible contiguous window with complete EFI reservation coverage")

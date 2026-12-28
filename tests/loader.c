@@ -60,7 +60,54 @@ static int IsZeroBuffer(const UINT8 *p, UINTN n) {
     return 1;
 }
 
+// The memory map uses the fixed AArch64 EFI v1 prefix, with a caller-supplied
+// stride. DescribeWindow only updates MemorySizeActual in the local result.
+typedef struct {
+    UINT32 Type, Padding;
+    UINT64 PhysicalStart, VirtualStart, NumberOfPages, Attribute;
+} EFI_MEMORY_DESCRIPTOR;
+_Static_assert(sizeof(EFI_MEMORY_DESCRIPTOR) == 40, "EFI v1 descriptor");
+typedef struct { UINT64 MemorySizeActual; } DARWIN_BOOT_ARGS;
+enum { EfiLoaderCode=1, EfiLoaderData, EfiBootServicesCode, EfiBootServicesData,
+       EfiConventionalMemory=7, EFI_PAGE_SIZE=4096, MAX_RANGES=64 };
+static UINT64 ReadUnaligned64(const UINT64 *p) { return U64((const UINT8 *)p); }
+static void WriteUnaligned64(UINT64 *p, UINT64 value) {
+    for (UINTN i = 0; i < 8; i++) ((UINT8 *)p)[i] = (UINT8)(value >> (8*i));
+}
+
 #include "MadridLoader.inc"
+
+// Hypothetical first choice only. No AllocatePages, no service callbacks and
+// no dereferencing addresses found in the map or in the exclusion table.
+int madrid_span(const UINT8 *map, UINTN bytes, UINTN stride, UINT64 *fields, UINT8 *table) {
+    (void)DarwinOutsideRanges;
+    if (!map || (uintptr_t)map % 8 || !fields || !table || stride < 40 || stride > 4096 ||
+        stride % 8 || !bytes || bytes % stride || bytes / stride > 2048) return 1;
+    UINT64 link = fields[0], used = fields[1], size = fields[2], floor = fields[3];
+    if (link % SIZE_16KB || !DarwinWindowSizeValid(size) || link > MAX_UINT64-size ||
+        !used || used % SIZE_16KB || used > size-BLOCK_SIZE || floor % SIZE_2MB) return 2;
+    if (fields[4]) {
+        UINT64 high = DarwinDynamicHighWindowSize(map, bytes, stride, BLOCK_SIZE,
+                                                 SIZE_256MB, 0x400000000ULL, size, NULL, NULL, NULL);
+        if (DarwinWindowSizeValid(high) && link <= MAX_UINT64-high) size = high;
+    }
+    UINT64 head = ALIGN_VALUE(used + DARWIN_WINDOW_RESERVE(size), SIZE_16KB);
+    UINT64 usable = 0;
+    UINT64 base = DarwinWindowStart(map, bytes, stride, BLOCK_SIZE, link & (BLOCK_SIZE-1),
+                                    head, size, floor, MAX_UINT64, 0, &usable);
+    fields[0] = size;
+    fields[1] = head;
+    fields[2] = base;
+    fields[3] = usable;
+    fields[4] = fields[5] = 0;
+    if (!base) return 0;
+    DARWIN_BOOT_ARGS args;
+    UINTN count = 0;
+    if (!DescribeWindow(map, bytes, stride, base, size, head, table, MAX_RANGES, &args, &count)) return 3;
+    fields[4] = args.MemorySizeActual;
+    fields[5] = count;
+    return 0;
+}
 
 int madrid_parse_kernel(const UINT8 *image, UINTN size, UINT64 *fields) {
     KERNEL k;

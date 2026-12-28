@@ -15,6 +15,7 @@ import tomllib
 import zlib
 
 import run as guest
+import fv_image
 from check_board import UPSTREAM
 from stage_ramdisk import DRIVER
 from verify_efi import check_roots, inspect, milestones
@@ -77,18 +78,31 @@ def machine(work, firmware, tree, payload, crc, cpu="max"):
     return [*cmd, "-dtb", str(dtb)]
 
 
-def check_boot(serial):
+def firmware_start(serial, entry):
     require(not any(bad in serial for bad in ("starting as application", "MADRID-RAMDISK ", "MADRID-DXE ",
                                               "UNIXNU: driver ", "-VALIDATION:", "FAIL", "ASSERT",
                                               "config: none found", "boot refused", "firmware retained")),
             "alternate boot path or firmware failure")
     started, = re.findall(r'BdsDxe: starting Boot([0-9A-Fa-f]{4}) "UniXNU"', serial)
-    expected = ["DARWINBOOT: loader v2 installed EL1", f'BdsDxe: starting Boot{started} "UniXNU"',
+    option = f'Boot{started} "UniXNU" from Fv(64074AFE-340A-4BE6-94BA-91B5B4D0F71E)/FvFile({fv_image.APP})'
+    # A firmware-resident DXE can run before ConOut exists. Require both
+    # BDS events, the protocol handoff and the EL read by the entry stub.
+    expected = [f"BdsDxe: loading {option}", f"BdsDxe: starting {option}",
                 "starting as firmware boot option", r"UNIXNU: config: loaded \EFI\UniXNU\unixnu.toml",
-                "UNIXNU: config: 1 entries, 0 drivers", "UNIXNU: menu: shown 1 entries, default 0 'madrid-test'",
-                "UNIXNU: menu: timeout, booting default 0", "UNIXNU: boot: entry 'madrid-test'",
-                "UNIXNU: xnu: handing off 0 staged kext(s) to loader",
-                "DARWINBOOT: inputs validated; exiting boot services", "MADRID-QEMU EL1 entry",
+                "UNIXNU: config: 1 entries, 0 drivers", f"UNIXNU: menu: shown 1 entries, default 0 '{entry}'",
+                "UNIXNU: menu: timeout, booting default 0", f"UNIXNU: boot: entry '{entry}'",
+                "UNIXNU: xnu: handing off 0 staged kext(s) to loader"]
+    if "DARWINBOOT: loader " in serial:
+        expected.insert(0, "DARWINBOOT: loader v2 installed EL1")
+        require(serial.count("DARWINBOOT: loader ") == 1, "unexpected loader")
+    return started, expected
+
+
+def check_boot(serial):
+    started, expected = firmware_start(serial, "madrid-test")
+    expected += ["DARWINBOOT: ARM64 va=0xFFFFFFF007004000 ", "DARWINBOOT: command line: madrid.qemu=1\n",
+                "DARWINBOOT: inputs validated; exiting boot services", "DARWINBOOT: hand-off to the kernel",
+                "CurrentEL 1  SCTLR_EL1 ", "TGran16 2 [supported]", "MADRID-QEMU EL1 entry",
                 "MADRID-QEMU boot_args ADT DTB and 16KiB alignment PASS", "MADRID-QEMU GOP handoff PASS"]
     start = "MADRID-QEMU generic geometry PASS"
     tail = milestones("chosen64")
@@ -114,6 +128,8 @@ def execute(work, args):
     hashes[DRIVER] = original["efi_sha256"][DRIVER]
     hashes["UniXNUDxe.efi"] = inspect(args.registrar.read_bytes())
     require(recorded["modules"] == hashes, "different embedded firmware modules")
+    require(fv_image.audit((args.firmware/"QEMU_BOOT.fd").read_bytes(), hashes) == recorded["volume"],
+            "firmware readback changed")
     data = work/"disk"
     base = data/"EFI/UniXNU"
     (base/"Payloads").mkdir(parents=True)
@@ -131,6 +147,14 @@ def execute(work, args):
     guest.observe([*cmd, "-serial", f"file:{log}"], log, "MADRID-QEMU portable drivers PASS", runner)
     serial = log.with_suffix(".clean.log").read_bytes()
     result = check_boot(serial.decode("utf8"))
+    for before, after in ((fv_image.APP, fv_image.REGISTER), ("CurrentEL 1", "CurrentEL 2"),
+                          ("firmware boot option", "application"), ("0 drivers", "1 drivers"),
+                          ("BdsDxe: loading", "BdsDxe: ignored"), ("hand-off to the kernel", "missing")):
+        try:
+            check_boot(serial.decode("utf8").replace(before, after))
+        except ValueError:
+            continue
+        raise ValueError("firmware control accepted " + before)
     result.update(recorded, guest_sha256=sha256(image).hexdigest(), dtb_sha256=sha256(dtb).hexdigest(),
                   files=files, packed_bytes=payload.stat().st_size, serial_sha256=sha256(serial).hexdigest(),
                   xnu_executed=False, hardware_tested=False, boot_passed=False)

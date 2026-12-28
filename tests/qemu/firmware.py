@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from uuid import UUID
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
@@ -164,18 +163,13 @@ def configure(work, binary):
 
 def embed_boot_option(work, directory, registrar):
     """Second ArmVirt FV only. Register the release app in the VM's own boot manager."""
+    from fv_image import APP as app, REGISTER as reg, LOADER as boot, DEPEX
     pkg = UPSTREAM/"package/UniXNUPkg"
-    app = "9B665204-A133-47A2-9396-9E2B370A4E25"
-    reg = "29B950CF-586D-49EA-9D71-F88645CCDAF6"
-    boot = "1B64AF87-8415-4B57-9B16-680D70913B9F"
     inf = (pkg/"Driver/UniXNUDxe/UniXNUDxe.inf").read_text("utf8")
     require(inf.split("[Depex]")[-1].strip() ==
             "gEfiVariableArchProtocolGuid AND gEfiVariableWriteArchProtocolGuid", "registrar dependencies")
-    # PI PUSH, PUSH, AND, END. Match the two protocols declared by the pinned INF.
-    depex = (b"\x02" + UUID("1E5668E2-8481-11D4-BCF1-0080C73C8881").bytes_le
-             + b"\x02" + UUID("6441F818-6362-4E44-B570-7DBA31DD2453").bytes_le + b"\x03\x08")
     target = work/"ArmVirtPkg"
-    (target/"UniXNUDxe.depex").write_bytes(depex)
+    (target/"UniXNUDxe.depex").write_bytes(DEPEX)
     additions = []
     hashes = {DRIVER: release_driver((target/DRIVER).read_bytes())["sha256"]}
     for guid, source, path in (
@@ -250,10 +244,13 @@ build -a AARCH64 -b RELEASE -t GCC5 -n 4 -p ArmVirtPkg/ArmVirtQemu.dsc
         (output / "TianoCompress").chmod(0o755)
         print(f"QEMU ramfb and RAM disk test firmware built from {EDK2}")
         if registrar:
+            from fv_image import audit
             hashes = embed_boot_option(work, driver.parent, registrar)
             registered = compile_fd("QEMU_BOOT.fd")
             require(registered != plain, "firmware boot volume missing")
-            (output/"embedded.json").write_text(json.dumps(dict(modules=hashes, edk2=EDK2,
+            volume = audit((output/"QEMU_BOOT.fd").read_bytes(), hashes)
+            print("ArmVirt compressed volume readback", volume)
+            (output/"embedded.json").write_text(json.dumps(dict(modules=hashes, edk2=EDK2, volume=volume,
                 control_sha256=plain, firmware_sha256=registered), sort_keys=True)+"\n", encoding="utf8")
 
 

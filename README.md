@@ -139,7 +139,9 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 
 [独立固件测试](tests/qemu/fvboot.py) 使用第二份临时 ArmVirtQemu 固件卷，按 [UEFI 集成指南](https://unixnu.com/porting/uefi-firmware) 放入同次构建的 UniXNU、启动项注册驱动、DarwinBoot 和 Madrid 内存盘驱动。启动项只在虚拟机中注册。测试先读回整份 FAT 的目录和内容，要求没有任何 EFI 程序或驱动。QEMU 仅从内存接收压缩 FAT，不挂 ESP 或根盘。
 
-串口必须表明 BDS 从固件卷启动 UniXNU、读取配置、通过菜单选择默认项、经 DarwinBoot 进入合成 EL1 程序。测试拒绝从 FAT 加载驱动、回退到应用模式或调用验证驱动。临时固件不用于手机。工作流只保留 `madrid-qemu-fv` 的报告和串口日志。
+串口必须表明 BDS 从固件卷启动 UniXNU、读取配置、通过菜单选择默认项、经 DarwinBoot 进入合成 EL1 程序。测试拒绝从 FAT 加载驱动、回退到应用模式或调用验证驱动。DXE 安装期间控制台可能尚未建立，依据两条 BDS 事件的 FV 文件标识、后续交接和入口处实测的 CurrentEL 判定。早期安装日志若出现也必须与 EL1 一致。
+
+[固件卷读回](tests/qemu/fv_image.py) 按固定的 [ArmVirtQemu FDF](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg/ArmVirtQemu.fdf#L119-L122) 解出主卷，核对两个卷头、FFS 文件头、类型、依赖、UI 名称和四个 PE32 节的完整摘要。`madrid-qemu-fv` 保留报告和串口记录。仅供 QEMU 的 `madrid-qemu-armvirt` 在 CI 暂存三天，不进入 Madrid 离线包，不适用于手机。
 
 ### 对照 QEMU 的计时方式
 

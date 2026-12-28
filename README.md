@@ -108,6 +108,8 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 ## QEMU 交接测试
 
+在 [UniXNU QEMU 指南](https://unixnu.com/reference/qemu) 的通用 UEFI 测试中，CI 先保留 Madrid RELEASE 的结果，再用独立的上游 DEBUG 包运行 `package/Scripts/smoke.sh`。六组场景包括默认项、键盘、无图形控制台、只读分区切片、14 种加载器输入和两种界面尺寸，共 20 次启动。产物 `madrid-qemu-common` 单独保留预期及拒绝标记、实际串口日志、菜单和竖屏截图。检查 `common.json` 每项的 `end` 可区分虚拟机关机、命中预期后停止和到时停止。该组使用 Cortex-A72，只验证通用固件行为。16 KiB 内核入口另用 Cortex-A710。
+
 完整预链接的输入 `madrid.development.macho` 带有 `LC_DYLD_CHAINED_FIXUPS`，不可直接当作独立内核使用。对本轮源码二进制做的 QEMU 诊断记录到 `arm_init`，随后在 `static_if_init+0x40` 发生数据访问异常。该文件的 `__TEXT,__thread_starts` 大小为零。不要把这个输入文件或未获运行资格的 fileset 作为可启动镜像。
 
 `standalone` 复用本次 DEVELOPMENT 编译，选择上游的独立链接模式。仅此调用使用 `XNU_KERNEL_CHAINED_FIXUPS=0`，保留 16 KiB 页与现有签名检查。它要求生成非空的线程重定位表，单独存放 `madrid.qemu.macho` 和 `standalone.json`，并核对原始文件保持一致。CI 将这一组文件存入 `madrid-standalone`。该文件不参与 V57AP 预链接和 FAT 测试。

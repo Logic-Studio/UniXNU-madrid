@@ -80,3 +80,25 @@ jobs:
             UniXNU-madrid/out/qemu-dsi-*.png
           if-no-files-found: error
           retention-days: 14
+      - name: Run all six common UniXNU QEMU scenarios with the unmodified DEBUG package
+        working-directory: UniXNU
+        run: |
+          export UNIXNU_EDK2="$PWD/out/madrid/ios-27.0.1-24A446-v57ap/madrid/tree/refer/edk2"
+          export PATH="${CLANG_BIN}:$PATH"
+          test -x "$UNIXNU_EDK2/BaseTools/Source/C/bin/GenFw"
+          test ! -e package/Build/Smoke
+          set -o pipefail
+          JOBS=4 TARGET=DEBUG bash package/Scripts/smoke.sh | tee common-qemu.log
+          python3 ../UniXNU-madrid/tests/qemu/smoke.py
+      - name: Keep common firmware evidence separate from Madrid release diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-qemu-common
+          path: |
+            UniXNU/common-qemu.log
+            UniXNU/package/Build/Smoke/*.clean.log
+            UniXNU/package/Build/Smoke/*.png
+            UniXNU/package/Build/Smoke/common.json
+          if-no-files-found: warn
+          retention-days: 14

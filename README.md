@@ -142,6 +142,8 @@ python3 tests/qemu/media_audit.py --ipsw "$p/iPhone18,3_27.0.1_24A446_Restore.ip
   --os-image "$os" --systemos-image "$systemos" --output "$p/media.json"
 python3 tests/qemu/virtio_read.py --os-image "$os" --systemos-image "$systemos" \
   --qemu qemu-system-aarch64 --output "$p/queue.json"
+python3 tests/qemu/virtio_read.py --virtual-luns --os-image "$os" --systemos-image "$systemos" \
+  --qemu qemu-system-aarch64 --output "$p/luns.json"
 python3 tests/qemu/ufs_media.py --os-image "$os" --systemos-image "$systemos" \
   --qemu qemu-system-aarch64 --output "$p/ufs-media.json"
 python3 tools/relink.py "$p/kernelcache.decompressed" "$p/verified/xnu" "$p/control"
@@ -158,6 +160,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
 `media_audit.py` 比较两个客户安装清单、原始卷 SHA-384、当前对象映射、UUID 和原始 IM4P 载荷。OS 指向物理块 65536 的卷超级块，没有设置封印标志，恢复包另有 `msys` 元数据。SystemOS 指向物理块 97427，完整性元数据中的摘要与 `cssy` 一致。这些比对没有提供个性化签名。两个原厂卷均不可写。测试不会创建 Data 或访问设备 GPT。
 
 `virtio_read.py` 用本次构建锁定的 [VirtioMmioBlock](https://github.com/UniXNU/VirtioMmioBlock/tree/4e1013eb8c45077b57f8d38d61b389fe899ea1c3) 的寄存器和队列代码运行独立 EL1 测试，需要上游子模块、Clang 和 LLD。CRC 只用于核对读回窗口，整卷仍按 SHA-256 检查。每个 `--qemu` 指定一个可执行文件，可传多项。
+
+加上 `--virtual-luns` 后，测试通过 [SCSI 只读接口](drivers/MadridStorage.c) 读两块合成磁盘。与下方 UFS 测试共用分区布局、原始卷、读取窗口和预期命令序列。QEMU 8.2 和 11.2 各自从 LUN 0 读出 364544 字节，从 LUN 4 读出 40960 字节，均为零写入。这条路径可在不依赖 QEMU UFS 控制器的情况下检查分区寻址。
 
 `ufs_media.py` 要求 QEMU 11。它在临时目录用合成的主备 GPT、`SHNGROOT` 头和两个原始文件组成只读 LUN 0，另提供合成的 LUN 4。空白范围只存储稀疏映射。启动前用 QMP 检查各段、源文件身份和所有节点的只读状态。Madrid 的 UFS 和 SCSI 代码在 EL1 下核对了 30 条命令，其中包含两条容量查询和 28 条读命令。16 个读取窗口覆盖两个容器的首尾、跨 16 KiB 页的范围及六处带有效校验和的 APSB。此项测试不运行 XNU，不证明真机 GPT 或主控可用。QEMU 8.2 的 UFS 响应长度异常仍由 `ufs.py --legacy-control` 单独检查。
 

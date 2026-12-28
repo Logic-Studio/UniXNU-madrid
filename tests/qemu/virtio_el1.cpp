@@ -45,6 +45,20 @@ enum { kIOReturnSuccess, kIOReturnBadArgument, kIOReturnTimeout, kIOReturnIOErro
 enum { kernel_task, kIODirectionInOut, kIOMemoryPhysicallyContiguous, kMillisecondScale };
 alignas(16384) static unsigned char ring[4096];
 alignas(16384) static unsigned char payload[65536];
+#ifdef MADRID_LUNS_EL1
+#include "MadridVirtualLuns.h"
+#include "MadridWiring.inc"
+alignas(16384) static unsigned char otherRing[4096];
+alignas(16384) static unsigned char otherPayload[65536];
+static bool secondQueue;
+
+extern "C" void *memcpy(void *dst, const void *src, size_t bytes) {
+    auto *p = static_cast<unsigned char *>(dst);
+    auto *q = static_cast<const unsigned char *>(src);
+    for (size_t i = 0; i < bytes; ++i) p[i] = q[i];
+    return dst;
+}
+#endif
 static uint32_t native_virtio_read_requests, native_virtio_read_failures;
 
 struct IOBufferMemoryDescriptor {
@@ -53,6 +67,10 @@ struct IOBufferMemoryDescriptor {
     static IOBufferMemoryDescriptor *inTaskWithOptions(int, unsigned, size_t len, size_t alignment) {
         static IOBufferMemoryDescriptor first{ring, sizeof(ring)}, second{payload, sizeof(payload)};
         if (alignment != 4096) return nullptr;
+#ifdef MADRID_LUNS_EL1
+        static IOBufferMemoryDescriptor third{otherRing, sizeof(otherRing)}, fourth{otherPayload, sizeof(otherPayload)};
+        if (secondQueue) return len == sizeof(otherRing) ? &third : len == sizeof(otherPayload) ? &fourth : nullptr;
+#endif
         return len == sizeof(ring) ? &first : len == sizeof(payload) ? &second : nullptr;
     }
     uintptr_t getPhysicalSegment(unsigned off, IOByteCount *bytes) const {
@@ -66,8 +84,10 @@ struct IOBufferMemoryDescriptor {
 // reset and read path come verbatim from the pinned VirtioMmioBlock component.
 #include "Queue.inc"
 
+#ifndef MADRID_LUNS_EL1
 struct Window { uint64_t sector; uint32_t bytes, crc; };
 struct Medium { uint64_t sectors; const Window *windows; size_t count; };
+#endif
 #include "Media.inc"
 
 static uint32_t crc32(const uint8_t *bytes, uint32_t length) {
@@ -79,11 +99,81 @@ static uint32_t crc32(const uint8_t *bytes, uint32_t length) {
     return ~sum;
 }
 
+#ifdef MADRID_LUNS_EL1
+static bool readBlocks(void *owner, unsigned index, uint64_t sector, void *out, uint32_t bytes) {
+    auto *pair = static_cast<NativeVirtioBlock **>(owner);
+    NativeVirtioBlock *unit = pair[index];
+    if (!unit || unit->readSectors(sector, bytes) != kIOReturnSuccess) return false;
+    memcpy(out, unit->transferMemory->getBytesNoCopy(), bytes);
+    return true;
+}
+
+static void testLuns() {
+    constexpr uint64_t epoch = 37;
+    static unsigned char workspace[20*MADRID_UFS_LBA], page[MADRID_STORAGE_PAGE], result[MADRID_STORAGE_PAGE];
+    static uint16_t indexes[128];
+    static const uint8_t pins[2][32] = MADRID_ROOT_HASHES;
+    NativeVirtioBlock disks[2]{}, *units[2]{};
+    MadridVirtualLuns bus{epoch, {}, readBlocks, units};
+    unsigned found = 0;
+    for (unsigned i = 0; i < 32; i++) {
+        uintptr_t mmio = 0x0a000000 + 512*i;
+        if (!*reinterpret_cast<volatile uint32_t *>(mmio+8)) continue;
+        CHECK(found < 2);
+        secondQueue = found == 1;
+        NativeVirtioBlock &disk = disks[found++];
+        disk.registers = mmio;
+        CHECK(disk.read32(0) == 0x74726976 && disk.read32(4) == 2 && disk.read32(8) == 2);
+        disk.ownsDevice = true;
+        CHECK(disk.configureQueue());
+        const unsigned n = disk.capacity == 8ULL*257824767 ? 0 : 1;
+        CHECK(!units[n] && (!n || disk.capacity == 8ULL*200001));
+        units[n] = &disk;
+        bus.sectors[n] = disk.capacity;
+    }
+    CHECK(found == 2);
+    MadridScsiPort port{epoch, madrid_virtual_receive, &bus};
+    MadridScsiVolume volume{};
+    CHECK(madrid_scsi_open(&volume, 16, 1, &port, workspace, sizeof(workspace), indexes, 128));
+    CHECK(madrid_scsi_read(&volume, epoch, 0, page, sizeof(page)));
+    for (unsigned i = 0; i < sizeof(TestHeader); ++i) CHECK(TestHeader[i] == page[i]);
+    CHECK(madrid_root_decode(&volume.layout, epoch, page, sizeof(TestHeader), TestHeader+4064, pins, &volume.root));
+    CHECK(madrid_scsi_read(&volume, epoch, (257824761u-4870151u)/4, page, sizeof(page)));
+    for (auto byte : page) CHECK(!byte);
+    print("Virtual LUNs GPT and SHNGROOT verified\n");
+    for (const Window &w : Windows) {
+        CHECK(madrid_root_blocks(&volume, epoch, w.disk) == Sectors[w.disk]);
+        CHECK(madrid_root_read(&volume, epoch, w.disk, w.first, result, w.bytes, page, sizeof(page)));
+        CHECK(crc32(result, w.bytes) == w.crc);
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(!madrid_root_read(&volume, epoch, i, Sectors[i]-1, result, 1024, page, sizeof(page)));
+    }
+    MadridScsiResult response{};
+    uint8_t command[16] = {0x8a};
+    command[13] = 1;
+    CHECK(!port.receive(&bus, epoch, 0, command, result, 4096, &response));
+    command[0] = 0x88;
+    CHECK(!port.receive(&bus, epoch+1, 0, command, result, 4096, &response));
+    CHECK(!port.receive(&bus, epoch, 1, command, result, 4096, &response));
+    CHECK(!port.receive(&bus, epoch, 0, command, result, 512, &response));
+    memset(command+2, 0xff, 8);
+    CHECK(!port.receive(&bus, epoch, 0, command, result, 4096, &response));
+    CHECK(native_virtio_read_requests == TestRequests-2 && !native_virtio_read_failures);
+    CHECK(madrid_scsi_close(&volume, epoch) && disks[0].reset() && disks[1].reset());
+    print("Virtual LUNs APFS windows verified\n");
+    print("V57AP VirtIO read-only PASS\n");
+}
+#endif
+
 static void test() {
     uint64_t el, ctl;
     __asm__ volatile("mrs %0, CurrentEL" : "=r"(el));
     __asm__ volatile("mrs %0, sctlr_el1" : "=r"(ctl));
     CHECK(el == 4 && !(ctl & 0x1005));
+#ifdef MADRID_LUNS_EL1
+    testLuns();
+#else
     unsigned mask = 0;
     for (unsigned i = 0; i < 32; i++) {
         NativeVirtioBlock disk{};
@@ -111,6 +201,7 @@ static void test() {
     }
     CHECK(mask == 3);
     print("V57AP VirtIO read-only PASS\n");
+#endif
 }
 
 extern "C" __attribute__((used, noreturn)) void entry() {

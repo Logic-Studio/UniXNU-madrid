@@ -143,6 +143,16 @@ def inspect(monitor, files, capacities):
     return volumes.statistics(monitor, capacities)
 
 
+def read_counts(log):
+    result = {}
+    for lun in (0, 4):
+        ops = [bytes.fromhex(line.split()[-1]) for line in log.splitlines()
+               if line.startswith(f"MR-UFS RX {lun:02x}88")]
+        result[f"d{lun}"] = dict(rd_operations=len(ops), wr_bytes=0, wr_operations=0,
+                                 rd_bytes=sum(int.from_bytes(op[10:14], "big") for op in ops))
+    return result
+
+
 def run(work, qemu, elf, files, capacities, log):
     cmd = [qemu, "-M", "virt,secure=off,virtualization=off,highmem=off,gic-version=3", "-cpu", "cortex-a710",
            "-m", "256", "-smp", "1", "-nodefaults", "-no-reboot", "-nic", "none", "-display", "none",
@@ -178,12 +188,7 @@ def run(work, qemu, elf, files, capacities, log):
     actual = serial.read_text("ascii")
     print(actual.splitlines()[-3:], result, flush=True)
     require(actual == log, "UFS commands, data or completion mismatch")
-    for lun in (0, 4):
-        ops = [bytes.fromhex(line.split()[-1]) for line in log.splitlines()
-               if line.startswith(f"MR-UFS RX {lun:02x}88")]
-        require(result[f"d{lun}"]["rd_operations"] == len(ops) and
-                result[f"d{lun}"]["rd_bytes"] == sum(int.from_bytes(op[10:14], "big") for op in ops),
-                "QMP SCSI read count mismatch")
+    require(result == read_counts(log), "QMP SCSI read count mismatch")
     return result
 
 

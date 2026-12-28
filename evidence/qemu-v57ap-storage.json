@@ -356,5 +356,46 @@
       "transport_driver": false,
       "root_wait_offset": 1512
     }
+  },
+  "bare_el1_virtual_luns": {
+    "boot_passed": false,
+    "hardware_tested": false,
+    "observed": {
+      "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)": {
+        "d0": {
+          "rd_bytes": 364544,
+          "rd_operations": 24,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        },
+        "d4": {
+          "rd_bytes": 40960,
+          "rd_operations": 4,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        }
+      },
+      "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)": {
+        "d0": {
+          "rd_bytes": 364544,
+          "rd_operations": 24,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        },
+        "d4": {
+          "rd_bytes": 40960,
+          "rd_operations": 4,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        }
+      }
+    },
+    "scsi_over_virtio": true,
+    "source_guest_sha256": "31fda692a7f9094301bc00fa7fed3cd77d894fd3e2ad79ba2141bf2abe044a37",
+    "synthetic_gpt": true,
+    "transport_sha256": "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5",
+    "xnu_executed": false,
+    "windows": 16,
+    "requests": 30
   }
 }

@@ -10,9 +10,10 @@ import time
 import zlib
 
 import native
+import ufs_media
 import virtio_link
 import volumes
-from check_board import UPSTREAM
+from check_board import DEVICE, UPSTREAM
 from wiring import require
 
 PASS = "V57AP VirtIO read-only PASS"
@@ -59,30 +60,60 @@ def expected(files, records):
     return "\n".join(rows+["};", ""]), counts
 
 
-def build(work, driver, files, records):
+def build(work, driver, files, records, *, luns=False):
     code = queue(driver/"NativeVirtioBlock.cpp")
     (work/"Queue.inc").write_text(code, encoding="utf8")
-    checks, counts = expected(files, records)
+    extra, objects = [], []
+    if luns:
+        header, _ = ufs_media.root_header(records)
+        checks, log, _, _ = ufs_media.oracle(files, records, header)
+        counts = ufs_media.read_counts(log)
+        extra = ["-DMADRID_LUNS_EL1=1", "-I", DEVICE/"drivers"]
+        objects.append(work/"storage.o")
+        subprocess.run(["clang", "--target=aarch64-none-elf", "-Oz", "-ffreestanding", "-fno-stack-protector",
+                        "-mgeneral-regs-only", "-mstrict-align", "-Wall", "-Wextra", "-Werror", "-std=c11",
+                        *extra, "-c", DEVICE/"drivers/MadridStorage.c", "-o", objects[0]], check=True)
+    else:
+        checks, counts = expected(files, records)
     (work/"Media.inc").write_text(checks, encoding="ascii")
     obj, exe = work/"queue.o", work/"queue.elf"
     source = Path(__file__).with_name("virtio_el1.cpp").resolve()
     subprocess.run(["clang", "--target=aarch64-none-elf", "-Oz", "-ffreestanding", "-fno-stack-protector",
                     "-mgeneral-regs-only", "-mstrict-align", "-Wall", "-Wextra", "-Werror", "-std=c++17",
-                    "-fno-rtti", "-fno-exceptions", "-I", work, "-c", source, "-o", obj], check=True)
+                    "-fno-rtti", "-fno-exceptions", "-I", work, *extra, "-c", source, "-o", obj], check=True)
     subprocess.run([shutil.which("ld.lld"), "-flavor", "gnu", "--no-undefined", "-Ttext=0x40200000",
-                    "-e", "_start", "-o", exe, obj], check=True)
+                    "-e", "_start", "-o", exe, obj, *objects], check=True)
     return exe, counts
 
 
-def run(work, qemu, elf, files, records, expected_stats):
+def lun_drives():
+    drives = ["-global", "virtio-mmio.force-legacy=false"]
+    for n, fmt in ((0, "vmdk"), (4, "qcow2")):
+        drives += ["-drive", f"file=lun{n}.{fmt},format={fmt},readonly=on,if=none,id=d{n}",
+                   "-device", f"virtio-blk-device,drive=d{n},logical_block_size=512"]
+    return drives
+
+
+def run(work, qemu, elf, files, records, expected_stats, *, luns=False):
+    if luns:
+        capacities = ufs_media.compose(work, files, *ufs_media.root_header(records))
+        drives = lun_drives()
+        expected = {"Virtual LUNs GPT and SHNGROOT verified", "Virtual LUNs APFS windows verified"}
+    else:
+        drives = volumes.drives(*files)
+        expected = {"OS verified", "SystemOS verified"}
+
+    def inspect(monitor):
+        return ufs_media.inspect(monitor, files, capacities) if luns else volumes.inspect(monitor, records)
+
     cmd = [qemu, "-M", native.MACHINE, "-cpu", "cortex-a710", "-m", "256", "-smp", "1", "-nodefaults",
            "-no-reboot", "-nic", "none", "-display", "none", "-monitor", "none", "-qmp", "stdio", "-S",
            "-serial", "file:uart.log", "-kernel", elf, "-accel", "tcg,thread=single", "-icount", native.ICOUNT,
-           *volumes.drives(*files)]
+           *drives]
     with subprocess.Popen(cmd, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
         try:
             monitor = native.Monitor(vm)
-            before = volumes.inspect(monitor, records)
+            before = inspect(monitor)
             require(not any(any(r.values()) for r in before.values()), "unexpected initial I/O")
             monitor.command("cont")
             end = time.monotonic()+25
@@ -95,7 +126,7 @@ def run(work, qemu, elf, files, records, expected_stats):
                         break
                 time.sleep(0.05)
             monitor.stop_pc()
-            stats = volumes.inspect(monitor, records)
+            stats = inspect(monitor)
             monitor.command("quit")
             require(vm.wait(timeout=10) == 0 and serial.is_file(), "queue guest did not terminate")
         finally:
@@ -105,7 +136,7 @@ def run(work, qemu, elf, files, records, expected_stats):
     lines = serial.read_text("ascii").splitlines()
     print(lines, stats, flush=True)
     require(stats == expected_stats and len(lines) == 3 and lines[-1] == PASS and
-            set(lines[:2]) == {"OS verified", "SystemOS verified"}, "queue or APFS window comparison")
+            set(lines[:2]) == expected, "queue or APFS window comparison")
     return stats
 
 
@@ -114,6 +145,7 @@ def main():
     cli.add_argument("--os-image", required=True, type=Path)
     cli.add_argument("--systemos-image", required=True, type=Path)
     cli.add_argument("--qemu", action="append", required=True)
+    cli.add_argument("--virtual-luns", action="store_true", help="Use Madrid SCSI and SHNGROOT over the same queue")
     cli.add_argument("--driver", type=Path, default=UPSTREAM/"drivers/VirtioMmioBlock")
     cli.add_argument("--output", type=Path, required=True)
     args = cli.parse_args()
@@ -122,15 +154,20 @@ def main():
     records = volumes.verify_pair(*files)
     with tempfile.TemporaryDirectory(prefix="madrid-queue-") as tmp:
         work = Path(tmp)
-        elf, counts = build(work, args.driver, files, records)
-        for number, exe in enumerate(args.qemu):
-            run_dir = work/str(number)
-            run_dir.mkdir()
-            version = subprocess.check_output([exe, "--version"], text=True).splitlines()[0]
-            results[version] = run(run_dir, exe, elf, files, records, counts)
+        elf, counts = build(work, args.driver, files, records, luns=args.virtual_luns)
+        try:
+            for number, exe in enumerate(args.qemu):
+                run_dir = work/str(number)
+                run_dir.mkdir()
+                version = subprocess.check_output([exe, "--version"], text=True).splitlines()[0]
+                require(version not in results, "duplicate QEMU version")
+                results[version] = run(run_dir, exe, elf, files, records, counts, luns=args.virtual_luns)
+        finally:
+            require(volumes.verify_pair(*files) == records, "media changed during test")
         evidence = dict(transport_sha256=virtio_link.TRANSPORT, source_guest_sha256=sha256(elf.read_bytes()).hexdigest(),
                         volumes=records, observed=results, hardware_tested=False, xnu_executed=False, boot_passed=False)
-    require(volumes.verify_pair(*files) == records, "media changed during test")
+        if args.virtual_luns:
+            evidence.update(synthetic_gpt=True, scsi_over_virtio=True)
     with args.output.open("x", encoding="utf8") as out:
         json.dump(evidence, out, indent=2, sort_keys=True)
         out.write("\n")

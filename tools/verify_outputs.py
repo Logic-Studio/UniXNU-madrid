@@ -117,6 +117,11 @@ def verify_volume(data, size, kernel_hash, fileset):
             and data["command_limit"] == check.COMMAND_LIMIT, "command budget")
     darwin_loader.validate(data["loader"], data["adt_bytes"], data["trust_bytes"])
     require(data["root_volume_uuid"] == OS["root"]["os_volume_uuid"], "ADT root media UUID")
+    security = data["security_inputs"]
+    require(type(security["amfi_only_platform_code"]) is int and security["manifest_properties"] is True
+            and type(security["kernel_ctrr_to_be_enabled"]) is int
+            and security == {"amfi_only_platform_code": 1, "crypto_hash_method": "sha2-384", "kernel_ctrr_to_be_enabled": 0,
+                             "osenvironment": "main", "manifest_properties": True}, "ADT security inputs")
     if fileset:
         require(data["loader"]["span"] == size, "fileset mapped size")
     encoded = data["encoded_bytes"]

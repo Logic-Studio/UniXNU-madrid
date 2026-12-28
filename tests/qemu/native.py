@@ -16,7 +16,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from adt import adt_nodes, check_platform
+from adt import adt_nodes, check_platform, check_security_inputs
 from check_board import UPSTREAM
 from standalone import verified_input
 from verify_efi import inspect
@@ -62,6 +62,7 @@ ICOUNT = "shift=1,align=off,sleep=on"
 def verify_virt(adt, cpus, ram, owned):
     """Require the upstream TCG fixture to match the guest we actually start."""
     check_platform(adt)
+    check_security_inputs(adt)
     chosen = adt["/device-tree/chosen"]
     require(cpus in (1, 2) and ram in (1024, 1536, 2048) and owned in (FV_OWNED, 512, 768) and owned < ram and
             adt["/device-tree"]["model"] == b"qemu-entry-fixture\0" and
@@ -147,8 +148,10 @@ def armvirt_tree(tree, cpus=1, ram=RAM, owned=OWNED):
     subprocess.run([sys.executable, UPSTREAM/"scripts/qemu-entry/make-dt.py", "--output", tree, "--armvirt",
                     "--armcpu", "--qemu-accel", "tcg", "--smp", str(cpus),
                     "--qemu-vmm-present", "--nvram-proxy", "--dram-size", str(ram << 20),
+                    "--crypto-hash-method", "sha2-384", "--amfi-platform-only", "--osenvironment", "main",
                     "--owned-memory-size", hex(owned << 20)], check=True, stdout=subprocess.PIPE)
-    raw = tree.read_bytes()
+    raw = virtual_window.armvirt_text_capability(tree.read_bytes())
+    tree.write_bytes(raw)
     verify_virt(adt_nodes(raw), cpus, ram, owned)
     return raw
 

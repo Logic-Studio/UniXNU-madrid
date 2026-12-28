@@ -19,7 +19,24 @@ def qemu_span(raw, mib):
     require(mib in (256, 768) and chosen[prop] == struct.pack("<Q", mib << 20)
             and floor not in chosen and excluded not in chosen, "unexpected ArmVirt window")
 
+    return _chosen(raw, nodes, {floor: struct.pack("<Q", FLOOR), excluded: bytes(SLOTS * 16)})
+
+
+def armvirt_text_capability(raw):
+    """The QEMU virt fixture does not implement Apple's Core Trust Region Registers."""
+    nodes = adt_nodes(raw)
+    require(nodes["/device-tree"]["model"] == b"qemu-entry-fixture\0" and
+            nodes["/device-tree"]["compatible"] == b"linux,dummy-virt\0" and
+            nodes["/device-tree/defaults"]["vmm-present"] == struct.pack("<I", 1),
+            "expected virtual XNU DT")
+    return _chosen(raw, nodes, {"kernel-ctrr-to-be-enabled": bytes(4)})
+
+
+def _chosen(raw, nodes, additions):
     # Locate the parent by its full property list, then round-trip the modified tree.
+    chosen = nodes["/device-tree/chosen"]
+    require(not set(additions).intersection(chosen), "duplicate ArmVirt chosen property")
+
     def property_bytes(items):
         return b"".join(struct.pack("<32sI", key.encode("ascii"), len(val))
                         + val + bytes(-len(val) & 3) for key, val in items.items())
@@ -28,9 +45,8 @@ def qemu_span(raw, mib):
     off = raw.find(block)
     require(raw.count(block) == 1 and off >= 8 and struct.unpack_from("<I", raw, off-8)[0] == len(chosen),
             "ambiguous ArmVirt chosen node")
-    additions = {floor: struct.pack("<Q", FLOOR), excluded: bytes(SLOTS * 16)}
     end = off + len(block)
-    result = (raw[:off-8] + struct.pack("<I", len(chosen)+2) + raw[off-4:end]
+    result = (raw[:off-8] + struct.pack("<I", len(chosen)+len(additions)) + raw[off-4:end]
               + property_bytes(additions) + raw[end:])
     chosen.update(additions)
     require(adt_nodes(result) == nodes, "unrelated ArmVirt ADT change")

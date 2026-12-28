@@ -61,6 +61,8 @@ crypto-hash-method = "sha2-384"
 [adt.chosen.u32]
 board-id = 8
 security-domain = 1
+# The matching 24A446 AMFI requires this property as a u32.
+amfi-only-platform-code = 1
 
 [adt.product.string]
 unique-model = "V57AP"

@@ -47,7 +47,7 @@ import camera_bus
 import board_abi
 import platform_rpc
 from build_drivers import service_command
-from adt import adt_nodes, check_platform, check_root
+from adt import adt_nodes, check_platform, check_root, check_security_inputs
 from wiring import camera_modules, compile_tree, endpoints, header, index, read_tree
 
 sys.path.insert(0, str(DEVICE))
@@ -1561,6 +1561,21 @@ class Hardware(unittest.TestCase):
         self.assertEqual(root["compatible"], b"V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975\0")
         self.assertEqual(chosen["chip-id"], struct.pack("<I", 0x8150))
         self.assertEqual(chosen["board-id"], struct.pack("<I", 8))
+        self.assertEqual(check_security_inputs(nodes)["amfi_only_platform_code"], 1)
+        path = "/device-tree/chosen"
+        for name in ("amfi-only-platform-code", "crypto-hash-method", "osenvironment", "kernel-ctrr-to-be-enabled"):
+            invalid = struct.pack("<I", int(name == "kernel-ctrr-to-be-enabled"))
+            for wrong in (None, b"", invalid, b"\1", chosen[name]+b"\0"):
+                altered = dict(chosen)
+                if wrong is None:
+                    del altered[name]
+                else:
+                    altered[name] = wrong
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                    check_security_inputs(nodes | {path: altered})
+        for missing in ("/device-tree/defaults", path+"/manifest-properties"):
+            with self.assertRaisesRegex(ValueError, "security node"):
+                check_security_inputs({k: v for k, v in nodes.items() if k != missing})
         self.assertEqual(chosen["dram-size"], struct.pack("<Q", 288 << 20))
         volume = check_root(nodes, self.board)
         self.assertEqual(volume, self.board["root"]["os_volume_uuid"])
@@ -1656,12 +1671,17 @@ class Packaging(unittest.TestCase):
                     trust_cache_sha256=verify_outputs.OS["payload"]["trust_cache_sha256"][0],
                     command_bytes=2, command_limit=999, payload_bytes=192 << 20, uefi_chunks=192,
                     adt_bytes=64, encoded_bytes=40968, encoded_padded_bytes=45056,
+                    security_inputs=dict(amfi_only_platform_code=1, crypto_hash_method="sha2-384", kernel_ctrr_to_be_enabled=0,
+                                         osenvironment="main", manifest_properties=True),
                     adt_sha256="b"*64, fat_sha256="c"*64, encoded_sha256="d"*64,
                     v4_transport=dict(executable=False, firmware_included=False, dtb_sha256="a"*64,
                                       gzip_bytes=32012, dtb_bytes=2022, padded_bytes=40960))
         def validate(d):
             return verify_outputs.verify_volume(d, 16384, "a"*64, True)
         self.assertEqual(validate(data), 45056)
+        for value in (False, True, 0, 2, "1"):
+            with self.assertRaisesRegex(ValueError, "ADT security inputs"):
+                validate({**data, "security_inputs": {**data["security_inputs"], "amfi_only_platform_code": value}})
         measured = dict(kind=12, file_bytes=16384, mapped_span=16384, sha256="a"*64)
         self.assertEqual(memory.trial_size(measured, data), loader["used"])
         for key, wrong in (("kind", 2), ("kind", 7), ("file_bytes", 1), ("mapped_span", 3), ("sha256", "e"*64)):
@@ -1781,14 +1801,22 @@ class Packaging(unittest.TestCase):
             for n, ram, owned in ((1, 1536, 768), (2, 1024, 512)):
                 subprocess.run([sys.executable, UPSTREAM / "scripts/qemu-entry/make-dt.py", "--armvirt",
                                 "--armcpu", "--smp", str(n), "--qemu-vmm-present", "--nvram-proxy",
+                                "--crypto-hash-method", "sha2-384", "--amfi-platform-only", "--osenvironment", "main",
                                 "--qemu-accel", "tcg", "--dram-size", str(ram << 20),
                                 "--owned-memory-size", str(owned << 20), "--output", path],
                                check=True, stdout=subprocess.PIPE)
-                nodes = adt_nodes(path.read_bytes())
+                initial = path.read_bytes()
+                raw = virtual_window.armvirt_text_capability(initial)
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    virtual_window.armvirt_text_capability(raw)
+                with self.assertRaisesRegex(ValueError, "virtual XNU"):
+                    virtual_window.armvirt_text_capability(initial.replace(b"qemu-entry", b"other-name"))
+                nodes = adt_nodes(raw)
                 check = native["verify_virt"]
+                with self.assertRaisesRegex(ValueError, "kernel-ctrr"):
+                    check(adt_nodes(initial), n, ram, owned)
                 check(nodes, n, ram, owned)
                 config = native["configuration_hash"]
-                raw = path.read_bytes()
                 seed = nodes["/device-tree/chosen"]["random-seed"]
                 self.assertEqual(config(raw), config(raw.replace(seed, b"\x55"*256)))
                 self.assertNotEqual(config(raw), config(raw.replace(b"qemu-entry", b"other-name")))
@@ -1812,7 +1840,8 @@ class Packaging(unittest.TestCase):
                     check(nodes, 3-n, ram, owned)
                 for name, field in (("arm-io/intc", "reg"), ("chosen", "dram-size"),
                                     ("cpus/cpu0", "timebase-frequency"), ("cpus/cpu0", "reg"),
-                                    ("chosen", "darwinboot-memory-size")):
+                                    ("chosen", "darwinboot-memory-size"), ("chosen", "amfi-only-platform-code"),
+                                    ("chosen", "crypto-hash-method"), ("chosen", "osenvironment")):
                     key = "/device-tree/" + name
                     with self.subTest(field=field), self.assertRaises(ValueError):
                         check({**nodes, key: {**nodes[key], field: b""}}, n, ram, owned)

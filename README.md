@@ -4,6 +4,14 @@
 
 **当前仅用于主机开发。** 真实内存范围、主备 GPT、固件交接和板级电源时序未确认。设备树保留 CPU0、计时器和中断控制器，其他控制器等待硬件核验。仓库不提供刷写或分区修改操作。
 
+## V57AP 内核启动进度
+
+已在隔离的 QEMU virt 中观测到原厂 Image4、AMFI、CoreTrust 注册和 BSD 根设备查找。该次观测使用本地严格预链接的 24A446 集合与原始信任缓存，没有网络、根盘或真机直通。进度止于 `IOFindBSDRoot`，未证明根卷挂载、认证、用户空间或 Madrid 硬件启动成功。CI 中的开源内核对照没有原厂扩展，仍会在信任缓存初始化时报告 Image4 接口缺失。
+
+按 [UniXNU 完整性策略](https://unixnu.com/concepts/security) 和 [同版 fuxi 配置](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/os-profiles/ios-27.0.1-24A446-v57ap/profile.toml#L46-L59) 使用 `sha2-384`、`osenvironment=main`、32 位的 `amfi-only-platform-code=1` 和 `manifest-properties` 节点。保留完整的 `AppleSecurityExtension` 依赖和原始入口，由 XNU 自行注册接口。没有借用其他内核缓存的 AMFI 初始化地址。
+
+[XNU 的初始化代码](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/arm64/machine_routines.c#L3377-L3399) 要求 `/chosen/kernel-ctrr-to-be-enabled` 明确描述 Apple CTRR 硬件能力。参考 [同一 V57AP 版本的对照记录](https://github.com/hanzi123-bilp/unixnu-fuxi/blob/7ad2052a5ee8883a4abd0f97b46b203f241f6213/evidence/v57ap-24A446-ctrr.json)，SM8975 和 QEMU virt 将这一项表示为 4 字节零。缺项时完整集合在 `ml_unsafe_kernel_text` 触发 0xbffc 断言。补齐后同一内核经过 `sdt_init` 和 `fbt_init` 进入 `IOKitBSDInit`。该项只描述平台能力，不改动内核断言、证书、签名验证或信任缓存。
+
 ## 离线构建包
 
 完整构建成功后，可从 [Madrid V57AP build](https://github.com/Logic-Studio/UniXNU-madrid/actions/workflows/build.yml) 的 Artifacts 下载 `madrid-v57ap-offline`。打包任务只接收同仓库、同一提交的双架构主机产物、EFI、XNU 和独立内核。解压后执行 `sha256sum -c SHA256SUMS`，查看 `build.json` 和 `verification.json`。归档含源码、设备树、静态库、EFI、独立内核、两个预链接输入及测试报告，不包含可刷写的镜像。

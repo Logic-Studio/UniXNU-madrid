@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 from types import SimpleNamespace
 
-from adt import adt_nodes, check_platform, check_root
+from adt import adt_nodes, check_platform, check_root, check_security_inputs
 import darwin_loader
 from check_board import DEVICE, PROFILE, UPSTREAM
 from wiring import require
@@ -88,7 +88,7 @@ def contents(folder, report, kernel, trust):
     with darwin_loader.parser() as loader:
         placement = darwin_loader.volume(loader, files[core].read_bytes(), dt, files[core+".trustcache"].read_bytes())
     return {"file_count": len(files), "kernel_bytes": kernel.stat().st_size, "adt_bytes": len(dt),
-            "loader": placement, "root_volume_uuid": root_match,
+            "loader": placement, "root_volume_uuid": root_match, "security_inputs": check_security_inputs(nodes),
             "trust_bytes": trust.stat().st_size, "command_bytes": check.command_size(item["args"]),
             "command_limit": check.COMMAND_LIMIT}
 

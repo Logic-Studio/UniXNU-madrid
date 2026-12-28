@@ -62,6 +62,10 @@ kernel_args = ["-v"]
 chip_id = "8150"
 unique_chip_id = "required"
 
+[adt.chosen.u32]
+# SM8975 has no Apple CTRR. XNU needs the explicit hardware capability before BSD starts DTrace.
+kernel-ctrr-to-be-enabled = 0
+
 [payload.runtime]
 # A kernel/EFI build does not create a Data seed or publish a GPU addon.
 enabled = false

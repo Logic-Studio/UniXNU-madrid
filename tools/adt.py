@@ -4,6 +4,23 @@ import uuid
 import zlib
 
 
+def check_security_inputs(nodes):
+    """Inputs for the original V57AP Image4 providers and AMFI. No emulated certificate state."""
+    chosen = nodes.get("/device-tree/chosen", {})
+    required = {"amfi-only-platform-code": struct.pack("<I", 1), "crypto-hash-method": b"sha2-384\0",
+                "osenvironment": b"main\0", "kernel-ctrr-to-be-enabled": bytes(4)}
+    for key, expected in required.items():
+        if chosen.get(key) != expected:
+            raise ValueError("incorrect ADT security input " + key)
+    for path in ("defaults", "chosen/manifest-properties"):
+        if nodes.get("/device-tree/" + path, {}).get("name") != path.split("/")[-1].encode("ascii") + b"\0":
+            raise ValueError("missing ADT security node " + path)
+    return {"amfi_only_platform_code": struct.unpack("<I", chosen["amfi-only-platform-code"])[0],
+            "crypto_hash_method": chosen["crypto-hash-method"][:-1].decode("ascii"),
+            "osenvironment": chosen["osenvironment"][:-1].decode("ascii"), "manifest_properties": True,
+            "kernel_ctrr_to_be_enabled": struct.unpack("<I", chosen["kernel-ctrr-to-be-enabled"])[0]}
+
+
 def check_root(nodes, spec):
     """Require exactly the selected IOMedia volume."""
     volume = str(uuid.UUID(spec["root"]["os_volume_uuid"])).upper()

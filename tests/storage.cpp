@@ -360,8 +360,10 @@ extern "C" const uint8_t *madrid_test_root_trace(unsigned index)
     return index < 2 && rootfixture::idle() ? transfers[index] : nullptr;
 }
 
+int madrid_ufs_test();
 int madrid_storage_test()
 {
+    if (int failed = madrid_ufs_test()) return 1000 + failed;
     MadridStorage layout = {};
     MadridPageRead page = {};
     prepare();

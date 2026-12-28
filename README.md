@@ -448,6 +448,18 @@ python3 tools/handoff.py ../private/capture --variant madrid-16gb-1tb \
 
 ## 只读存储校验
 
+[MadridUfs](drivers/MadridUfs.c) 直接为两种只读 SCSI 命令构造 UFSHCI 传输描述符。队列只占用一个槽和两页 16 KiB 映射。控制器交还两页、请求标识与代次一致、响应状态和长度全部通过后，才复制数据。无法确认 DMA 已停止时，提供方必须隔离两页。SM8975 的主控、PHY、供电和 SMMU 仍需单独接入。
+
+可用 Clang、LLD 和 QEMU 11 在 EL1 下直接测试这条路径。测试只接入两份按需生成的只读 qcow2 文件。命令需要新的输出目录。
+
+```sh
+python3 tests/qemu/ufs.py --output ../private/ufs-qemu-11
+```
+
+[测试客体](tests/qemu/ufs_el1.c) 只操作虚拟 PCI UFS。主机核对 16 条容量和读取请求、响应头、两个卷的跨页内容检查结果以及磁盘摘要。破坏 LUN 4 备用分区表的用例必须在第 10 条请求后停止，不能读根卷。工作流上传 `madrid-qemu-ufs`，仅含串口记录和报告。
+
+QEMU 8.2.0 的 [逻辑单元](https://github.com/qemu/qemu/blob/v8.2.0/hw/ufs/lu.c#L51-L54) 和 [响应头编码](https://github.com/qemu/qemu/blob/v8.2.0/hw/ufs/ufs.c#L415-L420) 各转换一次长度字段的字节序。小端主机上首次容量查询会返回 `02 00`，驱动按 512 字节拒绝它。[QEMU 11](https://github.com/qemu/qemu/blob/v11.0.0/hw/ufs/lu.c#L51-L53) 返回 `00 02`。若要在未回移修复的 8.2.0 上复现，给上述命令另选目录并加 `--legacy-control`。这个反例要求首次请求就被拒绝，不能计作读盘或启动通过。
+
 `root-device` 使用固定版本的 [IOBlockStorageDevice](https://github.com/apple-oss-distributions/IOStorageFamily/blob/7edb88fbae296fb7c8ce2f64e115e116e566d51c/IOBlockStorageDevice.h) 头文件和同一次 XNU 的编译参数。板端 [MadridRootDevice](drivers/MadridRootDevice.cpp) 为两份卷提供只读接口。两者共用一把锁和两页临时空间，全部初始化完成后才发布。每次接受的请求都在释放锁后回调一次。拒绝的请求由上层完成。关闭两个设备前先断开底层介质，避免遗留引用触发新传输。
 
 `root-device.json` 记录独立对象，`prelink.json` 的 `storage_abi` 对照 190 个虚函数槽位和 144 字节的父类实例。13 个内联实现须位于该客户端的代码段内，15 个来自 IOStorageFamily 的导入包含父类虚表。`storage-link.json` 记录 Apple 链接器的临时链接。设备尚未安装到启动内核。合成测试覆盖读请求、拒绝写入、部分初始化失败、关闭重试和过期引用。实机还需要可用的 UFS 控制器、GPT 和正常的根卷验证。

@@ -92,6 +92,49 @@ def regions(lun, last, a, b):
     return items
 
 
+def virtual_qcow(lun, *, bad_backup=False):
+    """Small self-contained QCOW2 v2 fixture. Never create a terabyte host file."""
+    last, primary, backup = synthetic_luns()[lun]
+    if bad_backup:
+        require(lun == 4, "only corrupt the synthetic boot LUN control")
+        backup = bytearray(backup)
+        backup[0] ^= 1  # invalidate just the backup entry array, preserving both headers
+    size = (last+1)*SECTOR
+    bits = 16
+    cluster = 1 << bits
+    entries = cluster//8
+    active = 1 << 63
+    l1 = (size + cluster*entries-1)//(cluster*entries)
+    require(0 < l1 <= entries, "fixture L1 extent")
+    # Header, L1, refcount table, single 16-bit refcount block.
+    image = bytearray(4*cluster)
+    struct.pack_into(">IIQIIQIIQQIIQ", image, 0, 0x514649fb, 2, 0, 0, bits, size,
+                     0, l1, cluster, 2*cluster, 1, 0, 0)
+    struct.pack_into(">Q", image, 2*cluster, 3*cluster)
+
+    def allocate(pos):
+        current, = struct.unpack_from(">Q", image, pos)
+        if current:
+            return current & ~active
+        result = len(image)
+        require(result < 2*MIB, "oversized UFS fixture")
+        image.extend(bytes(cluster))
+        struct.pack_into(">Q", image, pos, active | result)
+        return result
+
+    for lba, raw in regions(lun, last, primary, backup):
+        for i in range(0, len(raw), SECTOR):
+            number, offset = divmod(lba*SECTOR+i, cluster)
+            first, second = divmod(number, entries)
+            require(first < l1 and offset+SECTOR <= cluster, "fixture sector")
+            table = allocate(cluster+8*first)
+            dest = allocate(table+8*second)+offset
+            image[dest:dest+SECTOR] = raw[i:i+SECTOR]
+    for i in range(len(image)//cluster):
+        struct.pack_into(">H", image, 3*cluster+2*i, 1)
+    return bytes(image)
+
+
 def create_virtual_luns(work: Path):
     # Never attempt to create these logical lengths on non-sparse hosts.
     require(sys.platform == "linux", "the UFS fixture requires a Linux sparse filesystem")

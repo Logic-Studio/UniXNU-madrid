@@ -36,7 +36,7 @@ import memory
 import handoff
 import reservations
 import stage_ramdisk
-from storage_fixture import synthetic_gpt, synthetic_luns, regions, root_fixture
+from storage_fixture import synthetic_gpt, synthetic_luns, regions, root_fixture, virtual_qcow
 import bundle
 import package_runs
 import power
@@ -2194,6 +2194,64 @@ class Packaging(unittest.TestCase):
                     verify_efi.translated_scanout(lines.replace(key, value), width, height)
             with self.assertRaises(ValueError):
                 verify_efi.translated_scanout(lines+"\n"+lines, width, height)
+
+    def test_virtual_ufs_disks(self):
+        # Independently walk the full QCOW2 v2 mapping. No host sparse files or real block devices.
+        for lun, (last, primary, backup) in synthetic_luns().items():
+            raw = virtual_qcow(lun)
+            self.assertLess(len(raw), 2 << 20)
+            header = struct.unpack_from(">IIQIIQIIQQIIQ", raw)
+            magic, version, backing, length, bits, size, crypto, n, l1, refs, refblocks, snaps, directory = header
+            self.assertEqual((magic, version, backing, length, bits, size, crypto, refblocks, snaps, directory),
+                             (0x514649fb, 2, 0, 0, 16, (last+1)*4096, 0, 1, 0, 0))
+            cluster, active = 1 << bits, 1 << 63
+            self.assertEqual((l1, refs, len(raw) % cluster), (cluster, 2*cluster, 0))
+            block, = struct.unpack_from(">Q", raw, refs)
+            self.assertEqual(block, 3*cluster)
+            self.assertEqual(raw[block:4*cluster], (b"\0\1"*(len(raw)//cluster)).ljust(cluster, b"\0"))
+            mappings = {}
+            used = {0, l1, refs, block}
+            def entries(start):
+                for index, (entry,) in enumerate(struct.iter_unpack(">Q", raw[start:start+cluster])):
+                    if entry:
+                        address = entry ^ active
+                        self.assertTrue(address not in used and address < len(raw) and address % cluster == 0)
+                        used.add(address)
+                        yield index, address
+            for i, table in entries(l1):
+                self.assertLess(i, n)
+                for j, dest in entries(table):
+                    mappings[i*(cluster//8)+j] = dest
+            self.assertEqual(used, set(range(0, len(raw), cluster)))
+            expected = {}
+            for lba, data in regions(lun, last, primary, backup):
+                for offset in range(0, len(data), 4096):
+                    index, start = divmod(lba*4096+offset, cluster)
+                    expected.setdefault(index, bytearray(cluster))[start:start+4096] = data[offset:offset+4096]
+            self.assertEqual(expected, {key: raw[pos:pos+cluster] for key, pos in mappings.items()})
+            if lun == 4:
+                index, start = divmod((last-4)*4096, cluster)
+                corrupt = bytearray(raw)
+                corrupt[mappings[index]+start] ^= 1
+                self.assertEqual(virtual_qcow(4, bad_backup=True), corrupt)
+        with self.assertRaises(ValueError):
+            virtual_qcow(0, bad_backup=True)
+
+    def test_ufs_el1_records(self):
+        test = runpy.run_path(str(DEVICE / "tests/qemu/ufs.py"))
+        for case, count in (("read", 16), ("backup", 10), ("length", 1)):
+            expected = test["sequence"](case)
+            serial = "\n".join(expected)+"\n"
+            result = test["check"](serial, case)
+            self.assertEqual((result["requests"], result["read_passed"]), (count, case=="read"))
+            for wrong in ("read", "backup", "length"):
+                if wrong != case:
+                    with self.assertRaises(ValueError):
+                        test["check"](serial, wrong)
+            for bad in (serial.replace("009e", "008a", 1), serial.replace(expected[3], ""),
+                        serial + serial, serial.replace("00210000", "00210004", 1)):
+                with self.assertRaises(ValueError):
+                    test["check"](bad, case)
 
     def test_sparse_lun_descriptor_capacity(self):
         stage = runpy.run_path(str(DEVICE / "tests/qemu/firmware.py"))["sparse_lun_scan"]

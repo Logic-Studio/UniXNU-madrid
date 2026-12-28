@@ -50,7 +50,7 @@ def compile_tests(tree, qsh, out, flags):
                     DEVICE / "tests/haptic.cpp", DEVICE / "tests/adreno.cpp", DEVICE / "tests/camera.cpp",
                     DEVICE / "tests/video.cpp", DEVICE / "tests/glink.cpp",
                     DEVICE / "tests/scanout.cpp", DEVICE / "tests/metal.cpp",
-                    DEVICE / "tests/remote.cpp", DEVICE / "tests/storage.cpp",
+                    DEVICE / "tests/remote.cpp", DEVICE / "tests/storage.cpp", DEVICE / "tests/ufs.cpp",
                     no_monitor_source(out)])
     objects = []
     for source in sources:

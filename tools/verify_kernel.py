@@ -21,7 +21,7 @@ DRIVERS = ("madrid_panel", "madrid_touch", "madrid_spi_probe", "madrid_gop_accep
            "geni_spi_transfer",
            "madrid_board_matches", "madrid_board_properties", "madrid_console_geometry", "PE_current_console",
            "madrid_verify_storage", "madrid_userdata_page", "madrid_userdata_read",
-           "madrid_scsi_open", "madrid_scsi_read", "madrid_scsi_close",
+           "madrid_scsi_open", "madrid_scsi_read", "madrid_scsi_close", "madrid_ufs_receive",
            "madrid_root_open", "madrid_root_blocks", "madrid_root_read",
            "madrid_camera", "madrid_camera_match", "madrid_flash_claim", "madrid_flash_release", "madrid_video_buffer",
            "madrid_camera_rails", "madrid_camera_probe", "madrid_camera_light",

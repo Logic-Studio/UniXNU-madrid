@@ -12,6 +12,8 @@ import tomllib
 import build_drivers
 import fileset_budget
 import hid_target
+import hid_abi
+import hid_link
 from check_board import DEVICE, PROFILE, SOC, UPSTREAM
 from relink import products_at
 from stage_ramdisk import DRIVER, stage
@@ -158,10 +160,14 @@ def kernels(directory, linked=None):
     data = report(directory, "prelink")
     image = Image(development.read_bytes())
     layout = fileset_budget.validate(data["layout"], image)
-    hid = {c.label: hid_target.audit(c, (directory / c.obj).read_bytes(), image, report(directory, c.label))
+    objects = {c.label: (directory / c.obj).read_bytes() for c in hid_target.CLIENTS}
+    hid = {c.label: hid_target.audit(c, objects[c.label], image, report(directory, c.label))
            for c in hid_target.CLIENTS}
     require(report(directory, "digitizer")["headers"] == report(directory, "qsh-device")["headers"],
             "mixed IOHIDFamily headers")
+    hid_abi.verify(data["hid_abi"], hid)
+    proof = report(directory, "hid-link")
+    require(proof == hid_link.proof(objects, data["sha256"], data["hid_abi"]), "HID link evidence")
     for name, result in (("prelink", data), ("frameworks", report(directory, "frameworks"))):
         mapping(result, native, reference, name == "prelink")
         if linked:
@@ -172,14 +178,17 @@ def kernels(directory, linked=None):
         candidate = linked / "kernel.macho"
         require(candidate.stat().st_size == data["bytes"] and digest(candidate) == data["sha256"],
                 "private fileset mismatch")
-        require(fileset_budget.collection(Image(candidate.read_bytes())) == layout,
+        full = Image(candidate.read_bytes())
+        require(fileset_budget.collection(full) == layout,
                 "private fileset layout mismatch")
+        require(hid_abi.inspect(full, objects)[0] == data["hid_abi"], "private HID provider mismatch")
     verify_volume(report(directory, "volume"), development.stat().st_size, native, False)
     padded = verify_volume(report(directory, "fileset-volume"), data["bytes"], data["sha256"], True)
     return {"archive": archive(directory, False), "development": native, "release": reference,
             "v4_data_only": report(directory, "fileset-volume")["v4_transport"],
             "offline_fileset": data["sha256"], "fileset_bytes": data["bytes"],
             "collection": data["collection"], "layout": layout, "hid_clients": hid,
+            "hid_abi": data["hid_abi"], "hid_link": proof,
             "independent_relink_compared": linked is not None, "test_fat_padded_bytes": padded,
             "boot_limit": check.BOARD["bootimg"]["max_image_bytes"]}
 

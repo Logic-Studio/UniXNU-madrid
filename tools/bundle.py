@@ -22,7 +22,7 @@ EFI = ("DarwinBoot.efi", "UniXNU.efi", DRIVER, "uefi-test.json",
        "qemu-mmu16k.gic.clean.log", *[f"qemu-{name.lower()}.clean.log" for name in CASES],
        *[f"qemu-{name.lower()}{suffix}.png" for name in PANELS for suffix in ("", "-scanout")])
 KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "prelinked.sha256",
-          "MadridDigitizer.o", "digitizer.json", "MadridQshDevice.o", "qsh-device.json",
+          "MadridDigitizer.o", "digitizer.json", "MadridQshDevice.o", "qsh-device.json", "hid-link.json",
           *[name + ".json" for name in ("kernels", "objects", "standalone", "signing", "prelink", "frameworks",
                                          "audio-verification", "ioaudio2", "donor", "volume", "fileset-volume")])
 STANDALONE = ("madrid.qemu.macho", "standalone.json")
@@ -107,7 +107,7 @@ def main():
 - x86 和 arm 包含两种 Linux 主机编译的同一设备树和 arm64e 库。
 - efi 包含 UniXNU.efi、DarwinBoot.efi、{DRIVER} 及 {len(CASES)} 组虚拟交接测试记录。每种屏幕尺寸有一张菜单截图和一张交接后的测试图，后者按可见像素核验。chosen32 和 chosen64 从压缩内存卷启动，并逐字节比对固件卷内的 Mu RELEASE 驱动。DXE 只供固件集成，依赖受信任的 PEI 分配记录。不要直接启动它或使用与 ADSP/SLPI 冲突的上游固定邮箱。
 - xnu 包含预链接输入、RELEASE 参考内核、板级库和报告。prelinked.sha256 指向未随包发布的本地文件。
-- MadridDigitizer.o 和 MadridQshDevice.o 分别用于触控和传感器的 IOHIDFamily 源码接口验证。digitizer.json 和 qsh-device.json 记录头文件、符号依赖和未验证的 ABI 边界。两个对象均未链接进启动内核。
+- MadridDigitizer.o 和 MadridQshDevice.o 是触控和传感器的独立客户端。digitizer.json 和 qsh-device.json 记录源码编译，prelink.json 中的 hid_abi 核验 V57AP 虚函数和类布局，hid-link.json 记录 Apple 链接器的临时对象验证。客户端均未安装到启动内核。
 - standalone 仅供断网 QEMU 测试。独立源码内核没有原厂 AppleImage4 提供方。内核测试与 EFI 交接测试相互独立。
 
 实机仍需确认 DDR 和保留区、专用 BootShim 与 UEFI FD、平台身份、两份 LUN 的主备 GPT 以及各外设。请勿据此写入任何分区。

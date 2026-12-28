@@ -6,6 +6,10 @@
 #include <libkern/c++/OSString.h>
 #include "MadridQshDevice.h"
 
+#if defined(__arm64e__)
+static_assert(sizeof(IOHIDDevice) == 208 && alignof(IOHIDDevice) == 8, "V57AP IOHIDDevice layout");
+#endif
+
 class MadridQshDevice : public IOHIDDevice {
     OSDeclareDefaultStructors(MadridQshDevice)
     MadridSensorQueue stream{};

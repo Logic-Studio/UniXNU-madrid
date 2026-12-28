@@ -21,6 +21,8 @@ import verify_prelink
 import fileset_budget
 import metal
 import hid_target
+import hid_abi
+import hid_link
 import verify_outputs
 import boot_observation
 import verify_efi
@@ -144,6 +146,47 @@ class Hardware(unittest.TestCase):
             with self.assertRaises(ValueError):
                 metal.inspect(bad)
 
+    def test_hid_provider_table(self):
+        first, width = 0x1020, 8 * hid_abi.SLOTS
+        region = {"va": 0x1000, "size": 2*width + 0x80}
+        tags = list(range(hid_abi.SLOTS))
+        pure = 1
+        inputs = {first + 8*i: (pure if i == 180 else 1000+i, 1, 0, i, 1) for i in tags}
+
+        def find(fixups):
+            return hid_abi.provider_table(region, fixups, pure, tags)
+
+        start, addresses = find(inputs)
+        self.assertEqual((start, len(addresses), addresses[180]), (first, 207, pure))
+        duplicate = {a + width + 32: row for a, row in inputs.items()}
+        for bad in (dict(list(inputs.items())[1:]), inputs | duplicate,
+                    inputs | {first-8: inputs[first]}, inputs | {first+width: inputs[first]},
+                    inputs | {first: inputs[first+8]}, inputs | {first: (pure, 1, 0, 0, 1)},
+                    inputs | {first+8*180: (1100, 1, 0, 180, 1)},
+                    inputs | {first: (1000, 0, 0, 0, 1)}, inputs | {first: (1000, 1, 0, 0, 0)}):
+            with self.assertRaises(ValueError):
+                find(bad)
+
+    def test_hid_linked_symbols(self):
+        exports = set().union(*(c.entries | {c.vtable} for c in hid_target.CLIENTS))
+
+        def merged(names):
+            data = b"\0"
+            entries = bytearray()
+            for name, kind, value in names + [(key, 15, 0) for key in sorted(exports)]:
+                entries += struct.pack("<IBBHQ", len(data), kind, int(kind == 15), 0, value)
+                data += name.encode() + b"\0"
+            return (struct.pack("<14I", 0xfeedfacf, 0x100000c, 2, 1, 2, 48, 0, 0, 0x32, 24, 2, 27 << 16, 0, 0)
+                    + struct.pack("<6I", 2, 24, 80, len(entries)//16, 80+len(entries), len(data)) + entries + data)
+
+        expected = {"_first": 0x1000, "_second": 0xfffffff000004000}
+        valid = [(k, 3, v) for k, v in expected.items()]
+        hid_link.verify_merged(merged(valid), expected)
+        for bad in (valid[:1], valid*2, valid + [("_other", 1, 0)], valid[:1] + [("_second", 3, 0)],
+                    valid[:1] + [("_second", 15, expected["_second"])]):
+            with self.assertRaises(ValueError):
+                hid_link.verify_merged(merged(bad), expected)
+
     def test_hid_objects(self):
         for client in hid_target.CLIENTS:
             with self.subTest(client=client.name):
@@ -164,6 +207,8 @@ class Hardware(unittest.TestCase):
         headers = {p: "a"*64 for p in (hid_target.PUBLIC, hid_target.GENERATED, "TargetConditionals.h")}
         report = hid_target.describe(client, raw, kernel, headers)
         audit = hid_target.audit(client, raw, kernel, report)
+        with self.assertRaises(ValueError):
+            hid_abi.object_slots(client, raw)
         self.assertEqual((audit["bridge"], audit["missing_in_development"], audit["linked"]), (len(client.bridge), 1, False))
         for key in ("abi_qualified", "linked", "hardware_tested"):
             with self.assertRaises(ValueError):

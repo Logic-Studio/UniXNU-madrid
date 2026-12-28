@@ -222,7 +222,15 @@ Windows QEMU 11.2 随附的固件在进入 UniXNU 前会记录部分设备探测
 
 [MadridDigitizer](drivers/MadridDigitizer.cpp) 使用锁定版本的 [IOHIDDevice 接口](https://github.com/apple-oss-distributions/IOHIDFamily/blob/e31e90a24c27ad6cbe981650d12a1a4124065b03/IOHIDFamily/IOHIDDevice.h)。每屏一个实例，位置由 SPI 控制器区分。探测成功后固定该屏的描述符和最大触点报告。工作队列使用 `mach_absolute_time()` 时间戳，通过 `handleReportWithTime` 交付 62 字节输入。拒收时保留原时间戳。正常关闭先发送抬手，终止请求被拒绝时再次关闭不会重复发送。提供方已移除时释放本地引用，停止提交。主机测试独立模拟 IOKit 生命周期，测试替身只供主机测试翻译单元使用。
 
-macOS 上，`digitizer` 复用 XNU 生成的编译参数，并使用锁定的 IOHIDFamily 头文件和 SDK 的 HIDDriverKit 声明。[检查程序](tools/hid_target.py)核对目标版本、头文件来源、虚表、四个入口和六个已进入内核的板级接口，输出 `MadridDigitizer.o` 及 `digitizer.json`。缺少的符号列在 `missing_in_development`。对象保持独立，未启用服务匹配，仍需核对 V57AP 二进制接口、引脚、供电、实机中断和背屏校准。
+macOS 上，`digitizer` 复用 XNU 生成的编译参数，并使用锁定的 IOHIDFamily 头文件和 SDK 的 HIDDriverKit 声明。[检查程序](tools/hid_target.py)核对目标版本、头文件来源、虚表、四个入口和六个已进入内核的板级接口，输出 `MadridDigitizer.o` 及 `digitizer.json`。缺少的符号列在 `missing_in_development`。这里统计的是 DEVELOPMENT 内核本身，不含预链接的系统组件。
+
+### V57AP 触控与传感器的离线链接
+
+完整预链接会用[接口核对程序](tools/hid_abi.py)比较两份真实的 arm64e 对象、原始 IOHIDFamily 和预链接后的组件。检查要求组件指令不变，抽象基类唯一，207 个方法槽的类型和顺序一致。每个客户端继承 149 个内核方法，重写 9 个方法，其余 49 个方法取自该组件。另核对父类、208 字节实例、受保护的构造和析构函数以及元类。触控重写厂商名称，QSH 重写 `setReport`，所以两个客户端各需 52 项，合计 53 个不同的组件符号。
+
+macOS 的 `prelink` 步骤还会通过 [ld-classic 的 `-r` 选项](https://github.com/apple-oss-distributions/ld64/blob/main/doc/man/man1/ld-classic.1#L106-L107)临时合并两个客户端。[链接检查](tools/hid_link.py)会逐个比较导入目标，拒绝未解析的符号、空条目或消失的入口。结果分别在 `prelink.json` 的 `hid_abi` 和 `hid-link.json` 中。临时对象和地址表仅供本地检查。其他主机可以用 `tools/relink.py` 重算组件映射，再用 `tools/verify_outputs.py --linked` 与 macOS 构建比对。
+
+上述检查不执行系统组件，两个客户端均未安装到启动内核。实际启用仍需完成注册时序、引脚与供电、实机中断、背屏校准和 SSC 服务核验。
 
 主屏用 GT9926，背屏用 GT9615。固件校验包含对应 PID、VID、厂商校验和与文件 SHA-256。主机测试经过 QcomGeniSpi 的 FIFO 传输代码，在模拟寄存器上读取版本、IC 信息与多点事件。实现参照 [Goodix 适配指南](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/docs/Porting_Guide.md)、[SPI 封装](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_spi.c#L61-L86) 和 [事件定义](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_hw.c#L1152-L1170)。
 

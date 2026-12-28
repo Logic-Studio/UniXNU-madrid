@@ -64,7 +64,7 @@ def revision():
     return lock
 
 
-def symbols(client, raw):
+def external_records(client, raw):
     """Read nlist_64 in the actual object, including private external definitions."""
     build_drivers.check_object_data(client.obj, raw)
     count, extent = struct.unpack_from("<II", raw, 16)
@@ -79,7 +79,7 @@ def symbols(client, raw):
     offset, n, start, length = table
     require(n and length and 32 + extent <= offset < offset + 16*n <= start < start + length <= len(raw)
             and raw[start] == 0, "invalid external symbol bounds")
-    defined, imports = set(), set()
+    records = {}
     for i in range(n):
         at, kind, section, _, value = struct.unpack_from("<IBBHQ", raw, offset + 16*i)
         if kind & 0xe0 or not kind & 1:  # STAB or local
@@ -90,10 +90,16 @@ def symbols(client, raw):
         name = raw[start + at:end].decode("ascii")
         if kind & 0xe == 0:
             require(section == value == 0, "unexpected common symbol")
-            imports.add(name)
         elif kind & 0xe == 0xe:
             require(section, "missing external section")
-            defined.add(name)
+        records[i] = name, kind & 0xe, section, value
+    return records
+
+
+def symbols(client, raw):
+    records = external_records(client, raw)
+    defined = {name for name, kind, _, _ in records.values() if kind == 0xe}
+    imports = {name for name, kind, _, _ in records.values() if kind == 0}
     require(not (defined & imports), "conflicting external symbol")
     return defined, imports
 

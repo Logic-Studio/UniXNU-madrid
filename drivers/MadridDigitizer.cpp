@@ -1,10 +1,13 @@
-// Compiled against XNU and IOHIDFamily in a separate object. Never link
-// guessed virtual slots or register a live provider during inventory.
+// Compiled separately from board inventory. The V57AP link check is offline.
 #include <IOKit/hid/IOHIDDevice.h>
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSString.h>
 #include "MadridDigitizer.h"
+
+#if defined(__arm64e__)
+static_assert(sizeof(IOHIDDevice) == 208 && alignof(IOHIDDevice) == 8, "V57AP IOHIDDevice layout");
+#endif
 
 class MadridDigitizer : public IOHIDDevice {
     OSDeclareDefaultStructors(MadridDigitizer)

@@ -134,7 +134,7 @@ PY
             exit "$status"
         }
         test -s "$work/kernel/kernel.macho"
-        python3 "$device/tools/verify_prelink.py" "$cache" "$out" "$work/kernel/kernel.json" \
+        python3 "$device/tools/verify_prelink.py" "$cache" "$out" "$work/kernel/kernel.json" --link-hid \
             | tee "$out/prelink.json"
         (cd "$work/kernel" && shasum -a 256 kernel.macho) > "$out/prelinked.sha256"
         ;;

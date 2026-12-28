@@ -8,6 +8,9 @@ import tomllib
 
 from check_board import DEVICE, PROFILE, UPSTREAM
 import fileset_budget
+import hid_abi
+import hid_link
+import hid_target
 from wiring import require
 
 # An independent ABI test. These are the three framework imports used by the
@@ -88,7 +91,7 @@ def collection_info(source, candidate, roots, closure, dropped):
             "apple_image4_match": apple["IONameMatch"]}
 
 
-def check(cache, products, report, libraries):
+def check(cache, products, report, libraries, *, link_hid=False):
     from fileset_emit import dependency_closure, emit_images
     from kc_image import Image
     spec = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))["kernel"]["prelink"]
@@ -124,6 +127,18 @@ def check(cache, products, report, libraries):
             result["collection"] = collection_info(Image(data), candidate, roots, closure,
                                                    record["personalities_dropped"])
             result["layout"] = fileset_budget.validate(fileset_budget.collection(candidate), Image(native))
+            objects = {c.label: (products / c.obj).read_bytes() for c in hid_target.CLIENTS}
+            reports = {c.label: json.loads((products / (c.label + ".json")).read_bytes())
+                       for c in hid_target.CLIENTS}
+            require(reports["digitizer"]["headers"] == reports["qsh-device"]["headers"],
+                    "mixed IOHIDFamily headers")
+            clients = {c.label: hid_target.audit(c, objects[c.label], Image(native), reports[c.label])
+                       for c in hid_target.CLIENTS}
+            abi, bindings = hid_abi.inspect(candidate, objects, Image(data))
+            hid_abi.verify(abi, clients)
+            result["hid_abi"] = abi
+            if link_hid:
+                hid_link.write(products, candidate, objects, abi, bindings)
             result.update(candidate_written=True, bytes=len(output), sha256=record["candidate_sha256"])
     return result
 
@@ -135,8 +150,10 @@ if __name__ == "__main__":
     parser.add_argument("report", type=Path, help="kernel.json or kernel.failed.json, or kernel.map.json for --libraries")
     parser.add_argument("--libraries", action="store_true", help="run the separate in-memory framework test")
     parser.add_argument("--upstream", type=Path, default=UPSTREAM)
+    parser.add_argument("--link-hid", action="store_true", help="also test both HID clients with ld-classic")
     args = parser.parse_args()
     sys.path.insert(0, str(args.upstream / "kits/XnuPrelink"))
-    summary = check(args.kernelcache, args.products, args.report, args.libraries)
+    require(not (args.link_hid and args.libraries), "HID needs a complete fileset")
+    summary = check(args.kernelcache, args.products, args.report, args.libraries, link_hid=args.link_hid)
     print(json.dumps(summary, indent=2))
     sys.exit(0 if summary["mapping_complete"] else 1)

@@ -98,8 +98,11 @@ jobs:
           mapfile -t deps < <(cd UniXNU-madrid/tests/qemu && python3 -B -c 'from firmware import MODULES; print(*MODULES, sep="\n")')
           test "${#deps[@]}" -gt 0
           git -C edk2-virt submodule update --init --depth 1 --jobs 4 -- "${deps[@]}"
+          registrar="$GITHUB_WORKSPACE/UniXNU/out/madrid/ios-27.0.1-24A446-v57ap/madrid/package/Build/Out/AARCH64-RELEASE/UniXNUDxe.efi"
+          echo "REGISTRAR=$registrar" >> "$GITHUB_ENV"
           python3 UniXNU-madrid/tests/qemu/firmware.py edk2-virt "$RUNNER_TEMP/virtual-panels" \
-            --driver UniXNU-madrid/out/MadridRamDiskDxe.efi
+            --driver UniXNU-madrid/out/MadridRamDiskDxe.efi \
+            --registrar "$registrar"
       - name: Exercise release handoff and Madrid portable drivers in QEMU virt
         run: MADRID_QEMU_FIRMWARE="$RUNNER_TEMP/virtual-panels" bash UniXNU-madrid/tools/build.sh qemu
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -113,6 +116,21 @@ jobs:
             UniXNU-madrid/out/qemu-*.clean.log
             UniXNU-madrid/out/qemu-dsi-*.png
           if-no-files-found: error
+          retention-days: 14
+      - name: Boot the FV application and loader without an external disk or FAT application
+        run: |
+          export PATH="${CLANG_BIN}:$PATH"
+          python3 UniXNU-madrid/tests/qemu/fvboot.py --firmware "$RUNNER_TEMP/virtual-panels" \
+            --efi UniXNU-madrid/out --registrar "$REGISTRAR" --out fv-evidence
+      - name: Keep firmware boot evidence without firmware variables or disks
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-qemu-fv
+          path: |
+            fv-evidence/firmware.json
+            fv-evidence/firmware.clean.log
+          if-no-files-found: warn
           retention-days: 14
       - name: Run all six common UniXNU QEMU scenarios with the unmodified DEBUG package
         working-directory: UniXNU

@@ -1,16 +1,21 @@
 """Build disposable ArmVirtQemu firmware for two display modes and a read-only FAT transport."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from uuid import UUID
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from stage_ramdisk import DRIVER, DRIVER_GUID, HEADERS, MODULE as RAMDISK, stage
-from verify_efi import release_driver
+from verify_efi import inspect, release_driver
+from check_board import UPSTREAM
+from wiring import require
 EDK2 = "fbe0805b2091393406952e84724188f8c1941837"
 RAMFB = "OvmfPkg/QemuRamfbDxe/QemuRamfb.c"
 DSC = "ArmVirtPkg/ArmVirtQemu.dsc"
@@ -157,7 +162,50 @@ def configure(work, binary):
     return report
 
 
-def build(checkout, output, driver):
+def embed_boot_option(work, directory, registrar):
+    """Second ArmVirt FV only. Register the release app in the VM's own boot manager."""
+    pkg = UPSTREAM/"package/UniXNUPkg"
+    app = "9B665204-A133-47A2-9396-9E2B370A4E25"
+    reg = "29B950CF-586D-49EA-9D71-F88645CCDAF6"
+    boot = "1B64AF87-8415-4B57-9B16-680D70913B9F"
+    inf = (pkg/"Driver/UniXNUDxe/UniXNUDxe.inf").read_text("utf8")
+    require(inf.split("[Depex]")[-1].strip() ==
+            "gEfiVariableArchProtocolGuid AND gEfiVariableWriteArchProtocolGuid", "registrar dependencies")
+    # PI PUSH, PUSH, AND, END. Match the two protocols declared by the pinned INF.
+    depex = (b"\x02" + UUID("1E5668E2-8481-11D4-BCF1-0080C73C8881").bytes_le
+             + b"\x02" + UUID("6441F818-6362-4E44-B570-7DBA31DD2453").bytes_le + b"\x03\x08")
+    target = work/"ArmVirtPkg"
+    (target/"UniXNUDxe.depex").write_bytes(depex)
+    additions = []
+    hashes = {DRIVER: release_driver((target/DRIVER).read_bytes())["sha256"]}
+    for guid, source, path in (
+            (app, pkg/"Application/UniXNU/UniXNU.inf", directory/"UniXNU.efi"),
+            (reg, pkg/"Driver/UniXNUDxe/UniXNUDxe.inf", registrar),
+            (boot, UPSTREAM/"drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.inf", directory/"DarwinBoot.efi")):
+        record = source.read_text("utf8")
+        require(re.findall(r"^\s*FILE_GUID\s*=\s*([0-9A-Fa-f-]+)", record, re.M) == [guid],
+                "unexpected FV file identity")
+        name = source.stem
+        require(path.name == name+".efi", "wrong image name")
+        raw = path.read_bytes()
+        hashes[path.name] = inspect(raw, application=guid == app)
+        (target/path.name).write_bytes(raw)
+        kind = "APPLICATION" if guid == app else "DRIVER"
+        dep = "    SECTION DXE_DEPEX = ArmVirtPkg/UniXNUDxe.depex\n" if guid == reg else ""
+        additions.append(f"  FILE {kind} = {guid} {{\n" + dep +
+                         f"    SECTION PE32 = ArmVirtPkg/{path.name}\n"
+                         f'    SECTION UI = "{name}"\n  }}\n')
+    fv = work / FV
+    text = fv.read_text("utf8")
+    require(len(hashes) == len(set(hashes.values())) == 4, "duplicate FV module")
+    anchor = "  INF FatPkg/EnhancedFatDxe/Fat.inf"
+    require(text.count(anchor) == 1 and text.count(DRIVER_GUID) == 1
+            and all(guid not in text for guid in (app, reg, boot)), "ambiguous boot volume")
+    fv.write_text(text.replace(anchor, anchor+"\n"+"".join(additions)), encoding="utf8")
+    return hashes
+
+
+def build(checkout, output, driver, registrar=None):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()
 
@@ -178,27 +226,35 @@ make -j4 -C BaseTools
 build -a AARCH64 -b RELEASE -t GCC5 -n 4 -p ArmVirtPkg/ArmVirtQemu.dsc
 """
         log = Path(tmp) / "build.log"
-        with log.open("wb") as stream:
-            p = subprocess.run(["bash", "-c", args], cwd=work, stdout=stream, stderr=subprocess.STDOUT)
-        if p.returncode:
-            lines = log.read_text(errors="replace").splitlines()
-            for line in [s for s in lines if "error" in s.lower() and " -Werror" not in s][-20:] + lines[-32:]:
-                print(line[:500])
-            p.check_returncode()
         out = work / "Build/ArmVirtQemu-AARCH64/RELEASE_GCC5"
-        fd = (out/"FV/QEMU_EFI.fd").read_bytes()
-        if not 1 << 20 <= len(fd) <= 64 << 20:
-            raise ValueError("unexpected ArmVirt firmware length")
         output.mkdir(parents=True, exist_ok=True)
+        def compile_fd(name):
+            with log.open("wb") as stream:
+                p = subprocess.run(["bash", "-c", args], cwd=work, stdout=stream, stderr=subprocess.STDOUT)
+            if p.returncode:
+                lines = log.read_text(errors="replace").splitlines()
+                for line in [s for s in lines if "error" in s.lower() and " -Werror" not in s][-20:] + lines[-32:]:
+                    print(line[:500])
+                p.check_returncode()
+            fd = (out/"FV/QEMU_EFI.fd").read_bytes()
+            require(1 << 20 <= len(fd) <= 64 << 20, "unexpected ArmVirt firmware length")
+            with (output/name).open("xb") as f:
+                f.write(fd)
+                f.truncate(64 << 20)
+            return sha256((output/name).read_bytes()).hexdigest()
+        plain = compile_fd("QEMU_EFI.fd")
         (output / "handoff.json").write_text(json.dumps(report, sort_keys=True) + "\n", encoding="utf8")
-        with (output/"QEMU_EFI.fd").open("wb") as f:
-            f.write(fd)
-            f.truncate(64 << 20)
         for app in APPS:
             shutil.copyfile(out / "AARCH64" / (app + ".efi"), output / (app + ".efi"))
         shutil.copyfile(work / "BaseTools/Source/C/bin/TianoCompress", output / "TianoCompress")
         (output / "TianoCompress").chmod(0o755)
         print(f"QEMU ramfb and RAM disk test firmware built from {EDK2}")
+        if registrar:
+            hashes = embed_boot_option(work, driver.parent, registrar)
+            registered = compile_fd("QEMU_BOOT.fd")
+            require(registered != plain, "firmware boot volume missing")
+            (output/"embedded.json").write_text(json.dumps(dict(modules=hashes, edk2=EDK2,
+                control_sha256=plain, firmware_sha256=registered), sort_keys=True)+"\n", encoding="utf8")
 
 
 if __name__ == "__main__":
@@ -206,5 +262,7 @@ if __name__ == "__main__":
     parser.add_argument("checkout", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--driver", type=Path, required=True)
+    parser.add_argument("--registrar", type=Path, help="Also build the disposable full firmware boot path")
     args = parser.parse_args()
-    build(args.checkout.resolve(), args.output.resolve(), args.driver.resolve())
+    build(args.checkout.resolve(), args.output.resolve(), args.driver.resolve(),
+          args.registrar.resolve() if args.registrar else None)

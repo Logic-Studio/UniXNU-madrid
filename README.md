@@ -135,6 +135,12 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 
 用同一次构建的 `madrid-xnu` 复查另一条路径时，在上述命令中增加 `--source-collection ../private/madrid-xnu`，并把输出目录改为 `../private/qemu-xnu/collection`。[测试生成器](tests/qemu/source_collection.py)只把本次编译的源码内核放入单成员集合，扩展列表为空。此时能观察到 `PE_set_kc_header`、`readPrelinkedExtensions`、XML 解析和 `OSKext::addKextsFromKextCollection`。两个实验在相同的 Image4 缺失检查处停机。它们可以区分内核入口和扩展发现路径，无法验证原厂扩展加载或根卷挂载。
 
+### 从固件卷启动
+
+[独立固件测试](tests/qemu/fvboot.py) 使用第二份临时 ArmVirtQemu 固件卷，按 [UEFI 集成指南](https://unixnu.com/porting/uefi-firmware) 放入同次构建的 UniXNU、启动项注册驱动、DarwinBoot 和 Madrid 内存盘驱动。启动项只在虚拟机中注册。测试先读回整份 FAT 的目录和内容，要求没有任何 EFI 程序或驱动。QEMU 仅从内存接收压缩 FAT，不挂 ESP 或根盘。
+
+串口必须表明 BDS 从固件卷启动 UniXNU、读取配置、通过菜单选择默认项、经 DarwinBoot 进入合成 EL1 程序。测试拒绝从 FAT 加载驱动、回退到应用模式或调用验证驱动。临时固件不用于手机。工作流只保留 `madrid-qemu-fv` 的报告和串口日志。
+
 ### 对照 QEMU 的计时方式
 
 先运行上面的 `native.py` 并保留产物。它在内核 panic 时会返回非零。下面的命令专门复核这一失败，在同一台机器上比较 [上游停点工具](https://unixnu.com/reference/qemu) 与独立的 TCG 执行跟踪。固件路径和变量模板必须与前一次观察一致，`qemu-system-aarch64` 须在 PATH 中。

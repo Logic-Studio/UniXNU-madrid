@@ -1,0 +1,148 @@
+"""ArmVirt firmware boot option, with no ESP and no application on the RAM disk."""
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zlib
+
+import run as guest
+from check_board import UPSTREAM
+from stage_ramdisk import DRIVER
+from verify_efi import check_roots, inspect, milestones
+from wiring import read_tree, require
+
+sys.path.insert(0, str(UPSTREAM/"scripts"))
+from unixnu import ramdisk
+
+
+def packed(work, folder, firmware, mib=16):
+    # The only files are a boot configuration and its data. The VM cannot
+    # fall back to a removable boot application or load a driver from disk.
+    files = [p.relative_to(folder) for p in folder.rglob("*") if p.is_file()]
+    require(files and not any(p.suffix.lower() == ".efi" for p in files), "unexpected disk EFI")
+    fat, result = work/"payload.fat", work/"payload.packed"
+    with fat.open("xb") as f:
+        f.truncate(mib << 20)
+    subprocess.run(["mformat", "-i", fat, "-v", "MADRID", "-N", "240446", "::"], check=True)
+    subprocess.run(["mcopy", "-s", "-i", fat, folder/"EFI", "::/"], check=True)
+    dest = work/"check"
+    dest.mkdir()
+    subprocess.run(["mcopy", "-s", "-i", fat, "::/EFI", dest], check=True)
+    def manifest(path):
+        return {p.relative_to(path).as_posix().casefold(): sha256(p.read_bytes()).hexdigest()
+                for p in path.rglob("*") if p.is_file()}
+    source = manifest(folder)
+    require(len(source) == len(files) and source == manifest(dest), "firmware FAT inventory")
+    old = os.environ.get("PATH", "")
+    try:
+        os.environ["PATH"] = str(firmware.resolve()) + os.pathsep + old
+        require(ramdisk.compressor() == (firmware/"TianoCompress").resolve(), "ArmVirt compressor")
+        ramdisk.encode(fat, result)
+    finally:
+        os.environ["PATH"] = old
+    with fat.open("rb") as f:
+        f.seek(2047*512)
+        crc = zlib.crc32(f.read(1024))
+    require(24 < result.stat().st_size < 16 << 20 and ramdisk.packed(result), "packed boot option fixture")
+    return result, crc, source
+
+
+def machine(work, firmware, tree, payload, crc, cpu="max"):
+    start = 0x60000000
+    size = payload.stat().st_size
+    require(24 < size < 16 << 20, "ArmVirt PEI placement")
+    placement, dtb = work/"placement.bin", work/"virt.dtb"
+    placement.write_bytes(struct.pack("<QQ", start, start+size))
+    cmd = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", cpu, "-smp", "1", "-m", "1536",
+           "-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_BOOT.fd'}",
+           "-device", f"loader,file={payload},addr={start:#x},force-raw=on",
+           "-fw_cfg", f"name=opt/madrid/placement,file={placement}",
+           "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd",
+           "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none"]
+    dump = cmd.copy()
+    dump[2] = f"virt,dumpdtb={dtb}"
+    subprocess.run([*dump, "-serial", "none"], check=True, timeout=30)
+    guest.reserve_fixture(dtb, tree, {"linux,initrd-start": start.to_bytes(8, "big"),
+                                     "linux,initrd-end": (start+size).to_bytes(8, "big"),
+                                     "madrid,crc32": crc.to_bytes(4, "big")})
+    return [*cmd, "-dtb", str(dtb)]
+
+
+def check_boot(serial):
+    require(not any(bad in serial for bad in ("starting as application", "MADRID-RAMDISK ", "MADRID-DXE ",
+                                              "UNIXNU: driver ", "-VALIDATION:", "FAIL", "ASSERT",
+                                              "config: none found", "boot refused", "firmware retained")),
+            "alternate boot path or firmware failure")
+    started, = re.findall(r'BdsDxe: starting Boot([0-9A-Fa-f]{4}) "UniXNU"', serial)
+    expected = ["DARWINBOOT: loader v2 installed EL1", f'BdsDxe: starting Boot{started} "UniXNU"',
+                "starting as firmware boot option", r"UNIXNU: config: loaded \EFI\UniXNU\unixnu.toml",
+                "UNIXNU: config: 1 entries, 0 drivers", "UNIXNU: menu: shown 1 entries, default 0 'madrid-test'",
+                "UNIXNU: menu: timeout, booting default 0", "UNIXNU: boot: entry 'madrid-test'",
+                "UNIXNU: xnu: handing off 0 staged kext(s) to loader",
+                "DARWINBOOT: inputs validated; exiting boot services", "MADRID-QEMU EL1 entry",
+                "MADRID-QEMU boot_args ADT DTB and 16KiB alignment PASS", "MADRID-QEMU GOP handoff PASS"]
+    start = "MADRID-QEMU generic geometry PASS"
+    tail = milestones("chosen64")
+    expected += tail[tail.index(start):]
+    pos = 0
+    for marker in expected:
+        require(serial.count(marker) == 1 and serial.find(marker, pos) >= pos, "firmware boot marker "+marker)
+        pos = serial.index(marker, pos)+len(marker)
+    check_roots(serial, executed=True)
+    guest.hid_trace.check_serial(serial)
+    return dict(boot_option=started, markers=expected, handoff_passed=True)
+
+
+def execute(work, args):
+    recorded = json.loads((args.firmware/"embedded.json").read_bytes())
+    require(sha256((args.firmware/"QEMU_BOOT.fd").read_bytes()).hexdigest() == recorded["firmware_sha256"],
+            "mismatched boot volume")
+    dtb = (args.efi/"madrid.dtb").read_bytes()
+    original = json.loads((args.efi/"uefi-test.json").read_bytes())
+    image = guest.build(work, dtb)
+    require(sha256(image).hexdigest() == original["guest_sha256"], "different guest binary")
+    esp, hashes = guest.prepare(work, args.efi, None, image, dtb)
+    hashes[DRIVER] = original["efi_sha256"][DRIVER]
+    hashes["UniXNUDxe.efi"] = inspect(args.registrar.read_bytes())
+    require(recorded["modules"] == hashes, "different embedded firmware modules")
+    data = work/"disk"
+    base = data/"EFI/UniXNU"
+    (base/"Payloads").mkdir(parents=True)
+    src = esp/"EFI/UniXNU"
+    config = (src/"unixnu.toml").read_text("utf8")
+    config = config.replace('[[driver]]\npath = "Payloads/DarwinBoot.efi"\n', "")
+    require("driver" not in tomllib.loads(config), "disk driver forbidden")
+    (base/"unixnu.toml").write_text(config, encoding="utf8")
+    for name in ("madrid-test.macho", "madrid-test.macho.adt", "madrid-test.macho.trustcache", "board.packed"):
+        shutil.copyfile(src/"Payloads"/name, base/"Payloads"/name)
+    payload, crc, files = packed(work, data, args.firmware)
+    cmd = machine(work, args.firmware, read_tree(dtb, UPSTREAM), payload, crc)
+    runner = runpy.run_path(str(UPSTREAM/"package/Scripts/qemu-run.py"))
+    log = args.out/"firmware.log"
+    guest.observe([*cmd, "-serial", f"file:{log}"], log, "MADRID-QEMU portable drivers PASS", runner)
+    serial = log.with_suffix(".clean.log").read_bytes()
+    result = check_boot(serial.decode("utf8"))
+    result.update(recorded, guest_sha256=sha256(image).hexdigest(), dtb_sha256=sha256(dtb).hexdigest(),
+                  files=files, packed_bytes=payload.stat().st_size, serial_sha256=sha256(serial).hexdigest(),
+                  xnu_executed=False, hardware_tested=False, boot_passed=False)
+    (args.out/"firmware.json").write_text(json.dumps(result, indent=2, sort_keys=True)+"\n", encoding="utf8")
+    print("Firmware boot option, packed data-only FAT and direct EL1 handoff verified")
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    for field in ("firmware", "efi", "registrar", "out"):
+        cli.add_argument("--"+field, required=True, type=Path)
+    args = cli.parse_args()
+    args.out.mkdir(parents=True, exist_ok=False)
+    with tempfile.TemporaryDirectory(prefix="madrid-fv-") as tmp:
+        execute(Path(tmp), args)

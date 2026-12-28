@@ -6,14 +6,17 @@
 
 ## V57AP 内核启动进度
 
-**QEMU 已挂载 OS，根卷认证返回 `EAUTH`（80）。** XNU 设置根 vnode 后，在 `bsd_init` 里触发 `rootvp not authenticated after mounting`。没有创建 PID 1，也没有调用 `/sbin/launchd`。以下两次测试都使用 QEMU 11.2 和可写差分盘。[启动记录](evidence/qemu-v57ap-storage.json)分别保留两套内核和固件的结果。
+**QEMU 已识别两份 APFS 卷并挂载 OS，根卷认证返回 `EAUTH`（80）。** XNU 设置根 vnode 后，在 `bsd_init` 里触发 `rootvp not authenticated after mounting`。内核没有创建 PID 1，也没有调用 `/sbin/launchd`。以下三组测试使用 QEMU 11.2 和独立可写差分盘，均未发起写入。[启动记录](evidence/qemu-v57ap-storage.json)分别列出对应的构建、固件与结果。
 
 | 启动方式 | XNU 读请求 | 读失败 | 找根 | 挂载 | 根认证 |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| [`f1f6506`](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52332464800) · ArmVirt 与 Madrid 虚拟 LUN，先发布 SystemOS | 290 | 0 | 0 | 0 | 80 |
 | [`d459ea9`](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52317592098) · ArmVirt 与 Madrid 虚拟 LUN 0 和 4 | 220 | 0 | 0 | 0 | 80 |
 | `8c38659` · AAVMF 与两份直接挂载的 VirtIO 介质 | 281 | 0 | 0 | 0 | 80 |
 
-整盘测试中，Madrid 发布了 OS 和 SystemOS 两个客户端。挂载调用期间提交了 102 次读请求，根认证调用期间没有提交新的块请求。APFS 报告没有找到根哈希清单、无法从设备树取得根快照名称、找不到默认根快照，并明确要求根哈希认证。两次启动均未发起写入。上述结果不证明 SystemOS 已挂载。
+`systemos_first_xnu` 记录了 `f1f6506` 的实际启动。XNU 在匹配 OS 前确认 SystemOS 的 UUID 和父设备，`_madrid_qemu_systemos_stage` 达到 4。SystemOS 的读取从 11 次增至 81 次，读到了卷超级块，IOStorageFamily 请求的块设备和字符设备从 4 对增至 6 对。这证明第二个卷已经发布，尚未证明 SystemOS 已挂载或 dyld 已加载缓存。
+
+这一版在 `vfs_mountroot` 期间提交 100 次读请求，在根认证期间没有提交新的块请求。APFS 报告找不到根哈希清单、无法从设备树取得根快照名称、找不到默认根快照，并要求根哈希认证。调整卷发布顺序后，认证仍然返回 80。
 
 离线检查中，`/sbin/launchd` 的 150 页和 `/usr/lib/dyld` 的 347 页均与原文件的签名页哈希匹配，两个 CDHash 都在配套静态信任缓存中。`launchd` 的 10 个直接依赖均出现在 SystemOS 的 arm64e 共享缓存索引中。这些结果只说明文件和索引可用，尚未验证进程执行或动态链接。
 

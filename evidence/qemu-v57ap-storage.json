@@ -1381,5 +1381,230 @@
     "source_sha256": "f529f7521bd67e05a49020840cd725e2eac00af83db60bdf2dacc86f6ba58007",
     "uncompressed_sha256": "e5f8efb2c8a2cca5d7e56104b1a356a3a737cd233690490f3fa2178608204b09",
     "nodes": 447
+  },
+  "systemos_first_xnu": {
+    "revision": "f1f6506f5022ba683f1f25f92e808f7ded1365f9",
+    "kernel_sha256": "a4ff10f1c57fd10261521aaae748204a9f6d52ccb7a23cc6ac6535d0c2d80ea4",
+    "trust_sha256": "1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b",
+    "profile": "ios-27.0.1-24A446-v57ap",
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "firmware": {
+      "QEMU_BOOT.fd": "f398e07887698997f982445c26cad167a7efd2b17513cf1664881f267a098d4f"
+    },
+    "components": 40,
+    "module_entries": [
+      "com.apple.iokit.IOStorageFamily",
+      "com.apple.kext.CoreTrust",
+      "com.apple.security.AppleImage4",
+      "com.apple.security.Image4",
+      "com.apple.driver.AppleMobileFileIntegrity",
+      "com.apple.security.AKSAnalytics",
+      "com.apple.security.sandbox",
+      "com.apple.filesystems.apfs",
+      "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib"
+    ],
+    "writable_disks": true,
+    "volumes_rechecked": true,
+    "runtime_pages_valid": true,
+    "after_boot": {
+      "d0": {
+        "rd_bytes": 4639232,
+        "rd_operations": 299,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      },
+      "d4": {
+        "rd_bytes": 51712,
+        "rd_operations": 19,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      }
+    },
+    "block_reads": {
+      "guest_apfs": {
+        "v57os": {
+          "container_superblock": true,
+          "requests": 198,
+          "volume_superblocks": 1
+        },
+        "v57systemos": {
+          "container_superblock": true,
+          "requests": 81,
+          "volume_superblocks": 1
+        }
+      },
+      "queues": {
+        "d0": {
+          "firmware": {
+            "bytes": 10240,
+            "requests": 14
+          },
+          "guest": {
+            "bytes": 4628992,
+            "requests": 285
+          }
+        },
+        "d4": {
+          "firmware": {
+            "bytes": 10240,
+            "requests": 14
+          },
+          "guest": {
+            "bytes": 41472,
+            "requests": 5
+          }
+        }
+      }
+    },
+    "publication_requests": {
+      "com.apple.filesystems.apfs": {
+        "block_requests": 0,
+        "calls": {
+          "_bdevsw_add": 1,
+          "_vfs_fsadd": 1
+        },
+        "char_requests": 0,
+        "paired_requests": 0
+      },
+      "com.apple.iokit.IOStorageFamily": {
+        "block_requests": 6,
+        "calls": {
+          "_bdevsw_add": 1,
+          "_devfs_make_node": 12
+        },
+        "char_requests": 6,
+        "paired_requests": 6
+      }
+    },
+    "root_returns": {
+      "findroot": [
+        0
+      ],
+      "mountroot": [
+        0
+      ],
+      "rootauth": [
+        80
+      ]
+    },
+    "root_io": {
+      "after_mount": {
+        "read": 0,
+        "write": 0
+      },
+      "mountroot": {
+        "read": 100,
+        "write": 0
+      },
+      "rootauth": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "boot_markers": {
+      "amfi": 4,
+      "apfs": 13,
+      "apfs_manifest": 1,
+      "apfs_nx_mount": 9,
+      "apfs_root_hash": 2,
+      "apfs_snapshot": 3,
+      "apple_image4": 19,
+      "boot_device": 1,
+      "bsd_root": 1,
+      "default_snapshot_not_found": 1,
+      "io_media": 1,
+      "named_snapshot_failed": 1,
+      "root_hash_auth_required": 1,
+      "root_hash_manifest_not_found": 1,
+      "snapshot_name_dt_failed": 1,
+      "waiting_match": 1
+    },
+    "live_handoff": {
+      "boot_manifest_hash": "absent",
+      "boot_manifest_hash_bytes": 0,
+      "boot_object_properties": 0,
+      "os_root_match": true,
+      "snapshot_key": false,
+      "trust_cache_mapped": true
+    },
+    "init_program": {
+      "attempts": [],
+      "el0_svc": false,
+      "entered_el0": false,
+      "initproc_present": false,
+      "loader_returned": false,
+      "pid1_found": false,
+      "release_exec": false
+    },
+    "outcome": "root_authentication_rejected",
+    "hardware_tested": false,
+    "boot_passed": false,
+    "artifact_origin": {
+      "kernel_job": 161854781833,
+      "driver": 18066508225,
+      "xnu": 18069852126,
+      "efi": 18065309095,
+      "fv": 18066855857,
+      "rom": 18065304122,
+      "hardware": 18065901274
+    },
+    "observer_sha256": "fb0dc47da5b51de97332c2a7767db22ee19ec002d25c7bd5f3ea9a03486a6e2e",
+    "storage_mode": "ArmVirt virtual LUN 0 and 4, SystemOS first",
+    "panic": {
+      "symbol": "_bsd_init.cold.4",
+      "offset": 40,
+      "format": "rootvp not authenticated after mounting @%s:%d"
+    },
+    "last": {
+      "__image4_v2_interface": true,
+      "_amfi": true,
+      "_coretrust": true,
+      "_img4if": true,
+      "_madrid_qemu_lun_stage": 5,
+      "_madrid_qemu_storage_disks": 2,
+      "_madrid_qemu_storage_error": 0,
+      "_madrid_qemu_storage_nubs": 32,
+      "_madrid_qemu_storage_stage": 7,
+      "_madrid_qemu_systemos_stage": 4,
+      "_madrid_qemu_write_failures": 0,
+      "_madrid_qemu_write_requests": 0,
+      "_native_virtio_read_failures": 0,
+      "_native_virtio_read_requests": 290,
+      "_native_virtio_ready": 1,
+      "_page_size": 16384,
+      "_rootvnode": true,
+      "_rootvp": true
+    },
+    "observed_order": [
+      "_madrid_qemu_storage_start",
+      "_madrid_qemu_publish",
+      "_madrid_scsi_open",
+      "_madrid_root_open",
+      "_madrid_roots_open",
+      "_madrid_qemu_wait_systemos",
+      "_madrid_root_read",
+      "_IOFindBSDRoot",
+      "bsd_init.findroot_return",
+      "_vfs_mountroot",
+      "bsd_init.mountroot_return",
+      "bsd_init.rootauth_return",
+      "_panic",
+      "_DebuggerTrapWithState",
+      "_halt_all_cpus"
+    ],
+    "overlays": {
+      "d0": {
+        "writable": true,
+        "cache": "writethrough",
+        "check_passed": true,
+        "format": "qcow2"
+      },
+      "d4": {
+        "writable": true,
+        "cache": "writethrough",
+        "check_passed": true,
+        "format": "qcow2"
+      }
+    }
   }
 }

@@ -75,7 +75,7 @@ extern "C" bool madrid_qemu_root_write(MadridScsiVolume *source, uint64_t genera
     const uint64_t count = madrid_root_blocks(source, generation, window);
     const uint64_t sectors = bytes / MADRID_ROOT_BLOCK;
     if (block >= count || sectors > count-block) return false;
-    constexpr uint64_t ratio = MADRID_UFS_LBA / MADRID_ROOT_BLOCK;
+    constexpr uint64_t ratio = static_cast<uint64_t>(MADRID_UFS_LBA) / MADRID_ROOT_BLOCK;
     const uint64_t limit = capacity[0];
     if (volume.layout.first_lba >= limit/ratio || volume.root.offset[window] % MADRID_ROOT_BLOCK) return false;
     const uint64_t first = volume.layout.first_lba * ratio;

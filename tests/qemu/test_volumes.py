@@ -1,4 +1,4 @@
-"""Hermetic checks for the optional read-only APFS observer. Does not start QEMU or need Apple files."""
+"""Hermetic checks for the APFS observer and disk overlays. Does not start QEMU or need Apple files."""
 from hashlib import sha256
 from pathlib import Path
 import struct
@@ -122,6 +122,38 @@ class MediaTests(unittest.TestCase):
         self.assertFalse(report["guest_apfs"]["v57systemos"]["container_superblock"])
         self.assertEqual(report["guest_apfs"]["v57systemos"]["volume_superblocks"], 1)
 
+    def test_storage_link_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()/"inputs"
+            base.mkdir()
+            donor = base/"donor"
+            donor.write_bytes(b"fixture")
+            for name in (*virtio_relink.AUXILIARY, "madrid.development.macho"):
+                (base/name).touch()
+            proof = {"development": {"sha256": "test"}}
+            reference = {"sha256": "reference"}
+            digest = sha256(b"fixture").hexdigest()
+
+            def build(command, *, check):
+                self.assertTrue(check)
+                folder = Path(command[4])
+                folder.mkdir()
+                (folder/"kernel.macho").write_bytes(b"fixture")
+                (folder/"prelink.json").write_text('{"sha256":"' + digest + '"}')
+                (folder/"frameworks.json").write_text("{}")
+
+            with (patch.object(virtio_relink, "identity", return_value=(proof, reference)),
+                  patch.object(virtio_relink, "mapping"),
+                  patch.dict(virtio_relink.SPEC, kernelcache_sha256=digest),
+                  patch.object(virtio_relink.subprocess, "run", side_effect=build) as launch):
+                for times, opts in ((1, {}), (2, {"repeat": True})):
+                    launch.reset_mock()
+                    target = base.parent/("linked-" + str(times))
+                    virtio_relink.link(base, base, donor, target, **opts)
+                    self.assertEqual(launch.call_count, times)
+                    record = virtio_relink.report(target, "qemu-relink")
+                    self.assertIs(record["repeated"], times == 2)
+
     def test_lun_parent(self):
         with tempfile.TemporaryDirectory() as tmp:
             parent, variant = Path(tmp)/"device", Path(tmp)/"virtual"
@@ -166,9 +198,10 @@ class MediaTests(unittest.TestCase):
         struct.pack_into("<IIIIQ", memory, 32, boot_events.MAGIC, 2048, 50, 0, address+2048)
         memory[-5:] = b"Got b"
         data = b"oot device = private-name\nBSD root: private-name\n"
+        memory[3820:3828] = b"nx_mount"
         memory[2048:2048+len(data)] = data
         collect = boot_events.collect
-        self.assertEqual(collect(Monitor(), address), {"boot_device": 1, "bsd_root": 1})
+        self.assertEqual(collect(Monitor(), address), {"boot_device": 1, "bsd_root": 1, "apfs_nx_mount": 1})
         for field, value in ((32, 0), (36, 1 << 24), (40, 2048), (44, 2048)):
             old = memory[field:field+4]
             struct.pack_into("<I", memory, field, value)

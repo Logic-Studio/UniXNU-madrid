@@ -127,13 +127,39 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 ## QEMU 交接测试
 
-### 用原始系统卷复测
+### 用原始系统卷启动 Madrid 整盘测试
 
-以下步骤仅在本地 QEMU 使用。`madrid-v57ap-offline` 和 `madrid-qemu-storage` 分别解压到 `../private/verified` 和 `../private/virtio`，需要同一次构建的 DEVELOPMENT 内核。测试链接保留 16 KiB 页和原厂存储框架，参照 [fuxi 的延迟注册顺序](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/package/SourceStorage.cpp)，在 IOBSD 发布后加载原厂 IOStorageFamily、核对 144 字节的基类、加载 APFS，再注册支持可写差分盘和只读对照的虚拟块驱动。真机包不含这份驱动。
+日常排查启动时只需下方两条 Python 命令。将同一提交的 `madrid-v57ap-offline`、`madrid-qemu-luns`、`madrid-qemu-armvirt` 分别解压到 `../private/verified`、`../private/luns`、`../private/armvirt`。在 `../private/edk2-tools` 准备 `TianoCompress`。虚拟 LUN 的原始 GPT 不会作为启动介质发布。
 
 启动测试默认用 QEMU 同目录的 `qemu-img` 创建可写 qcow2 差分盘。文件保存在新输出目录的 `disks/` 下，使用直写缓存模式。保留底盘文件与合成 LUN 的绝对路径。启动前和退出后均检查 QMP 的读写属性、磁盘身份及队列统计，关闭 QEMU 后执行 `qemu-img check`，再核对原始文件。需要重现只读对照时，在 `v57ap.py` 后添加 `--read-only`。
 
-准备与[配置](os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)匹配的原始 IPSW、解包后的两份只读 APFS 容器、`kernelcache.decompressed` 及 `trust.bundle`。后两项由 `tools/build.sh inputs` 准备，信任缓存顺序为 StaticTrustCache、Cryptex1,SystemTrustCache。两份 64 MiB 的 Ubuntu Noble AAVMF 文件放在 `../private/AAVMF`，代码和变量模板摘要见 [v57ap.py](tests/qemu/v57ap.py)。所有原始输入、临时 EFI 和本地生成的集合均留在仓库之外。每次使用新的输出目录。
+准备与[配置](os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)匹配的解包后的两份只读 APFS 容器、`kernelcache.decompressed` 及 `trust.bundle`。后两项由 `tools/build.sh inputs` 准备，信任缓存顺序为 StaticTrustCache、Cryptex1,SystemTrustCache。所有原始输入、临时 EFI 和本地生成的集合均留在仓库之外。每次使用新的输出目录。
+
+```sh
+p=../private
+os="$p/043-70219-666.dmg"
+systemos="$p/043-69319-711.dmg"
+python3 tests/qemu/virtio_relink.py --bundle "$p/verified" --virtio-kernel "$p/luns" \
+  --kernelcache "$p/kernelcache.decompressed" --output "$p/linked-luns"
+python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
+  --virtio-kernel "$p/luns" --trust-cache "$p/trust.bundle" --virtual-luns \
+  --armvirt "$p/armvirt" --compressor-dir "$p/edk2-tools" --timeout 300 \
+  --os-image "$os" --systemos-image "$systemos" --output "$p/luns-observed"
+```
+
+整盘测试使用正式构建检查独立的 `MadridRootDevice.o`，再核对测试内核、原始对象、头文件记录、绑定源码和 RELEASE 参考内核的摘要。默认只做一次严格预链接，保留原厂 IOStorageFamily 的 190 个虚函数槽检查。仅在排查构建可复现性时，给 `virtio_relink.py` 加上 `--repeat`，第二次构建会对比集合摘要与两份链接报告。没有整盘选项时，正式内核仍须通过客户端尚未装入的检查。
+
+整盘内核在识别两条队列后使用单独编译的 `MadridOverlayClient.o`，对应的源文件与设备构建共用。只有 QEMU 测试版启用 `MADRID_QEMU_OVERLAY`，允许在两份系统卷各自的窗口内写入差分层。检查两套 GPT、校验头部 SHA-256 并核对两个镜像的预期摘要后，才请求发布 OS 和 SystemOS。阶段计数 `_madrid_qemu_lun_stage` 到达 5 表示两个客户端已请求发布。检查 `publication_requests` 区分驱动和文件系统注册、块设备与字符设备节点请求。查看 `root_returns` 中的 `findroot`、`mountroot` 和 `rootauth` 判断各次返回值。空列表表示未观测到返回，`null` 表示缺少有效的寄存器记录。测试盘使用合成 GPT，不能用于填写真机的 `[userdata]`。
+
+读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
+
+`boot_markers` 在客户机暂停后统计内核消息缓冲区最后至多 32 KiB 内的固定文本，输出只有事件名和次数。`null` 表示无法验证缓冲区。QEMU 8.2 挂载两份原始镜像的无驱动对照出现了 `waiting_match`，IOStorageFamily 与 APFS 均未请求创建设备节点。`apfs` 和 `apple_image4` 的文本计数只能辅助定位，根卷认证以调用返回值为准。
+
+### 按需排查介质或固件差异
+
+以下为独立对照。仅在定位某一层故障时选择对应命令。裸机 EL1 测试、无驱动内核与直接挂盘均可跳过。`media_audit.py` 另需原始 IPSW。AAVMF 对照需将两份 64 MiB 的 Ubuntu Noble 固件放在 `../private/AAVMF`，摘要见 [v57ap.py](tests/qemu/v57ap.py)。
+
+以下步骤仅在本地 QEMU 使用。`madrid-v57ap-offline` 和 `madrid-qemu-storage` 分别解压到 `../private/verified` 和 `../private/virtio`，需要同一次构建的 DEVELOPMENT 内核。测试链接保留 16 KiB 页和原厂存储框架，参照 [fuxi 的延迟注册顺序](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/package/SourceStorage.cpp)，在 IOBSD 发布后加载原厂 IOStorageFamily、核对 144 字节的基类、加载 APFS，再注册支持可写差分盘和只读对照的虚拟块驱动。真机包不含这份驱动。
 
 ```sh
 p=../private
@@ -178,25 +204,6 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
 还可以用同一提交的 `madrid-qemu-armvirt` 固件卷做独立交接测试。将上述 `v57ap.py` 的 `--aavmf "$p/AAVMF"` 换成 `--armvirt "$p/armvirt" --compressor-dir "$p/edk2-tools"`，并选择新的输出目录。工具目录需提供 `TianoCompress`，系统需提供 mtools 和 dtc。测试先比对离线包的固件记录、模块及 DTB，再把配置、内核集合、ADT 和信任缓存放入 192 MiB FAT 卷。内核从固件内的 UniXNU 菜单进入，不接入 ESP。完整测试卷压缩后须小于 32 MiB，原有的小型测试仍须小于 16 MiB。查看 `handoff.boot_option` 和客户机执行点确认进入了哪个阶段。
 
 只对比固件时，可额外指定 `--armvirt-efi "$p/companion"`。把与新固件同一次构建的 `madrid-darwinboot` 解压到该目录，`madrid-qemu-fv` 解压到其 `fv/` 子目录。两边的 EL1 测试记录都要通过，三个 EFI 文件必须逐字节相同，测试内核和 DTB 的摘要也要相同。输出 `firmware_control` 会记录原固件摘要和新固件的测试记录摘要。
-
-要通过 Madrid 存储客户端验证整盘路径，单独解压同次构建的 `madrid-qemu-luns` 至 `$p/luns`，并使用上面相同的 `os` 和 `systemos` 路径。命令只适用于 ArmVirt 固件模式。虚拟 LUN 的原始 GPT 不会作为启动介质发布。
-
-整盘测试使用正式构建检查独立的 `MadridRootDevice.o`，再核对测试内核、原始对象、头文件记录、绑定源码和 RELEASE 参考内核的摘要。两次预链接都在测试集合里检查原厂 IOStorageFamily 的 190 个虚函数槽。没有整盘选项时，正式内核仍须通过客户端尚未装入的检查。
-
-```sh
-python3 tests/qemu/virtio_relink.py --bundle "$p/verified" --virtio-kernel "$p/luns" \
-  --kernelcache "$p/kernelcache.decompressed" --output "$p/linked-luns"
-python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
-  --virtio-kernel "$p/luns" --trust-cache "$p/trust.bundle" --virtual-luns \
-  --armvirt "$p/armvirt" --compressor-dir "$p/edk2-tools" --timeout 300 \
-  --os-image "$os" --systemos-image "$systemos" --output "$p/luns-observed"
-```
-
-整盘内核在识别两条队列后使用单独编译的 `MadridOverlayClient.o`，对应的源文件与设备构建共用。只有 QEMU 测试版启用 `MADRID_QEMU_OVERLAY`，允许在两份系统卷各自的窗口内写入差分层。检查两套 GPT、校验头部 SHA-256 并核对两个镜像的预期摘要后，才请求发布 OS 和 SystemOS。阶段计数 `_madrid_qemu_lun_stage` 到达 5 表示两个客户端已请求发布。检查 `publication_requests` 区分驱动和文件系统注册、块设备与字符设备节点请求。查看 `root_returns` 中的 `findroot`、`mountroot` 和 `rootauth` 判断各次返回值。空列表表示未观测到返回，`null` 表示缺少有效的寄存器记录。测试盘使用合成 GPT，不能用于填写真机的 `[userdata]`。
-
-读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
-
-`boot_markers` 在客户机暂停后统计内核消息缓冲区最后至多 32 KiB 内的固定文本，输出只有事件名和次数。`null` 表示无法验证缓冲区。QEMU 8.2 挂载两份原始镜像的无驱动对照出现了 `waiting_match`，IOStorageFamily 与 APFS 均未请求创建设备节点。`apfs` 和 `apple_image4` 的文本计数只能辅助定位，根卷认证以调用返回值为准。
 
 ### 通用固件场景
 

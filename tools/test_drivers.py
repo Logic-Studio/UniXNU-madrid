@@ -56,8 +56,8 @@ def compile_tests(tree, qsh, out, flags):
         dialect = ["-std=c++17", "-fno-exceptions", "-fno-rtti"] if source.suffix == ".cpp" else ["-std=c11"]
         if "-ffreestanding" in flags and source.name in ("MadridMetal.cpp", "metal.cpp"):
             dialect.append(f"-I{DEVICE / 'drivers/freestanding'}")
-        if source.name == "touch.cpp" and "-DMADRID_QEMU=1" not in flags:
-            # Isolate the host-only IOHIDDevice double from all target builds.
+        if source.name == "touch.cpp":
+            # Only this test translation unit can see the mock IOKit headers.
             scratch = out / "hid-test"
             for name in ("IOKit/hid/IOHIDDevice.h", "IOKit/IOBufferMemoryDescriptor.h",
                          "libkern/c++/OSNumber.h", "libkern/c++/OSString.h"):
@@ -81,6 +81,7 @@ def run(tree, qsh, out, *, hid=False):
         library = out / "drivers.dll"
         subprocess.run(["ld.lld.exe", "-flavor", "link", "/dll", "/noentry", "/nodefaultlib",
                         "/export:madrid_test", "/export:madrid_hid_fixture", "/export:madrid_verify_storage",
+                        "/export:madrid_test_hid_trace",
                         "/export:madrid_userdata_page", "/export:madrid_sensor_fixture", f"/out:{library}", *objects],
                        check=True)
         # Load in a child so the DLL is always released before cleaning the test directory.
@@ -91,6 +92,13 @@ rc = driver.madrid_test()
 if rc:
     sys.exit(f"Madrid driver test failed at {rc}")
 if len(sys.argv) > 2:
+    trace = ctypes.c_void_p()
+    driver.madrid_test_hid_trace.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+    driver.madrid_test_hid_trace.restype = ctypes.c_size_t
+    size = driver.madrid_test_hid_trace(ctypes.byref(trace))
+    if not trace.value or not 0 < size <= 512:
+        sys.exit("invalid HID trace size")
+    sys.stdout.buffer.write(ctypes.string_at(trace.value, size))
     data = ctypes.create_string_buffer(1024)
     for fixture, ids in ((driver.madrid_hid_fixture, (1, 2)), (driver.madrid_sensor_fixture, range(5))):
         fixture.argtypes = [ctypes.c_uint, ctypes.c_void_p, ctypes.c_size_t]

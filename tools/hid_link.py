@@ -36,7 +36,8 @@ def verify_merged(raw, targets):
     # A relocatable link preserves imports as named, absolute definitions.
     # Require every exact value. No extra zero-valued placeholders or shims.
     records = hid_target.external_records(hid_target.DIGITIZER, raw)
-    require(not any(kind == 0 for _, kind, _, _ in records.values()), "undefined HID symbol after link")
+    require(all(kind in (2, 14) and (kind != 2 or not section) for _, kind, section, _ in records.values()),
+            "undefined or invalid HID symbol after link")
     absolute = [(n, value) for n, kind, _, value in records.values() if kind == 2]
     require(len(absolute) == len(targets) and dict(absolute) == targets, "HID provider symbol value")
     defined = {n for n, kind, _, _ in records.values() if kind == 14}
@@ -44,7 +45,24 @@ def verify_merged(raw, targets):
         require(client.entries | {client.vtable} <= defined, "HID client entry removed by linker")
 
 
-def link(candidate, objects, abi, provider):
+def compile_symbols(folder, tree, objects, targets):
+    # Use the actual kernel compiler recipe. A standalone clang invocation
+    # selects the user ABI even when the deployment target is arm64e.
+    record, cwd = hid_target.kernel_recipe(tree)
+    declarations, obj = folder / "providers.cpp", folder / "providers.o"
+    declarations.write_text("".join(f'__asm__(".globl {n}\\n.set {n}, {value:#x}\\n");\n'
+                                    for n, value in sorted(targets.items())), encoding="ascii")
+    command = build_drivers.service_command(record, tree, obj, declarations)
+    subprocess.run([*command, "-mgeneral-regs-only"], check=True, cwd=cwd)
+    raw = obj.read_bytes()
+    require(all(raw[8:12] == client[8:12] for client in objects.values()), "mixed arm64e client ABI")
+    symbols = hid_target.external_records(hid_target.DIGITIZER, raw)
+    require(len(symbols) == len(targets) and {name: (kind, section, value) for name, kind, section, value
+            in symbols.values()} == {n: (2, 0, v) for n, v in targets.items()}, "provider input definitions")
+    return obj
+
+
+def link(candidate, objects, abi, provider, tree):
     """Resolve imports only in an ephemeral link input, never in a deployable kernel."""
     from kc_image import Image
     evidence = proof(objects, sha256(candidate.data).hexdigest(), abi)
@@ -62,20 +80,15 @@ def link(candidate, objects, abi, provider):
             path = folder / client.obj
             path.write_bytes(objects[client.label])
             files.append(path)
-        declarations = folder / "providers.s"
-        declarations.write_text("".join(f".globl {n}\n.set {n}, {value:#x}\n"
-                                        for n, value in sorted(targets.items())), encoding="ascii")
-        symbols, result = folder / "providers.o", folder / "clients.o"
-        subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-target", build_drivers.TRIPLE,
-                        "-c", declarations, "-o", symbols], check=True)
+        symbols, result = compile_symbols(folder, tree, objects, targets), folder / "clients.o"
         subprocess.run([linker, "-r", "-arch", "arm64e", "-platform_version", "ios", "27.0", "27.0",
                         *files, symbols, "-o", result], check=True)
         verify_merged(result.read_bytes(), targets)
     return evidence
 
 
-def write(directory, candidate, objects, abi, provider):
+def write(directory, candidate, objects, abi, provider, tree):
     output = directory / "hid-link.json"
     output.unlink(missing_ok=True)
-    record = link(candidate, objects, abi, provider)
+    record = link(candidate, objects, abi, provider, tree)
     output.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf8")

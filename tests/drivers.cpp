@@ -463,12 +463,16 @@ extern "C" int madrid_test() {
 }
 #if !defined(_WIN32) && !defined(MADRID_QEMU)
 #include <stdio.h>
+extern "C" size_t madrid_test_hid_trace(const uint8_t **);
 extern "C" size_t madrid_hid_fixture(unsigned, uint8_t *, size_t);
 extern "C" size_t madrid_sensor_fixture(unsigned, uint8_t *, size_t);
 int main(int argc, char **) {
     const int result = madrid_test();
     if (result) fprintf(stderr, "Madrid driver test failed at %d\n", result);
     if (!result && argc == 2) {
+        const uint8_t *trace = nullptr;
+        size_t bytes = madrid_test_hid_trace(&trace);
+        if (!bytes || !trace || fwrite(trace, 1, bytes, stdout) != bytes) return 1;
         for (unsigned id = 1; id <= 2; ++id) {
             uint8_t data[1024];
             size_t n = madrid_hid_fixture(id, data, sizeof(data));

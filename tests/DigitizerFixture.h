@@ -1,5 +1,5 @@
-// Test double for lifecycle and report ownership only. This header appears
-// only in the host touch test. No ABI or vtable is inferred from these types.
+// Test double for lifecycle and report ownership in the host and synthetic
+// EL1 tests only. No ABI or vtable is inferred from these types.
 #pragma once
 #include "MadridQshDevice.h"
 #include "MadridDigitizer.h"
@@ -11,6 +11,19 @@ static bool used[2], invalid, bufferHeld;
 static MadridDigitizer **touchOwner;
 static MadridQshDevice **sensorOwner;
 static unsigned starts, attaches, detaches, releases, terminations;
+// Little-endian location, time, length and payload. Capture only accepted
+// reports, in receiver order. A failed delivery must not leave a trace.
+static uint8_t accepted[512];
+static size_t written;
+static bool record(uint64_t location, uint64_t time, const uint8_t *bytes, size_t count) {
+    if (!location || location > UINT32_MAX || !time || !bytes || !count || count > UINT8_MAX ||
+        13 + count > sizeof(accepted) - written) return false;
+    for (unsigned i = 0; i < 4; ++i) accepted[written++] = (uint8_t)(location >> (8*i));
+    for (unsigned i = 0; i < 8; ++i) accepted[written++] = (uint8_t)(time >> (8*i));
+    accepted[written++] = (uint8_t)count;
+    for (size_t i = 0; i < count; ++i) accepted[written++] = bytes[i];
+    return true;
+}
 static void dispose(void *object) {
     for (unsigned i = 0; i < 2; ++i) if (arena[i] == object && used[i]) {
         ++releases;
@@ -19,6 +32,12 @@ static void dispose(void *object) {
     }
     invalid = true;
 }
+}
+extern "C" size_t madrid_test_hid_trace(const uint8_t **data) {
+    if (!data || hidtest::invalid || hidtest::bufferHeld || hidtest::used[0] || hidtest::used[1])
+        return 0;
+    *data = hidtest::accepted;
+    return hidtest::written;
 }
 using IOReturn = int;
 using IOOptionBits = unsigned;
@@ -142,6 +161,11 @@ struct IOHIDDevice : IOService {
         const bool qsh = (d->size == 2 || d->size == 5 || d->size == 7) && d->data[0] == 2;
         if (!hidtest::bufferHeld || type != kIOHIDReportTypeInput || opts || (!touch && !qsh) ||
             t <= stamp) return kIOReturnBadArgument;
+        const auto *location = newLocationIDNumber();
+        if (!location || !hidtest::record(location->value, t, d->data, d->size)) {
+            hidtest::invalid = true;
+            return kIOReturnIOError;
+        }
         stamp = t;
         ++delivered;
         frameSize = (unsigned)d->size;

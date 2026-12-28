@@ -8,6 +8,7 @@ import sys
 import tomllib
 
 import board_abi
+import boot_extensions
 from check_board import DEVICE, PROFILE, UPSTREAM
 from verify_kernel import audit
 from wiring import require
@@ -38,7 +39,8 @@ def main():
     profile = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))
     spec = profile["kernel"]["prelink"]
     board = tomllib.loads((DEVICE / "board.toml").read_text("utf8"))
-    require(board["arch"]["page_size"] == 16384 and len(spec["roots"]) == 12 and
+    boot_extensions.check_roots(spec["roots"])
+    require(board["arch"]["page_size"] == 16384 and
             spec["extra_args"] == ["--fileset-reference",
                                    "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"],
             "unexpected prelink configuration")

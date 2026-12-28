@@ -1,5 +1,63 @@
 #include "MadridHid.h"
 
+// One latched interrupt per independently masked source. The provider pins
+// this storage from publication until the interrupt has been synchronized.
+// Only the IRQ routine writes a timestamp. No worker ever races that write.
+enum GatePhase { GATE_UNBOUND, GATE_ARMED, GATE_WRITING, GATE_PENDING, GATE_WORKING, GATE_BLOCKED, GATE_FAULTED, GATE_STOPPED };
+_Static_assert(__atomic_always_lock_free(sizeof(uint32_t), 0), "interrupt state must be lock-free");
+
+static bool gate_claim(struct MadridIrqGate *g, uint32_t expected, uint32_t next)
+{
+    return __atomic_compare_exchange_n(&g->state, &expected, next, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+bool madrid_irq_arm(struct MadridIrqGate *g, uint64_t generation, uint32_t source)
+{
+    // Initialize before publishing the context. A stopped gate cannot be reused.
+    if (!g || !source || !generation || g->state != GATE_UNBOUND) return false;
+    g->generation = generation;
+    g->source = source;
+    g->ticks = 0;
+    __atomic_store_n(&g->state, GATE_ARMED, __ATOMIC_RELEASE);
+    return true;
+}
+
+bool madrid_irq_capture(struct MadridIrqGate *g, uint64_t generation, uint32_t source, uint64_t ticks)
+{
+    if (!g || !ticks || ticks == UINT64_MAX || !generation || g->generation != generation || g->source != source ||
+        !gate_claim(g, GATE_ARMED, GATE_WRITING)) return false;
+    bool newer = ticks > g->ticks;
+    if (newer) g->ticks = ticks;
+    __atomic_store_n(&g->state, newer ? GATE_PENDING : GATE_ARMED, __ATOMIC_RELEASE);
+    return newer;
+}
+
+enum MadridIrqResult madrid_irq_drain(struct MadridIrqGate *g, uint64_t generation, bool retry,
+                                     MadridIrqWorker worker, void *context)
+{
+    if (!g || !worker || !generation || g->generation != generation ||
+        !gate_claim(g, retry ? GATE_BLOCKED : GATE_PENDING, GATE_WORKING)) return MADRID_IRQ_REJECTED;
+    enum MadridIrqResult result = worker(context, generation, g->ticks, retry);
+    uint32_t next = result == MADRID_IRQ_HANDLED ? GATE_ARMED :
+                    result == MADRID_IRQ_BACKPRESSURE ? GATE_BLOCKED : GATE_FAULTED;
+    __atomic_store_n(&g->state, next, __ATOMIC_RELEASE);
+    return result;
+}
+
+bool madrid_irq_stop(struct MadridIrqGate *g, uint64_t generation, uint64_t after)
+{
+    if (!g || !generation || g->generation != generation || !after) return false;
+    uint32_t phase = __atomic_load_n(&g->state, __ATOMIC_ACQUIRE);
+    if (phase == GATE_STOPPED) return after > g->ticks;
+    if ((phase != GATE_ARMED && phase != GATE_PENDING && phase != GATE_BLOCKED && phase != GATE_FAULTED) ||
+        !gate_claim(g, phase, GATE_WORKING)) return false;
+    // Closing the client will release already delivered fingers. Discard a
+    // queued edge only if the teardown time is strictly newer than the edge.
+    bool valid = after > g->ticks;
+    __atomic_store_n(&g->state, valid ? GATE_STOPPED : phase, __ATOMIC_RELEASE);
+    return valid;
+}
+
 /* Digitizers / Touch Screen, input 1, one parallel packet per sample.
  * HID 1.11 globals are preserved across collections. Limit the centimetre
  * unit and its -2 exponent to X and Y with a global push and pop. */

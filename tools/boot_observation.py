@@ -20,6 +20,23 @@ HALT = "stopped_missing_image4"
 EARLY = "early_window_only"
 # osfmk/kern/debug.c in the pinned arm64 XNU emits this exact TRAP_DEBUGGER word.
 TRAP_DEBUGGER = 0xe7ffdeff
+# A standalone MH_EXECUTE takes the booter path. The loader itself still runs.
+SOURCE_PATH = (
+    "_arm_init", "_arm_vm_init", "_kernel_bootstrap", "_mac_policy_init", "_kernel_bootstrap_thread",
+    "_source_corecrypto14_bootstrap", "_PE_init_iokit", "_OSlibkernInit", "__ZN6OSKext10initializeEv",
+    "__ZL32bootstrapRecordStartupExtensionsv", "__ZN12KLDBootstrap21readStartupExtensionsEv",
+    "__ZN12KLDBootstrap20readBooterExtensionsEv", "__ZN12KLDBootstrap24loadKernelComponentKextsEv",
+    "__ZN12KLDBootstrap28loadKernelExternalComponentsEv", "_source_pthread_bootstrap", "_pthread_kext_register",
+    "_mac_policy_initmach", "__ZL31bootstrapLoadSecurityExtensionsv", "__ZN12KLDBootstrap22loadSecurityExtensionsEv",
+    "_trust_cache_runtime_init", "_panic", "_DebuggerTrapWithState", "_halt_all_cpus")
+NO_ENTRY = {
+    "__ZN12KLDBootstrap23readPrelinkedExtensionsEP14mach_header_647kc_kind",
+    "__ZN6OSKext25initWithPrelinkedInfoDictEP12OSDictionaryb7kc_kind",
+    "__ZN6OSKext22loadKextWithIdentifierEPKcbbhhP7OSArray", "__ZN6OSKext5startEb",
+    "_img4_interface_register", "_image4_v2_interface_register", "_amfi_interface_register",
+    "_amfi_core_entitlements_register", "_coretrust_interface_register", "_compression_interface_register",
+    "_load_static_trust_cache", "_mac_policy_initbsd", "_bsd_init", "_IOKitBSDInit", "_StartIOKitMatching",
+    "_pthread_init", "_decmpfs_init", "_kern_timeout_try_panic"}
 
 
 def classification(report, watch):
@@ -47,12 +64,8 @@ def classification(report, watch):
                 and int(report["stop"]["pc"], 16) > 0,
                 "unexplained early fault")
         return EARLY
-    expected = ("_arm_init", "_arm_vm_init", "_kernel_bootstrap", "_kernel_bootstrap_thread",
-                "_PE_init_iokit", "_OSlibkernInit", "_trust_cache_runtime_init",
-                "_panic", "_DebuggerTrapWithState", "_halt_all_cpus")
-    require([n for n in visits if n in expected] == list(expected)
-            and {"_image4_v2_interface_register", "_bsd_init", "_IOKitBSDInit", "_StartIOKitMatching"}
-            <= set(report["watched_without_entry"]), "unexpected source-only panic sequence")
+    require([n for n in visits if n in SOURCE_PATH] == list(SOURCE_PATH)
+            and NO_ENTRY <= set(report["watched_without_entry"]), "unexpected source-only panic sequence")
     site = report["panic_site"]
     require(report["early_execution_passed"] is False and site and site.get("format") == MISSING
             and re.fullmatch(r"_trust_cache_runtime_init\.cold\.\d+", site["caller"]["symbol"])
@@ -123,6 +136,7 @@ def audit(directory, efi, image, meta):
     return {"outcome": outcome, "early_execution_passed": report["early_execution_passed"],
             "kernel_sha256": meta["sha256"], "report_sha256": sha256((directory/"native.json").read_bytes()).hexdigest(),
             "serial_sha256": report["serial_sha256"], "executed": report["executed"],
+            "watched_without_entry": report["watched_without_entry"],
             "first_faults": report["first_faults"], "panic_site": report["panic_site"], "stop": report["stop"],
             "source_only": True, "hardware_tested": False, "runtime_qualified": False}
 
@@ -153,8 +167,9 @@ def main():
     if args.record:
         require(result.returncode == (1 if stopped else 0), "native exit status contradicts observation")
     if stopped:
-        print("::warning title=Source-only XNU did not boot::Stopped at trust_cache_runtime_init. "
-              "Image4 interface unavailable. No BSD startup was observed.")
+        print("::warning title=Source-only XNU did not boot::The booter and security extension loader ran. "
+              "No prelinked extension read or Image4 registration was observed. "
+              "Stopped at trust_cache_runtime_init before static trust cache loading and BSD.")
     print(json.dumps(summary, sort_keys=True))
 
 

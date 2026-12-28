@@ -39,7 +39,10 @@ roots = [
   "com.apple.iokit.IOStorageFamily", "com.apple.iokit.IOAudio2Family",
   "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOSurface", "com.apple.iokit.IOGPUFamily",
   "com.apple.iokit.IOMobileGraphicsFamily", "com.apple.filesystems.apfs",
+  "com.apple.kec.Compression", "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+  # Retain all V57AP AppleSecurityExtension entries and both defaults matches.
   "com.apple.driver.AppleMobileFileIntegrity", "com.apple.security.AppleImage4",
+  "com.apple.security.Image4", "com.apple.security.sandbox", "com.apple.security.AKSAnalytics",
 ]
 extra_args = ["--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"]
 

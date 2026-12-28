@@ -6,6 +6,7 @@ import re
 import struct
 import uuid
 import zlib
+import hid_trace
 
 from wiring import require
 
@@ -213,7 +214,7 @@ def milestones(name):
         expected += [f"MADRID-QEMU {name} {pages} CPU pages and {4*pages} GPU leaves PASS",
                      f"MADRID-QEMU {name} NativeMetal wait {value} pitch {stride} pages {source} leaves {source*4} retired PASS",
                      f"MADRID-QEMU {name} BGRX scanout PASS"]
-    return expected + ["MADRID-QEMU portable drivers PASS"]
+    return expected + hid_trace.markers() + ["MADRID-QEMU portable drivers PASS"]
 
 
 def snapshot_record(serial):
@@ -261,6 +262,7 @@ def recorded_case(directory, name):
     source = directory / f"qemu-{name.lower()}.clean.log"
     blob = source.read_bytes()
     serial = blob.decode("utf8")
+    hid_trace.check_serial(serial)
     translated = name in TRANSLATED
     gop = name not in ("headless", "mmu16k")
     require(serial.count(SECOND) == serial.count(TIMER) == serial.count(IRQ) == int(name == "mmu16k"),

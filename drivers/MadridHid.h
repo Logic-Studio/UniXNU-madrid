@@ -34,6 +34,20 @@ enum MadridIrqResult {
     MADRID_IRQ_REPROBE         // bus or framing error, keep masked until reprobed
 };
 
+// The provider masks one source before capture and only unmasks on HANDLED.
+// Publish a fresh zeroed gate per probe. Keep its owner alive until both IRQ
+// and work-loop callbacks are synchronized. Never run SPI from the IRQ.
+struct MadridIrqGate {
+    uint64_t generation, ticks;
+    uint32_t source, state;
+};
+typedef enum MadridIrqResult (*MadridIrqWorker)(void *context, uint64_t generation, uint64_t ticks, bool retry);
+bool madrid_irq_arm(struct MadridIrqGate *gate, uint64_t generation, uint32_t source);
+bool madrid_irq_capture(struct MadridIrqGate *gate, uint64_t generation, uint32_t source, uint64_t ticks);
+enum MadridIrqResult madrid_irq_drain(struct MadridIrqGate *gate, uint64_t generation, bool retry,
+                                      MadridIrqWorker worker, void *context);
+bool madrid_irq_stop(struct MadridIrqGate *gate, uint64_t generation, uint64_t after);
+
 struct MadridHid {
     struct MadridGoodix link;
     struct MadridPoint last[MADRID_FINGERS];

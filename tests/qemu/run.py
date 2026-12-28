@@ -23,6 +23,7 @@ from build_drivers import inputs
 from test_drivers import compile_tests
 from verify_efi import CASES, PANELS, RAMDISKS, TRANSLATED, inspect, irq_window, milestones, recorded_case
 from verify_efi import release_driver, snapshot_checks, snapshot_record
+import hid_trace
 from stage_ramdisk import DRIVER
 from wiring import DEVICE, index, read_tree, require
 
@@ -507,6 +508,7 @@ def timer_checks(args, work, image, dtb):
                          cpus=cpus, shift=shift)
         clean = log.with_suffix(".clean.log")
         data = clean.read_text("utf8")
+        hid_trace.check_serial(data, executed=cpus == 2)
         require(all(data.count(tag) == 1 for tag in expected) and
                 [data.index(tag) for tag in expected] == sorted(data.index(tag) for tag in expected),
                 "incomplete or reordered CPU test")

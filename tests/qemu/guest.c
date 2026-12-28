@@ -4,6 +4,7 @@
 #include "MadridPlatform.h"
 
 extern int madrid_test(void);
+extern size_t madrid_test_hid_trace(const uint8_t **);
 extern int madrid_virtual_second(void);
 extern int madrid_timer_elapsed(void);
 extern int madrid_timer_irq(void);
@@ -26,6 +27,40 @@ static void fail(unsigned at)
     for (int i = 4; i >= 0; --i, at /= 10) digits[i] += at % 10;
     uart("MADRID-QEMU FAIL ");
     uart(digits);
+}
+
+// The freestanding test guest has no C++ runtime. A call through an
+// abstract slot must stop the test and remain visible on the serial port.
+_Noreturn void __cxa_pure_virtual(void)
+{
+    fail(59001);
+    for (;;) __asm__ volatile("wfe");
+}
+
+static int hid_trace(void)
+{
+    const uint8_t *p = NULL;
+    size_t left = madrid_test_hid_trace(&p);
+    if (!p || !left || left > 512) return 0;
+    static const char hex[] = "0123456789abcdef";
+    unsigned reports = 0;
+    while (left) {
+        if (left < 13 || !p[12] || p[12] > 62 || 13u + p[12] > left) return 0;
+        size_t n = 13u + p[12];
+        char line[(13+62)*2+2];
+        for (size_t i = 0; i < n; ++i) {
+            line[2*i] = hex[p[i] >> 4];
+            line[2*i+1] = hex[p[i] & 15];
+        }
+        line[n*2] = '\n';
+        line[n*2+1] = 0;
+        uart("MADRID-HID ");
+        uart(line);
+        ++reports;
+        left -= n;
+        p += n;
+    }
+    return reports == 9;
 }
 
 #define CHECK(test) do { if (!(test)) { fail(__LINE__); return; } } while (0)
@@ -170,6 +205,7 @@ void madrid_qemu_test(const uint8_t *args)
                           "MADRID-QEMU DSI-2 BGRX scanout PASS\n");
     }
     int result = madrid_test();
-    if (result) fail((unsigned)result);
-    else uart("MADRID-QEMU portable drivers PASS\n");
+    if (result) { fail((unsigned)result); return; }
+    CHECK(hid_trace());
+    uart("MADRID-QEMU portable drivers PASS\n");
 }

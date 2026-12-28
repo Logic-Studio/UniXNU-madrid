@@ -7,6 +7,7 @@ import sys
 import tomllib
 
 from check_board import DEVICE, PROFILE, UPSTREAM
+import boot_extensions
 import fileset_budget
 import hid_abi
 import hid_link
@@ -55,7 +56,8 @@ def collection_info(source, candidate, roots, closure, dropped):
     require(sorted(linked) == sorted(closure) and sorted(dependency_closure(candidate, roots)) == sorted(closure),
             "actual prelink dependency set")
     require(len(metadata) == 7 and all(n.startswith("com.apple.kpi.") for n in metadata)
-            and len(executable) == 28 and set(roots) <= executable, "unexpected codeless dependency")
+            and len(executable) == boot_extensions.EXECUTABLES and set(roots) <= executable,
+            "unexpected codeless dependency")
     count = sum(1 for cmd, _, _ in candidate.commands if cmd == LC_FILESET_ENTRY)
     require(count == len(candidate.entries) and set(candidate.entries) == executable | {"com.apple.kernel"},
             "duplicate, missing or unexpected fileset image")
@@ -83,15 +85,13 @@ def collection_info(source, candidate, roots, closure, dropped):
         retained += len(row.get("IOKitPersonalities", {}))
     require(all(linked[name] == original[name] for name in metadata)
             and sorted(omitted) == sorted(dropped), "KPI or personality mismatch")
-    apple = linked["com.apple.security.AppleImage4"]["IOKitPersonalities"]["AppleImage4"]
-    require(apple["IOClass"] == "AppleImage4" and apple["IONameMatch"] == "defaults"
-            and apple["IOProviderClass"] == "IOPlatformDevice", "expected Image4 provider match")
+    startup = boot_extensions.inspect(source, candidate, original, linked, roots)
     return {"retained_kexts": len(executable), "metadata_only": len(metadata),
             "root_personalities": retained, "dependencies_without_matching": len(omitted),
-            "apple_image4_match": apple["IONameMatch"]}
+            "apple_image4_match": startup["image4_match"], "startup": startup}
 
 
-def check(cache, products, report, libraries, *, link_hid=False):
+def check(cache, products, report, libraries, *, link_hid=None):
     from fileset_emit import dependency_closure, emit_images
     from kc_image import Image
     spec = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))["kernel"]["prelink"]
@@ -101,9 +101,10 @@ def check(cache, products, report, libraries, *, link_hid=False):
     expected = {"kernelcache_sha256": spec["kernelcache_sha256"], "native_sha256": sha256(native).hexdigest(),
                 "entry": "com.apple.kernel"}
     roots = LIBRARIES if libraries else spec["roots"]
+    boot_extensions.check_roots(spec["roots"])
     require(all(name.startswith("com.apple.") for name in roots), "excluded dependency")
     closure = dependency_closure(Image(data), roots)
-    require(len(roots) == (3 if libraries else 12) and len(closure) == (9 if libraries else 35),
+    require(len(closure) == (9 if libraries else boot_extensions.CLOSURE),
             "unexpected V57AP dependency count")
     src = json.loads(report.read_bytes())
     if libraries:
@@ -138,7 +139,7 @@ def check(cache, products, report, libraries, *, link_hid=False):
             hid_abi.verify(abi, clients)
             result["hid_abi"] = abi
             if link_hid:
-                hid_link.write(products, candidate, objects, abi, bindings)
+                hid_link.write(products, candidate, objects, abi, bindings, link_hid)
             result.update(candidate_written=True, bytes=len(output), sha256=record["candidate_sha256"])
     return result
 
@@ -150,7 +151,7 @@ if __name__ == "__main__":
     parser.add_argument("report", type=Path, help="kernel.json or kernel.failed.json, or kernel.map.json for --libraries")
     parser.add_argument("--libraries", action="store_true", help="run the separate in-memory framework test")
     parser.add_argument("--upstream", type=Path, default=UPSTREAM)
-    parser.add_argument("--link-hid", action="store_true", help="also test both HID clients with ld-classic")
+    parser.add_argument("--link-hid", type=Path, metavar="TREE", help="use this XNU build for the ld-classic test")
     args = parser.parse_args()
     sys.path.insert(0, str(args.upstream / "kits/XnuPrelink"))
     require(not (args.link_hid and args.libraries), "HID needs a complete fileset")

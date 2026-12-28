@@ -18,11 +18,13 @@ import stock
 import runtime
 import firmware
 import verify_prelink
+import boot_extensions
 import fileset_budget
 import metal
 import hid_target
 import hid_abi
 import hid_link
+import hid_trace
 import verify_outputs
 import boot_observation
 import verify_efi
@@ -106,7 +108,8 @@ class Hardware(unittest.TestCase):
         for digest in [spec["archive_sha256"], *spec["sha256"].values()]:
             self.assertEqual(len(bytes.fromhex(digest)), 32)
         prelink = self.board["kernel"]["prelink"]
-        self.assertEqual(len(set(prelink["roots"])), 12)
+        boot_extensions.check_roots(prelink["roots"])
+        self.assertEqual(len(set(prelink["roots"])), 17)
         self.assertEqual(prelink["tool"], "build/madrid/abi/kits/XnuPrelink/emit_prelink.py")
         self.assertIn(Path("emit_prelink.py"), board_abi.sources(UPSTREAM))
         self.assertEqual(prelink["extra_args"], ["--fileset-reference",
@@ -146,6 +149,27 @@ class Hardware(unittest.TestCase):
             with self.assertRaises(ValueError):
                 metal.inspect(bad)
 
+    def test_hid_receiver_trace(self):
+        rows = list(hid_trace.reports())
+        self.assertEqual(len(rows), 9)
+        data = b"".join(rows)
+        self.assertEqual(len(data), 333)
+        self.assertEqual(hid_trace.consume(data+b"next"), b"next")
+        with self.assertRaises(ValueError):
+            hid_trace.consume(data[:-1])
+        for index, value in enumerate(data):
+            with self.assertRaises(ValueError):
+                hid_trace.consume(data[:index]+bytes([value ^ 1])+data[index+1:])
+        text = hid_trace.markers()
+        hid_trace.check_serial("\r\n".join(text))
+        hid_trace.check_serial("MADRID-QEMU FAIL 08003", executed=False)
+        with self.assertRaises(ValueError):
+            hid_trace.check_serial(text[0], executed=False)
+        for bad in (text[::-1], text[1:], text+text[:1], text+["MADRID-HID unknown"],
+                    [text[0]+"00"] + text[1:], ["partial"+text[0]] + text[1:]):
+            with self.assertRaises(ValueError):
+                hid_trace.check_serial("\n".join(bad))
+
     def test_hid_provider_table(self):
         first, width = 0x1020, 8 * hid_abi.SLOTS
         region = {"va": 0x1000, "size": 2*width + 0x80}
@@ -170,8 +194,8 @@ class Hardware(unittest.TestCase):
     def test_hid_linked_symbols(self):
         exports = set().union(*(c.entries | {c.vtable} for c in hid_target.CLIENTS))
 
-        def merged(names):
-            data = b"\0"
+        def merged(names, prefix=b"\0"):
+            data = prefix
             entries = bytearray()
             for name, kind, value in names + [(key, 15, 0) for key in sorted(exports)]:
                 entries += struct.pack("<IBBHQ", len(data), kind, int(kind == 15), 0, value)
@@ -182,6 +206,12 @@ class Hardware(unittest.TestCase):
         expected = {"_first": 0x1000, "_second": 0xfffffff000004000}
         valid = [(k, 3, v) for k, v in expected.items()]
         hid_link.verify_merged(merged(valid), expected)
+        classic = merged(valid, b" \0")
+        hid_link.verify_merged(classic, expected)
+        for bad in (merged(valid, b" \x01"), merged(valid, b"X\0"), classic[:-1],
+                    classic[:80] + struct.pack("<I", 1) + classic[84:]):
+            with self.assertRaises(ValueError):
+                hid_link.verify_merged(bad, expected)
         for bad in (valid[:1], valid*2, valid + [("_other", 1, 0)], valid[:1] + [("_second", 3, 0)],
                     valid[:1] + [("_second", 15, expected["_second"])]):
             with self.assertRaises(ValueError):
@@ -279,6 +309,80 @@ class Hardware(unittest.TestCase):
                 board_abi.unique(table, symbol)
         with self.assertRaisesRegex(ValueError, "V57AP donor"):
             board_abi.reviewed(b"unrelated", self.work)
+
+    def test_boot_extension_set(self):
+        from copy import deepcopy
+        b = boot_extensions
+        roots = self.board["kernel"]["prelink"]["roots"]
+        for name in roots:
+            with self.assertRaisesRegex(ValueError, "startup roots"):
+                b.check_roots([r for r in roots if r != name])
+        for extra in (roots[0], "com.apple.kec.pthread"):
+            with self.assertRaises(ValueError):
+                b.check_roots([*roots, extra])
+        rows = {n: dict(OSBundleRequired="Local-Root" if n in (b.APPLE, b.V2, b.APFS) else "Root",
+                        OSBundleLibraries={}, AppleSecurityExtension=n in b.SECURITY) for n in b.CONTRACT}
+        rows[b.COMPRESSION]["AppleKernelExternalComponent"] = True
+        for name, cls, value in ((b.APPLE, "AppleImage4", "defaults"), (b.V2, "Image4", "defaults"),
+                                 (b.AMFI, "AppleMobileFileIntegrity", "IOBSD"), (b.AKS, "AKSAnalytics", "IOKit"),
+                                 (b.APFS, b.APFS, "IOBSD"), (b.DECMPFS, b.DECMPFS, "IOBSD")):
+            item = dict(CFBundleIdentifier=name, IOClass=cls.replace(".", "_"))
+            if value == "defaults":
+                item.update(IOProviderClass="IOPlatformDevice", IONameMatch=value)
+            else:
+                item.update(IOProviderClass="IOResources", IOResourceMatch=value)
+            rows[name]["IOKitPersonalities"] = {cls: item}
+        for t in (3, 4, 7, 8, 9, 10, 11, 12):
+            item[f"com.apple.AppleFSCompression.providesType{t}"] = True
+        b.metadata(rows, deepcopy(rows), roots)
+        for name in b.SECURITY:
+            bad = deepcopy(rows)
+            del bad[name]
+            with self.assertRaisesRegex(ValueError, "security extension set"):
+                b.metadata(rows, bad, roots)
+        for name, fields in ((b.V2, {"IOKitPersonalities": {}}), (b.APPLE, {"OSBundleRequired": "Root"}),
+                             (b.AMFI, {"OSBundleLibraries": {"absent": "1.0"}}),
+                             (b.COMPRESSION, {"AppleKernelExternalComponent": False}),
+                             (b.CORE, {"_NativePrelinkEarlySecurityInit": 1})):
+            bad = deepcopy(rows)
+            bad[name].update(fields)
+            with self.assertRaises(ValueError):
+                b.metadata(rows, bad, roots)
+        del item["com.apple.AppleFSCompression.providesType12"]
+        with self.assertRaisesRegex(ValueError, "compression type"):
+            b.metadata(rows, deepcopy(rows), roots)
+
+    def test_boot_extension_targets(self):
+        def component(base):
+            code = dict(name="__text", segment="__TEXT_EXEC", va=base, size=64)
+            data = dict(name="__data", segment="__DATA", va=base+256, size=256)
+            table = dict(name="__mod_init_func", segment="__DATA_CONST", va=base+512, size=8)
+            return SimpleNamespace(sections=[code, data, table],
+                                   section=lambda a: code if a < base+64 else data,
+                                   read=lambda a,n: bytes(n), function_starts=lambda: [base, base+4])
+        a, b = component(0), component(1024)
+        old = {436: (0, 1, 0, 3, 0), 512: (4, 1, 0, 4, 0)}
+        valid = {site+1024: (target+1024, *flags) for site, (target, *flags) in old.items()}
+        def count(new):
+            return boot_extensions.entry_points(a, b, 1024, old, new, 1280)
+        self.assertEqual(count(valid), 1)
+        for site in valid:
+            bad = valid.copy()
+            target, *flags = bad.pop(site)
+            for wrong in (bad, {**bad, site: (target ^ 4, *flags)}, {**bad, site: (target, 0, 0, 0, 0)}):
+                with self.assertRaises(ValueError):
+                    count(wrong)
+        b.read = lambda a,n: b"X"*n
+        with self.assertRaisesRegex(ValueError, "changed extension code"):
+            count(valid)
+        image = SimpleNamespace(sections=[dict(name="__auth_got", va=0, size=16)])
+        api = {100: "_img4_interface_register", 200: "_mac_policy_register"}
+        required = tuple(api.values())
+        binding = boot_extensions.bindings
+        self.assertEqual(binding(image, {0: (100,), 8: (200,)}, api, required), list(required))
+        for pointers in ({}, {0: (100,), 8: (100,)}, {8: (200,), 16: (100,)}):
+            with self.assertRaisesRegex(ValueError, "missing startup imports"):
+                binding(image, pointers, api, required)
 
     def test_fileset_clearance(self):
         page = 16384
@@ -1583,22 +1687,39 @@ class Packaging(unittest.TestCase):
 
     def test_source_observation(self):
         from copy import deepcopy
-        names = ["_arm_init", "_arm_vm_init", "_kernel_bootstrap", "_kernel_bootstrap_thread",
-                 "_PE_init_iokit", "_OSlibkernInit", "_trust_cache_runtime_init", "_panic",
-                 "_DebuggerTrapWithState", "_halt_all_cpus"]
-        absent = sorted(["_image4_v2_interface_register", "_IOKitBSDInit", "_bsd_init", "_StartIOKitMatching"])
+        names = list(boot_observation.SOURCE_PATH)
+        absent = sorted(boot_observation.NO_ENTRY)
+        import runpy
+        self.assertTrue(set(names+absent) <= set(runpy.run_path(str(boot_observation.SCRIPT))["WATCH"]))
         watch = {0x1000+i*256: n for i,n in enumerate(names+absent)}
+        pcs = {n: pc for pc, n in watch.items()}
+        trap = pcs["_DebuggerTrapWithState"]+8
         events = [{"entry": n, "pc": hex(pc)} for pc,n in watch.items() if n in names]
         reason = "1 [Undefined Instruction] on CPU 0"
-        events.insert(-1, {"exception": reason, "pc": "0x1808"})
-        fault = {"kind": reason, "ELR": "0x1808", "pc": "0x1808", "symbol": "_DebuggerTrapWithState", "offset": 8}
-        caller = {"pc": "0x2040", "symbol": "_trust_cache_runtime_init.cold.3", "offset": 64}
+        events.insert(-1, {"exception": reason, "pc": hex(trap)})
+        fault = {"kind": reason, "ELR": hex(trap), "pc": hex(trap), "symbol": "_DebuggerTrapWithState", "offset": 8}
+        caller = {"pc": "0x6040", "symbol": "_trust_cache_runtime_init.cold.3", "offset": 64}
         info = dict(chronology=events, executed=names, first_faults=[fault], watched_without_entry=absent,
                     kernel_bootstrap_observed=True, panic_observed=True, early_execution_passed=False,
                     end="deadline", panic_site={"caller": caller, "format": boot_observation.MISSING},
-                    stop={"pc": "0x1910", "symbol": "_halt_all_cpus", "offset": 16})
+                    stop={"pc": hex(pcs["_halt_all_cpus"]+16), "symbol": "_halt_all_cpus", "offset": 16})
         classify = boot_observation.classification
         self.assertEqual(classify(info, watch), boot_observation.HALT)
+        for name in ("_img4_interface_register", "_amfi_interface_register", "_load_static_trust_cache",
+                     "__ZN6OSKext5startEb", "_kern_timeout_try_panic"):
+            bad = deepcopy(info)
+            bad["executed"].insert(-4, name)
+            bad["chronology"].insert(-5, {"entry": name, "pc": hex(pcs[name])})
+            bad["watched_without_entry"].remove(name)
+            with self.assertRaisesRegex(ValueError, "panic sequence"):
+                classify(bad, watch)
+        bad = deepcopy(info)
+        for field in ("executed", "chronology"):
+            values = bad[field]
+            pos = names.index("_mac_policy_initmach")
+            values[pos], values[pos+1] = values[pos+1], values[pos]
+        with self.assertRaisesRegex(ValueError, "panic sequence"):
+            classify(bad, watch)
         for change in (dict(early_execution_passed=True), dict(end="log limit"), dict(first_faults=[]),
                        dict(watched_without_entry=[]), dict(executed=names[:-1]), dict(panic_observed=False),
                        dict(chronology=[events[-2], *events[:-2], events[-1]]), dict(panic_site=None),
@@ -1611,24 +1732,24 @@ class Packaging(unittest.TestCase):
             classify(bad, watch)
         early = dict(info, early_execution_passed=True, panic_observed=False, panic_site=None,
                      executed=names[:5], watched_without_entry=sorted(absent+names[5:]),
-                     chronology=events[:5], first_faults=[], stop={"pc": "0x1414", "symbol": "_PE_init_iokit"})
+                     chronology=events[:5], first_faults=[], stop={"pc": "0x1414", "symbol": names[4]})
         self.assertEqual(classify(early, watch), boot_observation.EARLY)
         with self.assertRaises(ValueError):
             classify(dict(early, stop=info["stop"]), watch)
 
         marks = {a:[name] for a,name in watch.items()}
-        marks[0x2000] = [caller["symbol"]]
-        offset = (0x1700-0x2040)//4
+        marks[0x6000] = [caller["symbol"]]
+        offset = (pcs["_panic"]-0x6040)//4
         call = 0x94000000 | (offset & 0x03ffffff)
         image = SimpleNamespace(data=boot_observation.MISSING.encode()+b"\0", symbols=lambda:marks,
                                 section=lambda a: "__text",
-                                read=lambda a,n: struct.pack("<I", 0xe7ffdeff if a == 0x1808 else call))
+                                read=lambda a,n: struct.pack("<I", 0xe7ffdeff if a == trap else call))
         boot_observation.addresses(image, info, boot_observation.HALT)
-        image.read = lambda a,n: struct.pack("<I", 0 if a == 0x1808 else call)
+        image.read = lambda a,n: struct.pack("<I", 0 if a == trap else call)
         with self.assertRaisesRegex(ValueError, "debugger instruction"):
             boot_observation.addresses(image, info, boot_observation.HALT)
         for word in (call+1, call ^ (1<<31)):
-            image.read = lambda a,n: struct.pack("<I", 0xe7ffdeff if a == 0x1808 else word)
+            image.read = lambda a,n: struct.pack("<I", 0xe7ffdeff if a == trap else word)
             with self.assertRaises(ValueError):
                 boot_observation.addresses(image, info, boot_observation.HALT)
 

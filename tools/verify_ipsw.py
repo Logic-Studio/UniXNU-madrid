@@ -8,6 +8,7 @@ import sys
 import tomllib
 import zipfile
 
+import boot_extensions
 from wiring import DEVICE, require
 
 PROFILE = DEVICE / "os-profiles/ios-27.0.1-24A446-v57ap/profile.toml"
@@ -59,6 +60,7 @@ def fileset(path, prelink, upstream):
     require(sha256(path) == prelink["kernelcache_sha256"], "decompressed kernelcache")
     image = Image(path.read_bytes())
     require(image.kind == 12 and "com.apple.kernel" in image.entries, "Mach-O fileset")
+    boot_extensions.check_roots(prelink["roots"])
     missing = set(prelink["roots"]).difference(image.entries)
     require(not missing, "missing fileset roots " + str(sorted(missing)))
     audio = Image(image.data, image.entries["com.apple.iokit.IOAudio2Family"][1])

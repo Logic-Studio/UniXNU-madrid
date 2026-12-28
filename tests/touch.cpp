@@ -323,7 +323,6 @@ int test_hid() {
 }
 }
 
-#ifndef MADRID_QEMU
 #include "DigitizerFixture.h"
 
 static int digitizer_test() {
@@ -371,18 +370,29 @@ static int digitizer_test() {
     }
     unsigned before = m[0].transfers;
     EXPECT(madrid_digitizer_irq(front, 18, stamp) == MADRID_IRQ_REJECTED && m[0].transfers == before);
+    EXPECT(!madrid_digitizer_capture(front, 19, g[1].irq, stamp));
+    EXPECT(!madrid_digitizer_capture(front, 18, g[0].irq, stamp));
+    EXPECT(madrid_digitizer_capture(front, 19, g[0].irq, stamp));
+    EXPECT(!madrid_digitizer_capture(front, 19, g[0].irq, stamp+1));
+    EXPECT(madrid_digitizer_retry(front, 19) == MADRID_IRQ_REJECTED);
+    EXPECT(madrid_digitizer_drain(front, 20) == MADRID_IRQ_REJECTED && m[0].transfers == before);
     fail = Allocate;
-    EXPECT(madrid_digitizer_irq(front, 19, stamp) == MADRID_IRQ_BACKPRESSURE);
+    EXPECT(madrid_digitizer_drain(front, 19) == MADRID_IRQ_BACKPRESSURE);
+    EXPECT(madrid_digitizer_drain(front, 19) == MADRID_IRQ_REJECTED);
+    EXPECT(!madrid_digitizer_capture(front, 19, g[0].irq, stamp+1));
     fail = Deliver;
     EXPECT(madrid_digitizer_retry(front, 19) == MADRID_IRQ_BACKPRESSURE && !bufferHeld);
     fail = None;
     EXPECT(madrid_digitizer_irq(rear, 19, stamp) == MADRID_IRQ_HANDLED);
     EXPECT(rear->frame[2] == 6 && rear->frame[3] == 9 && rear->frame[5] + 256*rear->frame[6] == 972);
     EXPECT(!front->delivered && madrid_digitizer_retry(front, 19) == MADRID_IRQ_HANDLED);
+    EXPECT(!madrid_digitizer_capture(front, 19, g[0].irq, stamp));
+    EXPECT(madrid_digitizer_drain(front, 19) == MADRID_IRQ_REJECTED);
     EXPECT(front->stamp == stamp && front->frame[2] == 6 && front->frame[3] == 3 && front->frame[5] == 9);
     EXPECT(!madrid_digitizer_close(&front, 18, stamp+1) && !madrid_digitizer_close(&front, 19, stamp));
     fail = Deliver;
     EXPECT(!madrid_digitizer_close(&front, 19, stamp+1) && front && !bufferHeld && !terminations);
+    EXPECT(!madrid_digitizer_capture(front, 19, g[0].irq, stamp+2));
     fail = Terminate;
     touchOwner = &front;
     EXPECT(!madrid_digitizer_close(&front, 19, stamp+1) && front && terminations == 1);
@@ -401,6 +411,7 @@ static int digitizer_test() {
     return 0;
 }
 
+#ifndef MADRID_QEMU
 /* Two validated contacts at opposite corners, then both released. Export
  * synthetic samples only for the host-side independent descriptor parser. */
 extern "C" size_t madrid_hid_fixture(unsigned connector, uint8_t *out, size_t capacity) {
@@ -434,9 +445,7 @@ extern "C" size_t madrid_hid_fixture(unsigned connector, uint8_t *out, size_t ca
 #endif
 
 int madrid_touch_test() {
-#ifndef MADRID_QEMU
     if (int failure = digitizer_test()) return failure;
-#endif
     if (int failure = test_hid()) return failure;
     if (int failure = test_irq(1)) return failure;
     if (int failure = test_irq(2)) return failure;

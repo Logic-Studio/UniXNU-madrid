@@ -44,8 +44,9 @@ class Client:
 
 
 DIGITIZER = Client("MadridDigitizer", "digitizer",
-                   frozenset("_madrid_digitizer_" + key for key in ("open", "irq", "retry", "close")),
-                   frozenset("_madrid_hid_" + key for key in ("irq_open", "descriptor", "feature", "irq", "retry", "close")))
+                   frozenset("_madrid_digitizer_" + key for key in ("open", "capture", "drain", "irq", "retry", "close")),
+                   frozenset("_madrid_hid_" + key for key in ("irq_open", "descriptor", "feature", "irq", "retry", "close")) |
+                   frozenset("_madrid_irq_" + key for key in ("arm", "capture", "drain", "stop")))
 SENSOR = Client("MadridQshDevice", "qsh-device",
                 frozenset("_madrid_qsh_device_" + key for key in ("open", "update", "offer", "drain", "close")),
                 frozenset({"_madrid_sensor_hid_bind", "_madrid_sensor_hid_descriptor", "_madrid_sensor_hid_demand",
@@ -77,14 +78,18 @@ def external_records(client, raw):
         pos += size
     require(table, "missing symbol table")
     offset, n, start, length = table
-    require(n and length and 32 + extent <= offset < offset + 16*n <= start < start + length <= len(raw)
-            and raw[start] == 0, "invalid external symbol bounds")
+    require(n and length and 32 + extent <= offset < offset + 16*n <= start < start + length <= len(raw),
+            "invalid external symbol bounds")
+    # Apple ld64 LinkEditClassic.hpp StringPoolAtom reserves offset zero
+    # with a space. Clang starts the pool with an empty string instead.
+    prefix = 2 if length >= 2 and raw[start:start+2] == b" \0" else 1
+    require(prefix == 2 or raw[start] == 0, "invalid external string pool")
     records = {}
     for i in range(n):
         at, kind, section, _, value = struct.unpack_from("<IBBHQ", raw, offset + 16*i)
         if kind & 0xe0 or not kind & 1:  # STAB or local
             continue
-        require(0 < at < length, "invalid symbol name")
+        require(prefix <= at < length, "invalid symbol name")
         end = raw.find(b"\0", start + at, start + length)
         require(end > start + at, "unterminated symbol")
         name = raw[start + at:end].decode("ascii")
@@ -142,13 +147,18 @@ def dependencies(path, cwd, include):
     return used
 
 
-def compile_objects(tree, family, out, temp):
-    require(build_drivers.identity(family) == revision() and not subprocess.check_output(
-        ["git", "-C", family, "status", "--porcelain", "--untracked-files=all"]), "dirty IOHIDFamily source")
+def kernel_recipe(tree):
     recipe = tree / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json"
     record = json.loads(recipe.read_text("utf8").strip().rstrip(","))
     cwd = Path(record["directory"])
     build_drivers.check_object(cwd / "IOPlatformExpert.cpo")
+    return record, cwd
+
+
+def compile_objects(tree, family, out, temp):
+    require(build_drivers.identity(family) == revision() and not subprocess.check_output(
+        ["git", "-C", family, "status", "--porcelain", "--untracked-files=all"]), "dirty IOHIDFamily source")
+    record, cwd = kernel_recipe(tree)
     include = temp / "include"
     for source, name in (("IOHIDFamily", "IOKit/hid"), ("IOHIDSystem/IOKit/hidsystem", "IOKit/hidsystem")):
         headers = include / name

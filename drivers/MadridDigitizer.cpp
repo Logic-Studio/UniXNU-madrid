@@ -12,6 +12,7 @@ static_assert(sizeof(IOHIDDevice) == 208 && alignof(IOHIDDevice) == 8, "V57AP IO
 class MadridDigitizer : public IOHIDDevice {
     OSDeclareDefaultStructors(MadridDigitizer)
     MadridHid stream{};
+    MadridIrqGate gate{};
     // IOHIDFamily may request these outside the IRQ work loop, including
     // during start. Never read mutable contact state in those callbacks.
     uint8_t descriptor[MADRID_HID_DESCRIPTOR_CAPACITY]{};
@@ -24,6 +25,7 @@ class MadridDigitizer : public IOHIDDevice {
     bool terminating = false;
 
     static bool submit(void *context, unsigned port, uint64_t ticks, const uint8_t *packet, size_t bytes);
+    static MadridIrqResult process(void *context, uint64_t epoch, uint64_t ticks, bool retry);
 public:
     using IOHIDDevice::getReport;
     IOReturn newReportDescriptor(IOMemoryDescriptor **out) const override;
@@ -34,7 +36,9 @@ public:
     OSNumber *newLocationIDNumber() const override;
 
     bool prepareStream(const MadridIrqProfile *profile, geni_spi *spi);
-    MadridIrqResult sample(uint64_t epoch, uint64_t ticks, bool retry);
+    bool capture(uint64_t epoch, uint32_t irq, uint64_t ticks);
+    MadridIrqResult drain(uint64_t epoch, bool retry);
+    MadridIrqResult deferred(uint64_t epoch, uint64_t ticks);
     bool shutdownStream(uint64_t epoch, uint64_t ticks);
 };
 
@@ -47,7 +51,8 @@ bool MadridDigitizer::prepareStream(const MadridIrqProfile *profile, geni_spi *s
     location = stream.irq.controller;
     generation = stream.irq.generation;
     length = madrid_hid_descriptor(&stream, descriptor, sizeof(descriptor));
-    return length && madrid_hid_feature(&stream, MADRID_HID_MAX_ID, feature, sizeof(feature)) == sizeof(feature)
+    return length && madrid_irq_arm(&gate, generation, stream.irq.irq)
+        && madrid_hid_feature(&stream, MADRID_HID_MAX_ID, feature, sizeof(feature)) == sizeof(feature)
         && IOService::setProperty("Built-In", true)
         && IOService::setProperty("MadridConnector", static_cast<unsigned long long>(connector), 32);
 }
@@ -97,15 +102,33 @@ bool MadridDigitizer::submit(void *context, unsigned port, uint64_t ticks, const
     return result == kIOReturnSuccess;
 }
 
-MadridIrqResult MadridDigitizer::sample(uint64_t epoch, uint64_t ticks, bool retry)
+bool MadridDigitizer::capture(uint64_t epoch, uint32_t irq, uint64_t ticks)
+{
+    // No IOKit calls, allocation or SPI access on the interrupt stack.
+    return madrid_irq_capture(&gate, epoch, irq, ticks);
+}
+
+MadridIrqResult MadridDigitizer::process(void *context, uint64_t epoch, uint64_t ticks, bool retry)
+{
+    auto *device = static_cast<MadridDigitizer *>(context);
+    if (device->closing || device->isInactive()) return MADRID_IRQ_REJECTED;
+    return retry ? madrid_hid_retry(&device->stream, epoch) : madrid_hid_irq(&device->stream, epoch, ticks);
+}
+
+MadridIrqResult MadridDigitizer::drain(uint64_t epoch, bool retry)
+{
+    return madrid_irq_drain(&gate, epoch, retry, process, this);
+}
+
+MadridIrqResult MadridDigitizer::deferred(uint64_t epoch, uint64_t ticks)
 {
     if (closing || isInactive()) return MADRID_IRQ_REJECTED;
-    return retry ? madrid_hid_retry(&stream, epoch) : madrid_hid_irq(&stream, epoch, ticks);
+    return capture(epoch, gate.source, ticks) ? drain(epoch, false) : MADRID_IRQ_REJECTED;
 }
 
 bool MadridDigitizer::shutdownStream(uint64_t epoch, uint64_t ticks)
 {
-    if (epoch != generation || stream.busy || terminating) return false;
+    if (epoch != generation || stream.busy || terminating || !madrid_irq_stop(&gate, epoch, ticks)) return false;
     if (isInactive()) return true; // removal already stopped this consumer
     if (!closing) {
         if (!madrid_hid_close(&stream, ticks)) return false;
@@ -133,14 +156,24 @@ extern "C" MadridDigitizer *madrid_digitizer_open(IOService *provider, const Mad
     return nullptr;
 }
 
+extern "C" bool madrid_digitizer_capture(MadridDigitizer *owner, uint64_t generation, uint32_t irq, uint64_t ticks)
+{
+    return owner && owner->capture(generation, irq, ticks);
+}
+
+extern "C" MadridIrqResult madrid_digitizer_drain(MadridDigitizer *owner, uint64_t generation)
+{
+    return owner ? owner->drain(generation, false) : MADRID_IRQ_REJECTED;
+}
+
 extern "C" MadridIrqResult madrid_digitizer_irq(MadridDigitizer *owner, uint64_t generation, uint64_t ticks)
 {
-    return owner ? owner->sample(generation, ticks, false) : MADRID_IRQ_REJECTED;
+    return owner ? owner->deferred(generation, ticks) : MADRID_IRQ_REJECTED;
 }
 
 extern "C" MadridIrqResult madrid_digitizer_retry(MadridDigitizer *owner, uint64_t generation)
 {
-    return owner ? owner->sample(generation, 0, true) : MADRID_IRQ_REJECTED;
+    return owner ? owner->drain(generation, true) : MADRID_IRQ_REJECTED;
 }
 
 extern "C" bool madrid_digitizer_close(MadridDigitizer **owner, uint64_t generation, uint64_t ticks)

@@ -10,6 +10,7 @@ import tempfile
 import tomllib
 
 import build_drivers
+import boot_extensions
 import fileset_budget
 import hid_target
 import hid_abi
@@ -133,13 +134,15 @@ def mapping(data, native, reference, fileset):
             and data["unresolved"] == 0 and data["per_component"] == {}, "strict binding")
     require(data["scope"] == (PROFILE if fileset else "framework ABI test")
             and data["roots"] == (SPEC["roots"] if fileset else LIBRARIES)
-            and data["closure_count"] == (35 if fileset else 9), "unexpected dependencies")
+            and data["closure_count"] == (boot_extensions.CLOSURE if fileset else 9), "unexpected dependencies")
     if fileset:
         require(data["loadable"] is False and data["monitor_available"] is False
                 and data["bytes"] > 0 and data["bytes"] % 16384 == 0
                 and re.fullmatch("[0-9a-f]{64}", data["sha256"]), "fileset scope")
-        require(data["collection"] == {"retained_kexts": 28, "metadata_only": 7, "root_personalities": 24,
-                                      "dependencies_without_matching": 9, "apple_image4_match": "defaults"},
+        boot_extensions.check_roots(data["roots"])
+        require(data["collection"] == {"retained_kexts": boot_extensions.EXECUTABLES, "metadata_only": 7,
+                                      "root_personalities": 27, "dependencies_without_matching": 8,
+                                      "apple_image4_match": "defaults", "startup": boot_extensions.expected()},
                 "fileset membership")
 
 
@@ -149,7 +152,8 @@ def kernels(directory, linked=None):
     native, reference = digest(development), digest(release)
     donor, probe = report(directory, "donor"), report(directory, "signing")
     require(donor["device_class"] == "v57ap" and donor["build"] == "24A446"
-            and donor["fileset_entries"] == 301 and donor["selected_roots"] == 12, "V57AP manifest")
+            and donor["fileset_entries"] == 301 and donor["selected_roots"] == len(boot_extensions.ROOTS),
+            "V57AP manifest")
     require(probe["name"] == "probe.dylib" and probe["pagesize"] == 16384
             and re.fullmatch("[0-9a-f]{40}", probe["cdhash"]), "signing probe")
     bindings = report(directory, "audio-verification")

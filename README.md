@@ -60,9 +60,9 @@ bash tools/build.sh fileset-volume
 bash tools/build.sh frameworks
 ```
 
-`native` 生成 DEVELOPMENT 内核和板级归档。`reference` 单独构建 RELEASE LTO 参考。严格预链接使用 12 个根组件，保留上游完整性和匹配检查。签名测试仅对新编译的测试文件使用 `--pagesize 16384`，并核对实际 CodeDirectory。两份原厂信任缓存按原内容组合。固件、原厂内核集合和预链接产物不在 CI 上传清单内。
+`native` 生成 DEVELOPMENT 内核和板级归档。`reference` 单独构建 RELEASE LTO 参考。严格预链接使用 17 个根组件，保留上游完整性和匹配检查。签名测试仅对新编译的测试文件使用 `--pagesize 16384`，并核对实际 CodeDirectory。两份原厂信任缓存按原内容组合。固件、原厂内核集合和预链接产物不在 CI 上传清单内。
 
-`prelink` 会在本次构建目录校验并复制上游 XnuPrelink，再加入八条经过来源核验的符号记录。它核对 ApplePMGR 的时钟接口、看门狗的调试钩子、AppleARMPlatform 的字典调用、AppleImage4 的存储接口和 Image4 的四个监控器接口。不会修改上游子模块。`out/prelink.json` 对照两份内核、原厂集合和全部 35 个依赖组件。发现缺失引用时构建失败，不输出预链接镜像。`frameworks` 在内存中单独链接 IOStorageFamily、IOAudio2Family、IOSurface 及其依赖，只记录 `out/frameworks.json`。这个测试不改变系统构建的结果。
+`prelink` 会在本次构建目录校验并复制上游 XnuPrelink，再加入八条经过来源核验的符号记录。它核对 ApplePMGR 的时钟接口、看门狗的调试钩子、AppleARMPlatform 的字典调用、AppleImage4 的存储接口和 Image4 的四个监控器接口。不会修改上游子模块。`out/prelink.json` 对照两份内核、原厂集合和全部 40 个组件。发现缺失引用时构建失败，不输出预链接镜像。`frameworks` 在内存中单独链接 IOStorageFamily、IOAudio2Family、IOSurface 及其依赖，只记录 `out/frameworks.json`。这个测试不改变系统构建的结果。
 
 在 Windows 或 Linux 上复核同一份内核产物时，先将本次构建的 `madrid-xnu` 解压到独立目录。指定原始 V57AP 解压内核集合、产物目录和一个尚不存在的私有输出目录。脚本检查两个内核、静态库和预链接工具，依次生成 `prelink.json` 和 `frameworks.json`。任一检查失败都会返回非零状态。
 
@@ -78,7 +78,11 @@ python3 tools/verify_outputs.py --x86 "$dir/x86" --arm "$dir/arm" --efi "$dir/ef
     --xnu "$dir/xnu" --standalone "$dir/standalone" --observation "$dir/observation" --linked ../private/check
 ```
 
-独立内核的摘要会与同批次的原始 DEVELOPMENT 输入和清单交叉比对。预链接后会重新打开输出文件，检查 28 个扩展的内嵌 Mach-O、7 个只含接口元数据的条目、根组件保留的 24 条 IOKit 匹配规则以及 9 个依赖中移除的匹配声明。原始 AppleImage4 的匹配条件指向 `IOPlatformDevice` 的 `defaults`。该核查覆盖文件结构，无法确认运行时实际完成注册。
+独立内核的摘要会与同批次的原始 DEVELOPMENT 输入和清单交叉比对。预链接后会重新打开输出文件，检查 33 个扩展的内嵌 Mach-O、7 个只含接口元数据的条目、27 条 IOKit 匹配规则以及 8 个依赖中移除的匹配声明。
+
+[启动组件核验](tools/boot_extensions.py)要求原始 V57AP 中六个 `AppleSecurityExtension` 全部作为根组件保留。AppleImage4 和 Image4 必须同时匹配 `IOPlatformDevice` 的 `defaults`，AMFI 和 AKSAnalytics 分别依赖 `IOBSD` 和 `IOKit` 资源。保留 CoreTrust、sandbox 以及由 sandbox 引入的 AppleMatch。pthread 已由源码内核注册。压缩读取使用内核外部组件 Compression 和 AppleFSCompressionTypeZlib，检查其声明的八个 decmpfs 类型和 APFS 的读取接口。
+
+`prelink.json` 的 `collection.startup` 记录以上六个安全扩展、APFS 和两个压缩组件的核验结果。逐项比对原始代码段、九个 kmod 启动入口、13 个初始化函数及其重定位信息，检查每个必要导入是否指向新内核内的实际函数。这些检查没有执行扩展，运行时注册结果仍待验证。
 
 `volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。
 
@@ -88,7 +92,7 @@ python3 tools/verify_outputs.py --x86 "$dir/x86" --arm "$dir/arm" --efi "$dir/ef
 
 ### 文件集空间复核
 
-[段布局检查](tools/fileset_budget.py)重新解析严格预链接输出。先检查 10 个外层映射，再检查内核及 28 个扩展的 120 个独立区间。共享链接表不参与独占区间判定。内核段按 16 KiB 对齐，映射必须能从文件偏移还原。报告 `prelink.json` 的 `layout.groups` 分别记录 `__TEXT`、`__DATA_CONST` 连同 `__LASTDATA_CONST`、`__TEXT_EXEC` 连同 `__KLD`、`__DATA` 的长度、余量及可容纳的完整页数。代码的增长边界为下一处数据映射，其他组以最早的保留段或所在映射的结尾为限。
+[段布局检查](tools/fileset_budget.py)重新解析严格预链接输出。先检查 10 个外层映射，再检查内核及 33 个扩展的 140 个独立区间。共享链接表不参与独占区间判定。内核段按 16 KiB 对齐，映射必须能从文件偏移还原。报告 `prelink.json` 的 `layout.groups` 分别记录 `__TEXT`、`__DATA_CONST` 连同 `__LASTDATA_CONST`、`__TEXT_EXEC` 连同 `__KLD`、`__DATA` 的长度、余量及可容纳的完整页数。代码的增长边界为下一处数据映射，其他组以最早的保留段或所在映射的结尾为限。
 
 `verification.json` 中的 `madrid_sections` 另计板级归档输入对象的代码与可写数据字节，包含零填充和按对象分列的数据占用。归档统计不能直接代替链接后的空间检查。本地用 `--linked` 传入私有文件集时再次读取其布局，逐项比对报告和原始 DEVELOPMENT 内核段大小。
 
@@ -124,7 +128,7 @@ python3 tests/qemu/native.py --standalone ../private/madrid-standalone \
 
 QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/devel/tcg-icount.html)，避免主机翻译耗时被计入内核的延迟检查。该模式不能用于推算实机性能。测试 ADT 使用上游生成的 8192 字节空白 CHRP 数据和 `/options`。只对测试副本检查分区头、长度与校验和，不接触硬件 NVRAM。
 
-[源码构建 dc2b309](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52153193707) 的独立内核有 100 字节的线程重定位表。用 Cortex-A710、1,536 MiB RAM 和 768 MiB 交接窗口实测，先后执行到 `kernel_bootstrap_thread`、`PE_init_iokit`、`OSlibkernInit` 和 `trust_cache_runtime_init`。随后出现 `image4 interface not available`，停在 `halt_all_cpus`。该项运行测试失败，未进入 BSD 初始化。改变虚拟机时钟和提供标准 CHRP 均未改变 Image4 的要求。此试验只运行独立源码内核，未运行预链接集合。
+独立内核使用 Cortex-A710、1,536 MiB RAM 和 768 MiB 交接窗口。在 QEMU 8.2 和 11.2 上，使用 AAVMF 和按指令计时后，首次进入的 32 个观察点顺序一致。进入 `KLDBootstrap::readStartupExtensions` 后走 `readBooterExtensions`，随后完成源码 pthread 注册。进入 `mac_policy_initmach` 和 `KLDBootstrap::loadSecurityExtensions`，但未观察到读取预链接扩展、扩展启动或 Image4、AMFI、CoreTrust 注册。随后 `trust_cache_runtime_init` 报出 `image4 interface not available`，停在 `halt_all_cpus`。未执行 `load_static_trust_cache` 或 `bsd_init`。这次运行测试失败，无法据此判断完整预链接集合的运行结果。
 
 ### 对照 QEMU 的计时方式
 
@@ -216,13 +220,13 @@ python3 tests/qemu/run.py --dtb ../private/verified/x86/madrid.dtb \
 
 该命令校验发布清单中的 DTB 和两个 EFI 摘要，编译测试程序，先后运行双核 `shift=1`、双核 `shift=2` 和单核反例。最后一组缺少 CPU1，必须在次核检查处仅出现一次 `MADRID-QEMU FAIL 08003`，不得出现双核和驱动成功标记。查看 `timers.json`、三份串口日志和对应的 `*.gic.clean.log`。两组双核日志各应包含两次应答，单核反例在指定范围内应为零次。这个本地复测无需 DarwinBootValidation 驱动，不能替代 CI 的完整 UEFI 测试。
 
-Windows QEMU 11.2 随附的固件在进入 UniXNU 前会记录部分设备探测错误。对照使用 [Ubuntu Noble 的 AAVMF](https://packages.ubuntu.com/noble-updates/all/qemu-efi-aarch64/download) 2024.02-2ubuntu0.10，代码和空白模板摘要与 Linux 工作流相同。此时先前的八条早期诊断消失，两次独立内核观察的 20 个入口、panic 和停机位置相同。没有据此推断虚拟 TPM 或真机功能。
+Windows QEMU 11.2 随附的固件在进入 UniXNU 前会记录部分设备探测错误。对照使用 [Ubuntu Noble 的 AAVMF](https://packages.ubuntu.com/noble-updates/all/qemu-efi-aarch64/download) 2024.02-2ubuntu0.10，代码和空白模板摘要与 Linux 工作流相同。此时先前的八条早期诊断消失，两次独立内核观察的共有入口、panic 和停机位置相同。没有据此推断虚拟 TPM 或真机功能。
 
 ## 双屏触控
 
-[MadridDigitizer](drivers/MadridDigitizer.cpp) 使用锁定版本的 [IOHIDDevice 接口](https://github.com/apple-oss-distributions/IOHIDFamily/blob/e31e90a24c27ad6cbe981650d12a1a4124065b03/IOHIDFamily/IOHIDDevice.h)。每屏一个实例，位置由 SPI 控制器区分。探测成功后固定该屏的描述符和最大触点报告。工作队列使用 `mach_absolute_time()` 时间戳，通过 `handleReportWithTime` 交付 62 字节输入。拒收时保留原时间戳。正常关闭先发送抬手，终止请求被拒绝时再次关闭不会重复发送。提供方已移除时释放本地引用，停止提交。主机测试独立模拟 IOKit 生命周期，测试替身只供主机测试翻译单元使用。
+[MadridDigitizer](drivers/MadridDigitizer.cpp) 使用锁定版本的 [IOHIDDevice 接口](https://github.com/apple-oss-distributions/IOHIDFamily/blob/e31e90a24c27ad6cbe981650d12a1a4124065b03/IOHIDFamily/IOHIDDevice.h)。每屏一个实例，位置由 SPI 控制器区分。探测成功后固定该屏的描述符和最大触点报告。中断入口只记录首个有效的 `mach_absolute_time()` 时间戳，工作队列再读取触点，通过 `handleReportWithTime` 交付 62 字节输入。拒收时保留原时间戳。正常关闭先发送抬手，终止请求被拒绝时再次关闭不会重复发送。提供方已移除时释放本地引用，停止提交。主机和隔离的 EL1 测试客体模拟 IOKit 生命周期。[帧检查](tools/hid_trace.py)逐字节比对双屏与五个传感器的九帧报告。测试替身不进入 XNU。
 
-macOS 上，`digitizer` 复用 XNU 生成的编译参数，并使用锁定的 IOHIDFamily 头文件和 SDK 的 HIDDriverKit 声明。[检查程序](tools/hid_target.py)核对目标版本、头文件来源、虚表、四个入口和六个已进入内核的板级接口，输出 `MadridDigitizer.o` 及 `digitizer.json`。缺少的符号列在 `missing_in_development`。这里统计的是 DEVELOPMENT 内核本身，不含预链接的系统组件。
+macOS 上，`digitizer` 复用 XNU 生成的编译参数，并使用锁定的 IOHIDFamily 头文件和 SDK 的 HIDDriverKit 声明。[检查程序](tools/hid_target.py)核对目标版本、头文件来源、虚表、六个入口和十个已进入内核的板级接口，输出 `MadridDigitizer.o` 及 `digitizer.json`。缺少的符号列在 `missing_in_development`。这里统计的是 DEVELOPMENT 内核本身，不含预链接的系统组件。
 
 ### V57AP 触控与传感器的离线链接
 
@@ -240,7 +244,7 @@ macOS 的 `prelink` 步骤还会通过 [ld-classic 的 `-r` 选项](https://gith
 
 每帧最多十个触点。根据[抬起与计数约定](https://learn.microsoft.com/en-us/windows-hardware/design/component-guidelines/touchscreen-required-hid-top-level-collections)，释放沿用上次成功交付的坐标，并计入该帧的触点数。接收方拒收时保留原状态，关闭前必须交付尚未上报的释放。未注册真实 IOHIDDevice，仍需验证 V57AP 服务接口、各自的接收方和中断处理。
 
-轮询接口保持只读。可选的 `madrid_hid_irq_open` 需要已验证的固件、独占 SPI、独立确认的事件地址和 [Berlin 同步协议](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_hw.c)。驱动会重新读取版本和 IC 信息并逐一比对。提供方屏蔽该路中断后，在工作队列调用 `madrid_hid_irq`。仅当标准触点帧校验通过时，才按 [SPI 写入格式](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_spi.c#L115-L129) 向已确认的地址写入一个零字节。HID 拒收时用 `madrid_hid_retry` 重交原帧，不重复收发 SPI。只有 `MADRID_IRQ_HANDLED` 允许重新打开中断。传输失败或格式不符时须保持屏蔽，关闭原流，再以新的代次探测。该接口不会自动连接实机中断。
+轮询接口保持只读。可选的 `madrid_hid_irq_open` 需要已验证的固件、独占 SPI、独立确认的事件地址和 [Berlin 同步协议](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_hw.c)。驱动会重新读取版本和 IC 信息并逐一比对。提供方屏蔽该路中断后，可调用 `madrid_digitizer_capture` 保存时间戳，在工作队列用 `madrid_digitizer_drain` 消费一次。也可以在工作队列直接调用 `madrid_hid_irq`。仅当标准触点帧校验通过时，才按 [SPI 写入格式](https://github.com/goodix/goodix_ts_berlin/blob/6c4b81587d43cf4ebf59cc63fe2916d77e4e8ce2/goodix_brl_spi.c#L115-L129) 向已确认的地址写入一个零字节。HID 拒收时用 `madrid_hid_retry` 重交原帧，不重复收发 SPI。只有 `MADRID_IRQ_HANDLED` 允许重新打开中断。传输失败或格式不符时须保持屏蔽，关闭原流，再以新的代次探测。该接口不会自动连接实机中断。
 
 以下命令在 Python 虚拟环境中安装只供主机解析用的两个包。它们不会写入内核。解析器从编译后的驱动读取每屏一份 595 字节描述符、一份能力报告和两份 62 字节的对角触点报告。
 

@@ -124,7 +124,7 @@ def validate(record, development):
     """Check reported group sizes against the input Mach-O even without a private fileset."""
     sizes = {s["name"]: s["size"] for s in development.segments if s["size"]}
     require(record["page_bytes"] == PAGE and record["root_mappings"] == 10
-            and record["embedded_extents"] == 120 and set(record["groups"]) == set(GROUPS),
+            and record["embedded_extents"] == 140 and set(record["groups"]) == set(GROUPS),
             "V57AP segment inventory")
     for group, tags in GROUPS.items():
         row = record["groups"][group]

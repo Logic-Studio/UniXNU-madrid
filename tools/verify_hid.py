@@ -1,5 +1,6 @@
 """Decode Goodix and QSH reports from the compiled Madrid drivers with hid-tools."""
 from hidtools.hid import ReportDescriptor
+import hid_trace
 from wiring import require
 
 
@@ -39,6 +40,8 @@ def sensors(data):
 
 
 def verify(data):
+    data = hid_trace.consume(data)
+    print("HID receivers matched 9 reports from both digitizers and 5 QSH endpoints")
     size = 595 + 2 + 62 * 2
     require(len(data) > size * 2, "HID fixture length")
     for i, (xmax, ymax, physical_x, physical_y) in enumerate(((1207, 2623, 732, 1590), (595, 975, 378, 619))):

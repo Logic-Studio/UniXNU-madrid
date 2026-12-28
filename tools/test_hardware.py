@@ -19,6 +19,8 @@ import runtime
 import firmware
 import verify_prelink
 import boot_extensions
+import boot_collection
+import storage_target
 import darwin_loader
 import fileset_budget
 import metal
@@ -352,6 +354,111 @@ class Hardware(unittest.TestCase):
         del item["com.apple.AppleFSCompression.providesType12"]
         with self.assertRaisesRegex(ValueError, "compression type"):
             b.metadata(rows, deepcopy(rows), roots)
+
+    def test_primary_kernel_discovery(self):
+        base, offset = boot_collection.LINK, 16384
+        va, pc = base+offset, base+3*offset
+        data = bytearray(offset + 352)
+        for pos in (48, offset + 64):
+            struct.pack_into("<II", data, pos+8, 6, 68)
+            struct.pack_into("<Q", data, pos+272, pc)
+        struct.pack_into("<I", data, offset+24, boot_collection.IN_CACHE)
+        def seg(name, start=base, size=8*offset):
+            return dict(name=name, va=start, size=size, fileoff=0)
+        primary = SimpleNamespace(kind=12, data=data, base=base, entries={"com.apple.kernel": (va, offset)},
+            segments=[seg(n) for n in ("__TEXT", "__TEXT_EXEC", "__DATA_CONST", "__DATA",
+                                       "__PRELINK_TEXT", "__PRELINK_INFO")], commands=[(5, 48, 288)])
+        kernel = SimpleNamespace(kind=2, data=data, base=va, commands=[(25, offset+32, 32), (5, offset+64, 288)],
+            segments=[seg("__TEXT", va), seg("__LASTDATA_CONST", va, offset)] + [
+                seg(n, va, 0) for n in ("__LAST", "__PLK_TEXT_EXEC", "__PLK_DATA_CONST",
+                                        "__PRELINK_TEXT", "__PRELINK_DATA", "__PRELINK_INFO")],
+            symbols=lambda: {pc: ["__start"], va: ["__mh_execute_header"]},
+            section=lambda _: {"segment": "__TEXT_EXEC"})
+        check = boot_collection.header
+        self.assertEqual(check(primary, kernel)["name"], "__PRELINK_INFO")
+        for at in (offset+27, 56, offset+72, 48+272, offset+64+272):
+            data[at] ^= 128
+            with self.assertRaises(ValueError):
+                check(primary, kernel)
+            data[at] ^= 128
+        for i in (3, 4, 5, 6, 7):
+            kernel.segments[i]["size"] = offset
+            with self.assertRaises(ValueError):
+                check(primary, kernel)
+            kernel.segments[i]["size"] = 0
+        primary.segments[4]["size"] = 0x03000000
+        with self.assertRaises(ValueError):
+            check(primary, kernel)
+
+    def test_root_object_boundary(self):
+        t = storage_target
+        self.assertEqual(t.target.revision(t.FAMILY), "7edb88fbae296fb7c8ce2f64e115e116e566d51c")
+        self.assertEqual(t.CLIENT.bridge, {"_madrid_root_blocks", "_madrid_root_read"})
+        self.assertEqual(len(t.PURE), 14)
+        self.assertEqual(t.OVERRIDES - t.PURE, {0, 1, 7, 14})
+        self.assertFalse(t.OWNED & t.OVERRIDES)
+        self.assertEqual(len(set(range(t.SLOTS))-t.OWNED-t.OVERRIDES), 161)
+        self.assertEqual(t.INSTANCE, 144)
+        with self.assertRaisesRegex(ValueError, "header provenance"):
+            t.describe(b"", None, {t.PUBLIC: "0"*64})
+
+    def test_primary_dependency_versions(self):
+        version = boot_collection.version
+        self.assertEqual(version("1"), version("1.0.0"))
+        order = ["1.0.0d0", "1a2", "1b1", "1fc1", "1.0", "1.0.1", "10.0.0d3"]
+        self.assertEqual(order, sorted(reversed(order), key=version))
+        for bad in ("", -1, "1f0", "-1.0", "0.0.1.2", "1b256", "1.1.10000", "1a", "1.0d9x"):
+            with self.assertRaises(ValueError):
+                version(bad)
+        def bundle(name, **attributes):
+            return dict(CFBundleIdentifier=name, CFBundlePackageType="KEXT", CFBundleExecutable="bundle",
+                        CFBundleVersion="1.0", OSBundleCompatibleVersion="1.0b1", **attributes)
+        a = bundle("a", AppleKernelExternalComponent=True)
+        b = bundle("b", OSBundleLibraries={"a": "1b1"}, AppleSecurityExtension=True)
+        graph = {"a": a, "b": b}
+        check = boot_collection.dependencies
+        self.assertEqual(check(graph), {"external_closure": 1, "security_closure": 2, "dependencies": 1,
+                                        "external_components": ["a"]})
+        for delta in ({"OSBundleLibraries": {"b": "1"}}, {"CFBundleVersion": "1.0d1"},
+                      {"OSBundleCompatibleVersion": "2"}, {"CFBundleIdentifier": "wrong"},
+                      {"OSKernelResource": True}, {"OSBundleLibraries": {"absent": "1"}}):
+            with self.assertRaises(ValueError):
+                check({**graph, "a": {**a, **delta}})
+        with self.assertRaises(ValueError):
+            check({**graph, "b": {**b, "OSBundleLibraries": {"a": "2"}}})
+
+    def test_primary_extension_section(self):
+        import plistlib
+        row = {"CFBundleIdentifier": "example"}
+        info = {"_PrelinkKCID": bytes(16), "OSPrelinkInfoContainsUUIDs": True,
+                "_PrelinkInfoDictionary": [row]}
+        def decode(data, address=16384, offset=0):
+            section = dict(segment="__PRELINK_INFO", name="__info", va=address, size=len(data))
+            image = SimpleNamespace(sections=[section], read=lambda a, n: data, offset=lambda a: offset)
+            return boot_collection.prelink(image, dict(va=16384, filesize=4096, fileoff=0))
+        xml = plistlib.dumps(info)
+        self.assertEqual(decode(xml+bytes(4)), {"example": row})
+        for bad in (xml, xml+b"\0x", b"\0", plistlib.dumps({**info, "_PrelinkKCID": bytes(8)})+b"\0",
+                    plistlib.dumps({**info, "_PrelinkInfoDictionary": [row, row]})+b"\0"):
+            with self.assertRaises(ValueError):
+                decode(bad)
+        for args in ((16388, 0), (16384, 4)):
+            with self.assertRaises(ValueError):
+                decode(xml+b"\0", *args)
+
+    def test_early_provider_record(self):
+        def probe(starts, writable=3):
+            buf = bytearray(1024)
+            struct.pack_into("<I", buf, 60, writable)
+            for offset in starts:
+                struct.pack_into("<I4x64s", buf, offset+8, 1, boot_collection.PROVIDER.encode())
+            image = SimpleNamespace(data=buf, segments=[dict(command_offset=0, filesize=len(buf), va=0)],
+                                    read=lambda start, n: buf[start:start+n])
+            return boot_collection.provider_records(image, 128)
+        self.assertEqual(probe([128]), 1)
+        for args in (([],), ([128, 512],), ([129],), ([512],), ([128], 1), ([900],)):
+            with self.assertRaises(ValueError):
+                probe(*args)
 
     def test_boot_extension_targets(self):
         def component(base):

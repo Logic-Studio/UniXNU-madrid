@@ -32,17 +32,17 @@ def proof(objects, collection_hash, abi):
                 runtime_qualified=False, hardware_tested=False)
 
 
-def verify_merged(raw, targets):
+def verify_merged(raw, targets, clients=hid_target.CLIENTS):
     # A relocatable link preserves imports as named, absolute definitions.
     # Require every exact value. No extra zero-valued placeholders or shims.
-    records = hid_target.external_records(hid_target.DIGITIZER, raw)
+    records = hid_target.external_records(clients[0], raw)
     require(all(kind in (2, 14) and (kind != 2 or not section) for _, kind, section, _ in records.values()),
             "undefined or invalid HID symbol after link")
     absolute = [(n, value) for n, kind, _, value in records.values() if kind == 2]
     require(len(absolute) == len(targets) and dict(absolute) == targets, "HID provider symbol value")
     defined = {n for n, kind, _, _ in records.values() if kind == 14}
-    for client in hid_target.CLIENTS:
-        require(client.entries | {client.vtable} <= defined, "HID client entry removed by linker")
+    for client in clients:
+        require(client.entries | {client.vtable} <= defined, client.label + " entry removed by linker")
 
 
 def compile_symbols(folder, tree, objects, targets):
@@ -71,20 +71,25 @@ def link(candidate, objects, abi, provider, tree):
     require(names - native.keys() == provider.keys() and len(provider) == abi["distinct_imports"],
             "HID import partition")
     targets = {n: native[n] if n in native else provider[n] for n in names}
-    require(all(targets.values()), "empty HID symbol")
+    relocatable(objects, targets, tree, hid_target.CLIENTS)
+    return evidence
+
+
+def relocatable(objects, targets, tree, clients):
+    require(targets and all(targets.values()) and all(re.fullmatch(r"_[a-zA-Z_0-9]+", n) for n in targets),
+            "invalid client symbol")
     linker = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--find", "ld-classic"], text=True).strip()
     with tempfile.TemporaryDirectory() as scratch:
         folder = Path(scratch)
         files = []
-        for client in hid_target.CLIENTS:
+        for client in clients:
             path = folder / client.obj
             path.write_bytes(objects[client.label])
             files.append(path)
         symbols, result = compile_symbols(folder, tree, objects, targets), folder / "clients.o"
         subprocess.run([linker, "-r", "-arch", "arm64e", "-platform_version", "ios", "27.0", "27.0",
                         *files, symbols, "-o", result], check=True)
-        verify_merged(result.read_bytes(), targets)
-    return evidence
+        verify_merged(result.read_bytes(), targets, clients)
 
 
 def write(directory, candidate, objects, abi, provider, tree):

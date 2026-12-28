@@ -108,6 +108,7 @@ bool madrid_root_decode(const struct MadridStorage *layout, uint64_t generation,
 // Serialized requests of 1..32 logical sectors, with a disjoint 16 KiB scratch
 // page. Only copy the requested bytes. The caller retains responsibility for
 // root policy and block verification before mounting or supplying content.
+uint64_t madrid_root_blocks(const struct MadridScsiVolume *volume, uint64_t generation, unsigned window);
 bool madrid_root_read(struct MadridScsiVolume *volume, uint64_t generation, unsigned window,
                        uint64_t block, void *destination, size_t bytes, void *page, size_t page_bytes);
 

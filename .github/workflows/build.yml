@@ -70,6 +70,9 @@ jobs:
       - name: Compile both Goodix panels and five sensor endpoints against IOHIDFamily
         if: always() && !cancelled() && steps.native.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh digitizer
+      - name: Compile the read-only root client against the locked IOStorageFamily
+        if: always() && !cancelled() && steps.native.outcome == 'success'
+        run: bash UniXNU-madrid/tools/build.sh root-device
       - name: Compile RELEASE LTO reference
         id: reference
         if: always() && steps.native.outcome == 'success'
@@ -113,6 +116,7 @@ jobs:
             UniXNU-madrid/out/libMadrid.a
             UniXNU-madrid/out/MadridDigitizer.o
             UniXNU-madrid/out/MadridQshDevice.o
+            UniXNU-madrid/out/MadridRootDevice.o
             UniXNU-madrid/out/*.json
             UniXNU-madrid/out/prelinked.sha256
           if-no-files-found: error

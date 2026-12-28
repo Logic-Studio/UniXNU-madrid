@@ -448,6 +448,13 @@ bool madrid_root_open(struct MadridScsiVolume *v, uint64_t generation, void *pag
 }
 #endif
 
+uint64_t madrid_root_blocks(const struct MadridScsiVolume *v, uint64_t generation, unsigned window)
+{
+    if (!v || v->busy || v->failed || !v->port.receive || generation != v->port.generation ||
+        window > MADRID_ROOT_SYSTEM_OS || !root_bounds(&v->layout, generation, &v->root)) return 0;
+    return v->root.length[window] / MADRID_ROOT_BLOCK;
+}
+
 bool madrid_root_read(struct MadridScsiVolume *v, uint64_t generation, unsigned window,
                        uint64_t block, void *destination, size_t bytes, void *page, size_t page_bytes)
 {
@@ -456,9 +463,7 @@ bool madrid_root_read(struct MadridScsiVolume *v, uint64_t generation, unsigned 
         !disjoint(v, sizeof(*v), page, page_bytes) || !disjoint(page, page_bytes, destination, bytes)) return false;
     clear_bytes(destination, bytes);
     clear_bytes(page, page_bytes);
-    if (!v->port.receive || v->failed || generation != v->port.generation || window > MADRID_ROOT_SYSTEM_OS ||
-        !root_bounds(&v->layout, generation, &v->root)) return false;
-    uint64_t count = v->root.length[window] / MADRID_ROOT_BLOCK;
+    uint64_t count = madrid_root_blocks(v, generation, window);
     if (block >= count || bytes/MADRID_ROOT_BLOCK > count-block) return false;
     uint64_t offset = v->root.offset[window] + block * MADRID_ROOT_BLOCK;
     v->busy = true;

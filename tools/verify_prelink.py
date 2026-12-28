@@ -11,6 +11,7 @@ import boot_extensions
 import fileset_budget
 import hid_abi
 import hid_link
+import storage_target
 import hid_target
 from wiring import require
 
@@ -138,8 +139,12 @@ def check(cache, products, report, libraries, *, link_hid=None):
             abi, bindings = hid_abi.inspect(candidate, objects, Image(data))
             hid_abi.verify(abi, clients)
             result["hid_abi"] = abi
+            root = storage_target.audit(products, Image(native))
+            storage, providers = storage_target.inspect(candidate, root)
+            result["storage_abi"] = storage
             if link_hid:
                 hid_link.write(products, candidate, objects, abi, bindings, link_hid)
+                storage_target.link(products, link_hid, candidate, root, storage, providers)
             result.update(candidate_written=True, bytes=len(output), sha256=record["candidate_sha256"])
     return result
 

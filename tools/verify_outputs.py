@@ -11,11 +11,13 @@ import tomllib
 
 import build_drivers
 import boot_extensions
+import boot_collection
 import darwin_loader
 import fileset_budget
 import hid_target
 import hid_abi
 import hid_link
+import storage_target
 from check_board import DEVICE, PROFILE, SOC, UPSTREAM
 from relink import products_at
 from stage_ramdisk import DRIVER, stage
@@ -181,6 +183,9 @@ def kernels(directory, linked=None):
     hid_abi.verify(data["hid_abi"], hid)
     proof = report(directory, "hid-link")
     require(proof == hid_link.proof(objects, data["sha256"], data["hid_abi"]), "HID link evidence")
+    root = storage_target.audit(directory, image)
+    storage = storage_target.link_report(root, data["storage_abi"], data["sha256"])
+    require(report(directory, "storage-link") == storage, "storage link evidence")
     for name, result in (("prelink", data), ("frameworks", report(directory, "frameworks"))):
         mapping(result, native, reference, name == "prelink")
         if linked:
@@ -195,6 +200,12 @@ def kernels(directory, linked=None):
         require(fileset_budget.collection(full) == layout,
                 "private fileset layout mismatch")
         require(hid_abi.inspect(full, objects)[0] == data["hid_abi"], "private HID provider mismatch")
+        require(storage_target.inspect(full, root)[0] == data["storage_abi"], "private storage provider mismatch")
+        kernel = Image(full.data, full.entries["com.apple.kernel"][1])
+        rows = boot_collection.prelink(full, boot_collection.header(full, kernel))
+        boot_collection.storage(rows)
+        graph = boot_collection.dependencies(rows)
+        require(graph == {k: boot_collection.SUMMARY[k] for k in graph}, "private extension dependency graph")
     verify_volume(report(directory, "volume"), development.stat().st_size, native, False)
     padded = verify_volume(report(directory, "fileset-volume"), data["bytes"], data["sha256"], True)
     return {"archive": archive(directory, False), "development": native, "release": reference,
@@ -202,6 +213,7 @@ def kernels(directory, linked=None):
             "v4_data_only": report(directory, "fileset-volume")["v4_transport"],
             "offline_fileset": data["sha256"], "fileset_bytes": data["bytes"],
             "collection": data["collection"], "layout": layout, "hid_clients": hid,
+            "storage_abi": data["storage_abi"], "storage_link": storage,
             "hid_abi": data["hid_abi"], "hid_link": proof,
             "independent_relink_compared": linked is not None, "test_fat_padded_bytes": padded,
             "boot_limit": check.BOARD["bootimg"]["max_image_bytes"]}

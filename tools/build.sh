@@ -74,6 +74,12 @@ case "$1" in
     standalone)
         python3 "$device/tools/standalone.py"
         ;;
+    root-device)
+        fetch_locked IOStorageFamily
+        storage=("$PWD"/out/feeds/IOStorageFamily-*)
+        test "${#storage[@]}" = 1
+        python3 "$device/tools/storage_target.py" --tree "$tree" --family "${storage[0]}" --out "$out"
+        ;;
     digitizer)
         fetch_locked IOHIDFamily
         hid=("$PWD"/out/feeds/IOHIDFamily-*)
@@ -160,5 +166,5 @@ PY
         python3 "$device/tools/runtime.py" --sign-new "$dir/probe.dylib" > "$out/signing.json"
         cat "$out/signing.json"
         ;;
-    *) echo 'Use package, qemu, native, standalone, reference, inputs, audio, volume, prelink, fileset-volume, frameworks or signing.' >&2; exit 2 ;;
+    *) echo 'Use package, qemu, native, standalone, reference, inputs, audio, volume, prelink, fileset-volume, frameworks, root-device, digitizer or signing.' >&2; exit 2 ;;
 esac

@@ -55,13 +55,13 @@ SENSOR = Client("MadridQshDevice", "qsh-device",
 CLIENTS = (DIGITIZER, SENSOR)
 
 
-def revision():
+def revision(family=FAMILY):
     profile = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))
-    pins = [s for s in profile["source"] if s["name"] == FAMILY]
-    lock = tomllib.loads((DEVICE / "unixnu.lock").read_text("utf8"))["source"][FAMILY]["commit"]
+    pins = [s for s in profile["source"] if s["name"] == family]
+    lock = tomllib.loads((DEVICE / "unixnu.lock").read_text("utf8"))["source"][family]["commit"]
     require(len(pins) == 1 and pins[0]["commit"] == lock and re.fullmatch("[0-9a-f]{40}", lock)
-            and pins[0]["git"] == "https://github.com/apple-oss-distributions/IOHIDFamily.git",
-            "IOHIDFamily lock and OS profile")
+            and pins[0]["git"] == f"https://github.com/apple-oss-distributions/{family}.git",
+            family + " lock and OS profile")
     return lock
 
 

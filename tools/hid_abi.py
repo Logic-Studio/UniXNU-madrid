@@ -15,9 +15,6 @@ TEXT = "36de7ac97f198a7d47e3fd402b16b0009527cb38e446b5a05da6b09c0ccabb25"
 MAP = "cd165538ecca8115b8dd16eb915f2e5c62037ce993279632dc4e63daa3026836"
 SERVICE_SLOTS, SLOTS, INSTANCE = 168, 207, 208
 PURE = 180
-META = "__ZN11IOHIDDevice10gMetaClassE"
-CTOR = "__ZN11IOHIDDeviceC2EPK11OSMetaClass"
-DTOR = "__ZN11IOHIDDeviceD2Ev"
 # This is the ordered list of *names* in each compiler-produced vtable.
 # Independently compare the relocation types and inherited methods below.
 METHODS = {
@@ -36,7 +33,7 @@ def one(items, why):
     return choices[0]
 
 
-def object_slots(client, raw):
+def dispatch_slots(client, raw, count_expected):
     """Resolve each external ARM64_RELOC_AUTHENTICATED_POINTER by nlist index."""
     records = hid_target.external_records(client, raw)
     _, kind, index, start = one((r for r in records.values() if r[0] == client.vtable), "HID class table")
@@ -54,7 +51,7 @@ def object_slots(client, raw):
     section, segment, va, length, offset, _, reloc, count = unpack_from(
         "<16s16sQQIIII", raw, tables[index - 1])
     first = start - va + 16  # two zero words precede the address point
-    end = first + SLOTS*8
+    end = first + count_expected*8
     require(section.rstrip(b"\0") == b"__const" and segment.rstrip(b"\0") == b"__DATA"
             and 16 <= first < end <= length and first % 8 == 0
             and pos <= offset < offset + length <= reloc < reloc + count*8 <= len(raw)
@@ -73,8 +70,12 @@ def object_slots(client, raw):
         word, = unpack_from("<Q", raw, offset + off)
         require(word & 0xffff0000ffffffff == 0x8001000000000000, "HID pointer format or addend")
         slots[off] = name, (word >> 32) & 0xffff
-    require(len(slots) == SLOTS, "incomplete HID vtable")
-    result = [slots[key] for key in sorted(slots)]
+    require(len(slots) == count_expected, "incomplete vtable " + client.name)
+    return [slots[key] for key in sorted(slots)]
+
+
+def object_slots(client, raw):
+    result = dispatch_slots(client, raw, SLOTS)
     check_methods(client, result)
     return result
 
@@ -142,7 +143,7 @@ def check_call(image, pointers, pc, target, tail=False):
             pointers.get(slot, (None,))[0] == target, "HID parent symbol")
 
 
-def class_metadata(image, pointers, table, getter, starts, names):
+def class_metadata(image, pointers, table, getter, starts, names, provider="IOHIDDevice", instance=INSTANCE):
     """Check the protected structors and class registration against named kernel imports."""
     parent = names["__ZN9IOService10gMetaClassE"]
     meta = address(image, getter + 4, 0)
@@ -175,12 +176,14 @@ def class_metadata(image, pointers, table, getter, starts, names):
     name = address(image, pc + 8, 1)
     parent_ref = address(image, pc + 16, 2, load=True)
     size, = unpack_from("<I", image.read(pc + 24, 4))
-    require(address(image, pc, 0) == meta and inside(section(image, "__TEXT", "__cstring"), name, 12)
-            and image.read(name, 12) == b"IOHIDDevice\0"
+    label = provider.encode("ascii") + b"\0"
+    require(address(image, pc, 0) == meta and inside(section(image, "__TEXT", "__cstring"), name, len(label))
+            and image.read(name, len(label)) == label
             and pointers.get(parent_ref, (None,))[0] == parent
-            and size == 0x52800003 | (INSTANCE << 5), "HID class, IOService parent or instance size")
+            and size == 0x52800003 | (instance << 5), provider + " parent or instance size")
     check_call(image, pointers, pc + 28, names["__ZN11OSMetaClassC2EPKcPKS_j"])
-    return {META: meta, CTOR: ctor, DTOR: dtor}
+    prefix = "__ZN" + str(len(provider)) + provider
+    return {prefix+"10gMetaClassE": meta, prefix+"C2EPK11OSMetaClass": ctor, prefix+"D2Ev": dtor}
 
 
 def inspect(candidate, objects, donor=None):

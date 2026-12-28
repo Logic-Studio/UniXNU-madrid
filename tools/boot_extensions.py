@@ -1,4 +1,7 @@
 """Validate the native startup path in a V57AP fileset without executing it."""
+import struct
+
+import boot_collection
 from wiring import require
 
 APPLE = "com.apple.security.AppleImage4"
@@ -32,7 +35,8 @@ KLD = ("__ZL32bootstrapRecordStartupExtensionsv", "__ZN12KLDBootstrap21readStart
        "__ZN12KLDBootstrap23readPrelinkedExtensionsEP14mach_header_647kc_kind",
        "__ZN12KLDBootstrap28loadKernelExternalComponentsEv", "__ZL31bootstrapLoadSecurityExtensionsv",
        "__ZN12KLDBootstrap22loadSecurityExtensionsEv")
-STARTUP = ("_mac_policy_initmach", "_trust_cache_runtime_init", "_load_static_trust_cache",
+STARTUP = ("_arm_init", "_PE_set_kc_header", "_PE_get_kc_header", "_source_corecrypto14_original",
+           "_source_corecrypto14_start_once", "_mac_policy_initmach", "_trust_cache_runtime_init", "_load_static_trust_cache",
            "_source_pthread_bootstrap", "_pthread_kext_register", "_source_corecrypto14_bootstrap",
            "__ZN6OSKext22loadKextWithIdentifierEPKcbbhhP7OSArray", "__ZN6OSKext5startEb", "_bsd_init")
 MASK = (1 << 64) - 1
@@ -126,26 +130,41 @@ def bindings(image, pointers, imports, required):
 def expected():
     return {"image4_match": "defaults", "security_extensions": sorted(SECURITY), "decmpfs_types": list(TYPES),
             "components": {n: {"initializers": count, "imports": sorted(api)} for n, (count, api) in CONTRACT.items()},
-            "runtime_qualified": False}
+            "bootstrap": boot_collection.SUMMARY.copy(), "runtime_qualified": False}
 
 
 def inspect(source, candidate, original, linked, roots):
     from kc_image import Image
     metadata(original, linked, roots)
-    imports = kernel_symbols(Image(candidate.data, candidate.entries["com.apple.kernel"][1]))
+    kernel = Image(candidate.data, candidate.entries["com.apple.kernel"][1])
+    imports = kernel_symbols(kernel)
+    info = boot_collection.header(candidate, kernel)
+    observed = boot_collection.prelink(candidate, info)
+    require(observed == linked, "KLD and kit prelink readers disagree")
+    boot_collection.storage(observed)
+    bootstrap = boot_collection.dependencies(observed)
+    bootstrap.update(entry="__start", primary_fileset=True, executable_modules=0, initializers=0)
     old, new = source.fixups(), candidate.fixups()
     slide = candidate.base - source.base
     proof = {}
-    for name, (count, required) in CONTRACT.items():
+    for name in sorted(set(candidate.entries) - {"com.apple.kernel"}):
         before = Image(source.data, source.entries[name][1])
         after = Image(candidate.data, candidate.entries[name][1])
         mod = linked[name]["_PrelinkKmodInfo"] & MASK
         require(mod - slide == original[name]["_PrelinkKmodInfo"] & MASK, "extension kmod address " + name)
+        require(struct.unpack("<I", after.read(mod+8, 4))[0] == 1, "kmod version " + name)
+        if name == boot_collection.PROVIDER:
+            bootstrap["core_provider_records"] = boot_collection.provider_records(after, mod)
         ctors = entry_points(before, after, slide, old, new, mod)
+        bootstrap["executable_modules"] += 1
+        bootstrap["initializers"] += ctors
+        if name not in CONTRACT:
+            continue
+        count, required = CONTRACT[name]
         require(ctors == count, "extension initializers " + name)
         proof[name] = {"initializers": ctors, "imports": bindings(after, new, imports, required)}
     result = {"image4_match": linked[APPLE]["IOKitPersonalities"]["AppleImage4"]["IONameMatch"],
               "security_extensions": sorted(n for n, r in linked.items() if r.get("AppleSecurityExtension")),
-              "decmpfs_types": list(TYPES), "components": proof, "runtime_qualified": False}
+              "decmpfs_types": list(TYPES), "components": proof, "bootstrap": bootstrap, "runtime_qualified": False}
     require(result == expected(), "startup extension coverage")
     return result

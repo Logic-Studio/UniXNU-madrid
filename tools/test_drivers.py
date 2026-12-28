@@ -59,7 +59,12 @@ def compile_tests(tree, qsh, out, flags):
         if "-ffreestanding" in flags and source.name in ("MadridMetal.cpp", "metal.cpp"):
             dialect.append(f"-I{DEVICE / 'drivers/freestanding'}")
         if source.name == "storage.cpp":
-            dialect.append(f"-I{out}")
+            stubs = out / "storage-test"
+            for name in ("storage/IOBlockStorageDevice.h", "IOLocks.h", "IOLib.h", "IOKitKeys.h"):
+                header = stubs / "IOKit" / name
+                header.parent.mkdir(exist_ok=True, parents=True)
+                header.touch()
+            dialect.extend([f"-I{out}", f"-I{stubs}"])
         if source.name == "touch.cpp":
             # Only this test translation unit can see the mock IOKit headers.
             scratch = out / "hid-test"

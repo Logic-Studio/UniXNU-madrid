@@ -48,6 +48,7 @@ bash tools/build.sh native
 # 可选，仅为 QEMU 独立链接一次，要求 Xcode 提供 ld-classic
 bash tools/build.sh standalone
 bash tools/build.sh digitizer
+bash tools/build.sh root-device
 bash tools/build.sh reference
 bash tools/build.sh signing
 bash tools/build.sh inputs
@@ -82,7 +83,7 @@ python3 tools/verify_outputs.py --x86 "$dir/x86" --arm "$dir/arm" --efi "$dir/ef
 
 [启动组件核验](tools/boot_extensions.py)要求原始 V57AP 中六个 `AppleSecurityExtension` 全部作为根组件保留。AppleImage4 和 Image4 必须同时匹配 `IOPlatformDevice` 的 `defaults`，AMFI 和 AKSAnalytics 分别依赖 `IOBSD` 和 `IOKit` 资源。保留 CoreTrust、sandbox 以及由 sandbox 引入的 AppleMatch。pthread 已由源码内核注册。压缩读取使用内核外部组件 Compression 和 AppleFSCompressionTypeZlib，检查其声明的八个 decmpfs 类型和 APFS 的读取接口。
 
-`prelink.json` 的 `collection.startup` 记录以上六个安全扩展、APFS 和两个压缩组件的核验结果。逐项比对原始代码段、九个 kmod 启动入口、13 个初始化函数及其重定位信息，检查每个必要导入是否指向新内核内的实际函数。这些检查没有执行扩展，运行时注册结果仍待验证。
+`prelink.json` 的 `collection.startup` 先记录六个安全扩展、APFS 和两个压缩组件的必要导入，再核对全部 33 个可执行扩展的原始代码、kmod 入口与 477 个初始化函数。`bootstrap` 记录 230 条依赖的版本与闭包，以及早期核心组件能否唯一定位自己的登记记录。检查依据为 [arm_init](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/arm/arm_init.c#L233-L267)、[KLDBootstrap](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/libsa/bootstrap.cpp#L193-L249) 和 [OSKext](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/libkern/c%2B%2B/OSKext.cpp#L9714-L9745)。嵌入内核的入口和标志须能定位外层集合，`__PRELINK_INFO,__info` 必须指向加载器可读取的完整 XML。检查没有执行原厂扩展。
 
 `volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。
 
@@ -439,6 +440,10 @@ python3 tools/handoff.py ../private/capture --variant madrid-16gb-1tb \
 本地 OTA 的 `cnss2.ko` 具有 `17cb:1111` 的 PCI 别名。蓝牙和 SPI 驱动只有对应的字符串证据。复核程序检查 `modem/image/fig` 下全部 70 个文件，单独记录四个地区的 Madrid 板级文件及两组固件候选。未选择射频固件、校准或地区，未启用 PCIe、蓝牙或无线收发。
 
 ## 只读存储校验
+
+`root-device` 使用固定版本的 [IOBlockStorageDevice](https://github.com/apple-oss-distributions/IOStorageFamily/blob/7edb88fbae296fb7c8ce2f64e115e116e566d51c/IOBlockStorageDevice.h) 头文件和同一次 XNU 的编译参数。板端 [MadridRootDevice](drivers/MadridRootDevice.cpp) 为两份卷提供只读接口。两者共用一把锁和两页临时空间，全部初始化完成后才发布。每次接受的请求都在释放锁后回调一次。拒绝的请求由上层完成。关闭两个设备前先断开底层介质，避免遗留引用触发新传输。
+
+`root-device.json` 记录独立对象，`prelink.json` 的 `storage_abi` 对照 190 个虚函数槽位和 144 字节的父类实例。`storage-link.json` 记录 Apple 链接器的临时链接。设备尚未安装到启动内核。合成测试覆盖读请求、拒绝写入、部分初始化失败、关闭重试和过期引用。实机还需要可用的 UFS 控制器、GPT 和正常的根卷验证。
 
 主机和内核使用同一份 [16 GB + 1 TB 参考布局](package/layout.toml)。[内核代码](drivers/MadridStorage.c) 只接收同一控制器代次的不可变元数据。它对照独立取得的块大小和末尾 LBA，检查两块逻辑盘各自的 [GPT 头与表项](https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html)、主备一致性、分区范围和唯一性。只有 LUN 0 第 36 项 `userdata` 和 LUN 4 两槽的 `boot`、`init_boot`、`vendor_boot` 全部符合时，才允许计算相对页号。只有 GPT 文件时可做结构检查。加 `--media media.json` 会额外核对独立采集的容量。文件顶层使用 `lun0`、`lun4` 两个键，各含整数 `block_bytes` 和 `last_block`。不要从 GPT 反填这些值。
 

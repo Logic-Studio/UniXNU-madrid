@@ -1,6 +1,7 @@
 // In-memory GPT fixtures. There is no device backend in these tests.
 #include "MadridStorage.h"
 #include "MadridRootTest.inc"
+#include "RootFixture.h"
 #define CHECK(x) do { if (!(x)) return __LINE__; } while (0)
 
 namespace {
@@ -233,6 +234,74 @@ int transport()
     CHECK(read(1, 3, sizeof(output)) && target.step == 16);
     for (unsigned i = 0; i < sizeof(output); ++i) CHECK(output[i] == 0x80+3+i/512 && !work[i]);
     CHECK(madrid_scsi_close(&v, generation) && !v.root.generation && !page(0));
+    {
+        using namespace rootfixture;
+        IOService provider;
+        CHECK(!madrid_roots_open(&provider, &v, generation) && idle());
+        target = {&v, 0, 0, 0};
+        CHECK(open() && page(0) && page(tail) && decode());
+        CHECK(madrid_root_blocks(&v, generation, 0) == 33 && madrid_root_blocks(&v, generation, 1) == 35);
+        CHECK(!madrid_root_blocks(&v, generation, 2) && !madrid_root_blocks(&v, generation-1, 0));
+        CHECK(!madrid_roots_open(nullptr, &v, generation) && !madrid_roots_open(&provider, &v, generation+1));
+        for (unsigned failure = Lock; failure <= Start; ++failure) {
+            fault = static_cast<Fault>(failure);
+            CHECK(!madrid_roots_open(&provider, &v, generation) && !published && idle());
+        }
+        fault = OK;
+        auto *owner = madrid_roots_open(&provider, &v, generation);
+        CHECK(owner && published == 2 && active == 2 && !invalid && target.step == 12);
+        for (unsigned i = 0; i < 2; ++i) {
+            auto *disk = clients[i];
+            UInt64 limit = 0;
+            bool state = false, changed = true;
+            CHECK(disk->reportMaxValidBlock(&limit) == 0 && limit == 32+2*i);
+            CHECK(disk->reportBlockSize(&limit) == 0 && limit == 512);
+            CHECK(!disk->reportMediaState(&state, &changed) && state && !changed);
+            CHECK(!disk->reportRemovability(&state) && !state && !disk->reportEjectability(&state) && !state);
+            CHECK(!disk->reportWriteProtection(&state) && state && !disk->doGetFormatCapacities(nullptr, 0));
+            CHECK(disk->doFormatMedia(4096) == kIOReturnNotWritable && disk->doEjectMedia() == kIOReturnUnsupported);
+            CHECK(disk->getProductString()[7] == (i ? 'S' : 'O'));
+        }
+        Result event{};
+        IOStorageCompletion done{&event, complete, io};
+        IOMemoryDescriptor buffer{output, 1024, kIODirectionOut, false};
+        auto send = [&](unsigned index, UInt64 block, UInt64 count) {
+            return clients[index]->doAsyncReadWrite(&buffer, block, count, nullptr, &done);
+        };
+        CHECK(send(0, 31, 2) == kIOReturnNotWritable);
+        buffer.direction = kIODirectionIn;
+        CHECK(send(0, 32, 2) && send(0, UINT64_MAX, 2) && send(0, 0, 1) && send(0, 0, 0) && send(1, 0, 33));
+        CHECK(clients[0]->doAsyncReadWrite(&buffer, 31, 2, nullptr, nullptr) == kIOReturnBadArgument);
+        CHECK(!event.calls && target.step == 12 && !send(0, 31, 2));
+        CHECK(event.calls == 1 && !event.status && event.actual == 1024 && target.step == 14);
+        for (unsigned i = 0; i < 1024; ++i) CHECK(output[i] == 0x20+31+i/512);
+        buffer.length = sizeof(output);
+        CHECK(!send(1, 3, 32) && event.calls == 2 && !event.status && event.actual == sizeof(output));
+        for (unsigned i = 0; i < sizeof(output); ++i) CHECK(output[i] == 0x80+3+i/512);
+        CHECK(target.step == 16 && !invalid);
+        target.step = 12;
+        buffer.length = 1024;
+        buffer.shortWrite = true;
+        CHECK(!send(0, 31, 2) && event.calls == 3 && event.status == kIOReturnUnderrun && !event.actual);
+        target = {&v, 12, 1, 14};
+        buffer.shortWrite = false;
+        CHECK(!send(0, 31, 2) && event.calls == 4 && event.status == kIOReturnIOError && !event.actual);
+        CHECK(!send(0, 31, 2) && event.calls == 5 && event.status == kIOReturnNoMedia && !event.actual);
+        CHECK(v.failed && !madrid_roots_close(&owner, generation+1) && active == 2);
+        fault = Terminate;
+        CHECK(!madrid_roots_close(&owner, generation) && owner && active == 1);
+        auto *held = static_cast<MadridRootDevice *>(clients[0]);
+        held->retain();
+        fault = OK;
+        CHECK(madrid_roots_close(&owner, generation) && !owner && !active && !attached && nodes == 2);
+        CHECK(madrid_scsi_close(&v, generation));
+        bool online = true;
+        CHECK(!held->reportMediaState(&online, nullptr) && !online);
+        CHECK(!send(0, 31, 2) && event.calls == 6 && event.status == kIOReturnNoMedia && !event.actual);
+        held->release();
+        published = 0;
+        CHECK(idle() && target.step == 14);
+    }
     for (unsigned at = 13; at <= 14; ++at) {
         for (unsigned failure = 1; failure <= 8; ++failure) {
             target = {&v, 0, failure, at};

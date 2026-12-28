@@ -97,8 +97,10 @@ PANELS = {"DSI-1": (1208, 2624), "DSI-2": (596, 976)}
 CARDS = {"DSI-1": "d8697fa9cf6756cb8a38481be48bc708532d5949b8626267b1d898230bf8f980",
          "DSI-2": "5c1d2a9fd2dfe3f082c31e3482b66bfee4fe4a3a464b5b7e9155af97ee0b9056"}
 RAMDISKS = ("chosen32", "chosen64")
-CASES = ("headless", "mmu16k", "GOP", *PANELS, "ufs", *RAMDISKS)
-TRANSLATED = ("mmu16k", *PANELS, "ufs", "chosen64")
+TIMED = ("mmu16k", "fileset")
+CASES = ("headless", *TIMED, "GOP", *PANELS, "ufs", *RAMDISKS)
+TRANSLATED = (*TIMED, *PANELS, "ufs", "chosen64")
+COLLECTION = "MADRID-QEMU synthetic MH_FILESET absolute offsets and EL1 entry PASS"
 SECOND = "MADRID-QEMU Cortex-A710 PSCI HVC CPU1 context and virtual timer PASS"
 TIMER = "MADRID-QEMU CPU0 62500000 Hz masked virtual timer after 16KiB switch PASS"
 IRQ = "MADRID-QEMU CPU0 GICv3 virtual timer PPI 27 IRQ and EOI twice PASS"
@@ -107,6 +109,7 @@ UFS = ("MADRID-UFS QEMU PCI 1b36:0013 PASS", "MADRID-UFS LUN0 4096-byte primary 
        "MADRID-UFS LUN4 4096-byte primary and backup PASS", "MADRID-UFS sda36 and six slot budgets PASS",
        "MADRID-UFS SCSI RC16 x2 and READ16 x8 match 81920 GPT bytes PASS",
        "MADRID-UFS SCSI READ16 x2 match Block IO first and tail PASS",
+       "MADRID-UFS SHNGROOT OS and SystemOS 512-byte sectors across 16KiB pages PASS",
        "MADRID-UFS 16KiB first, tail and stale generation PASS")
 
 
@@ -166,7 +169,7 @@ def irq_window(text, *, negative=False):
 
 def milestones(name):
     require(name in CASES, "unknown guest")
-    gop = name not in ("headless", "mmu16k")
+    gop = name not in ("headless", *TIMED)
     expected = [
         "DARWINBOOT: loader v2 installed EL1",
         "DARWINBOOT-VALIDATION: 33 rejected requests; firmware retained PASS",
@@ -199,12 +202,14 @@ def milestones(name):
                         "MADRID-RAMDISK LBA 2047+2 CRC and bounds PASS",
                         f"MADRID-RAMDISK {name} PASS",
                         "MADRID-RAMDISK FAT application PASS"]
-    if name == "mmu16k":
+    if name == "fileset":
+        expected.insert(5, COLLECTION)
+    if name in TIMED:
         expected.append(SECOND)
     if name in TRANSLATED:
         expected += ["MADRID-QEMU 16KiB translation start",
                      "MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS"]
-        if name == "mmu16k":
+        if name in TIMED:
             expected.extend((TIMER, IRQ))
     else:
         expected += ["MADRID-QEMU control without 16KiB translation"]
@@ -264,8 +269,9 @@ def recorded_case(directory, name):
     serial = blob.decode("utf8")
     hid_trace.check_serial(serial)
     translated = name in TRANSLATED
-    gop = name not in ("headless", "mmu16k")
-    require(serial.count(SECOND) == serial.count(TIMER) == serial.count(IRQ) == int(name == "mmu16k"),
+    gop = name not in ("headless", *TIMED)
+    require(serial.count(COLLECTION) == int(name == "fileset"), "incorrect synthetic fileset mode")
+    require(serial.count(SECOND) == serial.count(TIMER) == serial.count(IRQ) == int(name in TIMED),
             "missing or misplaced virtual CPU test")
     require(serial.count("MADRID-UFS ") == (len(UFS) if name == "ufs" else 0), "unexpected UFS probe")
     require(serial.count(" BGRX scanout PASS") == int(name in PANELS), "unexpected scanout")
@@ -291,13 +297,13 @@ def recorded_case(directory, name):
         idx = serial.find(marker, pos)
         require(idx >= pos and serial.count(marker) == 1, "out-of-order or duplicate QEMU handoff: " + marker)
         pos = idx + len(marker)
-    case = {"mode": name, "cpu": "cortex-a710" if name == "mmu16k" else "max" if translated else "cortex-a72",
+    case = {"mode": name, "cpu": "cortex-a710" if name in TIMED else "max" if translated else "cortex-a72",
             "cpu_translation_bytes": 16384 if translated else None,
             "milestones": expected, "invalid_window": 0x400200000,
             "unavailable_window": 0x200200000 if gop else 0x40000000,
             "serial_sha256": hashlib.sha256(blob).hexdigest()}
-    if name == "mmu16k":
-        trace = (directory/"qemu-mmu16k.gic.clean.log").read_bytes()
+    if name in TIMED:
+        trace = (directory/f"qemu-{name}.gic.clean.log").read_bytes()
         require(irq_window(trace.decode("ascii")) == trace, "unfiltered virtual interrupt trace")
         case["gic_trace_sha256"] = hashlib.sha256(trace).hexdigest()
         case.update(smp=2, second_cpu_executed=True, virtual_timer_hz=62500000,
@@ -320,8 +326,10 @@ def recorded_case(directory, name):
         require(case["screenshot_sha256"] != case["scanout_sha256"], "unchanged menu")
     if name == "ufs":
         case.update(virtual_media=True, logical_units=[0, 4], block_bytes=4096, read_page_bytes=16384,
-                    tail_bytes=12288, slot_count=6, scsi={"read_capacity16": 2, "read16": 10,
+                    tail_bytes=12288, slot_count=6, scsi={"read_capacity16": 2, "read16": 14,
                                                         "matched_gpt_bytes": 81920, "matched_pages": 2})
+        case.update(root_windows=["OS", "SystemOS"], root_sector_bytes=512, root_page_reads=4,
+                    root_filesystem_mounted=False)
     if name in RAMDISKS:
         _, size, crc = snapshot_record(serial)
         case.update(read_only=True, block_bytes=512, blocks=32768, chunk_bytes=1 << 20,

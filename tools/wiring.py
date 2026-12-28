@@ -571,4 +571,9 @@ def header(tree):
         wiring += f"#define MADRID_REFERENCE_{key.upper()} {ref[key]}u\n"
     for key in ("boot", "init_boot", "vendor_boot"):
         wiring += f"#define MADRID_{key.upper()}_BYTES {slots[key]}u\n"
+    profile = DEVICE / "os-profiles/ios-27.0.1-24A446-v57ap/profile.toml"
+    root = tomllib.loads(profile.read_text("utf8"))["root"]
+    pins = [bytes.fromhex(root[name+"_image_sha256"]) for name in ("os", "systemos")]
+    require(all(len(p) == 32 and any(p) for p in pins) and pins[0] != pins[1], "raw boot disk identities")
+    wiring += f"#define MADRID_ROOT_HASHES {table(pins)}\n"
     return wiring + "#define MADRID_GOODIX_FILES { " + ", ".join(records) + " }\n"

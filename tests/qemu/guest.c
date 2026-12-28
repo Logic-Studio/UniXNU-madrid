@@ -104,6 +104,26 @@ void madrid_qemu_test(const uint8_t *args)
     CHECK(va == UINT64_C(0xfffffff007004000) && ((va ^ pa) & 0x1ffffff) == 0);
     CHECK(size == 0x10000000 && load64(args+0x478) == size && limit > pa && limit-pa <= size);
     CHECK((uint64_t)args >= pa && (uint64_t)args < limit && !((uint64_t)args & 0x3fff));
+    const uint8_t *header = (const uint8_t *)pa;
+    CHECK(load64(header) == UINT64_C(0x0100000cfeedfacf));
+    if ((uint32_t)load64(header+12) == 12) {
+        // Check the two distinct Mach headers and the skipped 16 KiB file page.
+        // This EL1 binary and its initialized data occupy the same VM ranges as
+        // in the MH_EXECUTE control, despite their different file offsets.
+        const uint8_t *entry = header + 32 + 3*72 + 288;
+        const uint8_t *child = header + 4096;
+        CHECK((uint32_t)load64(header+16) == 5 && (uint32_t)load64(entry) == 0x80000035);
+        CHECK(load64(entry+8) == va+4096 && load64(entry+16) == 4096 && equal(entry+32, "com.apple.kernel"));
+        CHECK(load64(child) == load64(header) && (uint32_t)load64(child+12) == 2);
+        CHECK(load64(child+32+40) == 4096 && load64(child+104+40) == 32768);
+        CHECK(load64(child+104+24) == va+16384 && load64(child+248+272) == va+16384);
+        CHECK(load64(header+248+272) == load64(child+248+272));
+        CHECK(load64(header+176+40) == load64(child+176+24)-va+16384);
+        CHECK(load64(header+176+24)-va+load64(child+176+32) == (uint64_t)args-pa);
+        uart("MADRID-QEMU synthetic MH_FILESET absolute offsets and EL1 entry PASS\n");
+    } else {
+        CHECK((uint32_t)load64(header+12) == 2);
+    }
     CHECK(tree_va >= va && tree_va-va < limit-pa && !(tree_va & 0x3fff));
     const uint64_t table = pa + (tree_va-va);
     CHECK(table == (uint64_t)args+0x4000 && length >= 104 && length <= limit-table && length <= 0x4000);

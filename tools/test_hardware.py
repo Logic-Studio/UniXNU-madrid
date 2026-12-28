@@ -19,6 +19,7 @@ import runtime
 import firmware
 import verify_prelink
 import boot_extensions
+import darwin_loader
 import fileset_budget
 import metal
 import hid_target
@@ -32,7 +33,7 @@ import memory
 import handoff
 import reservations
 import stage_ramdisk
-from storage_fixture import synthetic_gpt, synthetic_luns, regions
+from storage_fixture import synthetic_gpt, synthetic_luns, regions, root_fixture
 import bundle
 import package_runs
 import power
@@ -43,7 +44,7 @@ import camera_bus
 import board_abi
 import platform_rpc
 from build_drivers import service_command
-from adt import adt_nodes, check_platform
+from adt import adt_nodes, check_platform, check_root
 from wiring import camera_modules, compile_tree, endpoints, header, index, read_tree
 
 sys.path.insert(0, str(DEVICE))
@@ -1380,7 +1381,14 @@ class Hardware(unittest.TestCase):
         self.assertEqual(root["compatible"], b"V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,art\0qcom,sm8975\0")
         self.assertEqual(chosen["chip-id"], struct.pack("<I", 0x8150))
         self.assertEqual(chosen["board-id"], struct.pack("<I", 8))
-        self.assertIn(self.board["root"]["os_volume_uuid"].encode(), chosen["root-matching"])
+        volume = check_root(nodes, self.board)
+        self.assertEqual(volume, self.board["root"]["os_volume_uuid"])
+        match = chosen["root-matching"]
+        for wrong in (match[:-1], match+b"\0", match.replace(b"IOMedia", b"IOService"),
+                      match.replace(volume.encode(), self.board["root"]["systemos_volume_uuid"].encode())):
+            altered = nodes | {"/device-tree/chosen": chosen | {"root-matching": wrong}}
+            with self.assertRaisesRegex(ValueError, "root match"):
+                check_root(altered, self.board)
         self.assertEqual(nodes["/device-tree/chosen/memory-map"]["TrustCache"], bytes(16))
         self.assertEqual({p.split("/")[-1] for p in nodes if p.startswith("/device-tree/arm-io/")}, {"timer", "intc"})
         self.assertEqual([p for p in nodes if p.startswith("/device-tree/cpus/")], ["/device-tree/cpus/cpu0"])
@@ -1440,7 +1448,11 @@ class Packaging(unittest.TestCase):
                 audit("test.o", raw[:cut])
 
     def test_volume_evidence(self):
+        loader = dict(parser_sha256=darwin_loader.PIN, executed=False, mappings=10, base=0xfffffff007004000,
+                      span=16384, entry_offset=4096, window=256 << 20, args_offset=16384, adt_offset=32768,
+                      trust_offset=49152, used=147456, remaining=(224 << 20)-147456)
         data = dict(scope="temporary strict V57AP fileset transport test", test_geometry=True,
+                    loader=loader, root_volume_uuid=verify_outputs.OS["root"]["os_volume_uuid"],
                     boot_image_created=False, hardware_tested=False, runtime_qualified=False,
                     file_count=4, kernel_bytes=16384, kernel_sha256="a"*64, trust_bytes=95004,
                     trust_cache_sha256=verify_outputs.OS["payload"]["trust_cache_sha256"][0],
@@ -1452,16 +1464,48 @@ class Packaging(unittest.TestCase):
         def validate(d):
             return verify_outputs.verify_volume(d, 16384, "a"*64, True)
         self.assertEqual(validate(data), 45056)
+        for key in loader:
+            with self.subTest(loader_field=key), self.assertRaises(ValueError):
+                validate(data | {"loader": {**loader, key: 1}})
         for key, value in (("executable", True), ("firmware_included", True), ("dtb_sha256", ""),
                            ("gzip_bytes", 0), ("padded_bytes", 40959)):
             with self.assertRaises(ValueError):
                 validate({**data, "v4_transport": {**data["v4_transport"], key: value}})
         for key, value in dict(test_geometry=False, runtime_qualified=True, hardware_tested=True,
                                boot_image_created=True, adt_sha256="none", trust_cache_sha256="e"*64,
+                               root_volume_uuid=verify_outputs.OS["root"]["systemos_volume_uuid"],
                                command_bytes=1, kernel_bytes=16383, kernel_sha256="f"*64, command_limit=1000,
                                uefi_chunks=191, encoded_padded_bytes=40968, encoded_bytes=40967).items():
             with self.subTest(field=key), self.assertRaises(ValueError):
                 validate(data | {key: value})
+
+    def test_darwinboot_collection(self):
+        guest = runpy.run_path(str(DEVICE / "tests/qemu/run.py"))
+        page = guest["PAGE"]
+        raw = guest["synthetic"](bytes(page) + b"Data", 2*page, 3*page)
+        container = guest["test_collection"](raw)
+        self.assertEqual(container[page:2*page], b"\xa5"*page)
+        self.assertEqual(container[2*page:], raw[page:])
+        with self.assertRaises(ValueError):
+            guest["test_collection"](container)
+        with darwin_loader.parser() as loader:
+            bare = darwin_loader.kernel(loader, raw)
+            parsed = darwin_loader.kernel(loader, container)
+            self.assertEqual(bare, dict(base=guest["BASE"], span=3*page, entry_offset=page, mappings=2))
+            self.assertEqual(parsed, dict(bare, mappings=3))
+            record = 32 + 3*72 + 288
+            child = 4096
+            for loc, fmt, value in ((record+16, "Q", child+8), (record+8, "Q", guest["BASE"]+page),
+                                    (record+32, "B", 0), (child+24, "I", 0), (child+8, "I", 2),
+                                    (child+248+272, "Q", guest["BASE"]+page+4),
+                                    (child+104+40, "Q", page), (child+104+60, "I", 7),
+                                    (child+176+32, "Q", page+4), (104+60, "I", 1)):
+                changed = bytearray(container)
+                struct.pack_into("<"+fmt, changed, loc, value)
+                with self.subTest(loc=loc), self.assertRaisesRegex(ValueError, "ParseKernel"):
+                    darwin_loader.kernel(loader, bytes(changed))
+            with self.assertRaisesRegex(ValueError, "ParseKernel"):
+                darwin_loader.kernel(loader, container[:-1])
 
     def test_qemu_entry_fixture(self):
         import subprocess
@@ -1803,6 +1847,17 @@ class Packaging(unittest.TestCase):
             self.assertTrue(case["interrupt_delivery_tested"])
             self.assertEqual((case["virtual_timer_ppi"], case["irq_count"]), (27, 2))
             self.assertEqual(case["gic_trace_sha256"], sha256(gic.read_bytes()).hexdigest())
+            fileset = folder / "qemu-fileset.clean.log"
+            (folder / "qemu-fileset.gic.clean.log").write_bytes(gic.read_bytes())
+            collection = [*steps[:3], *verify_efi.milestones("fileset")]
+            fileset.write_text("\n".join(collection), encoding="utf8")
+            self.assertEqual(verify_efi.recorded_case(folder, "fileset")["irq_count"], 2)
+            for invalid in (steps, collection+[verify_efi.COLLECTION], [verify_efi.COLLECTION, *steps]):
+                fileset.write_text("\n".join(invalid), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    verify_efi.recorded_case(folder, "fileset")
+            with self.assertRaises(ValueError):
+                replay(collection)
             for marker in (verify_efi.SECOND, verify_efi.TIMER, verify_efi.IRQ):
                 self.assertNotIn(marker, verify_efi.milestones("headless"))
                 for changed in (steps + [marker], [m for m in steps if m != marker]):
@@ -1910,8 +1965,11 @@ class Packaging(unittest.TestCase):
             log.write_text("\n".join(trace), encoding="utf8")
             result = verify_efi.recorded_case(folder, "ufs")
             self.assertEqual(result["logical_units"], [0, 4])
-            self.assertEqual(result["scsi"], {"read_capacity16": 2, "read16": 10,
+            self.assertEqual(result["scsi"], {"read_capacity16": 2, "read16": 14,
                                                "matched_gpt_bytes": 81920, "matched_pages": 2})
+            self.assertEqual(result["root_windows"], ["OS", "SystemOS"])
+            self.assertFalse(result["root_filesystem_mounted"])
+            self.assertEqual((result["root_sector_bytes"], result["root_page_reads"]), (512, 4))
             self.assertEqual(result["read_page_bytes"] - result["tail_bytes"], 4096)
             self.assertTrue(result["virtual_media"])
             for marker in verify_efi.UFS:
@@ -1984,6 +2042,44 @@ class Packaging(unittest.TestCase):
             bad[index] ^= 1
             with self.assertRaises(ValueError):
                 check.compare_gpt(bad, backup, 0)
+
+    def test_upstream_root_manifest(self):
+        from contextlib import chdir
+        from unittest.mock import patch
+        from unixnu import userdata
+        for objects in ((), ((b"OS.hashes", b"first object"), (b"SystemOS.hashes", b"second object"))):
+            with tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                header, disks = root_fixture(objects)
+                windows = verify_outputs.OS["userdata"]["windows"]
+                self.assertEqual([w["name"] for w in windows], ["OS", "SystemOS"])
+                names = {w["component"]: data for w, data in zip(windows, disks, strict=True)}
+                # Exercise only the pinned formatter. Supply tiny in-memory inputs
+                # and a 6 MiB synthetic partition unrelated to any device geometry.
+                device = dict(first_lba=128, last_lba=1663, lba_bytes=4096, windows=windows)
+                args = SimpleNamespace(object=[])
+                for name, data in objects:
+                    filename = name.decode("ascii")
+                    (work/filename).write_bytes(data)
+                    args.object.append(filename+"="+filename)
+                ctx = SimpleNamespace(work=work, board={"userdata": device}, args=args)
+                source = SimpleNamespace(member=names.__getitem__, disk_image=lambda k: Path(k), remote=False)
+                def blocks(path, n):
+                    self.assertEqual(len(names[path.name]), n)
+                    yield names[path.name]
+                with chdir(work), patch.multiple(userdata, Ipsw=lambda _: source, log=lambda _: None,
+                                                tool=lambda *_: None, image_size=lambda p: len(names[p.name]),
+                                                disk_blocks=blocks):
+                    userdata.build(ctx)
+                _, image, report = userdata.paths(ctx)
+                meta = json.loads(report.read_bytes())
+                self.assertEqual(meta["image_bytes"], image.stat().st_size)
+                self.assertEqual(meta["manifest_sha256"], sha256(header).hexdigest())
+                with image.open("rb") as stream:
+                    self.assertEqual(stream.read(4096), header)
+                    for i, payload in enumerate(disks, 1):
+                        stream.seek(i << 20)
+                        self.assertEqual(stream.read(len(payload)), payload)
 
     def test_readonly_storage_media(self):
         disks = synthetic_luns()

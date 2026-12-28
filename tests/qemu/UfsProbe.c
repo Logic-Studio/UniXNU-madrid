@@ -11,6 +11,7 @@
 #include <Protocol/PciIo.h>
 #include <Protocol/ScsiIo.h>
 #include "MadridStorage.h"
+#include "MadridRootTest.inc"
 
 #define LOG(Message) SerialPortWrite ((UINT8 *)(Message "\r\n"), sizeof (Message "\r\n") - 1)
 #define CHECK(Expr) do { if (!(Expr)) { LOG ("MADRID-UFS FAIL " #Expr); return EFI_ABORTED; } } while (0)
@@ -170,12 +171,13 @@ Receive (void *Context, uint64_t Generation, unsigned Lun, const uint8_t Cdb[16]
   UINTN                              Disk = (Step >= 5) && (Step < 10);
   UINT64                             Lba = 0;
   UINTN                              I;
-  CONST UINT32                       Blocks[] = {0, 1, 1, 4, 4, 0, 1, 1, 4, 4, 4, 3};
+  CONST UINT32                       Blocks[] = {0, 1, 1, 4, 4, 0, 1, 1, 4, 4, 4, 3, 4, 4, 4, 4};
   CONST UINT64                       Address[] = {
-    0, 1, 257824766, 2, 257824762, 0, 1, 200000, 2, 199996, 4870151, 257824759
+    0, 1, 257824766, 2, 257824762, 0, 1, 200000, 2, 199996, 4870151, 257824759,
+    4870407, 4870411, 4870663, 4870667
   };
 
-  if ((Generation != 1) || (Step >= 12) || (Lun != Disk * 4)) {
+  if ((Generation != 1) || (Step >= sizeof (Blocks) / sizeof (Blocks[0])) || (Lun != Disk * 4)) {
     return false;
   }
   Device = Bus->Scsi[Disk];
@@ -286,9 +288,9 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   CHECK (madrid_userdata_read (&Layout, 1, 0, Read, &Drive, Page, 4 * SECTOR));
   CHECK (madrid_scsi_read (&Volume, 1, 0, ScsiPage, 4 * SECTOR));
   CHECK (CompareMem (Page, ScsiPage, 4 * SECTOR) == 0);
-  for (I = 0; I < 4 * SECTOR; ++I) {
-    CHECK (Page[I] == (UINT8)(0x41 + I / SECTOR));
-  }
+  CHECK (CompareMem (Page, TestHeader, SECTOR) == 0 && IsZeroBuffer (Page + SECTOR, 3 * SECTOR));
+  CHECK (madrid_root_decode (&Volume.layout, 1, ScsiPage, SECTOR, TestHeader + 4064,
+                             TestPins, &Volume.root));
   CHECK (madrid_userdata_read (&Layout, 1, Last, Read, &Drive, Page, 4 * SECTOR));
   CHECK (madrid_scsi_read (&Volume, 1, Last, ScsiPage, 4 * SECTOR));
   CHECK (CompareMem (Page, ScsiPage, 4 * SECTOR) == 0);
@@ -300,8 +302,23 @@ UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *System)
   CHECK (Drive.Reads == 2 && IsZeroBuffer (Page, 4 * SECTOR));
   CHECK (!madrid_scsi_read (&Volume, 1, Last + 1, ScsiPage, 4 * SECTOR));
   CHECK (!madrid_scsi_read (&Volume, 2, 0, ScsiPage, 4 * SECTOR));
-  CHECK (madrid_scsi_close (&Volume, 1) && IsZeroBuffer (ScsiPage, 4 * SECTOR) && (Bus.Requests == 12));
+  CHECK (IsZeroBuffer (ScsiPage, 4 * SECTOR) && (Bus.Requests == 12));
   LOG ("MADRID-UFS SCSI READ16 x2 match Block IO first and tail PASS");
+  CHECK (!madrid_root_read (&Volume, 2, 0, 0, Page, 512, ScsiPage, 4 * SECTOR));
+  CHECK (!madrid_root_read (&Volume, 1, 0, 32, Page, 1024, ScsiPage, 4 * SECTOR));
+  CHECK (!madrid_root_read (&Volume, 1, 1, 35, Page, 512, ScsiPage, 4 * SECTOR));
+  CHECK (Bus.Requests == 12);
+  CHECK (madrid_root_read (&Volume, 1, MADRID_ROOT_OS, 31, Page, 1024, ScsiPage, 4 * SECTOR));
+  for (I = 0; I < 1024; ++I) {
+    CHECK (Page[I] == (UINT8)(0x20 + 31 + I / 512));
+  }
+  CHECK (madrid_root_read (&Volume, 1, MADRID_ROOT_SYSTEM_OS, 3, Page, 4 * SECTOR, ScsiPage, 4 * SECTOR));
+  for (I = 0; I < 4 * SECTOR; ++I) {
+    CHECK (Page[I] == (UINT8)(0x80 + 3 + I / 512));
+  }
+  CHECK (madrid_scsi_close (&Volume, 1) && IsZeroBuffer (ScsiPage, 4 * SECTOR) && (Bus.Requests == 16));
+  CHECK (!Volume.root.generation);
+  LOG ("MADRID-UFS SHNGROOT OS and SystemOS 512-byte sectors across 16KiB pages PASS");
   FreePages (Space, 49);
   LOG ("MADRID-UFS 16KiB first, tail and stale generation PASS");
 

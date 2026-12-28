@@ -1,4 +1,5 @@
 """Synthetic GPT and sparse UFS fixtures for the disposable ARM virtual machine."""
+from hashlib import sha256
 from pathlib import Path
 import struct
 import sys
@@ -11,6 +12,34 @@ sys.path.insert(0, str(DEVICE))
 from package import check
 
 SECTOR = 4096
+MIB = 1 << 20
+
+
+def root_fixture(objects=()):
+    """Two tiny, deliberately non-APFS disks with a different byte per logical sector."""
+    disks = (b"".join(bytes([0x20+i])*512 for i in range(33)),
+             b"".join(bytes([0x80+i])*512 for i in range(35)))
+    entries = [(b"OS", disks[0]), (b"SystemOS", disks[1]), *objects]
+    require(len(entries) <= 6 and all(0 < len(raw) <= MIB and 0 < len(name) <= 31 for name, raw in entries),
+            "root test inputs")
+    result = bytearray(SECTOR)
+    struct.pack_into("<8sIIQ", result, 0, b"SHNGROOT", 2 if objects else 1, len(entries), MIB*(len(entries)+1))
+    for i, (name, raw) in enumerate(entries):
+        struct.pack_into("<32sQQII32s40x", result, 24+i*128, name, (i+1)*MIB, len(raw),
+                         512 if i < 2 else SECTOR, 1 if i < 2 else 3, sha256(raw).digest())
+    result[4064:] = sha256(result[:4064]).digest()
+    return bytes(result), disks
+
+
+def root_oracle():
+    """Compile expected bytes only into tests, independently of the QEMU block device."""
+    header, disks = root_fixture()
+    def numbers(data):
+        return "{" + ",".join(str(x) for x in data) + "}"
+    return ("static const uint8_t TestHeader[4096] = {\n" +
+            ",\n".join(",".join(str(x) for x in header[i:i+32]) for i in range(0, SECTOR, 32)) + "};\n" +
+            "static const uint8_t TestPins[2][32] = {" +
+            ",".join(numbers(sha256(d).digest()) for d in disks) + "};\n")
 
 
 def synthetic_gpt(parts, disk=257824766, guid=b"D" * 16):
@@ -49,8 +78,11 @@ def regions(lun, last, a, b):
     items = [(0, mbr), (1, a)]
     if lun == 0:
         # Distinct adjacent sentinels detect an outward-rounded first or last LBA.
-        items += [(4870150, b"".join(bytes([x])*SECTOR for x in b"!ABCD")),
-                  (257824759, b"".join(bytes([x])*SECTOR for x in b"abc"))]
+        header, disks = root_fixture()
+        items.append((4870150, b"!"*SECTOR+header))
+        for i, disk in enumerate(disks):
+            items.append((4870151+(i+1)*MIB//SECTOR, disk.ljust(8*SECTOR, b"\xfe")))
+        items.append((257824759, b"".join(bytes([x])*SECTOR for x in b"abc")))
     items.append((last + 1 - len(b)//SECTOR, b))
     limit = 0
     for lba, data in items:

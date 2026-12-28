@@ -21,7 +21,7 @@ from check_board import UPSTREAM
 from adt import adt_nodes
 from build_drivers import inputs
 from test_drivers import compile_tests
-from verify_efi import CASES, PANELS, RAMDISKS, TRANSLATED, inspect, irq_window, milestones, recorded_case
+from verify_efi import CASES, PANELS, RAMDISKS, TIMED, TRANSLATED, inspect, irq_window, milestones, recorded_case
 from verify_efi import release_driver, snapshot_checks, snapshot_record
 import hid_trace
 from stage_ramdisk import DRIVER
@@ -50,6 +50,33 @@ def synthetic(text, data, end):
                 + struct.pack("<IIII", 5, 288, 6, 68) + state)
     header = struct.pack("<8I", 0xfeedfacf, 0x100000c, 0, 2, 3, len(commands), 0, 0)
     return (header + commands).ljust(PAGE, b"\0") + text
+
+
+def test_collection(image):
+    """Wrap only our two-segment bare-metal test. A skipped file page separates the headers and code."""
+    require(len(image) > PAGE and struct.unpack_from("<8I", image) ==
+            (0xfeedfacf, 0x100000c, 0, 2, 3, 432, 0, 0), "expected the Madrid EL1 fixture")
+    data, = struct.unpack_from("<Q", image, 32+32)
+    size, = struct.unpack_from("<Q", image, 32+72+32)
+    require(image == synthetic(image[PAGE:], data, data+size), "unexpected input guest layout")
+    child = 4096
+
+    def segment(name, va, offset, memory, length, prot):
+        return struct.pack("<II16sQQQQiiII", 0x19, 72, name, BASE+va, memory, offset, length, prot, prot, 0, 0)
+
+    def header(kind, count, flags, commands):
+        return struct.pack("<8I", 0xfeedfacf, 0x100000c, 0, kind, count, len(commands), flags, 0) + commands
+
+    common = (segment(b"__TEXT_EXEC", PAGE, PAGE*2, data-PAGE, data-PAGE, 5)
+              + segment(b"__DATA", data, data+PAGE, size, len(image)-data, 3)
+              + image[176:464])
+    # DarwinBoot looks for this Mach-O member identifier to select the entry.
+    # It contains only our own freestanding guest and has no kernel extensions.
+    member = header(2, 4, 0x80000000,
+                    segment(b"__TEXT", child, child, PAGE-child, PAGE-child, 1) + common)
+    record = struct.pack("<IIQQII24s", 0x80000035, 56, BASE+child, child, 32, 0, b"com.apple.kernel")
+    root = header(12, 5, 0, segment(b"__PRELINK_TEXT", 0, 0, PAGE, PAGE, 1) + common + record)
+    return (root.ljust(child, b"\0") + member).ljust(PAGE, b"\0") + b"\xa5"*PAGE + image[PAGE:]
 
 
 def build(work, dtb):
@@ -440,7 +467,11 @@ def packed_guests(esp, output, firmware, board):
 
 
 def exercise(esp, output, name, panels=None):
-    translated = name == "mmu16k"
+    translated = name in TIMED
+    if name == "fileset":
+        esp = shutil.copytree(esp, esp.parent / "fileset-esp")
+        fixture = esp / "EFI/UniXNU/Payloads/madrid-test.macho"
+        fixture.write_bytes(test_collection(fixture.read_bytes()))
     gop = name != "headless" and not translated
     panel = PANELS.get(name)
     # Exercise both valid-but-unavailable sizes on the 1 GiB virtual machine.
@@ -498,12 +529,17 @@ def timer_checks(args, work, image, dtb):
               "guest_sha256": hashlib.sha256(image).hexdigest(), "dtb_sha256": hashlib.sha256(dtb).hexdigest(),
               "hardware_tested": False, "xnu_executed": False, "validation_driver": False,
               "interrupt_delivery_tested": True, "virtual_timer_ppi": 27, "cases": []}
-    positive = [s for s in milestones("mmu16k") if not s.startswith(
-        ("DARWINBOOT-VALIDATION:", "DARWINBOOT-VIDEO-VALIDATION:"))]
-    for cpus, shift in ((2, 1), (2, 2), (1, 1)):
+    collection = test_collection(image)
+    report["fileset_sha256"] = hashlib.sha256(collection).hexdigest()
+    for mode, cpus, shift in (("mmu16k", 2, 1), ("mmu16k", 2, 2), ("mmu16k", 1, 1), ("fileset", 2, 1)):
+        positive = [s for s in milestones(mode) if not s.startswith(
+            ("DARWINBOOT-VALIDATION:", "DARWINBOOT-VIDEO-VALIDATION:"))]
+        if mode == "fileset":
+            (esp / "EFI/UniXNU/Payloads/madrid-test.macho").write_bytes(collection)
         expected = (positive if cpus == 2 else
                     positive[:positive.index(SECOND)] + ["MADRID-QEMU FAIL 08003"])
-        log = args.timers / f"cpu{cpus}-shift{shift}.log"
+        prefix = "fileset-" if mode == "fileset" else ""
+        log = args.timers / f"{prefix}cpu{cpus}-shift{shift}.log"
         translated_guest(esp, log, expected[-1], firmware_pair=(args.firmware, args.variables),
                          cpus=cpus, shift=shift)
         clean = log.with_suffix(".clean.log")
@@ -513,7 +549,7 @@ def timer_checks(args, work, image, dtb):
                 [data.index(tag) for tag in expected] == sorted(data.index(tag) for tag in expected),
                 "incomplete or reordered CPU test")
         gic = log.with_suffix(".gic.clean.log")
-        report["cases"].append({"smp": cpus, "icount_shift": shift, "negative": cpus == 1,
+        report["cases"].append({"mode": mode, "smp": cpus, "icount_shift": shift, "negative": cpus == 1,
                                 "gic_trace": gic.name, "gic_trace_sha256": hashlib.sha256(gic.read_bytes()).hexdigest(),
                                 "irq_count": 2 if cpus == 2 else 0,
                                 "markers": expected, "serial": clean.name,
@@ -555,6 +591,8 @@ def main():
                 cases += diskless
             report = {"machine": "QEMU virt", "efi_sha256": identities,
                       "guest_sha256": hashlib.sha256(image).hexdigest(), "guest_bytes": len(image),
+                      "fileset_sha256": hashlib.sha256(test_collection(image)).hexdigest(),
+                      "fileset_bytes": len(test_collection(image)), "fileset_test_only": True,
                       "dtb_sha256": hashlib.sha256(dtb).hexdigest(), "dtb_bytes": len(dtb),
                       "cases": cases, "xnu_executed": False, "hardware_tested": False,
                       "boot_image_created": False}

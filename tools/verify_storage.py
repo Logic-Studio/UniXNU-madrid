@@ -1,11 +1,12 @@
 """Compare the compiled kernel storage routines to the Python GPT reader on synthetic data."""
 import ctypes as c
+from hashlib import sha256
 import random
 import struct
 import sys
 import zlib
 
-from storage_fixture import SECTOR, synthetic_luns, synthetic_gpt
+from storage_fixture import MIB, SECTOR, root_fixture, synthetic_luns, synthetic_gpt
 from package import check
 from wiring import require
 
@@ -55,6 +56,137 @@ def records(lun, a, b, rng):
             struct.pack_into("<II", h, 80, count, stride)
             refresh(h, a[SECTOR:])
         yield head + a[SECTOR:], b[:-SECTOR] + tail
+
+
+class Root(c.Structure):
+    _fields_ = [("generation", U64), ("total", U64), ("offset", U64*2), ("length", U64*2)]
+
+
+class Completion(c.Structure):
+    _fields_ = [("generation", U64), ("length", U32), ("lun", U32), ("host", c.c_uint8),
+                ("target", c.c_uint8), ("sense", c.c_uint8)]
+
+
+Receiver = c.CFUNCTYPE(c.c_bool, c.c_void_p, U64, U32, c.c_void_p, c.c_void_p, U32, c.POINTER(Completion))
+
+
+class Port(c.Structure):
+    _fields_ = [("generation", U64), ("receive", Receiver), ("context", c.c_void_p)]
+
+
+class Volume(c.Structure):
+    _fields_ = [("port", Port), ("layout", Layout), ("root", Root), ("busy", c.c_bool), ("failed", c.c_bool)]
+
+
+def roots(lib, layout):
+    decode = lib.madrid_root_decode
+    decode.argtypes = [c.POINTER(Layout), U64, c.c_void_p, c.c_size_t, c.c_void_p, c.c_void_p, c.POINTER(Root)]
+    decode.restype = c.c_bool
+    read = lib.madrid_root_read
+    read.argtypes = [c.POINTER(Volume), U64, U32, U64, c.c_void_p, c.c_size_t, c.c_void_p, c.c_size_t]
+    read.restype = c.c_bool
+    epoch, page = layout.generation, 16384
+    good, disks = root_fixture()
+    pins = b"".join(sha256(raw).digest() for raw in disks)
+    counts = [0, 0]
+
+    def check_header(blob, ok, expected=pins, generation=epoch):
+        out = Root(generation, 11)
+        actual = decode(layout, generation, blob, len(blob), sha256(blob[:4064]).digest(), expected, out)
+        require(actual == ok, "Madrid root header")
+        if actual:
+            require(out.generation == epoch and list(out.offset) == [MIB, 2*MIB] and
+                    list(out.length) == list(map(len, disks)) and out.total == struct.unpack_from("<Q", blob, 16)[0],
+                    "published disk bounds")
+        else:
+            require(bytes(out) == bytes(c.sizeof(out)), "stale root map")
+        counts[actual] += 1
+        return out
+
+    valid = check_header(good, True)
+    check_header(good, False, generation=epoch+1)
+    check_header(good, False, expected=pins[32:]+pins[:32])
+    check_header(good[:-1], False)
+    private, _ = root_fixture(((b"OS.hashes", b"Hash table fixture"), (b"SystemOS.hashes", b"Second fixture")))
+    check_header(private, True)
+    check_header(root_fixture(((b"OS", b"no"),))[0], False)
+    check_header(root_fixture(((b"x", b"a"), (b"x", b"b")))[0], False)
+    for data in (good, private):
+        for pos in (*range(24), *range(24, 280, 3), 280, 4063, 4064, 4095):
+            corrupt = bytearray(data)
+            corrupt[pos] ^= 1
+            check_header(bytes(corrupt), False)
+        # Recompute the header checksum so wrong geometry, flags, and component
+        # identities must be rejected independently of the damaged checksum case.
+        for offset, width in [(8, 4), (12, 4), (16, 8)] + [
+                (24+i*128+at, w) for i in range(2 if data == good else 4)
+                for at, w in ((32, 8), (40, 8), (48, 4), (52, 4), (88, 8))]:
+            for value in (0, (1 << (width*8))-1):
+                if value == int.from_bytes(data[offset:offset+width], "little"):
+                    continue
+                bad = bytearray(data[:4064])
+                bad[offset:offset+width] = value.to_bytes(width, "little")
+                check_header(bytes(bad)+sha256(bad).digest(), False)
+        for offset in (0, 24, 26, 55, 64, 80, 151, 152, 161, 189, 215, 239, 4063):
+            bad = bytearray(data[:4064])
+            bad[offset] ^= 1
+            check_header(bytes(bad)+sha256(bad).digest(), False)
+
+    calls, fail = [], 0
+
+    @Receiver
+    def receive(ctx, generation, lun, command, target, length, result):
+        cmd = c.string_at(command, 16)
+        lba, = struct.unpack_from(">Q", cmd, 2)
+        calls.append(lba)
+        if (not v.busy or generation != epoch or lun or length != page or
+                cmd != struct.pack(">BBQIBB", 0x88, 0, lba, 4, 0, 0)):
+            return False
+        offset = (lba-layout.first)*SECTOR
+        for i, disk in enumerate(disks, 1):
+            at = offset-i*MIB
+            if 0 <= at < len(disk) and not at % page:
+                c.memmove(target, disk[at:at+page].ljust(page, b"\xfe"), page)
+                result[0] = Completion(epoch, page, 0, 0, 0, 0)
+                return len(calls) != fail
+        return False
+
+    v = Volume(Port(epoch, receive, None), layout, valid, False, False)
+    dst, work = c.create_string_buffer(page+2), c.create_string_buffer(page)
+    accepted, refused = 0, 0
+
+    def request(index, first, count, generation=epoch):
+        calls.clear()
+        c.memset(dst, 0x55, page+2)
+        c.memset(work, 0x77, page)
+        ok = read(v, generation, index, first, c.addressof(dst)+1, count*512, work, page)
+        require(not v.busy and bytes(work) == bytes(page) and dst.raw[:1] == b"U"
+                and dst.raw[count*512+1:] == b"U"*(page+1-count*512), "root read overrun")
+        if not ok:
+            require(dst.raw[1:1+count*512] == bytes(count*512), "partial root read escaped")
+        return ok
+
+    for i, disk in enumerate(disks):
+        for block in range(len(disk)//512+1):
+            for n in range(1, 33):
+                want = disk[block*512:(block+n)*512]
+                ok = request(i, block, n)
+                require(ok == (len(want) == n*512), "512-byte root range")
+                if ok:
+                    accepted += 1
+                    require(dst.raw[1:1+n*512] == want, "wrong volume or sector")
+                    expected = [layout.first + (i+1)*256 + j*4 for j in range(block//32, (block+n-1)//32+1)]
+                    require(calls == expected, "unexpected UFS page selection")
+                else:
+                    refused += 1
+                    require(not calls, "out-of-bounds SCSI request")
+    for args in ((2, 0, 1), (0, 0, 1, epoch-1), (1, (1 << 64)-1, 1)):
+        require(not request(*args) and not calls, "unknown window, generation or overflow")
+    for fail in (1, 2):
+        v = Volume(Port(epoch, receive, None), layout, valid, False, False)
+        require(not request(0, 31, 2) and v.failed and len(calls) == fail, "root transport fault isolation")
+        require(not request(0, 0, 1) and not calls, "failed root device reused")
+    print(f"SHNGROOT: {counts[1]} accepted, {counts[0]} rejected. {accepted} reads, {refused} boundary refusals.")
 
 
 def exercise(lib):
@@ -120,6 +252,7 @@ def exercise(lib):
         else:
             require(bytes(page) == bytes(c.sizeof(page)), "stale read")
     print(f"GPT parity: {outcomes[1]} accepted, {outcomes[0]} rejected. {len(indices)} page boundaries verified.")
+    roots(lib, layout)
 
 
 if __name__ == "__main__":

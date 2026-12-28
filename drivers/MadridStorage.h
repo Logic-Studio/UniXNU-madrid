@@ -68,9 +68,17 @@ struct MadridScsiPort {
     void *context;
 };
 
+enum { MADRID_ROOT_OS = 0, MADRID_ROOT_SYSTEM_OS = 1, MADRID_ROOT_BLOCK = 512 };
+
+struct MadridRootMap {
+    uint64_t generation, image_bytes;
+    uint64_t offset[2], length[2];
+};
+
 struct MadridScsiVolume {
     struct MadridScsiPort port;
     struct MadridStorage layout;
+    struct MadridRootMap root;
     bool busy, failed;
 };
 
@@ -83,6 +91,25 @@ bool madrid_scsi_open(struct MadridScsiVolume *volume, unsigned ram_gb, unsigned
 bool madrid_scsi_read(struct MadridScsiVolume *volume, uint64_t generation, uint64_t page,
                        void *destination, size_t bytes);
 bool madrid_scsi_close(struct MadridScsiVolume *volume, uint64_t generation);
+
+// Read only the two 24A446 transport windows. A valid manifest identifies
+// expected images. It does not authenticate any returned disk contents.
+#ifdef MADRID_KERNEL
+// The kernel takes pins from the profile and hashes the header using corecrypto.
+bool madrid_root_open(struct MadridScsiVolume *volume, uint64_t generation, void *page, size_t bytes);
+#else
+// Portable fixture reader. Pass a separately computed SHA-256 of bytes 0..4063
+// and two independently known raw image digests. No test pins enter the kernel.
+bool madrid_root_decode(const struct MadridStorage *layout, uint64_t generation,
+                         const uint8_t *header, size_t bytes, const uint8_t digest[32],
+                         const uint8_t pins[2][32], struct MadridRootMap *out);
+#endif
+
+// Serialized requests of 1..32 logical sectors, with a disjoint 16 KiB scratch
+// page. Only copy the requested bytes. The caller retains responsibility for
+// root policy and block verification before mounting or supplying content.
+bool madrid_root_read(struct MadridScsiVolume *volume, uint64_t generation, unsigned window,
+                       uint64_t block, void *destination, size_t bytes, void *page, size_t page_bytes);
 
 #ifdef __cplusplus
 }

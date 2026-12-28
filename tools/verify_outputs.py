@@ -11,6 +11,7 @@ import tomllib
 
 import build_drivers
 import boot_extensions
+import darwin_loader
 import fileset_budget
 import hid_target
 import hid_abi
@@ -79,6 +80,10 @@ def firmware(efi, dtb):
             result["hardware_tested"] is False and result["boot_image_created"] is False, "guest scope")
     require(digest(dtb) == result["dtb_sha256"] and dtb.stat().st_size == result["dtb_bytes"],
             "guest and Linux DTB mismatch")
+    require(result["fileset_test_only"] is True and result["fileset_bytes"] == result["guest_bytes"]+16384
+            and result["fileset_sha256"] != result["guest_sha256"]
+            and all(re.fullmatch("[0-9a-f]{64}", result[k]) for k in ("guest_sha256", "fileset_sha256")),
+            "synthetic Mach-O controls")
     hashes = {}
     for name in ("UniXNU.efi", "DarwinBoot.efi"):
         hashes[name] = inspect((efi / name).read_bytes(), application=name == "UniXNU.efi")
@@ -106,6 +111,10 @@ def verify_volume(data, size, kernel_hash, fileset):
             "volume inputs")
     require(data["command_bytes"] == check.command_size(" ".join(check.BOARD["payload"]["kernel_args"]))
             and data["command_limit"] == check.COMMAND_LIMIT, "command budget")
+    darwin_loader.validate(data["loader"], data["adt_bytes"], data["trust_bytes"])
+    require(data["root_volume_uuid"] == OS["root"]["os_volume_uuid"], "ADT root media UUID")
+    if fileset:
+        require(data["loader"]["span"] == size, "fileset mapped size")
     encoded = data["encoded_bytes"]
     require(data["payload_bytes"] == 192 << 20 and data["uefi_chunks"] == 192 and data["adt_bytes"] > 0
             and 0 < encoded < data["payload_bytes"] and encoded % 8 == 0
@@ -189,6 +198,7 @@ def kernels(directory, linked=None):
     verify_volume(report(directory, "volume"), development.stat().st_size, native, False)
     padded = verify_volume(report(directory, "fileset-volume"), data["bytes"], data["sha256"], True)
     return {"archive": archive(directory, False), "development": native, "release": reference,
+            "fileset_loader": report(directory, "fileset-volume")["loader"],
             "v4_data_only": report(directory, "fileset-volume")["v4_transport"],
             "offline_fileset": data["sha256"], "fileset_bytes": data["bytes"],
             "collection": data["collection"], "layout": layout, "hid_clients": hid,

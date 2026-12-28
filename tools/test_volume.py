@@ -11,7 +11,8 @@ import tempfile
 import tomllib
 from types import SimpleNamespace
 
-from adt import adt_nodes, check_platform
+from adt import adt_nodes, check_platform, check_root
+import darwin_loader
 from check_board import DEVICE, PROFILE, UPSTREAM
 from wiring import require
 
@@ -76,13 +77,18 @@ def contents(folder, report, kernel, trust):
     require(sha256(dt).hexdigest() == report["adt_sha256"], "ADT digest")
     nodes = adt_nodes(dt)
     check_platform(nodes)
+    profile = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))
+    root_match = check_root(nodes, profile)
     chosen = nodes["/device-tree/chosen"]
     require(chosen["dram-base"] == struct.pack("<Q", 1 << 36) and chosen["dram-size"] == struct.pack("<Q", 1 << 28)
             and nodes["/device-tree/chosen/memory-map"]["TrustCache"] == bytes(16)
             and nodes["/device-tree"]["compatible"].split(b"\0") ==
             [b"V57AP", b"iPhone18,3", b"AppleARM", b"xiaomi,madrid", b"qcom,art", b"qcom,sm8975", b""],
             "test ADT handoff")
+    with darwin_loader.parser() as loader:
+        placement = darwin_loader.volume(loader, files[core].read_bytes(), dt, files[core+".trustcache"].read_bytes())
     return {"file_count": len(files), "kernel_bytes": kernel.stat().st_size, "adt_bytes": len(dt),
+            "loader": placement, "root_volume_uuid": root_match,
             "trust_bytes": trust.stat().st_size, "command_bytes": check.command_size(item["args"]),
             "command_limit": check.COMMAND_LIMIT}
 

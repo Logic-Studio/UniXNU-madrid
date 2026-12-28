@@ -1,6 +1,19 @@
 """Read a UniXNU-generated ADT for offline checks. Never load raw device memory."""
 import struct
+import uuid
 import zlib
+
+
+def check_root(nodes, spec):
+    """Require exactly the selected IOMedia volume."""
+    volume = str(uuid.UUID(spec["root"]["os_volume_uuid"])).upper()
+    chosen = nodes["/device-tree/chosen"]
+    expected = ('<dict><key>IOProviderClass</key><string>IOMedia</string>'
+                '<key>IOPropertyMatch</key><dict><key>UUID</key><string>' + volume + '</string></dict></dict>\0')
+    if (volume != spec["payload"]["adt"]["root_match_volume_uuid"] or
+            chosen.get("root-matching") != expected.encode("ascii")):
+        raise ValueError("unexpected ADT root match")
+    return volume
 
 
 def check_platform(nodes):

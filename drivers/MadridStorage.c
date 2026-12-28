@@ -344,3 +344,142 @@ bool madrid_scsi_close(struct MadridScsiVolume *v, uint64_t generation)
     *v = (struct MadridScsiVolume){0};
     return true;
 }
+
+// SHNGROOT is emitted by the pinned UniXNU scripts/unixnu/userdata.py.
+// V57AP has two selected disk windows. Version 2 may append up to four
+// private objects, none of which can be addressed by a block request.
+enum { ROOT_ALIGN = 1u << 20, ROOT_HASHED = 4064, ROOT_ENTRY = 128, ROOT_HEADER = 24 };
+
+static bool root_span(uint64_t *cursor, uint64_t offset, uint64_t length, uint64_t total)
+{
+    if (*cursor != offset || !length || offset >= total || length > total-offset) return false;
+    // total is bounded by verified LUN 0 and aligned, so rounding cannot wrap.
+    *cursor += ((length-1) / ROOT_ALIGN + 1) * ROOT_ALIGN;
+    return *cursor <= total;
+}
+
+static bool root_bounds(const struct MadridStorage *layout, uint64_t generation,
+                        const struct MadridRootMap *root)
+{
+    struct MadridPageRead first;
+    if (!madrid_userdata_page(layout, generation, 0, &first) || generation != root->generation ||
+        root->image_bytes % ROOT_ALIGN ||
+        root->image_bytes > (layout->last_lba-layout->first_lba+1) * MADRID_UFS_LBA) return false;
+    uint64_t cursor = ROOT_ALIGN;
+    for (unsigned i = 0; i < 2; ++i)
+        if (root->length[i] % MADRID_ROOT_BLOCK ||
+            !root_span(&cursor, root->offset[i], root->length[i], root->image_bytes)) return false;
+    return true;
+}
+
+static bool root_object(const uint8_t *header, unsigned i)
+{
+    const uint8_t *row = header + ROOT_HEADER + i*ROOT_ENTRY;
+    if (get32(row+48) != MADRID_UFS_LBA || get32(row+52) != 3) return false;
+    unsigned end = 0;
+    while (end < 32 && row[end]) ++end;
+    if (!end || end == 32 || !zero(row+end, 32-end)) return false;
+    for (unsigned j = 0; j < i; ++j)
+        if (!compare(row, header + ROOT_HEADER + j*ROOT_ENTRY, 32)) return false;
+    return true;
+}
+
+#ifdef MADRID_KERNEL
+#include "MadridFirmware.h"
+static
+#endif
+bool madrid_root_decode(const struct MadridStorage *layout, uint64_t generation,
+                         const uint8_t *header, size_t bytes, const uint8_t digest[32],
+                         const uint8_t pins[2][32], struct MadridRootMap *out)
+{
+    if (!out) return false;
+    *out = (struct MadridRootMap){0};
+    if (!header || bytes != MADRID_UFS_LBA || !digest || !pins ||
+        compare(header, (const uint8_t *)"SHNGROOT", 8) || compare(digest, header+ROOT_HASHED, 32) ||
+        !compare(pins[0], pins[1], 32)) return false;
+    uint32_t version = get32(header+8), count = get32(header+12);
+    if (!((version == 1 && count == 2) || (version == 2 && count >= 3 && count <= 6))) return false;
+    unsigned used = ROOT_HEADER + ROOT_ENTRY * count;
+    if (!zero(header+used, ROOT_HASHED-used)) return false;
+    struct MadridRootMap result = {.generation = generation, .image_bytes = get64(header+16)};
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint8_t *row = header + ROOT_HEADER + i*ROOT_ENTRY;
+        result.offset[i] = get64(row+32);
+        result.length[i] = get64(row+40);
+    }
+    if (!root_bounds(layout, generation, &result)) return false;
+    uint64_t cursor = ROOT_ALIGN;
+    for (unsigned i = 0; i < count; ++i) {
+        const uint8_t *row = header + ROOT_HEADER + i*ROOT_ENTRY;
+        if (!root_span(&cursor, get64(row+32), get64(row+40), result.image_bytes) ||
+            !zero(row+88, 40) || zero(row+56, 32)) return false;
+        if (i < 2) {
+            unsigned n = i ? 8 : 2;
+            if (compare(row, (const uint8_t *)(i ? "SystemOS" : "OS"), n) || !zero(row+n, 32-n) ||
+                get32(row+48) != MADRID_ROOT_BLOCK || get32(row+52) != 1 ||
+                compare(row+56, pins[i], 32)) return false;
+        } else if (!root_object(header, i)) return false;
+    }
+    if (cursor != result.image_bytes) return false;
+    *out = result;
+    return true;
+}
+
+static void clear_bytes(void *buffer, size_t size)
+{
+    uint8_t *p = buffer;
+    for (size_t i = 0; i < size; ++i) p[i] = 0;
+}
+
+#ifdef MADRID_KERNEL
+bool madrid_root_open(struct MadridScsiVolume *v, uint64_t generation, void *page, size_t bytes)
+{
+    static const uint8_t pins[2][32] = MADRID_ROOT_HASHES;
+    if (!v || v->busy || v->failed || v->root.generation || !generation ||
+        generation != v->port.generation || bytes != MADRID_STORAGE_PAGE ||
+        !disjoint(v, sizeof(*v), page, bytes)) return false;
+    const struct ccdigest_info *algorithm = ccsha256_di();
+    if (!algorithm || !madrid_scsi_read(v, generation, 0, page, bytes)) return false;
+    uint8_t digest[32];
+    ccdigest(algorithm, ROOT_HASHED, page, digest);
+    bool ok = madrid_root_decode(&v->layout, generation, page, MADRID_UFS_LBA, digest, pins, &v->root);
+    clear_bytes(page, bytes);
+    return ok;
+}
+#endif
+
+bool madrid_root_read(struct MadridScsiVolume *v, uint64_t generation, unsigned window,
+                       uint64_t block, void *destination, size_t bytes, void *page, size_t page_bytes)
+{
+    if (!v || v->busy || !bytes || bytes > MADRID_STORAGE_PAGE || bytes % MADRID_ROOT_BLOCK ||
+        page_bytes != MADRID_STORAGE_PAGE || !disjoint(v, sizeof(*v), destination, bytes) ||
+        !disjoint(v, sizeof(*v), page, page_bytes) || !disjoint(page, page_bytes, destination, bytes)) return false;
+    clear_bytes(destination, bytes);
+    clear_bytes(page, page_bytes);
+    if (!v->port.receive || v->failed || generation != v->port.generation || window > MADRID_ROOT_SYSTEM_OS ||
+        !root_bounds(&v->layout, generation, &v->root)) return false;
+    uint64_t count = v->root.length[window] / MADRID_ROOT_BLOCK;
+    if (block >= count || bytes/MADRID_ROOT_BLOCK > count-block) return false;
+    uint64_t offset = v->root.offset[window] + block * MADRID_ROOT_BLOCK;
+    v->busy = true;
+    size_t copied = 0;
+    while (copied < bytes) {
+        size_t start = offset % MADRID_STORAGE_PAGE;
+        size_t n = MADRID_STORAGE_PAGE-start;
+        if (n > bytes-copied) n = bytes-copied;
+        if (!madrid_userdata_read(&v->layout, generation, offset/MADRID_STORAGE_PAGE, page_in, v,
+                                  page, page_bytes) || v->port.generation != generation ||
+            v->root.generation != generation || v->layout.generation != generation) {
+            v->failed = true;
+            clear_bytes(destination, bytes);
+            break;
+        }
+        for (size_t i = 0; i < n; ++i)
+            ((uint8_t *)destination)[copied+i] = ((const uint8_t *)page)[start+i];
+        offset += n;
+        copied += n;
+    }
+    clear_bytes(page, page_bytes);
+    v->busy = false;
+    return copied == bytes;
+}

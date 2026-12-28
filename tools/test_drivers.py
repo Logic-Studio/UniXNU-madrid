@@ -41,6 +41,8 @@ def pei_test(out, flags):
 
 
 def compile_tests(tree, qsh, out, flags):
+    from storage_fixture import root_oracle
+    (out / "MadridRootTest.inc").write_text(root_oracle(), encoding="ascii")
     toolchain(qsh)
     include, sources = inputs(tree, qsh)
     sources.extend([tree / "drivers/NativeIOA2Audio/src/NativeIOA2Core.c", DEVICE / "tests/drivers.cpp",
@@ -56,6 +58,8 @@ def compile_tests(tree, qsh, out, flags):
         dialect = ["-std=c++17", "-fno-exceptions", "-fno-rtti"] if source.suffix == ".cpp" else ["-std=c11"]
         if "-ffreestanding" in flags and source.name in ("MadridMetal.cpp", "metal.cpp"):
             dialect.append(f"-I{DEVICE / 'drivers/freestanding'}")
+        if source.name == "storage.cpp":
+            dialect.append(f"-I{out}")
         if source.name == "touch.cpp":
             # Only this test translation unit can see the mock IOKit headers.
             scratch = out / "hid-test"
@@ -81,7 +85,7 @@ def run(tree, qsh, out, *, hid=False):
         library = out / "drivers.dll"
         subprocess.run(["ld.lld.exe", "-flavor", "link", "/dll", "/noentry", "/nodefaultlib",
                         "/export:madrid_test", "/export:madrid_hid_fixture", "/export:madrid_verify_storage",
-                        "/export:madrid_test_hid_trace",
+                        "/export:madrid_test_hid_trace", "/export:madrid_root_decode", "/export:madrid_root_read",
                         "/export:madrid_userdata_page", "/export:madrid_sensor_fixture", f"/out:{library}", *objects],
                        check=True)
         # Load in a child so the DLL is always released before cleaning the test directory.

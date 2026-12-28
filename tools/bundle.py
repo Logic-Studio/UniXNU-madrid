@@ -12,14 +12,14 @@ import zipfile
 from check_board import DEVICE, PROFILE
 from package_runs import WORKFLOWS
 from stage_ramdisk import DRIVER
-from verify_efi import CASES, PANELS
+from verify_efi import CASES, PANELS, TIMED
 from verify_outputs import arguments, digest, inspect_outputs
 from wiring import require
 
 
 PORTABLE = ("madrid.dtb", "libMadridPortable.a", "objects.json")
 EFI = ("DarwinBoot.efi", "UniXNU.efi", DRIVER, "uefi-test.json",
-       "qemu-mmu16k.gic.clean.log", *[f"qemu-{name.lower()}.clean.log" for name in CASES],
+       *[f"qemu-{mode}.gic.clean.log" for mode in TIMED], *[f"qemu-{name.lower()}.clean.log" for name in CASES],
        *[f"qemu-{name.lower()}{suffix}.png" for name in PANELS for suffix in ("", "-scanout")])
 KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "prelinked.sha256",
           "MadridDigitizer.o", "digitizer.json", "MadridQshDevice.o", "qsh-device.json", "hid-link.json",

@@ -70,7 +70,7 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
-在本仓库内对照同一提交的离线包执行下列命令，假设解压目录为 `../private/verified`。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放八组串口记录、检查两份传输报告以及复核独立内核的诊断结果。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
+在本仓库内对照同一提交的离线包执行下列命令，假设解压目录为 `../private/verified`。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放九组串口记录、检查两份传输报告以及复核独立内核的诊断结果。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
 
 ```sh
 dir=../private/verified
@@ -87,6 +87,8 @@ python3 tools/verify_outputs.py --x86 "$dir/x86" --arm "$dir/arm" --efi "$dir/ef
 `volume` 先检查真实设备树在缺少 DRAM 范围时能否阻止打包，随后只在临时目录加入测试内存节点。它使用实际 DEVELOPMENT 内核、原厂信任缓存、上游 FAT 打包器和 EDK II 压缩工具，读回整个卷，逐项检查菜单、内核、设备树和信任缓存。
 
 `fileset-volume` 在严格预链接通过后，核验完整集合的来源、依赖、长度与摘要，再执行相同的打包和读回。两轮均在解压前检查 UNXNFAT1 的所有分块、长度、偏移和填充。临时目录退出时清理，分别保留 `volume.json` 与 `fileset-volume.json`。报告中的压缩体积只涵盖 FAT 部分，未计入 BootShim、UEFI 固件或 Android 头部。两项测试都不会构造启动镜像。
+
+从 FAT 取出的内核、ADT 与信任缓存还要交给锁定版本的 [DarwinBoot](https://github.com/UniXNU/DarwinBoot/blob/e27fa7b0708023282b7bc9850e2b913efe96b51c/DarwinBootPkg/Driver/DarwinBoot.c) 解析。主机适配器只调用解析和布局函数，逐项比对入口、段范围、16 KiB 对齐、信任缓存占位和剩余空间。另行检查 `/chosen/root-matching` 的 `IOMedia` 条件与目标 OS 卷 UUID。报告中的 256 MiB 是测试用内存窗口，实机可用范围仍须由固件确认。
 
 两次测试还使用真实压缩载荷和未加入虚拟 DRAM 的板级 DTB 在临时目录试验 [Android v4 数据布局](https://source.android.com/docs/core/architecture/bootloader/boot-image-header)。内核段只包含 gzip 封装的分块表和追加的 DTB，不含 BootShim 或 FD。上游读回程序和独立解析器均须逐字节还原。正式检查还要求存在 [ARM64 头](https://docs.kernel.org/arch/arm64/booting.html)及准确的 `image_size`，必须拒绝这份测试数据。报告中 `v4_transport.padded_bytes` 只代表临时容器的长度。
 
@@ -183,8 +185,9 @@ python3 tools/boot_observation.py --standalone "$dir/standalone" --xnu "$dir/xnu
 
 - `headless`、普通 `GOP` 和 `chosen32` 使用不支持 16 KiB 页的 Cortex-A72，作为对照。
 - `mmu16k` 使用 Cortex-A710、两个虚拟 CPU、GICv3 和指令计时。独立的 EL1 程序通过 PSCI HVC 检查 CPU1 初始状态，为它提供专用栈并启动它。CPU1 校验调用参数、核心编号和计时器状态后才回应。CPU0 进入 16 KiB 页表后再检查一次 62.5 MHz 虚拟计时器。两核都先检查屏蔽中断时的到期状态。
+- `fileset` 把同一段自编 EL1 程序放进单成员 `MH_FILESET` 测试容器，让文件偏移和虚拟地址偏移相差 16 KiB。通过 DarwinBoot 交接后重复上述检查。这项测试没有运行原厂扩展或原厂信任数据。
 - 只有上述无屏测试会为 CPU0 映射三个虚拟 GICv3 页面，确认处理器编号后唤醒 Redistributor。计时器到期时先核对待处理中断，再解除屏蔽。EL1 向量连续两轮读取 PPI 27 并完成应答，每轮都要清除活动和待处理状态。清理时恢复计时器、向量表、优先级和中断配置。此项验证自建客体内的投递，不证明 XNU 次核或真机中断可用。
-- [QEMU GIC 事件](https://github.com/qemu/qemu/blob/v8.2.2/hw/intc/trace-events#L107-L111)会包含固件阶段的中断。因此检查程序按 [PL011 写入](https://github.com/qemu/qemu/blob/v8.2.2/hw/char/trace-events#L51) 确定测试范围。归档只保留 `qemu-mmu16k.gic.clean.log` 中的两条串口标记及其间的两次应答，复核时拒绝错误的中断号、CPU、次数或次序。
+- [QEMU GIC 事件](https://github.com/qemu/qemu/blob/v8.2.2/hw/intc/trace-events#L107-L111)会包含固件阶段的中断。因此检查程序按 [PL011 写入](https://github.com/qemu/qemu/blob/v8.2.2/hw/char/trace-events#L51) 确定测试范围。归档只保留 `qemu-mmu16k.gic.clean.log` 和 `qemu-fileset.gic.clean.log` 中的两条串口标记及其间的两次应答，复核时拒绝错误的中断号、CPU、次数或次序。
 - 两种屏幕、`ufs` 和 `chosen64` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
 - 测试固件为虚拟帧缓冲区独占按 16 KiB 对齐、向上取整的页。开启 EL1 地址转换后，绘制前逐项比对 CPU 和 GPU 页表覆盖的物理地址、只读 GPU 权限及首尾保护页。主屏占用 774 个 CPU 页和 3096 个 GPU 叶条目，背屏分别为 143 和 572。串口复核独立检查实际物理范围与 256 MiB 的加载窗口互不重叠。
 - CI 另用一份临时构建的 [ArmVirtQemu 固件](https://github.com/tianocore/edk2/tree/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg)，向 [ramfb](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/OvmfPkg/QemuRamfbDxe/QemuRamfb.c) 追加两种分辨率。测试选择器调用 GOP 切换模式后运行同一份应用，核对菜单截图、行跨度和交接结果。可按 [工作流](.github/workflows/uefi.yml) 构建测试固件并为 `bash tools/build.sh qemu` 指定 `MADRID_QEMU_FIRMWARE`。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
@@ -218,7 +221,7 @@ python3 tests/qemu/run.py --dtb ../private/verified/x86/madrid.dtb \
   --variables ../private/AAVMF_VARS.fd --timers ../private/qemu-timers
 ```
 
-该命令校验发布清单中的 DTB 和两个 EFI 摘要，编译测试程序，先后运行双核 `shift=1`、双核 `shift=2` 和单核反例。最后一组缺少 CPU1，必须在次核检查处仅出现一次 `MADRID-QEMU FAIL 08003`，不得出现双核和驱动成功标记。查看 `timers.json`、三份串口日志和对应的 `*.gic.clean.log`。两组双核日志各应包含两次应答，单核反例在指定范围内应为零次。这个本地复测无需 DarwinBootValidation 驱动，不能替代 CI 的完整 UEFI 测试。
+该命令校验发布清单中的 DTB 和两个 EFI 摘要，编译测试程序，先后运行双核 `shift=1`、双核 `shift=2` 、单核反例和单成员集合的双核 `shift=1`。单核反例缺少 CPU1，必须在次核检查处仅出现一次 `MADRID-QEMU FAIL 08003`，不得出现双核和驱动成功标记。查看 `timers.json`、四份串口日志和对应的 `*.gic.clean.log`。三组双核日志各应包含两次应答，单核反例在指定范围内应为零次。这个本地复测无需 DarwinBootValidation 驱动，不能替代 CI 的完整 UEFI 测试。
 
 Windows QEMU 11.2 随附的固件在进入 UniXNU 前会记录部分设备探测错误。对照使用 [Ubuntu Noble 的 AAVMF](https://packages.ubuntu.com/noble-updates/all/qemu-efi-aarch64/download) 2024.02-2ubuntu0.10，代码和空白模板摘要与 Linux 工作流相同。此时先前的八条早期诊断消失，两次独立内核观察的共有入口、panic 和停机位置相同。没有据此推断虚拟 TPM 或真机功能。
 
@@ -441,7 +444,8 @@ python3 tools/handoff.py ../private/capture --variant madrid-16gb-1tb \
 
 - 16 KiB 页 0 从 LBA 4870151 开始。末页从 LBA 257824759 开始，只读 3 个 4 KiB 扇区，余下的 4096 字节置零。代次失效或超出范围不提交读取。回调失败时清空整页。接口没有写入操作，也不会自动配置 `[userdata]`。
 - [SCSI 读取端](drivers/MadridStorage.h)依据 [EDK II 的命令格式](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdePkg/Library/UefiScsiLib/UefiScsiLib.c#L843-L859)仅构造 `READ CAPACITY(16)` 和 [`READ(16)`](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdePkg/Library/UefiScsiLib/UefiScsiLib.c#L1143-L1156)。先从两个逻辑盘分别取得末扇区和块大小，再读 LBA 1 和最后一个扇区。两个表头一致且 CRC、位置、表大小通过检查之后才读取表项。每次传输最多 16 KiB。返回长度、逻辑盘、代次或状态不符时终止探测。已打开的卷遇到传输错误会停止后续 I/O，直到关闭并重新检查。控制器、电源、DMA 和代次检查由底层提供方负责。
-- 虚拟机的 [SCSI I/O](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdePkg/Include/Protocol/ScsiIo.h) 测试仅接收两块合成盘的 12 条预期命令。2 次容量查询、8 次 GPT 读取和首尾页各 1 次。程序将 81,920 字节的两套主备 GPT 和两页结果与独立的 Block I/O 请求逐字节比较。两个接口共享虚拟 UFS 控制器。
+- 虚拟机的 [SCSI I/O](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdePkg/Include/Protocol/ScsiIo.h) 测试仅接收两块合成盘的 16 条预期命令。2 次容量查询、8 次 GPT 读取、首尾页各 1 次和两个卷跨页读取共 4 次。程序将 81,920 字节的两套主备 GPT 和两页结果与独立的 Block I/O 请求逐字节比较。两个接口共享虚拟 UFS 控制器。
+- 分区只读传输层根据上游 [SHNGROOT 格式](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/scripts/unixnu/userdata.py) 解析 v1 和 v2 清单。检查主备 GPT、清单摘要、两份原始磁盘的预期摘要字段和全部对象边界，仅允许读取 `OS` 和 `SystemOS`。每次最多读取 32 个 512 字节扇区，跨 16 KiB 页时拆为两次传输。合成盘已覆盖第二次传输失败、过期映射和越界请求。清单字段匹配不能证明卷内容已经认证，真机 UFS、`IOMedia` 发布与 APFS 挂载均待验证。
 - [虚拟 UFS 检查](tests/qemu/UfsProbe.c) 只编入一次性测试环境。Linux 用两个临时稀疏文件模拟 [QEMU PCI UFS](https://www.qemu.org/docs/master/system/devices/ufs.html) 的 LUN 0 和 LUN 4。使用 EDK II 的 UFS 和 SCSI 驱动读取主备 GPT，并用与 XNU 一致的 C 代码读取合成的首尾页。这些地址和内容均为测试数据。硬件仍需验证 SM8975 UFS 控制器、PHY、时钟、SMMU、供电和实机 GPT。
 - 仅在 ArmVirt 临时副本中调整 [EDK II 的 UFS 枚举循环](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThru.c)。[描述符读取失败时会把缓冲区长度清零](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruHci.c)，因此每次查询前都重新设置长度。测试要求 LUN 1 至 3 缺席，LUN 4 仍可独立读取。
 

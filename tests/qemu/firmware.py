@@ -33,6 +33,8 @@ MODULES = (
 
 
 def storage(dest):
+    from storage_fixture import root_oracle
+    (dest / "MadridRootTest.inc").write_text(root_oracle(), encoding="ascii")
     # GCC in the isolated EDK II build uses -nostdinc. Expose the compiler's
     # fixed-width types to the unchanged portable Madrid storage sources.
     for name in ("MadridStorage.c", "MadridStorage.h", "MadridWiring.inc"):

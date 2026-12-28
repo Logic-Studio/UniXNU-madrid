@@ -1,5 +1,6 @@
 // In-memory GPT fixtures. There is no device backend in these tests.
 #include "MadridStorage.h"
+#include "MadridRootTest.inc"
 #define CHECK(x) do { if (!(x)) return __LINE__; } while (0)
 
 namespace {
@@ -155,10 +156,18 @@ bool scsi(void *ctx, uint64_t epoch, unsigned lun, const uint8_t *cmd, void *dst
             if (lba != expected[phase]) return false;
             const uint8_t *pages[] = {nullptr, disk.primary, disk.backup+table, disk.primary+sector, disk.backup};
             for (unsigned i = 0; i < bytes; ++i) p[i] = pages[phase][i];
-        } else {
+        } else if (step <= 12) {
             if ((step == 11 && (lba != first || bytes != 4*sector)) ||
-                (step == 12 && (lba != last-2 || bytes != 3*sector)) || step > 12) return false;
+                (step == 12 && (lba != last-2 || bytes != 3*sector))) return false;
             for (unsigned i = 0; i < bytes; ++i) p[i] = (uint8_t)(step + i / sector);
+        } else {
+            if (step > 16 || bytes != 4*sector) return false;
+            unsigned index = (step-13)/2, next = (step-13)%2;
+            if (lba != first+(index+1)*256+4*next) return false;
+            for (unsigned i = 0; i < bytes; ++i) {
+                unsigned block = next*32+i/512;
+                p[i] = block < (index ? 35u : 33u) ? (uint8_t)((index ? 0x80 : 0x20)+block) : 0xfe;
+            }
         }
     }
     *r = MadridScsiResult{generation, bytes, lun, 0, 0, 0};
@@ -205,7 +214,34 @@ int transport()
     CHECK(page(0) && output[0] == 11 && output[16383] == 14);
     CHECK(page(tail) && output[0] == 12 && output[12287] == 14);
     for (unsigned i = 3*sector; i < sizeof(output); ++i) CHECK(!output[i]);
-    CHECK(target.step == 12 && madrid_scsi_close(&v, generation) && !page(0));
+    CHECK(target.step == 12);
+    auto decode = [&]() {
+        return madrid_root_decode(&v.layout, generation, TestHeader, sector, TestHeader+4064, TestPins, &v.root);
+    };
+    auto read = [&](unsigned index, uint64_t block, size_t size) {
+        return madrid_root_read(&v, generation, index, block, output, size, work, sizeof(output));
+    };
+    CHECK(!read(0, 0, 512) && decode() && v.root.generation == generation);
+    CHECK(!read(2, 0, 512) && !read(0, 32, 1024) && !read(1, UINT64_MAX, 512));
+    CHECK(!read(0, 0, 0) && !read(1, 0, 513) && !read(0, 0, sizeof(output)+512));
+    CHECK(!madrid_root_read(&v, generation, 0, 0, output, 512, output+1, sizeof(output)));
+    CHECK(!madrid_root_read(&v, generation, 0, 0, &v, 512, work, sizeof(output)));
+    CHECK(!madrid_root_read(&v, generation, 0, 0, output, 512, work, sizeof(output)-1));
+    CHECK(!madrid_root_read(&v, generation-1, 0, 0, output, 512, work, sizeof(output)));
+    CHECK(target.step == 12 && read(0, 31, 1024));
+    for (unsigned i = 0; i < 1024; ++i) CHECK(output[i] == 0x20+31+i/512);
+    CHECK(read(1, 3, sizeof(output)) && target.step == 16);
+    for (unsigned i = 0; i < sizeof(output); ++i) CHECK(output[i] == 0x80+3+i/512 && !work[i]);
+    CHECK(madrid_scsi_close(&v, generation) && !v.root.generation && !page(0));
+    for (unsigned at = 13; at <= 14; ++at) {
+        for (unsigned failure = 1; failure <= 8; ++failure) {
+            target = {&v, 0, failure, at};
+            CHECK(open() && page(0) && page(tail) && decode() && !read(0, 31, sizeof(output)/16));
+            CHECK(v.failed && target.step == at && !read(0, 0, 512) && target.step == at);
+            for (unsigned i = 0; i < 1024; ++i) CHECK(!output[i] && !work[i]);
+            CHECK(madrid_scsi_close(&v, generation));
+        }
+    }
     for (unsigned at = 1; at <= 12; ++at) {
         for (unsigned failure = 1; failure <= 8; ++failure) {
             target = {&v, 0, failure, at};

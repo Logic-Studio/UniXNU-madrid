@@ -1412,6 +1412,37 @@ class Packaging(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(cases, dict(baseline, early_execution_passed=True))
 
+    def test_qmp_stop_requires_ack_and_paused_cpu(self):
+        monitor = runpy.run_path(str(DEVICE / "tests/qemu/native.py"))["Monitor"]
+        replies = [{"QMP": {}}, {"id": "qmp_capabilities", "return": {}}, {"event": "RESUME"},
+                   {"id": "cont", "return": {}}, {"event": "STOP"}, {"id": "stop", "return": {}},
+                   {"id": "query-status", "return": {"running": False, "status": "paused"}},
+                   {"id": "human-monitor-command", "return": "CPU#0\n PC=fffffff007535e3c\n"},
+                   {"id": "quit", "return": {}}]
+
+        def sample(events):
+            stream = BytesIO()
+            data = b"".join(json.dumps(r).encode()+b"\r\n" for r in events)
+            control = monitor(SimpleNamespace(stdin=stream, stdout=BytesIO(data)))
+            control.command("cont")
+            pc = control.stop_pc()
+            control.command("quit")
+            commands = [json.loads(line) for line in stream.getvalue().splitlines()]
+            self.assertEqual([r["execute"] for r in commands],
+                             [r["id"] for r in replies if "id" in r])
+            self.assertEqual(commands[-2]["arguments"], {"command-line": "info registers"})
+            return pc
+
+        self.assertEqual(sample(replies), 0xfffffff007535e3c)
+        for index, replacement in ((5, {"id": "stop", "error": {}}),
+                                   (5, {"id": "cont", "return": {}}),
+                                   (6, {"id": "query-status", "return": {"running": True, "status": "running"}}),
+                                   (7, {"id": "human-monitor-command", "return": "unavailable"})):
+            with self.assertRaises(ValueError):
+                sample(replies[:index]+[replacement]+replies[index+1:])
+        with self.assertRaisesRegex(RuntimeError, "closed during stop"):
+            sample(replies[:5])
+
     def test_xnu_trace_checkpoints(self):
         import runpy
         native = runpy.run_path(str(DEVICE / "tests/qemu/native.py"))

@@ -57,6 +57,8 @@ jobs:
           git -C UniXNU submodule update --init --jobs 4 -- drivers/ArmCpu drivers/ArmDTPlatform \
             drivers/DarwinBoot drivers/GopFramebuffer drivers/QcomGeniSpi drivers/NativeIOA2Audio \
             drivers/NativeMetal kits/ArmSmmu4K kits/XnuPrelink
+      - name: Check QMP pause and PC against a known idle AArch64 loop
+        run: python3 UniXNU-madrid/tests/qemu/monitor.py
       - name: Build EDK II package and DarwinBoot for AArch64
         run: bash UniXNU-madrid/tools/build.sh package
       - name: Embed the Mu RELEASE Madrid RAM disk driver in temporary ArmVirtQemu

@@ -145,7 +145,11 @@ python3 tests/qemu/guide.py --standalone ../private/madrid-standalone \
 | 单线程 | `-accel tcg,thread=single` | 两种拓扑仍在同一超时函数中停止 |
 | 单线程加指令计时 | 再加 `-icount shift=1,align=off,sleep=on` | 两种拓扑均到达 `_trust_cache_runtime_init.cold.3+40`，报告 Image4 接口缺失 |
 
-上游 `gdb-stop.py` 没有单独的计时参数。后两组使用摘要固定的临时脚本副本，只修改传给 QEMU 的选项。使用 GDB 时启用空闲等待，避免无活动计时器时多断点跟踪超时。独立的 `native.py` 观察不插入断点，保留原有 1,536 MiB RAM、768 MiB 窗口和 `sleep=off` 作为对照。详见 [QEMU 指令计时说明](https://www.qemu.org/docs/master/system/invocation.html)。任何一种模式都不能测算手机的实际性能。
+上游 `gdb-stop.py` 没有单独的计时参数。后两组使用摘要固定的临时脚本副本，只修改传给 QEMU 的选项。GDB 与独立跟踪都使用 `shift=1,align=off,sleep=on` 进行指令计时，保留空闲等待，避免无活动计时器时卡住。独立的 `native.py` 不插入断点，使用 1,536 MiB RAM 和 768 MiB 窗口。详见 [QEMU 指令计时说明](https://www.qemu.org/docs/master/system/invocation.html)。这些结果不能用于估算手机性能。
+
+独立跟踪通过私有管道使用 [QMP 协议](https://www.qemu.org/docs/master/interop/qmp-spec.html)。先暂停虚拟 CPU，收到握手并协商能力后才开始计时。结束时逐条确认暂停、检查 `query-status`、读取 PC 并退出。事件与命令响应分开处理，警告单独写入临时文件。无法取得暂停状态、命令应答超时或缺少 PC 均判定为观察失败，不会推断内核停机。
+
+可以先运行 `python3 tests/qemu/monitor.py`。这个测试仅在虚拟 RAM 中放置两条 AArch64 指令，不加载固件、内核和磁盘。它使用与独立内核相同的 QMP 和跟踪参数，检查 `0x40200000` 处的 WFI 已执行、暂停时 PC 为 `0x40200004`。再进行内核对照时，程序会同时比对 QEMU 版本、EFI、内核、固件代码和空白变量模板的摘要。
 
 查看 `madrid-qemu-clocks` 中的 `clocks.json` 和六份串口日志。对照程序允许速度足够的主机在默认设置下直接到达 Image4 诊断。缺少观察点、调试工具超时、指令计时仍触发内核超时，或与独立跟踪的 panic 调用位置不同，均使对照检查失败。检查成功仅说明在所测时钟下复现了同一个已知故障，`boot_passed` 保持为 `false`。
 

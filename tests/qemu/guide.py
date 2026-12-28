@@ -23,7 +23,7 @@ from wiring import require
 
 FIXTURE = native.UPSTREAM / "scripts/qemu-entry"
 STOP_SHA = "30f99434c8128ec8609803f767a8aac3ff6aef5b09cba92b1cf966add278952e"
-CLOCK = "shift=1,align=off,sleep=on"
+CLOCK = native.ICOUNT
 MACHINE = "virt,virtualization=off,secure=off,gic-version=3"
 RAM, OWNED = 1024, 512
 MODES = ("upstream", "single", "icount")
@@ -253,7 +253,8 @@ def main():
             require(report.setdefault("efi_sha256", inputs["efi_sha256"]) == inputs["efi_sha256"],
                     "different EFI inputs")
             if args.native:
-                require(all(report[k] == baseline[k] for k in ("efi_sha256", "kernel_sha256", "firmware_sha256", "qemu")),
+                require(all(report[k] == baseline[k] for k in
+                            ("efi_sha256", "kernel_sha256", "firmware_sha256", "variables_sha256", "qemu")),
                         "independent observation used different inputs")
             for mode in MODES:
                 measurement = observe(root, args, image, points, dict(inputs, kernel_sha256=meta["sha256"]), cpus, mode)

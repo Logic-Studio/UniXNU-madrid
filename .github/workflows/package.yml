@@ -150,6 +150,16 @@ jobs:
                   site = case["panic_site"]["caller"]
                   print(f"| {case['smp']} | {case['mode']} | {site['symbol']}+{site['offset']} |", file=out)
           PY
+      - name: Preserve available XNU observation if a check failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-qemu-incomplete
+          path: |
+            artifacts/observation/native.json
+            artifacts/observation/serial.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Preserve serial logs and sanitized stop metadata separately
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

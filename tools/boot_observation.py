@@ -106,7 +106,9 @@ def audit(directory, efi, image, meta):
             "wrong native test inputs")
     require(all(report[k] is False for k in ("hardware_tested", "root_volume_supplied", "runtime_qualified"))
             and report["qemu"].startswith("QEMU emulator version ") and report["cpu"] == "cortex-a710"
-            and report["machine"] == native["MACHINE"] and report["icount"] == native["ICOUNT"]
+            and report["monitor"] == "qmp-stdio" and report["machine"] == native["MACHINE"]
+            and report["icount"] == native["ICOUNT"]
+            and (report["variables_sha256"] is None or re.fullmatch("[0-9a-f]{64}", report["variables_sha256"]))
             and type(report["deadline_seconds"]) is int and 5 <= report["deadline_seconds"] <= 120
             and all(re.fullmatch("[0-9a-f]{64}", report[k]) for k in ("adt_sha256", "firmware_sha256")),
             "unexpected native test scope")
@@ -136,7 +138,10 @@ def main():
             cmd += ["--variables", variables]
         # native.py always exits unsuccessfully for a panic. Only a complete,
         # independently classified measurement can enter an offline archive.
-        result = subprocess.run(cmd, timeout=120, check=False)
+        result = subprocess.run(cmd, timeout=165, check=False)
+        require(result.returncode in (0, 1) and (args.observation/"native.json").is_file()
+                and (args.observation/"serial.log").is_file(),
+                f"QEMU observation failed before producing evidence (exit {result.returncode})")
     summary = audit(args.observation, args.efi, image, meta)
     stopped = summary["outcome"] == HALT
     if args.record:

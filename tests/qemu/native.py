@@ -4,12 +4,14 @@ from bisect import bisect_right
 from hashlib import sha256
 import json
 from pathlib import Path
+from queue import Empty, Queue
 import re
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -36,7 +38,7 @@ WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_
 RAM, OWNED = 1536, 768
 MACHINE = "virt-8.2,gic-version=3"
 COMMAND = "-v serial=3"
-ICOUNT = "shift=1,align=off,sleep=off"
+ICOUNT = "shift=1,align=off,sleep=on"
 
 
 def verify_virt(adt, cpus, ram, owned):
@@ -106,45 +108,99 @@ args = "{COMMAND}"
     return {"adt_sha256": sha256(raw).hexdigest(), "efi_sha256": {n: hashes[n] for n in ("UniXNU.efi", "DarwinBoot.efi")}}
 
 
+class Monitor:
+    """QMP on private pipes. Drain events while the CPU runs, with a deadline per reply."""
+
+    def __init__(self, vm):
+        self.input = vm.stdin
+        self.messages = Queue()
+
+        def read():
+            try:
+                for line in iter(vm.stdout.readline, b""):
+                    self.messages.put(line)
+            finally:
+                self.messages.put(None)
+
+        Thread(target=read, name="qemu-qmp", daemon=True).start()
+        require("QMP" in self.receive("greeting", time.monotonic()+15), "QMP greeting")
+        self.command("qmp_capabilities")
+
+    def receive(self, name, deadline):
+        try:
+            raw = self.messages.get(timeout=max(0, deadline-time.monotonic()))
+        except Empty:
+            raise RuntimeError(f"QMP timed out during {name}") from None
+        if raw is None:
+            raise RuntimeError(f"QMP closed during {name}")
+        return json.loads(raw)
+
+    def command(self, name, **args):
+        packet = {"execute": name, "id": name, "arguments": args}
+        self.input.write(json.dumps(packet).encode("ascii")+b"\n")
+        self.input.flush()
+        deadline = time.monotonic()+10
+        while True:
+            reply = self.receive(name, deadline)
+            if "event" in reply:
+                continue
+            require(reply.get("id") == name and "return" in reply, f"QMP rejected {name}")
+            return reply["return"]
+
+    def stop_pc(self):
+        self.command("stop")
+        status = self.command("query-status")
+        require(status["running"] is False and status["status"] == "paused", "guest still running")
+        registers = self.command("human-monitor-command", **{"command-line": "info registers"})
+        pc = re.search(r"\bPC=\s*([0-9a-f]+)", registers, re.I)
+        require(pc is not None, "missing paused PC")
+        return int(pc[1], 16)
+
+
 def run_vm(temp, args, symbols):
-    log, trace = temp / "serial.log", temp / "tcg.log"
-    filters = ",".join(hex(a) + "+4" for a in symbols)
-    cmd = [args.qemu, "-M", MACHINE, "-accel", "tcg,thread=single", "-icount", ICOUNT, "-cpu", "cortex-a710",
-           "-m", str(RAM), "-smp", "1", "-display", "none", "-nic", "none", "-no-reboot",
-           "-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}"]
+    boot = ["-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}"]
     if args.variables:
         shutil.copyfile(args.variables, temp / "variables.fd")
-        cmd += ["-drive", "if=pflash,format=raw,file=variables.fd"]
-    cmd += ["-drive", "if=none,id=esp,format=raw,readonly=on,file=fat:esp",
-            "-device", "virtio-blk-pci,drive=esp", "-serial", "file:serial.log",
-            "-monitor", "stdio", "-d", "exec,int,cpu,nochain", "-dfilter", filters, "-D", "tcg.log"]
-    with subprocess.Popen(cmd, cwd=temp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT) as vm:
-        deadline = time.monotonic() + args.timeout
-        reason = "deadline"
+        boot += ["-drive", "if=pflash,format=raw,file=variables.fd"]
+    boot += ["-drive", "if=none,id=esp,format=raw,readonly=on,file=fat:esp",
+             "-device", "virtio-blk-pci,drive=esp"]
+    return observe(temp, args.qemu, boot, symbols, args.timeout)
+
+
+def observe(temp, qemu, boot, symbols, timeout):
+    log, trace = temp / "serial.log", temp / "tcg.log"
+    filters = ",".join(hex(a) + "+4" for a in symbols)
+    cmd = [qemu, "-M", MACHINE, "-accel", "tcg,thread=single", "-icount", ICOUNT, "-cpu", "cortex-a710",
+           "-m", str(RAM), "-smp", "1", "-display", "none", "-nic", "none", "-no-reboot",
+           *boot, "-serial", "file:serial.log", "-S", "-monitor", "none", "-qmp", "stdio",
+           "-d", "exec,int,cpu,nochain", "-dfilter", filters, "-D", "tcg.log"]
+    with tempfile.TemporaryFile() as errors, subprocess.Popen(
+            cmd, cwd=temp, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors) as vm:
         try:
-            while vm.poll() is None and time.monotonic() < deadline:
+            monitor = Monitor(vm)
+            monitor.command("cont")
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if vm.poll() is not None:
+                    raise RuntimeError("QEMU exited before the observation deadline")
                 if (trace.is_file() and trace.stat().st_size > 16 << 20) or (
                         log.is_file() and log.stat().st_size > 2 << 20):
-                    reason = "log limit"
-                    break
+                    raise RuntimeError("QEMU log limit reached")
                 time.sleep(0.25)
-            if vm.poll() is None:
-                output, _ = vm.communicate(b"stop\ninfo registers\nquit\n", timeout=8)
-            else:
-                output, _ = vm.communicate()
-                reason = "VM exit"
+            pc = monitor.stop_pc()
+            monitor.command("quit")
+            require(vm.wait(timeout=10) == 0 and trace.is_file() and log.is_file(), "incomplete QEMU run")
         finally:
             if vm.poll() is None:
                 vm.kill()
                 vm.wait()
-    msg = output.decode("utf8", errors="replace")
-    if vm.returncode or not trace.is_file() or not log.is_file():
-        raise RuntimeError(msg[:600])
-    pc = re.search(r"\bPC=\s*([0-9a-f]+)", msg, re.I)
+            errors.seek(0)
+            message = errors.read(600).decode("utf8", errors="replace")
+            if message:
+                print(message, file=sys.stderr)
     serial = log.read_text("utf8", errors="replace")
     serial = re.sub(r"\x1b\[[0-9;?=]*[A-Za-z]|\x1b[()][A-Za-z0-9]", "", serial)
-    return serial, trace.read_text("utf8", errors="replace"), int(pc[1], 16) if pc else None, reason
+    return serial, trace.read_text("utf8", errors="replace"), pc, "deadline"
 
 
 def checkpoints(image):
@@ -290,9 +346,10 @@ def main():
     result = {"kernel_sha256": kernel_info["sha256"], **inputs, "serial_sha256": sha256(raw).hexdigest(),
               "production_sha256": kernel_info["fileset_input_sha256"],
               "firmware_sha256": sha256(args.firmware.read_bytes()).hexdigest(),
+              "variables_sha256": sha256(args.variables.read_bytes()).hexdigest() if args.variables else None,
               "qemu": subprocess.check_output([args.qemu, "--version"], text=True).splitlines()[0],
               "machine": MACHINE, "cpu": "cortex-a710", "icount": ICOUNT,
-              "deadline_seconds": args.timeout, "end": reason,
+              "monitor": "qmp-stdio", "deadline_seconds": args.timeout, "end": reason,
               "handoff": handoff(image, serial), **analyze(image, trace, pc),
               "hardware_tested": False, "root_volume_supplied": False, "runtime_qualified": False}
     stopping = {"_halt_all_cpus", "_panic_spin_forever", "_DebuggerTrapWithState"}
@@ -303,9 +360,12 @@ def main():
     text = json.dumps(result, indent=2) + "\n"
     (args.output / "native.json").write_text(text, encoding="utf8")
     print(text)
-    require(result["kernel_bootstrap_observed"], "stopped before confirmed kernel_bootstrap")
-    require(not result["panic_observed"] and not result["first_faults"], "XNU fault in this diagnostic")
-    require(result["early_execution_passed"], "stopped CPU or incomplete observation window")
+    if not result["kernel_bootstrap_observed"]:
+        sys.exit("QEMU observation ended before kernel_bootstrap")
+    if result["panic_observed"] or result["first_faults"]:
+        sys.exit("Source-only XNU faulted. See native.json for the first panic and fault.")
+    if not result["early_execution_passed"]:
+        sys.exit("Stopped CPU or incomplete observation window")
 
 
 if __name__ == "__main__":

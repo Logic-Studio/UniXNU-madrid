@@ -20,7 +20,7 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,4 +131,32 @@ jobs:
           name: madrid-v57ap-offline
           path: verified/
           if-no-files-found: error
+          retention-days: 14
+      - name: Compare upstream GDB stops with instruction timing on one and two TCG CPUs
+        run: |
+          python3 UniXNU-madrid/tests/qemu/guide.py --standalone artifacts/standalone \
+            --xnu artifacts/xnu --efi artifacts/efi --native artifacts/observation \
+            --output artifacts/clocks --timeout 90
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads(Path("artifacts/clocks/clocks.json").read_bytes())
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("### Timing comparison of source-only XNU panics", file=out)
+              print("Each topology used the same ADT for all three clock settings. Boot failed.", file=out)
+              print("| CPUs | TCG mode | First panic caller |", file=out)
+              print("| --- | --- | --- |", file=out)
+              for case in report["cases"]:
+                  site = case["panic_site"]["caller"]
+                  print(f"| {case['smp']} | {case['mode']} | {site['symbol']}+{site['offset']} |", file=out)
+          PY
+      - name: Preserve serial logs and sanitized stop metadata separately
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-qemu-clocks
+          path: |
+            artifacts/clocks/clocks.json
+            artifacts/clocks/cpu*.log
+          if-no-files-found: warn
           retention-days: 14

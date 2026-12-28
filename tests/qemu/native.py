@@ -31,14 +31,45 @@ WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_
          "__ZN6OSKext25initWithPrelinkedInfoDictEP12OSDictionaryb7kc_kind",
          "_image4_dlxk_get", "_image4_dlxk_link", "_image4_v2_interface_register",
          "_trust_cache_static_init", "_DebuggerTrapWithState", "_IOKitInitializeTime",
-         "_kernel_image4_get_monitor_exports", "_xnu_image4_get_monitor_exports")
+         "_kernel_image4_get_monitor_exports", "_xnu_image4_get_monitor_exports",
+         "_kern_timeout_try_panic")
 RAM, OWNED = 1536, 768
 MACHINE = "virt-8.2,gic-version=3"
 COMMAND = "-v serial=3"
 ICOUNT = "shift=1,align=off,sleep=off"
 
 
-def prepare(temp, efi, image):
+def verify_virt(adt, cpus, ram, owned):
+    """Require the upstream TCG fixture to match the guest we actually start."""
+    check_platform(adt)
+    chosen = adt["/device-tree/chosen"]
+    require(cpus in (1, 2) and ram in (1024, 1536, 2048) and owned in (512, 768) and owned < ram and
+            adt["/device-tree"]["model"] == b"qemu-entry-fixture\0" and
+            adt["/device-tree"]["compatible"] == b"linux,dummy-virt\0" and
+            adt["/device-tree/defaults"]["vmm-present"] == struct.pack("<I", 1) and
+            chosen["darwinboot-memory-size"] == struct.pack("<Q", owned << 20) and
+            chosen["dram-base"] == struct.pack("<Q", 0x40000000) and
+            chosen["dram-size"] == struct.pack("<Q", ram << 20) and
+            set(adt["/device-tree/chosen/memory-map"]) == {"name"}, "unexpected virtual ADT")
+    prefix = "/device-tree/cpus/"
+    require({key for key in adt if key.startswith(prefix)} ==
+            {prefix + f"cpu{i}" for i in range(cpus)}, "QEMU CPU count")
+    for index in range(cpus):
+        cpu = adt[prefix + f"cpu{index}"]
+        require(cpu["reg"] == struct.pack("<I", index) and
+                cpu["compatible"] == b"arm,cortex-a710\0" and cpu["device_type"] == b"cpu\0" and
+                cpu["timebase-frequency"] == struct.pack("<I", 62500000) and
+                cpu["state"] == (b"waiting\0" if index else b"running\0"), "QEMU CPU or timer")
+    psci = adt.get("/device-tree/psci")
+    require((psci is None if cpus == 1 else psci and psci["compatible"] == b"arm,psci-1.0\0" and
+             psci["method"] == b"hvc\0"), "QEMU PSCI")
+    gic = adt["/device-tree/arm-io/intc"]
+    require(adt["/device-tree/arm-io"]["ranges"] == struct.pack("<QQQ", 0, 0x08000000, 0x04000000) and
+            gic["compatible"] == b"arm,gic-v3\0" and
+            gic["reg"] == struct.pack("<QQQQ", 0, 0x10000, 0xa0000, 0xf60000), "QEMU GICv3")
+
+
+def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED):
     boot = temp / "esp/EFI/BOOT"
     boot.mkdir(parents=True)
     base = temp / "esp/EFI/UniXNU"
@@ -52,18 +83,11 @@ def prepare(temp, efi, image):
     (files / "kernel.macho").write_bytes(image.data)
     tree = files / "kernel.macho.adt"
     subprocess.run([sys.executable, UPSTREAM/"scripts/qemu-entry/make-dt.py", "--output", tree, "--armvirt",
-                    "--armcpu", "--qemu-vmm-present", "--nvram-proxy", "--dram-size", str(RAM << 20),
-                    "--owned-memory-size", str(OWNED << 20)], check=True)
+                    "--armcpu", "--qemu-accel", "tcg", "--smp", str(cpus),
+                    "--qemu-vmm-present", "--nvram-proxy", "--dram-size", str(ram << 20),
+                    "--owned-memory-size", hex(owned << 20)], check=True)
     raw = tree.read_bytes()
-    adt = adt_nodes(raw)
-    check_platform(adt)
-    chosen = adt["/device-tree/chosen"]
-    require(adt["/device-tree"]["model"] == b"qemu-entry-fixture\0" and
-            adt["/device-tree"]["compatible"] == b"linux,dummy-virt\0" and
-            adt["/device-tree/defaults"]["vmm-present"] == struct.pack("<I", 1) and
-            chosen["darwinboot-memory-size"] == struct.pack("<Q", OWNED << 20) and
-            chosen["dram-size"] == struct.pack("<Q", RAM << 20) and
-            set(adt["/device-tree/chosen/memory-map"]) == {"name"}, "unexpected virtual ADT")
+    verify_virt(adt_nodes(raw), cpus, ram, owned)
     (base / "unixnu.toml").write_text(f"""version = 1
 [boot]
 timeout = 1
@@ -131,14 +155,14 @@ def checkpoints(image):
     return watched
 
 
-def handoff(image, serial):
+def handoff(image, serial, *, ram=RAM, owned_mib=OWNED):
     entry, = [struct.unpack_from("<Q", image.data, offset + 272)[0]
               for cmd, offset, length in image.commands if cmd == 5 and length == 288]
     pattern = r"DARWINBOOT: ARM64 va=0x(\w+) pa=0x(\w+) args=0x(\w+) entry=0x(\w+) owned=0x(\w+)"
     row, = re.findall(pattern, serial)
     va, pa, args, physical_entry, owned = (int(v, 16) for v in row)
-    require(va == image.base and physical_entry == pa + entry - va and owned == OWNED << 20
-            and 0x40000000 <= pa < physical_entry < args < pa+owned <= 0x40000000 + (RAM << 20)
+    require(va == image.base and physical_entry == pa + entry - va and owned == owned_mib << 20
+            and 0x40000000 <= pa < physical_entry < args < pa+owned <= 0x40000000 + (ram << 20)
             and (va ^ pa) % (32 << 20) == 0 and args % 16384 == 0, "kernel entry")
     words = struct.unpack_from("<4I", image.data, image.offset(entry))
     tags = ["DARWINBOOT: loader v2 installed EL1", "UNIXNU: xnu: handing off 0 staged kext(s) to loader",
@@ -163,11 +187,13 @@ def panic_site(image, fragment, address, locate):
               re.findall(r"\b(PC|X0?0|X30)\s*=\s*([0-9a-fA-F]+)", row)}
     if values.get("PC") != address:
         return None
+    return panic_details(image, values.get("X30", 0), values.get("X00", values.get("X0", 0)), locate)
+
+
+def panic_details(image, lr, arg, locate):
     result = {}
-    lr = values.get("X30", 0)
     if lr >= 4 and image.section(lr-4):
         result["caller"] = locate(lr-4)
-    arg = values.get("X00", values.get("X0", 0))
     sec = image.section(arg)
     if sec and sec["segment"] == "__TEXT" and sec["name"] == "__cstring":
         start = image.offset(arg)
@@ -178,8 +204,7 @@ def panic_site(image, fragment, address, locate):
     return result or None
 
 
-def analyze(image, trace, pc):
-    watch = checkpoints(image)
+def symbolizer(image):
     symbols = image.symbols()
     keys = sorted(symbols)
 
@@ -191,6 +216,12 @@ def analyze(image, trace, pc):
             result.update(symbol=symbols[keys[idx]][0], offset=address-keys[idx])
         return result
 
+    return locate
+
+
+def analyze(image, trace, pc):
+    watch = checkpoints(image)
+    locate = symbolizer(image)
     # QEMU also logs translation-block links. Only an execution record counts.
     visits, failures, events = [], [], []
     match = re.compile(r"^Trace \d+: [^\[]+\[[\da-fA-F]+/([\da-fA-F]+)/", re.M)

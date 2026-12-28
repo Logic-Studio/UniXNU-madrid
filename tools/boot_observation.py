@@ -18,6 +18,8 @@ SCRIPT = DEVICE / "tests/qemu/native.py"
 MISSING = "image4 interface not available @%s:%d"
 HALT = "stopped_missing_image4"
 EARLY = "early_window_only"
+# osfmk/kern/debug.c in the pinned arm64 XNU emits this exact TRAP_DEBUGGER word.
+TRAP_DEBUGGER = 0xe7ffdeff
 
 
 def classification(report, watch):
@@ -63,6 +65,13 @@ def classification(report, watch):
     return HALT
 
 
+def check_panic_call(image, call):
+    word, = struct.unpack("<I", image.read(call, 4))
+    displacement = ((word & 0x03ffffff) ^ 0x02000000) - 0x02000000
+    require(word >> 26 == 0b100101 and "_panic" in image.symbols().get(call + displacement*4, ()),
+            "unverified panic call")
+
+
 def addresses(image, report, outcome):
     """Resolve the stop, fault and call site against the exact source-built image."""
     symbols = image.symbols()
@@ -78,12 +87,11 @@ def addresses(image, report, outcome):
 
     if outcome == HALT:
         pc(report["stop"])
-        pc(report["first_faults"][0])
+        trap = pc(report["first_faults"][0])
+        require(image.read(trap, 4) == struct.pack("<I", TRAP_DEBUGGER), "unverified debugger instruction")
         call = pc(report["panic_site"]["caller"])
-        word, = struct.unpack("<I", image.read(call, 4))
-        displacement = ((word & 0x03ffffff) ^ 0x02000000) - 0x02000000
-        require(word >> 26 == 0b100101 and "_panic" in symbols.get(call + displacement*4, ()) and
-                MISSING.encode("ascii") + b"\0" in image.data, "unverified panic call or diagnostic")
+        check_panic_call(image, call)
+        require(MISSING.encode("ascii") + b"\0" in image.data, "unverified panic diagnostic")
 
 
 def audit(directory, efi, image, meta):

@@ -126,6 +126,29 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 
 [源码构建 dc2b309](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52153193707) 的独立内核有 100 字节的线程重定位表。用 Cortex-A710、1,536 MiB RAM 和 768 MiB 交接窗口实测，先后执行到 `kernel_bootstrap_thread`、`PE_init_iokit`、`OSlibkernInit` 和 `trust_cache_runtime_init`。随后出现 `image4 interface not available`，停在 `halt_all_cpus`。该项运行测试失败，未进入 BSD 初始化。改变虚拟机时钟和提供标准 CHRP 均未改变 Image4 的要求。此试验只运行独立源码内核，未运行预链接集合。
 
+### 对照 QEMU 的计时方式
+
+先运行上面的 `native.py` 并保留产物。它在内核 panic 时会返回非零。下面的命令专门复核这一失败，在同一台机器上比较 [上游停点工具](https://unixnu.com/reference/qemu) 与独立的 TCG 执行跟踪。固件路径和变量模板必须与前一次观察一致，`qemu-system-aarch64` 须在 PATH 中。
+
+```sh
+python3 tests/qemu/guide.py --standalone ../private/madrid-standalone \
+  --efi ../private/madrid-darwinboot --firmware ../private/edk2-aarch64-code.fd \
+  --variables ../private/edk2-aarch64-vars.fd --native ../private/qemu-xnu \
+  --output ../private/qemu-clocks
+```
+
+测试用 `make-dt.py --armvirt --armcpu --smp N --owned-memory-size 0x20000000` 生成一核和双核的虚拟 ADT，声明实际 1 GiB RAM、TCG、VMM 和空白 NVRAM。每种拓扑的三次启动用同一个 ADT 文件。启动前检查 CPU 编号、PSCI、GICv3 和 62.5 MHz 计数器。GDB 停在 `_panic` 入口后再核对 `TCR_EL1`、`SCTLR_EL1`、两个页表基址和 `CNTFRQ_EL0`。两核配置只表示提供了第二个虚拟 CPU，本阶段没有证明 XNU 已唤醒次核。
+
+| 对照项 | QEMU 参数 | Windows QEMU 11.2 的首次 panic |
+| --- | --- | --- |
+| 上游原始脚本 | `-accel tcg` | 两种拓扑均为 `_kern_timeout_try_panic` |
+| 单线程 | `-accel tcg,thread=single` | 两种拓扑仍在同一超时函数中停止 |
+| 单线程加指令计时 | 再加 `-icount shift=1,align=off,sleep=on` | 两种拓扑均到达 `_trust_cache_runtime_init.cold.3+40`，报告 Image4 接口缺失 |
+
+上游 `gdb-stop.py` 没有单独的计时参数。后两组使用摘要固定的临时脚本副本，只修改传给 QEMU 的选项。使用 GDB 时启用空闲等待，避免无活动计时器时多断点跟踪超时。独立的 `native.py` 观察不插入断点，保留原有 1,536 MiB RAM、768 MiB 窗口和 `sleep=off` 作为对照。详见 [QEMU 指令计时说明](https://www.qemu.org/docs/master/system/invocation.html)。任何一种模式都不能测算手机的实际性能。
+
+查看 `madrid-qemu-clocks` 中的 `clocks.json` 和六份串口日志。对照程序允许速度足够的主机在默认设置下直接到达 Image4 诊断。缺少观察点、调试工具超时、指令计时仍触发内核超时，或与独立跟踪的 panic 调用位置不同，均使对照检查失败。检查成功仅说明在所测时钟下复现了同一个已知故障，`boot_passed` 保持为 `false`。
+
 ### 独立内核的验证结果
 
 读取离线包中的 `observation/native.json` 可查看实际执行顺序。每个入口只记录首次到达，异常最多保留八个。没有返回地址的异常也计入失败。程序用 `watched_without_entry` 区分已监视却没有执行的入口与当前构建没有的符号。不保存完整寄存器、原始跟踪或虚拟机变量。

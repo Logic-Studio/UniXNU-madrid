@@ -1314,6 +1314,67 @@ class Packaging(unittest.TestCase):
             with self.subTest(field=key), self.assertRaises(ValueError):
                 validate(data | {key: value})
 
+    def test_qemu_entry_fixture(self):
+        import subprocess
+        native = runpy.run_path(str(DEVICE / "tests/qemu/native.py"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "virt.adt"
+            for n, ram, owned in ((1, 1536, 768), (2, 1024, 512)):
+                subprocess.run([sys.executable, UPSTREAM / "scripts/qemu-entry/make-dt.py", "--armvirt",
+                                "--armcpu", "--smp", str(n), "--qemu-vmm-present", "--nvram-proxy",
+                                "--qemu-accel", "tcg", "--dram-size", str(ram << 20),
+                                "--owned-memory-size", str(owned << 20), "--output", path],
+                               check=True, stdout=subprocess.PIPE)
+                nodes = adt_nodes(path.read_bytes())
+                check = native["verify_virt"]
+                check(nodes, n, ram, owned)
+                with self.assertRaises(ValueError):
+                    check(nodes, 3-n, ram, owned)
+                for name, field in (("arm-io/intc", "reg"), ("chosen", "dram-size"),
+                                    ("cpus/cpu0", "timebase-frequency"), ("cpus/cpu0", "reg"),
+                                    ("chosen", "darwinboot-memory-size")):
+                    key = "/device-tree/" + name
+                    with self.subTest(field=field), self.assertRaises(ValueError):
+                        check({**nodes, key: {**nodes[key], field: b""}}, n, ram, owned)
+                if n == 2:
+                    with self.assertRaises(ValueError):
+                        check({k: v for k, v in nodes.items() if k != "/device-tree/psci"}, n, ram, owned)
+
+    def test_qemu_timing_comparison(self):
+        from copy import deepcopy
+        guide = runpy.run_path(str(DEVICE / "tests/qemu/guide.py"))
+        check = guide["registers"]
+        reg = dict(ID_AA64MMFR0_EL1="0x22200101122", TCR_EL1="0x800226519a511",
+                   SCTLR_EL1="0xfc54793d", TTBR0_EL1="0x4a9dc000",
+                   TTBR1_EL1="0x4a9e0000", CNTFRQ_EL0="0x3b9aca0")
+        self.assertEqual(check(reg), reg)
+        for key in reg:
+            with self.assertRaises(ValueError):
+                check({**reg, key:"0x0"})
+        for bit in (15, 30):
+            with self.assertRaises(ValueError):
+                check(dict(reg, TCR_EL1=hex(int(reg["TCR_EL1"], 16) ^ (1 << bit))))
+        with self.assertRaises(ValueError):
+            check(dict(reg, TTBR1_EL1=reg["TTBR0_EL1"]))
+        cases = [dict(smp=n, adt_sha256=str(n)*64, mode=m,
+                      accelerator="tcg" if m == "upstream" else "tcg,thread=single",
+                      icount=guide["CLOCK"] if m == "icount" else None, panic_site={"caller": "source"},
+                      outcome="missing_image4" if m == "icount" else "kernel_timeout")
+                 for n in (1, 2) for m in guide["MODES"]]
+        baseline = dict(early_execution_passed=False, panic_site={"caller":"source"})
+        compare = guide["compare"]
+        self.assertEqual(compare(cases, baseline)["control_timeouts"], 4)
+        self.assertEqual(compare([dict(c, outcome="missing_image4") for c in cases])["control_timeouts"], 0)
+        for index, update in ((0, dict(adt_sha256="f"*64)), (0, dict(outcome="observer_timeout")),
+                              (2, dict(outcome="kernel_timeout")), (5, dict(panic_site={"caller":"other"})),
+                              (3, dict(mode="single")), (4, dict(icount=guide["CLOCK"]))):
+            bad = deepcopy(cases)
+            bad[index].update(update)
+            with self.assertRaises(ValueError):
+                compare(bad, baseline)
+        with self.assertRaises(ValueError):
+            compare(cases, dict(baseline, early_execution_passed=True))
+
     def test_xnu_trace_checkpoints(self):
         import runpy
         native = runpy.run_path(str(DEVICE / "tests/qemu/native.py"))
@@ -1396,10 +1457,14 @@ class Packaging(unittest.TestCase):
         offset = (0x1700-0x2040)//4
         call = 0x94000000 | (offset & 0x03ffffff)
         image = SimpleNamespace(data=boot_observation.MISSING.encode()+b"\0", symbols=lambda:marks,
-                                section=lambda a: "__text", read=lambda a,n: struct.pack("<I", call))
+                                section=lambda a: "__text",
+                                read=lambda a,n: struct.pack("<I", 0xe7ffdeff if a == 0x1808 else call))
         boot_observation.addresses(image, info, boot_observation.HALT)
+        image.read = lambda a,n: struct.pack("<I", 0 if a == 0x1808 else call)
+        with self.assertRaisesRegex(ValueError, "debugger instruction"):
+            boot_observation.addresses(image, info, boot_observation.HALT)
         for word in (call+1, call ^ (1<<31)):
-            image.read = lambda a,n: struct.pack("<I", word)
+            image.read = lambda a,n: struct.pack("<I", 0xe7ffdeff if a == 0x1808 else word)
             with self.assertRaises(ValueError):
                 boot_observation.addresses(image, info, boot_observation.HALT)
 

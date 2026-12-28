@@ -119,11 +119,13 @@ def addresses(image, report, outcome):
         require(MISSING.encode("ascii") + b"\0" in image.data, "unverified panic diagnostic")
 
 
-def audit(directory, efi, image, meta, *, payload=None, span=False):
+def audit(directory, efi, image, meta, *, payload=None, span=False, small=False, embedded=False):
     collection = payload is not None
     if payload is None:
         payload = image
     native = runpy.run_path(str(SCRIPT))
+    require(sum((collection, span, small, embedded)) <= 1, "mixed ArmVirt controls")
+    owned = native["FV_OWNED"] if small or embedded else native["OWNED"]
     report = json.loads((directory/"native.json").read_bytes())
     serial = (directory/"serial.log").read_bytes()
     expected = {name: inspect((efi/name).read_bytes(), application=name == "UniXNU.efi")
@@ -134,7 +136,9 @@ def audit(directory, efi, image, meta, *, payload=None, span=False):
             and (collection or report["kernel_sha256"] == meta["sha256"])
             and report["production_sha256"] == meta["fileset_input_sha256"]
             and report["efi_sha256"] == expected and report["serial_sha256"] == sha256(serial).hexdigest()
-            and report["handoff"] == native["handoff"](payload, serial.decode("utf8"), span=span),
+            and report["handoff"] == native["handoff"](payload, serial.decode("utf8"), span=span,
+                                                        owned_mib=owned, firmware_option=embedded)
+            and ("embedded" in report) == embedded,
             "wrong native test inputs")
     if span:
         require(report["exclusions_match"] is True and type(report["vm_page_excluded_pages"]) is int
@@ -201,6 +205,29 @@ def compare_windows(direct, span, base_config, span_config):
             "window policy changed the source stop")
 
 
+def compare_firmware(small, boot, profile, config, settings):
+    """Same 256 MiB ADT and payload. Only the transport and firmware should differ."""
+    for key in ("qemu", "cpu", "machine", "icount", "deadline_seconds", "production_sha256",
+                "kernel_sha256", "efi_sha256", "panic_site", "early_execution_passed"):
+        require(small[key] == boot[key], "different firmware control " + key)
+    require(boot["adt_config_sha256"] == small["adt_config_sha256"] == config
+            and small["adt_sha256"] != boot["adt_sha256"]
+            and boot["firmware_sha256"] == profile["firmware_sha256"] != small["firmware_sha256"]
+            and boot["variables_sha256"] is None and boot["handoff"]["boot_option"] == profile["boot_option"],
+            "firmware boot inputs")
+    if boot["panic_site"]:
+        require(small["chronology"] == boot["chronology"] and small["first_faults"] == boot["first_faults"],
+                "different pre-panic execution path")
+    details = boot["embedded"]
+    for key in ("modules", "firmware_sha256", "control_sha256", "edk2", "volume", "dtb_sha256"):
+        require(details[key] == profile[key], "firmware build mismatch " + key)
+    expected = {"efi/unixnu/unixnu.toml": sha256(settings).hexdigest(),
+                "efi/unixnu/payloads/kernel.macho": boot["kernel_sha256"],
+                "efi/unixnu/payloads/kernel.macho.adt": boot["adt_sha256"]}
+    require(details["files"] == expected and re.fullmatch("[0-9a-f]{64}", details["packed_sha256"])
+            and 24 < details["packed_bytes"] < 16 << 20, "inconsistent firmware RAM disk")
+
+
 def audit_suite(directory, efi, image, meta, xnu):
     summary = audit_pair(directory, efi, image, meta, xnu)
     folder = directory/"span"
@@ -212,9 +239,22 @@ def audit_suite(directory, efi, image, meta, xnu):
         expected = native["virtual_window"].qemu_span(raw, native["OWNED"])
         direct, span = (json.loads((p/"native.json").read_bytes()) for p in (directory, folder))
         compare_windows(direct, span, config(raw), config(expected))
+        small_tree = native["armvirt_tree"](Path(tmp)/"small.adt", owned=native["FV_OWNED"])
+        small, boot = (json.loads((directory/name/"native.json").read_bytes()) for name in ("small", "firmware"))
+        compare_windows(direct, small, config(raw), config(small_tree))
+        from fvboot import audit_profile
+        profile = audit_profile(efi)
+        compare_firmware(small, boot, profile, config(small_tree), native["kernel_config"](embedded=True))
+        collection = json.loads((directory/"collection/native.json").read_bytes())
+        require(len({v["adt_sha256"] for v in (direct, span, small, boot, collection)}) == 5,
+                "duplicate guest entropy")
     extra.update(vm_page_excluded_pages=span["vm_page_excluded_pages"],
                  pre_exit=span["handoff"]["pre_exit"], exclusions_match=True)
     summary["span"] = extra
+    summary["small"] = audit(directory/"small", efi, image, meta, small=True)
+    summary["firmware"] = audit(directory/"firmware", efi, image, meta, embedded=True)
+    summary["firmware"].update(boot_option=profile["boot_option"], handoff=boot["handoff"],
+                               embedded=boot["embedded"])
     return summary
 
 
@@ -223,26 +263,36 @@ def main():
     for name in ("standalone", "xnu", "efi", "observation"):
         cli.add_argument("--" + name, required=True, type=Path)
     cli.add_argument("--record", action="store_true", help="Run the isolated source kernel before verifying")
+    cli.add_argument("--firmware-dir", type=Path, help="Same-commit ArmVirt boot fixture")
+    cli.add_argument("--dtb", type=Path, help="Same-commit Madrid DTB for the reservation fixture")
+    cli.add_argument("--compressor-dir", type=Path, help="Path to the pinned EDK2 C tools")
     args = cli.parse_args()
     image, meta = verified_input(args.standalone, args.xnu)
     if args.record:
+        require(args.firmware_dir and args.dtb and args.compressor_dir, "source boot option requires exact inputs")
         require(not args.observation.exists(), "fresh diagnostic directory required")
         finder = runpy.run_path(str(UPSTREAM / "package/Scripts/qemu-run.py"))["find_firmware"]
         firmware, variables = finder(None)
         cmd = [sys.executable, SCRIPT, "--standalone", args.standalone, "--efi", args.efi,
-               "--firmware", firmware, "--output", args.observation, "--timeout", "60"]
-        if variables:
-            cmd += ["--variables", variables]
+               "--firmware", firmware, "--output", args.observation, "--timeout", "90"]
         # native.py always exits unsuccessfully for a panic. Only a complete,
         # independently classified measurement can enter an offline archive.
         exits = []
-        for folder in (args.observation, args.observation/"collection", args.observation/"span"):
+        for name in ("", "collection", "span", "small", "firmware"):
+            folder = args.observation/name
             run = cmd.copy()
             run[run.index("--output")+1] = folder
-            if folder == args.observation/"collection":
+            if name == "firmware":
+                run[run.index("--firmware")+1] = args.firmware_dir/"QEMU_BOOT.fd"
+                run += ["--firmware-dtb", args.dtb, "--compressor-dir", args.compressor_dir]
+            elif variables:
+                run += ["--variables", variables]
+            if name == "collection":
                 run += ["--source-collection", args.xnu]
-            elif folder == args.observation/"span":
+            elif name == "span":
                 run.append("--span")
+            elif name == "small":
+                run.append("--small-window")
             code = subprocess.run(run, timeout=180, check=False).returncode
             require(code in (0, 1) and (folder/"native.json").is_file() and (folder/"serial.log").is_file(),
                     f"QEMU observation failed before producing evidence (exit {code})")
@@ -250,10 +300,10 @@ def main():
     summary = audit_suite(args.observation, args.efi, image, meta, args.xnu)
     stopped = summary["outcome"] == HALT
     if args.record:
-        require(exits == [int(stopped)] * 3, "native exit status contradicts observation")
+        require(exits == [int(stopped)] * 5, "native exit status contradicts observation")
     if stopped:
         print("::warning title=Source-only XNU did not boot::Both loader paths ran. The single-member "
-              "collection read its empty extension list. All three guests stopped at trust_cache_runtime_init "
+              "collection read its empty extension list. All five guests stopped at trust_cache_runtime_init "
               "without an Image4 registration, before static trust cache loading and BSD.")
     print(json.dumps(summary, sort_keys=True))
 

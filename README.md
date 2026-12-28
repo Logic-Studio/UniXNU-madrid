@@ -71,7 +71,7 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
-在本仓库内对照同一提交的离线包执行下列命令，假设解压目录为 `../private/verified`。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放九组固件记录和两组 PCI UFS 记录、检查两份传输报告以及复核三组源码内核诊断记录。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
+在本仓库内对照同一提交的离线包执行下列命令，假设解压目录为 `../private/verified`。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放九组交接记录、独立固件启动记录和两组 PCI UFS 记录、检查两份传输报告以及复核五组源码内核诊断记录。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
 
 ```sh
 dir=../private/verified
@@ -142,6 +142,10 @@ QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/dev
 串口必须表明 BDS 从固件卷启动 UniXNU、读取配置、通过菜单选择默认项、经 DarwinBoot 进入合成 EL1 程序。测试拒绝从 FAT 加载驱动、回退到应用模式或调用验证驱动。DXE 安装期间控制台可能尚未建立，依据两条 BDS 事件的 FV 文件标识、后续交接和入口处实测的 CurrentEL 判定。早期安装日志若出现也必须与 EL1 一致。
 
 [固件卷读回](tests/qemu/fv_image.py) 按固定的 [ArmVirtQemu FDF](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg/ArmVirtQemu.fdf#L119-L122) 解出主卷，核对两个卷头、FFS 文件头、类型、依赖、UI 名称和四个 PE32 节的完整摘要。`madrid-qemu-fv` 保留报告和串口记录。仅供 QEMU 的 `madrid-qemu-armvirt` 在 CI 暂存三天，不进入 Madrid 离线包，不适用于手机。
+
+同一固件还会加载独立的开源 XNU。运行 `native.py` 时用 `--firmware` 指定 `QEMU_BOOT.fd`，添加 `--firmware-dtb` 和 `--compressor-dir`，分别指向本次 `madrid.dtb` 和 EDK II 的 TianoCompress 所在目录。此时不传入变量模板、集合或 `--span`。板级 DTB 只提供保留区测试所需的大小和对齐，虚拟 CPU 和 GIC 使用 QEMU 的地址。虚拟 FAT 只含菜单、开源内核和新生成的 ArmVirt ADT。程序复读目录并检查这三个文件的摘要。256 MiB 内核窗口必须在虚拟压缩载荷起点 0x60000000 之前结束。
+
+在 AAVMF 的独立内核命令上加 `--small-window` 可使用相同的 256 MiB 窗口作对照。两次运行使用相同的内核、时钟模式、EFI 应用和加载器，每次单独生成随机种子。检查 `observation/small` 和 `observation/firmware`，同时用 `efi/fv` 的独立 EL1 记录核对固件标识。若出现已识别的 panic，必须比较首次执行序列、异常位置和调用点。QEMU 8.2、11.2 的本地四次观测都在 Image4 接口缺失处停机，均未通过启动测试。
 
 ### 对照 QEMU 的计时方式
 

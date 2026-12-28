@@ -10,12 +10,14 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from stage_ramdisk import DRIVER, DRIVER_GUID, HEADERS, MODULE as RAMDISK, stage
 from verify_efi import inspect, release_driver
 from check_board import UPSTREAM
 from wiring import require
-EDK2 = "fbe0805b2091393406952e84724188f8c1941837"
+from fv_image import EDK2
+
 RAMFB = "OvmfPkg/QemuRamfbDxe/QemuRamfb.c"
 DSC = "ArmVirtPkg/ArmVirtQemu.dsc"
 FV = "ArmVirtPkg/ArmVirtQemuFvMain.fdf.inc"

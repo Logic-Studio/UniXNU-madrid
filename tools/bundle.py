@@ -19,6 +19,7 @@ from wiring import require
 
 PORTABLE = ("madrid.dtb", "libMadridPortable.a", "objects.json")
 EFI = ("DarwinBoot.efi", "UniXNU.efi", DRIVER, "uefi-test.json",
+       "fv/firmware.json", "fv/firmware.clean.log",
        "ufs/ufs.json", "ufs/read.log", "ufs/backup.log",
        *[f"qemu-{mode}.gic.clean.log" for mode in TIMED], *[f"qemu-{name.lower()}.clean.log" for name in CASES],
        *[f"qemu-{name.lower()}{suffix}.png" for name in PANELS for suffix in ("", "-scanout")])
@@ -29,7 +30,8 @@ KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "pr
                                          "audio-verification", "ioaudio2", "donor", "volume", "fileset-volume")])
 STANDALONE = ("madrid.qemu.macho", "standalone.json")
 OBSERVATION = ("native.json", "serial.log", "collection/native.json", "collection/serial.log",
-               "span/native.json", "span/serial.log")
+               "span/native.json", "span/serial.log", "small/native.json", "small/serial.log",
+               "firmware/native.json", "firmware/serial.log")
 FILES = {"x86": PORTABLE, "arm": PORTABLE, "efi": EFI, "xnu": KERNEL, "standalone": STANDALONE,
          "observation": OBSERVATION}
 
@@ -101,7 +103,7 @@ def main():
                     "独立源码内核启动失败。初始化信任缓存时 Image4 接口不可用，未进入 BSD 初始化。")
         summary = f"""# Madrid · {PROFILE}
 
-**{observed}** `observation` 和 `observation/collection` 分别记录独立内核和单成员源码集合的执行轨迹与串口日志。`observation/span` 另用同一独立内核核对 EFI 保留区和 XNU 排除页数。三组均未加载原厂扩展、信任数据或根卷。
+**{observed}** `observation` 和 `observation/collection` 分别记录独立内核和单成员源码集合的执行轨迹与串口日志。`observation/span` 核对 EFI 保留区和 XNU 排除页数。`observation/small` 和 `observation/firmware` 在同一 256 MiB 窗口下比较 AAVMF 和无外接 EFI 分区的固件启动。五组均未加载原厂扩展、信任数据或根卷。
 
 源码版本 [`{rev[:12]}`](https://github.com/{origin['repository']}/commit/{rev})。
 

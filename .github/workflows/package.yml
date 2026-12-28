@@ -67,6 +67,22 @@ jobs:
           run-id: ${{ steps.inputs.outputs.efi }}
           digest-mismatch: error
           path: artifacts/efi/ufs
+      - name: Download the EL1 firmware boot log from the same run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: madrid-qemu-fv
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.inputs.outputs.efi }}
+          digest-mismatch: error
+          path: artifacts/efi/fv
+      - name: Download the temporary ArmVirt ROM from the same run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: madrid-qemu-armvirt
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.inputs.outputs.efi }}
+          digest-mismatch: error
+          path: artifacts/armvirt
       - name: Download madrid-xnu
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -101,26 +117,39 @@ jobs:
           ref: 6fd6328913a59247ad386d10496faa49011738b8
           path: QcomQshSensors
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: tianocore/edk2
+          ref: fbe0805b2091393406952e84724188f8c1941837
+          path: edk2-virt
+          sparse-checkout: |
+            BaseTools
+            MdePkg/Include
+          persist-credentials: false
       - name: Resolve the pinned drivers and verify the canonical release plan
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y device-tree-compiler llvm qemu-system-arm qemu-efi-aarch64
+          sudo apt-get install -y device-tree-compiler llvm qemu-system-arm qemu-efi-aarch64 mtools uuid-dev
+          make -C edk2-virt/BaseTools/Source/C -j2 TianoCompress
+          test -x edk2-virt/BaseTools/Source/C/bin/TianoCompress
           git -C UniXNU submodule update --init --jobs 4 -- drivers/ArmCpu drivers/ArmDTPlatform \
             drivers/DarwinBoot drivers/GopFramebuffer drivers/QcomGeniSpi drivers/NativeIOA2Audio \
             drivers/NativeMetal kits/ArmSmmu4K kits/XnuPrelink
           cmp UniXNU/templates/package.sh UniXNU-madrid/scripts/package.sh
           UniXNU-madrid/scripts/package.sh --no-deps --check --out "$RUNNER_TEMP/release-check" \
             --local-module "soc:sm8975=$GITHUB_WORKSPACE/UniXNU-sm8975-common"
-      - name: Compare source-only XNU entry paths and verify EFI exclusions in a third ArmVirt guest
+      - name: Compare source XNU loader paths, EFI exclusions and the embedded boot option
         run: |
           python3 UniXNU-madrid/tools/boot_observation.py --record \
             --standalone artifacts/standalone --xnu artifacts/xnu --efi artifacts/efi \
-            --observation artifacts/observation
+            --observation artifacts/observation --firmware-dir artifacts/armvirt \
+            --compressor-dir edk2-virt/BaseTools/Source/C/bin --dtb artifacts/x86/madrid.dtb
           python3 - <<'PY'
           import json, os
           from pathlib import Path
           report = json.loads(Path("artifacts/observation/native.json").read_bytes())
           span = json.loads(Path("artifacts/observation/span/native.json").read_bytes())
+          fv = json.loads(Path("artifacts/observation/firmware/native.json").read_bytes())
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
               print("### Standalone and single-member source XNU in QEMU", file=out)
               if report["early_execution_passed"]:
@@ -128,7 +157,9 @@ jobs:
               else:
                   print("**Boot failed.** The Image4 interface was unavailable at trust cache initialization. BSD was not observed.", file=out)
               print("XNU withheld", span["vm_page_excluded_pages"], "16 KiB pages in the separate memory map test.", file=out)
-              print("The archive includes three traces. The test collection contains only the source kernel. No original extensions, trust bundle, root volume or physical device were used.", file=out)
+              print("The 256 MiB AAVMF control and firmware boot option Boot" + fv["handoff"]["boot_option"]
+                    + " agreed on the first panic and early execution status. The embedded boot used no ESP.", file=out)
+              print("The archive includes five traces. The test collection contains only the source kernel. No original extensions, trust bundle, root volume or physical device were used.", file=out)
           PY
       - name: Verify and collect only redistributable source build outputs
         run: |
@@ -172,6 +203,12 @@ jobs:
             artifacts/observation/serial.log
             artifacts/observation/collection/native.json
             artifacts/observation/collection/serial.log
+            artifacts/observation/span/native.json
+            artifacts/observation/span/serial.log
+            artifacts/observation/small/native.json
+            artifacts/observation/small/serial.log
+            artifacts/observation/firmware/native.json
+            artifacts/observation/firmware/serial.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Preserve serial logs and sanitized stop metadata separately

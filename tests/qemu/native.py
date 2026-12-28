@@ -14,6 +14,7 @@ import tempfile
 from threading import Thread
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from adt import adt_nodes, check_platform
 from check_board import UPSTREAM
@@ -52,7 +53,7 @@ WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_
          "__Z16OSUnserializeXMLPKcR11OSSharedPtrI8OSStringE",
          "__ZN6OSKext26addKextsFromKextCollectionEP14mach_header_64P12OSDictionaryPKcPP6OSData7kc_kind",
          "__ZN6OSKext26addKextsFromKextCollectionEP14mach_header_64P12OSDictionaryPKcR11OSSharedPtrI6OSDataE7kc_kind")
-RAM, OWNED = 1536, 768
+RAM, OWNED, FV_OWNED = 1536, 768, 256
 MACHINE = "virt,virtualization=off,secure=off,gic-version=3"
 COMMAND = "-v serial=3"
 ICOUNT = "shift=1,align=off,sleep=on"
@@ -62,7 +63,7 @@ def verify_virt(adt, cpus, ram, owned):
     """Require the upstream TCG fixture to match the guest we actually start."""
     check_platform(adt)
     chosen = adt["/device-tree/chosen"]
-    require(cpus in (1, 2) and ram in (1024, 1536, 2048) and owned in (512, 768) and owned < ram and
+    require(cpus in (1, 2) and ram in (1024, 1536, 2048) and owned in (FV_OWNED, 512, 768) and owned < ram and
             adt["/device-tree"]["model"] == b"qemu-entry-fixture\0" and
             adt["/device-tree"]["compatible"] == b"linux,dummy-virt\0" and
             adt["/device-tree/defaults"]["vmm-present"] == struct.pack("<I", 1) and
@@ -123,10 +124,10 @@ def virtual_layout(blob, adt, cpus):
             "virtual_timer_ppi": 27, "pl011": "0x9000000", "dtb_sha256": sha256(blob).hexdigest()}
 
 
-def probe(root, cpus, ram, firmware, qemu="qemu-system-aarch64"):
+def probe(root, cpus, ram, firmware, qemu="qemu-system-aarch64", *, boot=None):
     cmd = [qemu, "-M", MACHINE + ",dumpdtb=virt.dtb", "-display", "none", "-nic", "none",
            "-accel", "tcg", "-cpu", "cortex-a710", "-m", str(ram), "-smp", str(cpus),
-           "-drive", f"if=pflash,format=raw,readonly=on,file={firmware.resolve()}"]
+           *(boot or ["-drive", f"if=pflash,format=raw,readonly=on,file={firmware.resolve()}"])]
     subprocess.run(cmd, cwd=root, timeout=15, check=True)
     adt = adt_nodes((root / "esp/EFI/UniXNU/Payloads/kernel.macho.adt").read_bytes())
     return virtual_layout((root / "virt.dtb").read_bytes(), adt, cpus)
@@ -170,23 +171,26 @@ def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False):
         require((cpus, ram, owned) == (1, RAM, OWNED), "unexpected virtual span topology")
         raw = virtual_window.qemu_span(raw, owned)
         tree.write_bytes(raw)
-    (base / "unixnu.toml").write_text(f"""version = 1
+    (base / "unixnu.toml").write_bytes(kernel_config())
+    return {"adt_sha256": sha256(raw).hexdigest(), "adt_config_sha256": configuration_hash(raw),
+            "efi_sha256": {n: hashes[n] for n in ("UniXNU.efi", "DarwinBoot.efi")}}
+
+
+def kernel_config(*, embedded=False):
+    driver = '' if embedded else '[[driver]]\npath = "Payloads/DarwinBoot.efi"\n'
+    return f"""version = 1
 [boot]
 timeout = 1
 default = "kernel"
 [kits]
 autoload = false
-[[driver]]
-path = "Payloads/DarwinBoot.efi"
-[[entry]]
+{driver}[[entry]]
 id = "kernel"
 type = "xnu"
 title = "Madrid XNU test"
 path = "Payloads/kernel.macho"
 args = "{COMMAND}"
-""", encoding="utf8")
-    return {"adt_sha256": sha256(raw).hexdigest(), "adt_config_sha256": configuration_hash(raw),
-            "efi_sha256": {n: hashes[n] for n in ("UniXNU.efi", "DarwinBoot.efi")}}
+""".encode("utf8")
 
 
 class Monitor:
@@ -305,7 +309,7 @@ def checkpoints(image):
     return watched
 
 
-def handoff(image, serial, *, ram=RAM, owned_mib=OWNED, span=False):
+def handoff(image, serial, *, ram=RAM, owned_mib=OWNED, span=False, firmware_option=False):
     entry, = [struct.unpack_from("<Q", image.data, offset + 272)[0]
               for cmd, offset, length in image.commands if cmd == 5 and length == 288]
     pattern = r"DARWINBOOT: ARM64 va=0x(\w+) pa=0x(\w+) args=0x(\w+) entry=0x(\w+) owned=0x(\w+)"
@@ -315,10 +319,15 @@ def handoff(image, serial, *, ram=RAM, owned_mib=OWNED, span=False):
             and 0x40000000 <= pa < physical_entry < args < pa+owned <= 0x40000000 + (ram << 20)
             and (va ^ pa) % (32 << 20) == 0 and args % 16384 == 0, "kernel entry")
     words = struct.unpack_from("<4I", image.data, image.offset(entry))
-    tags = ["DARWINBOOT: loader v2 installed EL1", "UNIXNU: xnu: handing off 0 staged kext(s) to loader",
-            "DARWINBOOT: command line: " + COMMAND + "\n", "DARWINBOOT: inputs validated; exiting boot services",
+    if firmware_option:
+        from fvboot import firmware_start
+        require(not span and owned_mib == FV_OWNED and pa+owned <= 0x60000000, "FV memory overlap")
+        option, tags = firmware_start(serial, "kernel")
+    else:
+        tags = ["DARWINBOOT: loader v2 installed EL1", "UNIXNU: xnu: handing off 0 staged kext(s) to loader"]
+    tags += ["DARWINBOOT: command line: " + COMMAND + "\n", "DARWINBOOT: inputs validated; exiting boot services",
             "DARWINBOOT: hand-off to the kernel", "entry words " + " ".join(f"{w:08X}" for w in words),
-            "TGran16 1 [supported]"]
+            "CurrentEL 1  SCTLR_EL1 ", "TGran16 1 [supported]"]
     pos = 0
     for tag in tags:
         at = serial.find(tag, pos)
@@ -326,6 +335,8 @@ def handoff(image, serial, *, ram=RAM, owned_mib=OWNED, span=False):
         pos = at + len(tag)
     result = {"base": hex(va), "entry": hex(entry), "physical_entry": hex(physical_entry),
               "command": COMMAND, "owned_bytes": owned}
+    if firmware_option:
+        result["boot_option"] = option
     if span:
         require(pa == virtual_window.PA and owned_mib == OWNED and ram == RAM, "unexpected span base")
         result["pre_exit"] = virtual_window.loader_window(serial, owned)
@@ -427,11 +438,19 @@ def main():
     parser.add_argument("--efi", required=True, type=Path, help="Extracted madrid-darwinboot")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--firmware", type=Path, required=True, help="64 MiB AArch64 ArmVirtQemu pflash")
+    parser.add_argument("--firmware-dtb", type=Path, help="Select the embedded boot option using the measured board fixture")
+    parser.add_argument("--compressor-dir", type=Path, help="Directory of the EDK2 TianoCompress tool")
+    parser.add_argument("--small-window", action="store_true", help="Use the embedded guest's 256 MiB window with AAVMF")
     parser.add_argument("--variables", type=Path, help="Optional ArmVirtQemu variable store, copied before use")
     parser.add_argument("--output", type=Path, required=True, help="New evidence directory")
     parser.add_argument("--timeout", type=int, default=45)
     args = parser.parse_args()
     require(5 <= args.timeout <= 120, "timeout range")
+    firmware_option = args.firmware_dtb is not None
+    require(firmware_option == bool(args.compressor_dir) and
+            not (firmware_option and (args.variables or args.small_window)) and
+            not ((firmware_option or args.small_window) and (args.source_collection or args.span)),
+            "embedded boot option requires only the source kernel, test FDT and compressor directory")
     for path in (args.firmware, args.variables):
         if path:
             require(path.is_file() and path.stat().st_size == 64 << 20 and "," not in str(path.resolve()),
@@ -445,11 +464,22 @@ def main():
         payload, image = source_input(args.source_collection, kernel_info)
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="madrid-tcg-") as tmp:
-        inputs = prepare(Path(tmp), args.efi, payload, span=args.span)
-        inputs["virtual_layout"] = probe(Path(tmp), 1, RAM, args.firmware, args.qemu)
-        def sample(monitor):
-            inputs["vm_page_excluded_pages"] = excluded_pages(monitor, image)
-        serial, trace, pc, reason = run_vm(Path(tmp), args, checkpoints(image), sample if args.span else None)
+        owned = FV_OWNED if firmware_option or args.small_window else OWNED
+        inputs = prepare(Path(tmp), args.efi, payload, owned=owned, span=args.span)
+        if firmware_option:
+            from fvboot import source_disk, source_tree
+            boot, crc = source_disk(Path(tmp), args, inputs)
+            probe(Path(tmp), 1, RAM, args.firmware, args.qemu, boot=boot)
+            source_tree(Path(tmp), args.firmware_dtb, crc)
+            adt = (Path(tmp)/"esp/EFI/UniXNU/Payloads/kernel.macho.adt").read_bytes()
+            inputs["virtual_layout"] = virtual_layout((Path(tmp)/"virt.dtb").read_bytes(), adt_nodes(adt), 1)
+            boot += ["-dtb", "virt.dtb"]
+            serial, trace, pc, reason = observe(Path(tmp), args.qemu, boot, checkpoints(image), args.timeout)
+        else:
+            inputs["virtual_layout"] = probe(Path(tmp), 1, RAM, args.firmware, args.qemu)
+            def sample(monitor):
+                inputs["vm_page_excluded_pages"] = excluded_pages(monitor, image)
+            serial, trace, pc, reason = run_vm(Path(tmp), args, checkpoints(image), sample if args.span else None)
     raw = serial.encode("utf8")
     (args.output / "serial.log").write_bytes(raw)
     # Do not export HMP registers, host translation addresses, firmware variables or the guest random seed.
@@ -461,7 +491,8 @@ def main():
               "qemu": subprocess.check_output([args.qemu, "--version"], text=True).splitlines()[0],
               "machine": MACHINE, "cpu": "cortex-a710", "icount": ICOUNT,
               "monitor": "qmp-stdio", "deadline_seconds": args.timeout, "end": reason,
-              "handoff": handoff(payload, serial, span=args.span), **analyze(image, trace, pc),
+              "handoff": handoff(payload, serial, owned_mib=owned, span=args.span, firmware_option=firmware_option),
+              **analyze(image, trace, pc),
               "hardware_tested": False, "root_volume_supplied": False, "runtime_qualified": False}
     if args.span:
         result["exclusions_match"] = (result["vm_page_excluded_pages"] * virtual_window.PAGE ==

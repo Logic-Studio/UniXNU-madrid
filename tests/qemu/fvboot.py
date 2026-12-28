@@ -33,11 +33,13 @@ def packed(work, folder, firmware, mib=16):
     fat, result = work/"payload.fat", work/"payload.packed"
     with fat.open("xb") as f:
         f.truncate(mib << 20)
-    subprocess.run(["mformat", "-i", fat, "-v", "MADRID", "-N", "240446", "::"], check=True)
-    subprocess.run(["mcopy", "-s", "-i", fat, folder/"EFI", "::/"], check=True)
+    # Absolute Windows drive letters are interpreted as mtools drives.
+    subprocess.run(["mformat", "-i", fat.name, "-v", "MADRID", "-N", "240446", "::"], cwd=work, check=True)
+    subprocess.run(["mcopy", "-s", "-i", fat.name, (folder/"EFI").relative_to(work).as_posix(), "::/"],
+                   cwd=work, check=True)
     dest = work/"check"
     dest.mkdir()
-    subprocess.run(["mcopy", "-s", "-i", fat, "::/EFI", dest], check=True)
+    subprocess.run(["mcopy", "-s", "-i", fat.name, "::/EFI", dest.name], cwd=work, check=True)
     def manifest(path):
         return {p.relative_to(path).as_posix().casefold(): sha256(p.read_bytes()).hexdigest()
                 for p in path.rglob("*") if p.is_file()}
@@ -46,7 +48,8 @@ def packed(work, folder, firmware, mib=16):
     old = os.environ.get("PATH", "")
     try:
         os.environ["PATH"] = str(firmware.resolve()) + os.pathsep + old
-        require(ramdisk.compressor() == (firmware/"TianoCompress").resolve(), "ArmVirt compressor")
+        binary = "TianoCompress.exe" if os.name == "nt" else "TianoCompress"
+        require(ramdisk.compressor() == (firmware/binary).resolve(), "ArmVirt compressor")
         ramdisk.encode(fat, result)
     finally:
         os.environ["PATH"] = old
@@ -57,16 +60,21 @@ def packed(work, folder, firmware, mib=16):
     return result, crc, source
 
 
-def machine(work, firmware, tree, payload, crc, cpu="max"):
+def placement(work, firmware, payload):
     start = 0x60000000
     size = payload.stat().st_size
     require(24 < size < 16 << 20, "ArmVirt PEI placement")
-    placement, dtb = work/"placement.bin", work/"virt.dtb"
-    placement.write_bytes(struct.pack("<QQ", start, start+size))
+    record = work/"placement.bin"
+    record.write_bytes(struct.pack("<QQ", start, start+size))
+    return ["-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_BOOT.fd'}",
+            "-device", f"loader,file={payload},addr={start:#x},force-raw=on",
+            "-fw_cfg", f"name=opt/madrid/placement,file={record}"]
+
+
+def machine(work, firmware, tree, payload, crc, cpu="max"):
+    start, size, dtb = 0x60000000, payload.stat().st_size, work/"virt.dtb"
     cmd = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", cpu, "-smp", "1", "-m", "1536",
-           "-drive", f"if=pflash,format=raw,readonly=on,file={firmware/'QEMU_BOOT.fd'}",
-           "-device", f"loader,file={payload},addr={start:#x},force-raw=on",
-           "-fw_cfg", f"name=opt/madrid/placement,file={placement}",
+           *placement(work, firmware, payload),
            "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd",
            "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none"]
     dump = cmd.copy()
@@ -76,6 +84,52 @@ def machine(work, firmware, tree, payload, crc, cpu="max"):
                                      "linux,initrd-end": (start+size).to_bytes(8, "big"),
                                      "madrid,crc32": crc.to_bytes(4, "big")})
     return [*cmd, "-dtb", str(dtb)]
+
+
+def data_disk(work, esp, names):
+    """Only the listed, measured inputs can appear in the read-only RAM disk."""
+    base = work/"disk/EFI/UniXNU"
+    (base/"Payloads").mkdir(parents=True)
+    src = esp/"EFI/UniXNU"
+    config = (src/"unixnu.toml").read_text("utf8")
+    driver = '[[driver]]\npath = "Payloads/DarwinBoot.efi"\n'
+    require(config.count(driver) == 1, "unexpected EFI configuration")
+    config = config.replace(driver, "")
+    require("driver" not in tomllib.loads(config), "disk driver forbidden")
+    (base/"unixnu.toml").write_bytes(config.encode("utf8"))
+    for name in names:
+        shutil.copyfile(src/"Payloads"/name, base/"Payloads"/name)
+    return work/"disk"
+
+
+def source_disk(work, args, inputs):
+    """Supply only a measured source kernel, freshly generated ArmVirt ADT and boot configuration."""
+    directory = args.firmware.resolve().parent
+    require(args.firmware.name == "QEMU_BOOT.fd", "unexpected boot option ROM")
+    recorded = json.loads((directory/"embedded.json").read_bytes())
+    raw = args.firmware.read_bytes()
+    original = json.loads((args.efi/"uefi-test.json").read_bytes())
+    dtb = args.firmware_dtb.read_bytes()
+    require(sha256(dtb).hexdigest() == original["dtb_sha256"], "unrelated board definitions")
+    hashes = dict(inputs["efi_sha256"])
+    hashes[DRIVER] = inspect((args.efi/DRIVER).read_bytes())
+    require(all(original["efi_sha256"][k] == v for k, v in hashes.items()) and
+            recorded["firmware_sha256"] == sha256(raw).hexdigest() != recorded["control_sha256"] and
+            recorded["edk2"] == fv_image.EDK2 and all(recorded["modules"][k] == v for k, v in hashes.items()) and
+            fv_image.audit(raw, recorded["modules"]) == recorded["volume"], "ArmVirt release readback")
+    data = data_disk(work, work/"esp", ("kernel.macho", "kernel.macho.adt"))
+    payload, crc, files = packed(work, data, args.compressor_dir, mib=64)
+    inputs["embedded"] = dict(recorded, files=files, packed_bytes=payload.stat().st_size,
+                              dtb_sha256=original["dtb_sha256"], packed_sha256=sha256(payload.read_bytes()).hexdigest())
+    return placement(work, directory, payload), crc
+
+
+def source_tree(work, dtb, crc):
+    length = (work/"payload.packed").stat().st_size
+    guest.reserve_fixture(work/"virt.dtb", read_tree(dtb.read_bytes(), UPSTREAM), {
+        "linux,initrd-start": (0x60000000).to_bytes(8, "big"),
+        "linux,initrd-end": (0x60000000+length).to_bytes(8, "big"),
+        "madrid,crc32": crc.to_bytes(4, "big")})
 
 
 def firmware_start(serial, entry):
@@ -116,6 +170,37 @@ def check_boot(serial):
     return dict(boot_option=started, markers=expected, handoff_passed=True)
 
 
+def audit_profile(efi):
+    """Compare the EL1 witness to the measured EFI and firmware inputs, without retaining the ROM."""
+    original = json.loads((efi/"uefi-test.json").read_bytes())
+    profile = json.loads((efi/"fv/firmware.json").read_bytes())
+    raw = (efi/"fv/firmware.clean.log").read_bytes()
+    actual = check_boot(raw.decode("utf8"))
+    require(sha256(raw).hexdigest() == profile["serial_sha256"] and
+            all(profile[k] == v for k, v in actual.items()) and
+            all(profile[k] is False for k in ("hardware_tested", "xnu_executed", "boot_passed")),
+            "unexpected firmware observation")
+    volume, modules = profile["volume"], profile["modules"]
+    require(profile["edk2"] == fv_image.EDK2 and profile["firmware_sha256"] != profile["control_sha256"]
+            and volume["module_count"] == 4 and volume["registrar_dependencies"] is True and
+            4 <= volume["files"] <= 512 and 0 < volume["bytes"] <= 16 << 20 and
+            set(modules) == {name for name, _, _ in fv_image.MODULES.values()} and len(set(modules.values())) == 4,
+            "unexpected FV readback")
+    for name in (DRIVER, "UniXNU.efi", "DarwinBoot.efi"):
+        require(inspect((efi/name).read_bytes(), application=name == "UniXNU.efi") ==
+                modules[name] == original["efi_sha256"][name], "FV release module " + name)
+    files = profile["files"]
+    expect = {"efi/unixnu/payloads/"+n for n in ("madrid-test.macho", "madrid-test.macho.adt",
+                                                 "madrid-test.macho.trustcache", "board.packed")}
+    require(set(files) == expect | {"efi/unixnu/unixnu.toml"} and 24 < profile["packed_bytes"] < 16 << 20
+            and files["efi/unixnu/payloads/madrid-test.macho"] == profile["guest_sha256"] == original["guest_sha256"]
+            and profile["dtb_sha256"] == original["dtb_sha256"] and
+            all(re.fullmatch("[0-9a-f]{64}", value) for value in (
+                *modules.values(), *files.values(), profile["firmware_sha256"], profile["control_sha256"],
+                volume["main_sha256"])), "FV test transport")
+    return profile
+
+
 def execute(work, args):
     recorded = json.loads((args.firmware/"embedded.json").read_bytes())
     require(sha256((args.firmware/"QEMU_BOOT.fd").read_bytes()).hexdigest() == recorded["firmware_sha256"],
@@ -130,16 +215,8 @@ def execute(work, args):
     require(recorded["modules"] == hashes, "different embedded firmware modules")
     require(fv_image.audit((args.firmware/"QEMU_BOOT.fd").read_bytes(), hashes) == recorded["volume"],
             "firmware readback changed")
-    data = work/"disk"
-    base = data/"EFI/UniXNU"
-    (base/"Payloads").mkdir(parents=True)
-    src = esp/"EFI/UniXNU"
-    config = (src/"unixnu.toml").read_text("utf8")
-    config = config.replace('[[driver]]\npath = "Payloads/DarwinBoot.efi"\n', "")
-    require("driver" not in tomllib.loads(config), "disk driver forbidden")
-    (base/"unixnu.toml").write_text(config, encoding="utf8")
-    for name in ("madrid-test.macho", "madrid-test.macho.adt", "madrid-test.macho.trustcache", "board.packed"):
-        shutil.copyfile(src/"Payloads"/name, base/"Payloads"/name)
+    data = data_disk(work, esp, ("madrid-test.macho", "madrid-test.macho.adt",
+                                 "madrid-test.macho.trustcache", "board.packed"))
     payload, crc, files = packed(work, data, args.firmware)
     cmd = machine(work, args.firmware, read_tree(dtb, UPSTREAM), payload, crc)
     runner = runpy.run_path(str(UPSTREAM/"package/Scripts/qemu-run.py"))

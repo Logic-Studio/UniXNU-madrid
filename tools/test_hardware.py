@@ -1600,7 +1600,8 @@ class Packaging(unittest.TestCase):
                 folder = root / label
                 folder.mkdir()
                 setattr(args, label, folder)
-                for name in (*names, "kernel.macho", "root.trustcache", "boot.img", "donor.ipsw"):
+                for name in (*names, "kernel.macho", "root.trustcache", "boot.img", "donor.ipsw", "QEMU_BOOT.fd",
+                             "payload.packed"):
                     (folder / name).parent.mkdir(exist_ok=True)
                     (folder / name).write_bytes(b"sample")
             bundle.copy_products(out, args)
@@ -1613,10 +1614,15 @@ class Packaging(unittest.TestCase):
             self.assertIn("observation/collection/serial.log", index)
             self.assertIn("observation/span/native.json", index)
             self.assertIn("observation/span/serial.log", index)
+            for subdir in ("small", "firmware"):
+                for file in ("serial.log", "native.json"):
+                    self.assertIn(f"observation/{subdir}/{file}", index)
+            self.assertIn("efi/fv/firmware.json", index)
+            self.assertIn("efi/fv/firmware.clean.log", index)
             self.assertIn("efi/ufs/read.log", index)
             self.assertIn("efi/ufs/backup.log", index)
             self.assertIn("efi/ufs/ufs.json", index)
-            for name in ("kernel.macho", ".trustcache", "boot.img", ".ipsw"):
+            for name in ("kernel.macho", ".trustcache", "boot.img", ".ipsw", ".fd", "payload.packed"):
                 self.assertNotIn(name, index)
             (out / "arm/madrid.dtb").write_bytes(b"changed")
             self.assertNotEqual(index, bundle.checksums(out))
@@ -2179,6 +2185,39 @@ class Packaging(unittest.TestCase):
                 check({**span, key: direct[key]})
         with self.assertRaises(ValueError):
             check(span, "excluded", "normal")
+
+    def test_firmware_control(self):
+        native = runpy.run_path(str(DEVICE / "tests/qemu/native.py"))
+        settings = native["kernel_config"](embedded=True)
+        self.assertNotIn(b"[[driver]]", settings)
+        self.assertIn(b"[[driver]]", native["kernel_config"]())
+        common = dict(qemu="tcg", cpu="cortex-a710", machine="virt", deadline_seconds=90,
+                      icount="shift=1", production_sha256="primary", kernel_sha256="standalone",
+                      adt_config_sha256="same", efi_sha256={}, panic_site={"offset": 40},
+                      early_execution_passed=False, chronology=["first"], first_faults=["one"])
+        small = dict(common, adt_sha256="a", firmware_sha256="AAVMF", variables_sha256="template")
+        profile = dict(boot_option="0000", firmware_sha256="embedded", control_sha256="plain",
+                       volume=dict(module_count=4), modules={}, dtb_sha256="dt", edk2="edk")
+        files = {"efi/unixnu/unixnu.toml": sha256(settings).hexdigest(),
+                 "efi/unixnu/payloads/kernel.macho": "standalone", "efi/unixnu/payloads/kernel.macho.adt": "b"}
+        disk = dict(profile, files=files, packed_sha256="4"*64, packed_bytes=123456)
+        boot = dict(common, firmware_sha256="embedded", variables_sha256=None, adt_sha256="b",
+                    handoff={"boot_option": "0000"}, embedded=disk)
+        def check(**fields):
+            boot_observation.compare_firmware(small, {**boot, **fields}, profile, "same", settings)
+        check()
+        for key in common:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check(**{key: "changed"})
+        for change in (dict(adt_sha256="a"), dict(variables_sha256="template"),
+                       dict(firmware_sha256="AAVMF"), dict(handoff={"boot_option": "0001"})):
+            with self.assertRaises(ValueError):
+                check(**change)
+        for change in (dict(volume={}), dict(modules={"other": "drive"}), dict(dtb_sha256="other"),
+                       dict(files={**files, "bootaa64.efi": "drive"}), dict(packed_bytes=16 << 20),
+                       dict(files={**files, "efi/unixnu/unixnu.toml": "other"})):
+            with self.assertRaises(ValueError):
+                check(embedded={**disk, **change})
 
     def test_efi_window(self):
         check = virtual_window.guest_window

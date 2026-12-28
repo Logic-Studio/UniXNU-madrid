@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"tools"))
 import build_drivers
@@ -29,7 +30,7 @@ LATE_CLASSES = ("IOBlockStorageDevice", "NativeVirtioBlock", "MadridRootDevice")
 QEMU_ROOT = "MadridOverlayClient.o"
 LUN_SYMBOLS = {"_madrid_qemu_lun_stage", "_madrid_qemu_capture", "_madrid_qemu_publish", "_madrid_roots_open",
                "_madrid_roots_close", "__ZTV16MadridRootDevice", "_madrid_qemu_root_write",
-               "_madrid_qemu_root_writable"}
+               "_madrid_qemu_root_writable", "_madrid_qemu_wait_systemos", "_madrid_qemu_systemos_stage"}
 DIAGNOSTICS = ("_madrid_qemu_storage_start", "_madrid_qemu_storage_stage", "_madrid_qemu_storage_nubs",
                "_madrid_qemu_storage_error", "_madrid_qemu_storage_disks", "_native_virtio_ready",
                "_native_virtio_read_requests", "_native_virtio_read_failures", "_native_virtio_read_checkpoint",
@@ -137,7 +138,9 @@ def compile_objects(ctx, scratch, family, driver, *, luns=False):
         cmd[1:1] = ["-I", str(include), "-idirafter", str(sdk/"System/Library/Frameworks/Kernel.framework/Versions/A/Headers")]
         cmd += ["-mgeneral-regs-only", "-Wno-deprecated-volatile", "-Wno-deprecated-declarations"]
         if luns:
+            system_uuid = str(UUID(ctx.board["root"]["systemos_volume_uuid"])).upper()
             cmd += ["-DMADRID_WHOLE_LUNS=1", "-DMADRID_KERNEL=1", "-DMADRID_QEMU_OVERLAY=1",
+                    f'-DMADRID_SYSTEMOS_UUID="{system_uuid}"',
                     "-iquote", str(sources[2].parent),
                     "-iquote", str(DEVICE/"drivers")]
         if path == sources[0]:
@@ -227,7 +230,7 @@ def audit_link(path, production):
         overlay = (path.parent/QEMU_ROOT).read_bytes()
         build_drivers.check_object_data(QEMU_ROOT, overlay)
         _, imports = hid_target.symbols(storage_target.CLIENT, overlay)
-        require({"_madrid_qemu_root_write", "_madrid_qemu_root_writable"} <= imports and
+        require({"_madrid_qemu_root_write", "_madrid_qemu_root_writable", "_madrid_qemu_wait_systemos"} <= imports and
                 storage_target.dispatch(overlay) == storage_target.dispatch(device), "overlay root dispatch")
         inputs["overlay_object_sha256"] = sha256(overlay).hexdigest()
         inputs["root_object_sha256"] = sha256(device).hexdigest()

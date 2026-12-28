@@ -145,7 +145,9 @@
         "seal_compared": false,
         "sealed_volume_flag": false,
         "type": "isys",
-        "volume_xid": 499
+        "volume_xid": 499,
+        "role": 1,
+        "snapshots": 0
       },
       "v57systemos": {
         "active_volume_block": 97427,
@@ -157,7 +159,9 @@
         "seal_compared": true,
         "sealed_volume_flag": true,
         "type": "cssy",
-        "volume_xid": 16
+        "volume_xid": 16,
+        "role": 0,
+        "snapshots": 0
       }
     },
     "personalized_manifest_supplied": false,
@@ -1142,5 +1146,240 @@
       "OS": 0,
       "SystemOS": 0
     }
+  },
+  "whole_lun_xnu": {
+    "revision": "d459ea9d2c4fab8d0422664f21c64887f3451b65",
+    "kernel_sha256": "4e152e5a34f78ee66bcadcb65ff2dbe9146b3de0fa2c8622e860e96e935dbe8b",
+    "trust_sha256": "1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b",
+    "profile": "ios-27.0.1-24A446-v57ap",
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "firmware": {
+      "QEMU_BOOT.fd": "1c97b7a900751d48be9a6870e0fdf44a45a702e7c67f3ee26a5308ea9fa211e8"
+    },
+    "components": 40,
+    "module_entries": [
+      "com.apple.iokit.IOStorageFamily",
+      "com.apple.kext.CoreTrust",
+      "com.apple.security.AppleImage4",
+      "com.apple.security.Image4",
+      "com.apple.driver.AppleMobileFileIntegrity",
+      "com.apple.security.AKSAnalytics",
+      "com.apple.security.sandbox",
+      "com.apple.filesystems.apfs",
+      "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib"
+    ],
+    "writable_disks": true,
+    "volumes_rechecked": true,
+    "runtime_pages_valid": true,
+    "after_boot": {
+      "d0": {
+        "rd_bytes": 3492352,
+        "rd_operations": 229,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      },
+      "d4": {
+        "rd_bytes": 51712,
+        "rd_operations": 19,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      }
+    },
+    "block_reads": {
+      "guest_apfs": {
+        "v57os": {
+          "container_superblock": true,
+          "requests": 198,
+          "volume_superblocks": 1
+        },
+        "v57systemos": {
+          "container_superblock": true,
+          "requests": 11,
+          "volume_superblocks": 0
+        }
+      },
+      "queues": {
+        "d0": {
+          "firmware": {
+            "bytes": 10240,
+            "requests": 14
+          },
+          "guest": {
+            "bytes": 3482112,
+            "requests": 215
+          }
+        },
+        "d4": {
+          "firmware": {
+            "bytes": 10240,
+            "requests": 14
+          },
+          "guest": {
+            "bytes": 41472,
+            "requests": 5
+          }
+        }
+      }
+    },
+    "publication_requests": {
+      "com.apple.filesystems.apfs": {
+        "block_requests": 0,
+        "calls": {
+          "_bdevsw_add": 1,
+          "_vfs_fsadd": 1
+        },
+        "char_requests": 0,
+        "paired_requests": 0
+      },
+      "com.apple.iokit.IOStorageFamily": {
+        "block_requests": 4,
+        "calls": {
+          "_bdevsw_add": 1,
+          "_devfs_make_node": 8
+        },
+        "char_requests": 4,
+        "paired_requests": 4
+      }
+    },
+    "root_returns": {
+      "findroot": [
+        0
+      ],
+      "mountroot": [
+        0
+      ],
+      "rootauth": [
+        80
+      ]
+    },
+    "root_io": {
+      "after_mount": {
+        "read": 0,
+        "write": 0
+      },
+      "mountroot": {
+        "read": 102,
+        "write": 0
+      },
+      "rootauth": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "boot_markers": {
+      "amfi": 4,
+      "apfs": 13,
+      "apfs_manifest": 1,
+      "apfs_nx_mount": 7,
+      "apfs_root_hash": 2,
+      "apfs_snapshot": 3,
+      "apple_image4": 19,
+      "boot_device": 1,
+      "bsd_root": 1,
+      "default_snapshot_not_found": 1,
+      "io_media": 1,
+      "named_snapshot_failed": 1,
+      "root_hash_auth_required": 1,
+      "root_hash_manifest_not_found": 1,
+      "snapshot_name_dt_failed": 1,
+      "waiting_match": 1
+    },
+    "live_handoff": {
+      "boot_manifest_hash": "absent",
+      "boot_manifest_hash_bytes": 0,
+      "boot_object_properties": 0,
+      "os_root_match": true,
+      "snapshot_key": false,
+      "trust_cache_mapped": true
+    },
+    "init_program": {
+      "attempts": [],
+      "el0_svc": false,
+      "entered_el0": false,
+      "initproc_present": false,
+      "loader_returned": false,
+      "pid1_found": false,
+      "release_exec": false
+    },
+    "outcome": "root_authentication_rejected",
+    "hardware_tested": false,
+    "boot_passed": false,
+    "artifact_origin": {
+      "kernel_job": 161803767890,
+      "driver": 18060404308,
+      "xnu": 18063391506,
+      "efi": 18059816416,
+      "fv": 18057774234,
+      "rom": 18058608262,
+      "hardware": 18058029863
+    },
+    "observer_sha256": "f0c191c227f3e79890ec6c5bb9fb6038f2e01a009e7dd92a4cc85c0a83dec1df",
+    "storage_mode": "Virtual LUN 0 and 4 on VirtIO under ArmVirt",
+    "panic": {
+      "symbol": "_bsd_init.cold.4",
+      "offset": 40,
+      "format": "rootvp not authenticated after mounting @%s:%d"
+    },
+    "last": {
+      "__image4_v2_interface": true,
+      "_amfi": true,
+      "_coretrust": true,
+      "_img4if": true,
+      "_madrid_qemu_lun_stage": 5,
+      "_madrid_qemu_storage_disks": 2,
+      "_madrid_qemu_storage_error": 0,
+      "_madrid_qemu_storage_nubs": 32,
+      "_madrid_qemu_storage_stage": 7,
+      "_madrid_qemu_write_failures": 0,
+      "_madrid_qemu_write_requests": 0,
+      "_native_virtio_read_failures": 0,
+      "_native_virtio_read_requests": 220,
+      "_native_virtio_ready": 1,
+      "_page_size": 16384,
+      "_rootvnode": true,
+      "_rootvp": true
+    },
+    "observed_order": [
+      "_madrid_qemu_storage_start",
+      "_madrid_qemu_publish",
+      "_madrid_scsi_open",
+      "_madrid_root_open",
+      "_madrid_roots_open",
+      "_IOFindBSDRoot",
+      "_madrid_root_read",
+      "bsd_init.findroot_return",
+      "_vfs_mountroot",
+      "bsd_init.mountroot_return",
+      "bsd_init.rootauth_return",
+      "_panic",
+      "_DebuggerTrapWithState",
+      "_halt_all_cpus"
+    ],
+    "overlays": {
+      "d0": {
+        "writable": true,
+        "cache": "writethrough",
+        "check_passed": true,
+        "format": "qcow2"
+      },
+      "d4": {
+        "writable": true,
+        "cache": "writethrough",
+        "check_passed": true,
+        "format": "qcow2"
+      }
+    }
+  },
+  "restore_device_tree": {
+    "boot_manifest_hash": "empty",
+    "boot_manifest_hash_bytes": 48,
+    "boot_object_properties": 0,
+    "snapshot_key": false,
+    "trust_cache_mapped": false,
+    "root_matching_bytes": 256,
+    "root_matching_populated": false,
+    "source_sha256": "f529f7521bd67e05a49020840cd725e2eac00af83db60bdf2dacc86f6ba58007",
+    "uncompressed_sha256": "e5f8efb2c8a2cca5d7e56104b1a356a3a737cd233690490f3fa2178608204b09",
+    "nodes": 447
   }
 }

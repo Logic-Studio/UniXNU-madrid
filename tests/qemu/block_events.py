@@ -42,6 +42,43 @@ def assign(rows, stats, capacity):
     return True
 
 
+def root_io(trace, watch, complete):
+    """Count device requests during the mount and the specific BSD root ioctl.
+
+    The single-CPU trace orders submission events, including any concurrent
+    work on either queue. It cannot count cached reads or attribute a caller.
+    """
+    if not complete:
+        return None
+    names = ("_vfs_mountroot", "bsd_init.mountroot_return", "_VNOP_IOCTL", "bsd_init.rootauth_return")
+    ret = next((pc for pc, label in watch.items() if label == names[-1]), None)
+    positions = []
+    for hit in re.finditer(r"^Trace \d+: [^\[\n]+\[[\da-fA-F]+/([\da-fA-F]+)/", trace, re.M):
+        pc = int(hit[1], 16)
+        name = watch.get(pc)
+        if name not in names:
+            continue
+        if name == "_VNOP_IOCTL":
+            block = trace[hit.start():hit.start()+1500].split("\nTrace ", 1)[0]
+            regs = {k: int(v, 16) for k, v in re.findall(r"\b(PC|X0?1|X30)\s*=\s*([0-9a-fA-F]+)", block)}
+            if not ret or regs.get("PC") != pc or regs.get("X30") != ret:
+                continue
+            if regs.get("X01", regs.get("X1")) != 0x80046833:  # FSIOC_KERNEL_ROOTAUTH
+                return None
+        if len(positions) == len(names) or name != names[len(positions)]:
+            return None
+        positions.append(hit.start())
+    if len(positions) != len(names):
+        return None
+    report = {}
+    for label, start, stop in zip(("mountroot", "after_mount", "rootauth"), positions[:-1], positions[1:], strict=True):
+        counts = dict(read=0, write=0)
+        for event in IO.finditer(trace, start, stop):
+            counts[event[1]] += 1
+        report[label] = counts
+    return report
+
+
 def summarize(mapping, records, luns):
     queues = {}
     for label, rows in mapping.items():

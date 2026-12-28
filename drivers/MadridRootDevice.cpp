@@ -5,6 +5,10 @@
 #include <IOKit/IOKitKeys.h>
 #include "MadridRootDevice.h"
 
+#ifdef MADRID_WHOLE_LUNS
+extern "C" void madrid_qemu_wait_systemos(IOService *window);
+#endif
+
 #ifdef MADRID_QEMU_OVERLAY
 // Only the isolated test kernel links these endpoints. The device build
 // retains the read-only SCSI contract and has no write transport.
@@ -154,8 +158,13 @@ bool MadridRootPair::prepare(IOService *provider, MadridScsiVolume *volume, uint
         }
         media[i] = client;
     }
-    // Never publish half a pair when initialization fails.
-    for (auto *client : media) client->registerService();
+    // Finish both starts before publishing either client. IOFindBSDRoot can
+    // return as soon as OS matches, before the other container is discovered.
+    media[MADRID_ROOT_SYSTEM_OS]->registerService();
+#ifdef MADRID_WHOLE_LUNS
+    madrid_qemu_wait_systemos(media[MADRID_ROOT_SYSTEM_OS]);
+#endif
+    media[MADRID_ROOT_OS]->registerService();
     return true;
 }
 

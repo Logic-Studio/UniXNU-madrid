@@ -1,5 +1,5 @@
 """Hermetic checks for the APFS observer and disk overlays. Does not start QEMU or need Apple files."""
-from hashlib import sha256
+from hashlib import sha256, sha384
 from pathlib import Path
 import struct
 import tempfile
@@ -109,6 +109,25 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(result["guest_apfs"]["v57os"]["write_bytes"], 4096)
         self.assertNotIn("write_bytes", result["guest_apfs"]["v57systemos"])
         self.assertIsNone(collect(trace+writes, records, counts, entry=0xffff0000, esp=True))
+
+    def test_root_io(self):
+        points = {4: "_vfs_mountroot", 8: "bsd_init.mountroot_return",
+                  12: "_VNOP_IOCTL", 16: "bsd_init.rootauth_return"}
+
+        def trace(pc, lr=16):
+            return (f"Trace 0: 0xd00d [100/{pc:016x}/00/00]\n"
+                    f"PC={pc:x} X01=0000000080046833 X30={lr:x}\n")
+
+        read = "virtio_blk_handle_read vdev 0x1 req 0x2 sector 0 nsectors 8\n"
+        log = (read + trace(4) + read + trace(12, 20) + trace(8) + read.replace("read", "write") +
+               trace(12) + trace(16) + read)
+        count = block_events.root_io
+        self.assertEqual(count(log, points, True), {"mountroot": {"read": 1, "write": 0},
+                                                   "after_mount": {"read": 0, "write": 1},
+                                                   "rootauth": {"read": 0, "write": 0}})
+        self.assertIsNone(count(log, points, False))
+        for bad in (log.replace("80046833", "80046832"), log+log, log.replace(trace(16), "")):
+            self.assertIsNone(count(bad, points, True))
 
     def test_lun_reads(self):
         records = {k: {"bytes": 65536, "superblocks": [8192]} for k in ("v57os", "v57systemos")}
@@ -238,6 +257,17 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(collect(Monitor(), address), {"boot_device": 1, "bsd_root": 1, "apfs_nx_mount": 1})
         self.assertEqual(boot_events.labels(b"unsealed unrelated\nAppleAPFS: snapshot private, not sealed\n"),
                          {"apfs_snapshot": 1, "apfs_unsealed": 1})
+        status = boot_events.labels(
+            b"apfs_root_hash_manifest failed with error no such file or directory\n"
+            b"fs_lookup_root_snapshot_name failed to get root snapshot name from DT\n"
+            b"APFS failed default root snapshot XID no such file or directory\n"
+            b"APFS mount failed to find named root snapshot\n"
+            b"root volume root hash authentication is required\n"
+            b"root volume root hash authentication is not required\n")
+        self.assertEqual({name: status.get(name) for name in boot_events.MOUNT_WORDS},
+                         dict.fromkeys(boot_events.MOUNT_WORDS, 1))
+        self.assertNotIn("root_hash_manifest_not_found",
+                         boot_events.labels(b"APFS root hash manifest\nfailed error no file directory\n"))
         for field, value in ((32, 0), (36, 1 << 24), (40, 2048), (44, 2048)):
             old = memory[field:field+4]
             struct.pack_into("<I", memory, field, value)
@@ -248,6 +278,47 @@ class MediaTests(unittest.TestCase):
             self.assertIsNone(collect(Monitor(), address))
         self.assertIsNone(boot_events.window(Monitor(), address, boot_events.LIMIT+8))
         self.assertIsNone(boot_events.window(Monitor(), (1 << 64)-8, 16))
+
+    def test_live_handoff(self):
+        def node(props, children=()):
+            return (struct.pack("<II", len(props), len(children)) +
+                    b"".join(struct.pack("<32sI", key.encode(), len(val)) + val + bytes(-len(val) % 4)
+                             for key, val in props.items()) + b"".join(children))
+
+        start = 0xfffffff000001000
+
+        class Image:
+            def symbols(self):
+                return {start-24: ["_DTRootNode"], start-16: ["_DTSize"], start-8: ["_DTEnd"]}
+
+            def section(self, pc):
+                return {"segment": "__DATA_CONST"}
+
+        class Monitor:
+            def command(self, name, **options):
+                _, size, base = options["command-line"].split()
+                width = 4 if size.endswith("wx") else 8
+                count = int(size[1:-2])
+                a = int(base, 16)-start+24
+                if a < 0 or a+count*width > len(memory):
+                    raise AssertionError("read outside the declared range")
+                return "\n".join(f"{start+i-24:x}: 0x{int.from_bytes(memory[i:i+width], 'little'):0{width*2}x}"
+                                 for i in range(a, a+count*width, width))
+
+        table = node({"name": b"memory-map\0", "TrustCache": b"1"*16})
+        for digest in (None, bytes(48), b"A"*48):
+            props = {"name": b"chosen\0", "root-matching": b"OS\0"}
+            if digest is not None:
+                props["boot-manifest-hash"] = digest
+            raw = node({"name": b"device-tree\0"}, [node(props, [table])])
+            memory = bytearray(struct.pack("<QQQ", start, len(raw), start+len(raw))+raw)
+            result = boot_events.live_handoff(Monitor(), Image(), b"OS\0")
+            self.assertEqual(result["boot_manifest_hash"],
+                             "absent" if digest is None else "populated" if any(digest) else "empty")
+            self.assertTrue(result["os_root_match"] and result["trust_cache_mapped"])
+            self.assertFalse(result["snapshot_key"])
+            memory[16] ^= 8
+            self.assertIsNone(boot_events.live_handoff(Monitor(), Image(), b"OS\0"))
 
     def test_whole_lun_transport(self):
         text = "  native_virtio_read_checkpoint(this);\n  registerService();\n  return true;"
@@ -433,7 +504,11 @@ class MediaTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp)/"root"
             f.write_bytes(raw)
-            self.assertEqual(volumes.verify(f, 8192, pin, volume)["superblocks"], [4096])
+            record = volumes.verify(f, 8192, pin, volume)
+            self.assertEqual(record["superblocks"], [4096])
+            self.assertEqual(volumes.verify(f, 8192, pin, volume, apple_digest=sha384(raw).digest()), record)
+            with self.assertRaises(ValueError):
+                volumes.verify(f, 8192, pin, volume, apple_digest=bytes(48))
             for size, digest, identity in ((4096, pin, volume), (8192, "0"*64, volume),
                                           (8192, pin, str(uuid.UUID(int=1)))):
                 with self.assertRaises(ValueError):
@@ -549,6 +624,10 @@ class MediaTests(unittest.TestCase):
         luns = dict(info, synthetic_gpt=True, executed=[*entries, *v57ap.LUN_PATH])
         self.assertEqual(check(luns), "virtual_lun_setup_incomplete")
         luns["samples"] = [dict(sample, **{v57ap.LUN_STAGE: 5})]
+        self.assertEqual(check(luns), "systemos_media_unconfirmed")
+        luns["samples"][0][v57ap.SYSTEMOS_STAGE] = 3
+        self.assertEqual(check(luns), "systemos_media_unconfirmed")
+        luns["samples"][0][v57ap.SYSTEMOS_STAGE] = 4
         self.assertEqual(check(luns), "transport_ready_waiting_for_root")
         self.assertEqual(check(dict(luns, executed=entries)), "virtual_lun_setup_incomplete")
         for name in ("_native_virtio_ready", "_madrid_qemu_storage_disks", "_madrid_qemu_storage_nubs",

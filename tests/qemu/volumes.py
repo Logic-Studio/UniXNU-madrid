@@ -1,5 +1,5 @@
 """Validate and present the two original V57AP APFS containers as read-only QEMU files."""
-from hashlib import sha256
+from hashlib import sha256, sha384
 from pathlib import Path
 import struct
 import sys
@@ -31,13 +31,14 @@ def checksum(block):
     return (c, d) == words[:2]
 
 
-def verify(path, size, expected, volume):
+def verify(path, size, expected, volume, *, apple_digest=None):
     """Hash and check all aligned APFS volume superblocks in the same streaming pass."""
     require(path.is_file() and not path.is_symlink() and path.stat().st_size == size and
             all(c not in str(path.resolve()) for c in ",\r\n") and
             not str(path.resolve()).startswith(("//", "\\\\")), "expected local APFS disk file")
     before = path.stat()
     digest, seen, count, blocks = sha256(), set(), 0, []
+    apple = sha384() if apple_digest is not None else None
     with path.open("rb") as f:
         while data := f.read(8 << 20):
             if not count:
@@ -45,6 +46,8 @@ def verify(path, size, expected, volume):
                 require(head[32:36] == b"NXSB" and checksum(head) and
                         struct.unpack_from("<IQ", head, 36) == (BLOCK, size//BLOCK), "APFS container geometry")
             digest.update(data)
+            if apple is not None:
+                apple.update(data)
             count += len(data)
             pos = data.find(b"APSB")
             while pos >= 0:
@@ -55,16 +58,19 @@ def verify(path, size, expected, volume):
                         blocks.append(count-len(data)+pos-32)
                 pos = data.find(b"APSB", pos+1)
     after = path.stat()
+    if apple is not None:
+        require(apple.digest() == apple_digest, "original unwrapped volume digest")
     require(count == size and after.st_size == size and after.st_mtime_ns == before.st_mtime_ns and
             after.st_ino == before.st_ino and digest.hexdigest() == expected and seen == {volume},
             "unexpected or changed APFS volume")
     return dict(sha256=expected, uuid=volume, bytes=size, block_bytes=BLOCK, superblocks=blocks)
 
 
-def verify_pair(os_image, systemos_image):
+def verify_pair(os_image, systemos_image, *, apple_digests=None):
     spec = OS["root"]
     require(os_image and systemos_image and not os_image.samefile(systemos_image), "two different original images required")
-    return {"v57"+name: verify(path, size, spec[name+"_image_sha256"], spec[name+"_volume_uuid"])
+    return {"v57"+name: verify(path, size, spec[name+"_image_sha256"], spec[name+"_volume_uuid"],
+                                apple_digest=None if apple_digests is None else apple_digests["v57"+name])
             for (name, size), path in zip(IMAGES, (os_image, systemos_image), strict=True)}
 
 

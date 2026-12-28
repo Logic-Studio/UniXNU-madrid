@@ -38,8 +38,9 @@ DRIVER = {name: 4 for name in ("_madrid_qemu_storage_stage", "_madrid_qemu_stora
           "_native_virtio_read_requests", "_native_virtio_read_failures",
           "_madrid_qemu_write_requests", "_madrid_qemu_write_failures")}
 LUN_STAGE = "_madrid_qemu_lun_stage"
+SYSTEMOS_STAGE = "_madrid_qemu_systemos_stage"
 LUN_PATH = ("_madrid_qemu_capture", "_madrid_qemu_publish", "_madrid_scsi_open", "_madrid_root_open",
-            "_madrid_roots_open", "_madrid_root_read")
+            "_madrid_roots_open", "_madrid_qemu_wait_systemos", "_madrid_root_read")
 WAIT = "__ZN9IOService14waitForServiceEP12OSDictionaryP13mach_timespec"
 ROOT = "_IOFindBSDRoot"
 STORAGE = "com.apple.iokit.IOStorageFamily"
@@ -178,6 +179,7 @@ def snapshot_fields(image, *, virtio=False, luns=False):
     extra = dict(DRIVER) if virtio else {}
     if luns and virtio:
         extra[LUN_STAGE] = 4
+        extra[SYSTEMOS_STAGE] = 4
     fields = {}
     for name, size in {**dict.fromkeys(INTERFACES, 8), **COUNTERS, **extra}.items():
         pc = addresses[name]
@@ -349,6 +351,8 @@ def disk_outcome(info):
         return "no_transport_control" if info["outcome"] == "waiting_for_root" else info["outcome"]
     if info.get("synthetic_gpt") and (final.get(LUN_STAGE) != 5 or not set(LUN_PATH[:-1]) <= set(entries)):
         return "virtual_lun_setup_incomplete"
+    if info.get("synthetic_gpt") and final.get(SYSTEMOS_STAGE) != 4 and "_vfs_mountroot" not in entries:
+        return "systemos_media_unconfirmed"
     if (not all(final.get(name) is True for name in INTERFACES) or
             "_madrid_qemu_storage_start" not in entries or final.get("_madrid_qemu_storage_stage") != 7 or
             final.get("_madrid_qemu_storage_error") != 0):
@@ -452,7 +456,8 @@ def run(args):
         files_pair = args.os_image, args.systemos_image
     fields = snapshot_fields(image, virtio=info["virtio_kernel"], luns=luns)
     clients = LUN_PATH if luns and info["virtio_kernel"] else ()
-    watch = native.checkpoints(image, EXTRA + (PUBLICATION + init_trace.EXTRA if attached else ()) + clients)
+    watch = native.checkpoints(image, EXTRA + (PUBLICATION + init_trace.EXTRA + ("_VNOP_IOCTL",) if attached else ())
+                               + clients)
     require(set(clients) <= set(watch.values()), "missing Madrid LUN checkpoints")
     require(not modules.keys() & watch.keys(), "extension and kernel entries overlap")
     watch.update(modules)
@@ -513,6 +518,7 @@ def run(args):
         nonlocal initproc
         initproc = read_scalar(monitor, init_slot, 8)
         info["boot_markers"] = boot_events.collect(monitor, log_pointer)
+        info["live_handoff"] = boot_events.live_handoff(monitor, image, adt["/device-tree/chosen"]["root-matching"])
         if views:
             require(samples[-1]["disks"] == views.inspect(monitor, firmware=args.firmware,
                     variables=None if embedded else work/"variables.fd"), "changed final disks")
@@ -573,6 +579,7 @@ def run(args):
         entry, = (pc for pc, label in watch.items() if label == "_arm_init")
         info["block_reads"] = block_events.collect(trace, records, info["after_boot"], entry=entry,
                                                    capacities=capacities if luns else None, esp=not embedded)
+        info["root_io"] = block_events.root_io(trace, watch, info["block_reads"])
         events = {name: root_results(trace, pc) for name, pc in returns.items()}
         info["root_returns"] = events
         info["init_program"] = init_trace.observe(image, trace, watch, initproc)
@@ -597,6 +604,14 @@ def run(args):
         info["outcome"] = disk_outcome(info)
     (args.output/"observed.json").write_text(json.dumps(info, indent=2, sort_keys=True)+"\n", encoding="utf8")
     print("V57AP", info["outcome"], len(info["executed"]), "first entries. APFS pair attached:", attached)
+    if attached and info["rootauth_errno"] is not None:
+        status = info["rootauth_errno"]
+        print("FSIOC_KERNEL_ROOTAUTH", status, "(EAUTH)" if status == 80 else "")
+        if luns and info["virtio_kernel"]:
+            print("SystemOS UUID matched beneath its Madrid window:", samples[-1].get(SYSTEMOS_STAGE) == 4)
+        for name in boot_events.MOUNT_WORDS:
+            if (info["boot_markers"] or {}).get(name):
+                print("APFS", name)
     if args.init_archiver:
         import launch_media
         inputs = launch_media.inspect(args.init_archiver, files_pair, trust)

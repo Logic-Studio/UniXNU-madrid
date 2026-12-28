@@ -6,11 +6,20 @@
 
 ## V57AP 内核启动进度
 
-**QEMU 已挂载 OS，根认证返回 `EAUTH`，尚未进入 `launchd`。** [启动记录](evidence/qemu-v57ap-storage.json)的 `direct_xnu` 来自 `8c38659` 的独立 VirtIO 内核和 AAVMF。XNU 读 OS 199 次、SystemOS 82 次，两块盘均可写，系统未发起写入。IOStorageFamily 请求了六对块设备和字符设备节点。`IOFindBSDRoot` 和 `vfs_mountroot` 都返回 0，根 vnode 已设置。随后 `FSIOC_KERNEL_ROOTAUTH` 返回 80，内核在创建首个用户进程前停止。该次 CI 的独立整盘客户端编译失败，直接挂盘使用同一提交已成功链接的单独产物。
+**QEMU 已挂载 OS，根卷认证返回 `EAUTH`（80）。** XNU 设置根 vnode 后，在 `bsd_init` 里触发 `rootvp not authenticated after mounting`。没有创建 PID 1，也没有调用 `/sbin/launchd`。以下两次测试都使用 QEMU 11.2 和可写差分盘。[启动记录](evidence/qemu-v57ap-storage.json)分别保留两套内核和固件的结果。
+
+| 启动方式 | XNU 读请求 | 读失败 | 找根 | 挂载 | 根认证 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [`d459ea9`](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52317592098) · ArmVirt 与 Madrid 虚拟 LUN 0 和 4 | 220 | 0 | 0 | 0 | 80 |
+| `8c38659` · AAVMF 与两份直接挂载的 VirtIO 介质 | 281 | 0 | 0 | 0 | 80 |
+
+整盘测试中，Madrid 发布了 OS 和 SystemOS 两个客户端。挂载调用期间提交了 102 次读请求，根认证调用期间没有提交新的块请求。APFS 报告没有找到根哈希清单、无法从设备树取得根快照名称、找不到默认根快照，并明确要求根哈希认证。两次启动均未发起写入。上述结果不证明 SystemOS 已挂载。
 
 离线检查中，`/sbin/launchd` 的 150 页和 `/usr/lib/dyld` 的 347 页均与原文件的签名页哈希匹配，两个 CDHash 都在配套静态信任缓存中。`launchd` 的 10 个直接依赖均出现在 SystemOS 的 arm64e 共享缓存索引中。这些结果只说明文件和索引可用，尚未验证进程执行或动态链接。
 
-原始恢复包中 OS 卷未设置封印标志且没有快照。SystemOS 是另一份卷，其封印与配套的 `cssy` 摘要一致。恢复清单列出的 `isys`、`msys` 和 `cssy` 都需要个性化。当前测试没有个性化的签名清单。已观察到的认证错误不能单独确定缺少哪项输入。参见 Apple 的[签名系统卷](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)和[系统软件授权](https://support.apple.com/en-gb/guide/security/secf683e0b36/web)说明。
+原始 OS 卷没有封印标志或快照。另一份 SystemOS 卷的封印与配套的 `cssy` 摘要一致。恢复清单列出的 `isys`、`msys` 和 `cssy` 都需要个性化。原厂 `DeviceTree.v57ap.im4p` 解包后，`boot-manifest-hash` 是 48 个零字节，启动对象清单节点也没有有效条目。QEMU 里实际交给 XNU 的设备树匹配 OS，且已映射信任缓存，但缺少启动清单摘要、启动对象条目和快照字段。当前没有配套的个性化签名清单。尚未证明补齐任一单项就能通过认证。参见 Apple 的[签名系统卷](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)和[系统软件授权](https://support.apple.com/en-gb/guide/security/secf683e0b36/web)说明。
+
+[fuxi 的 V57AP 配置](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)与 Madrid 的两份卷摘要和 UUID 一致。[fuxi](https://github.com/UniXNU/UniXNU-fuxi/blob/main/porting.toml#L82-L92) 和 [sheng](https://github.com/UniXNU/UniXNU-sheng/blob/main/porting.toml#L349-L359) 记录了平台自己的签名根卷策略和 Data 卷。它们的启动结果不能用来推断这里的原厂 `FSIOC_KERNEL_ROOTAUTH` 已返回 0。后续先核对安装后的系统卷、根快照和匹配的有效启动清单，再跟踪 PID 1。
 
 本地严格预链接的 24A446 集合加载了原厂 CoreTrust、Image4、Image4 V2 和 AMFI。四个接口均已注册，静态信任缓存也已加载。CI 的开源内核对照缺少原厂扩展，仍会在信任缓存初始化时报 Image4 接口缺失。两组测试使用不同的输入。
 
@@ -157,11 +166,17 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
 
 整盘内核在识别两条队列后使用单独编译的 `MadridOverlayClient.o`，对应的源文件与设备构建共用。只有 QEMU 测试版启用 `MADRID_QEMU_OVERLAY`，允许在两份系统卷各自的窗口内写入差分层。检查两套 GPT、校验头部 SHA-256 并核对两个镜像的预期摘要后，才请求发布 OS 和 SystemOS。阶段计数 `_madrid_qemu_lun_stage` 到达 5 表示两个客户端已请求发布。检查 `publication_requests` 区分驱动和文件系统注册、块设备与字符设备节点请求。查看 `root_returns` 中的 `findroot`、`mountroot` 和 `rootauth` 判断各次返回值。空列表表示未观测到返回，`null` 表示缺少有效的寄存器记录。测试盘使用合成 GPT，不能用于填写真机的 `[userdata]`。
 
+在 `d459ea9` 的三次整盘启动中，SystemOS 都只读到容器超级块。对照 [ShengUfs 的卷发布顺序](https://github.com/UniXNU/ShengUfs/blob/d9cdb02ce0f9a601224612cbbc791dc71c101801/NativeUfs.cpp#L3193-L3229)，Madrid 在两个客户端都完成初始化后先发布 SystemOS，最后发布 OS。整盘 QEMU 版在两次发布之间最多等待 5 秒，以配置中的 UUID 匹配 IOMedia，并沿 IOService 父链核对来源。`_madrid_qemu_systemos_stage` 为 2 表示已开始等待，3 表示匹配到 UUID，4 表示已经确认它来自对应的 Madrid 窗口。超时后仍交由 XNU 选择和认证根卷。媒体就绪和成功挂载分别判断。
+
 读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
 
 `init_program` 记录内核通过 `proc_find(1)` 找到的进程是否与加载器参数相同，按调用点区分内部开发版和 `/sbin/launchd` 的返回值。成功的 exec 可能替换进程对象，所以在 exec 之前比对。只有正式路径返回 0 且加载器回到 `bsdinit_task` 才标记 `release_exec`。进入 EL0 之后的 SVC 能证明有用户态指令执行，不能单独证明已运行到 `launchd` 的 `LC_MAIN`。没有原始进程指针、用户参数或文件内容写入报告。
 
 需要排查用户空间输入时，可在上述 `v57ap.py` 命令末尾加 `--init-archiver 7z`。它仅在客户机停止后把两份原始卷中的 `/sbin/launchd`、`/usr/lib/dyld` 和 arm64e 缓存目录读入内存，生成单独的 `init-files.json`。其中包括原始 CodeDirectory 的签名页、OS 静态信任缓存命中情况和直接依赖的索引结果。原始文件的 4 KiB 散列单元与 16 KiB 的 CPU 页分开记录。离线结果不代表已经装入共享缓存、完成动态绑定或通过根认证。
+
+`root_io` 按时间段统计两条队列的 VirtIO 请求。它记录 `vfs_mountroot` 调用期间、挂载返回到根认证开始之间，以及 `FSIOC_KERNEL_ROOTAUTH` 调用期间的读写次数。最后一段要求命令号和返回地址都与 `bsd_init` 中的调用相符。跟踪不完整或发生多次挂载时返回 `null`。次数为 0 只表示没有提交新的块请求，内核仍可能读取缓存。
+
+`live_handoff` 使用 XNU [SecureDTInit](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/pexpert/gen/device_tree.c) 记录的起点、长度与终点读取客户机在固件交接后的设备树。只报告根匹配、信任缓存映射、清单摘要是否已填充、启动对象属性个数和快照字段是否存在。不能解析时返回 `null`，不导出内存、指针或属性内容。
 
 `boot_markers` 在客户机暂停后统计内核消息缓冲区最后至多 32 KiB 内的固定文本，输出只有事件名和次数。`null` 表示无法验证缓冲区。QEMU 8.2 挂载两份原始镜像的无驱动对照出现了 `waiting_match`，IOStorageFamily 与 APFS 均未请求创建设备节点。`apfs` 和 `apple_image4` 的文本计数只能辅助定位，根卷认证以调用返回值为准。
 
@@ -199,7 +214,7 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
   --os-image "$os" --systemos-image "$systemos" --output "$p/virtio-observed" --timeout 240
 ```
 
-`media_audit.py` 比较两个客户安装清单、原始卷 SHA-384、当前对象映射、UUID 和原始 IM4P 载荷。OS 指向物理块 65536 的卷超级块，没有设置封印标志，恢复包另有 `msys` 元数据。SystemOS 指向物理块 97427，完整性元数据中的摘要与 `cssy` 一致。这些比对没有提供个性化签名。原始文件只用作底盘。测试不会创建 Data 或访问设备 GPT。
+`media_audit.py` 对照两份客户安装清单，在一次顺序读取中核对每个原始卷的 SHA-256 和 SHA-384，再通过对象映射定位活动卷超级块。按 [Apple 文件系统参考](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf)中的 `apfs_superblock_t` 记录卷角色和快照数。OS 在物理块 65536，角色为 System（1），没有快照或封印标志，恢复包另有 `msys` 元数据。SystemOS 在物理块 97427，角色为 None（0），也没有快照，完整性元数据中的摘要与 `cssy` 一致。该检查不能代替个性化签名。测试不创建 Data，也不访问设备 GPT。
 
 `virtio_read.py` 用本次构建锁定的 [VirtioMmioBlock](https://github.com/UniXNU/VirtioMmioBlock/tree/4e1013eb8c45077b57f8d38d61b389fe899ea1c3) 的寄存器和队列代码运行独立 EL1 测试，需要上游子模块、Clang 和 LLD。CRC 只用于核对读回窗口，整卷仍按 SHA-256 检查。每个 `--qemu` 指定一个可执行文件，可传多项。
 

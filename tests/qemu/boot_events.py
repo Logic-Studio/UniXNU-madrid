@@ -40,16 +40,82 @@ APFS_LABELS = {
     "apfs_authentication": (b"authentication", b"rootauth", b"eauth"),
 }
 
+# Some mount messages use a helper name rather than an APFS prefix. Require
+# the complete diagnostic word set on one line and never emit arbitrary text.
+MOUNT_WORDS = {
+    "root_hash_manifest_not_found": b"apfs root hash manifest failed error no file directory",
+    "snapshot_name_dt_failed": b"lookup root snapshot name failed get dt",
+    "default_snapshot_not_found": b"apfs failed default root snapshot xid no file directory",
+    "named_snapshot_failed": b"apfs mount failed find named root snapshot",
+    "root_hash_auth_required": b"volume root hash authentication is required",
+}
+MOUNT_WORDS = {name: frozenset(terms.split()) for name, terms in MOUNT_WORDS.items()}
+
 
 def labels(data):
     events = {name: data.count(label) for name, label in EVENTS.items() if label in data}
     for line in data.lower().splitlines():
+        if b"root" in line:
+            words = set(re.findall(rb"[a-z]+", line))
+            for name, required in MOUNT_WORDS.items():
+                if required <= words and not (name == "root_hash_auth_required" and words & {b"not", b"no"}):
+                    events[name] = events.get(name, 0) + 1
         if not any(tag in line for tag in (b"apfs", b"nx_mount", b"nx_auth")):
             continue
         for name, words in APFS_LABELS.items():
             if any(word in line for word in words):
                 events[name] = events.get(name, 0) + 1
     return events
+
+
+def handoff(nodes, expected_root):
+    """Presence only. No property contents or addresses in the report."""
+    chosen = "/device-tree/chosen"
+    values = nodes[chosen]
+    manifest = values.get("boot-manifest-hash")
+    objects = nodes.get(chosen+"/boot-object-manifests", {})
+    return dict(os_root_match=bool(expected_root) and values.get("root-matching") == expected_root,
+                boot_manifest_hash="absent" if manifest is None else "populated" if any(manifest) else "empty",
+                boot_manifest_hash_bytes=len(manifest or b""),
+                boot_object_properties=sum(k not in ("name", "AAPL,phandle") for k in objects),
+                snapshot_key=any("snapshot" in k.lower() for k in values),
+                trust_cache_mapped=any(nodes.get(chosen+"/memory-map", {}).get("TrustCache", b"")))
+
+
+def live_handoff(monitor, image, expected_root):
+    """Inspect SecureDTInit's exact range after the firmware has finished."""
+    from adt import adt_nodes
+    names = ("_DTRootNode", "_DTSize", "_DTEnd")
+    slots = {key: pc for pc, group in image.symbols().items() for key in group if key in names}
+    fields = []
+    for key in names:
+        pc = slots.get(key)
+        if not pc or (image.section(pc) or {}).get("segment") != "__DATA_CONST":
+            return None
+        raw = window(monitor, pc, 8)
+        if not raw:
+            return None
+        fields.append(struct.unpack("<Q", raw)[0])
+    start, size, end = fields
+    if not 8 <= size <= 128 << 10 or end != start+size or size & 3:
+        return None
+    tree = bytearray()
+    whole = size & -8
+    for offset in range(0, whole, LIMIT):
+        chunk = window(monitor, start+offset, min(LIMIT, whole-offset))
+        if not chunk:
+            return None
+        tree.extend(chunk)
+    if size != whole:
+        response = monitor.command("human-monitor-command", **{"command-line": f"x /1wx {start+whole:#x}"})
+        tail = re.fullmatch(r"\s*(?:0x)?([\da-fA-F]+):\s+0x([\da-fA-F]{8})\s*", response)
+        if not tail or int(tail[1], 16) != start+whole:
+            return None
+        tree.extend(struct.pack("<I", int(tail[2], 16)))
+    try:
+        return handoff(adt_nodes(bytes(tree)), expected_root)
+    except (KeyError, ValueError, struct.error, RecursionError):
+        return None
 
 
 def window(monitor, first, length):

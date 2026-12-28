@@ -8,6 +8,7 @@
 #include <libkern/c++/OSData.h>
 #include <libkern/c++/OSDictionary.h>
 #include <libkern/c++/OSIterator.h>
+#include <libkern/c++/OSString.h>
 #include <libkern/c++/OSSymbol.h>
 #include <libkern/libkern.h>
 #include <mach/kmod.h>
@@ -30,6 +31,42 @@ const OSMetaClass *madrid_qemu_storage_parent(void);
 void madrid_qemu_storage_start(void);
 }
 static const OSMetaClass *originalBase;
+
+#ifdef MADRID_WHOLE_LUNS
+extern "C" {
+volatile uint32_t madrid_qemu_systemos_stage;
+
+// Observe a published APFS volume under this window before root matching.
+// A timeout only records missing media. XNU still decides mount and trust.
+void madrid_qemu_wait_systemos(IOService *window)
+{
+    madrid_qemu_systemos_stage = 1;
+    OSDictionary *match = IOService::serviceMatching("IOMedia");
+    OSDictionary *props = OSDictionary::withCapacity(1);
+    OSString *uuid = OSString::withCString(MADRID_SYSTEMOS_UUID);
+    if (match && props && uuid && props->setObject("UUID", uuid) && match->setObject("IOPropertyMatch", props)) {
+        madrid_qemu_systemos_stage = 2;
+        IORegistryEntry *entry = IOService::waitForMatchingService(match, 5000000000ULL);
+        if (entry) madrid_qemu_systemos_stage = 3;
+        // copyParentEntry retains its result. Drop each reference exactly
+        // once, even when an unrelated device publishes the same UUID.
+        for (unsigned depth = 0; entry && depth < 32; ++depth) {
+            if (entry == window) {
+                madrid_qemu_systemos_stage = 4;
+                break;
+            }
+            IORegistryEntry *parent = entry->copyParentEntry(gIOServicePlane);
+            entry->release();
+            entry = parent;
+        }
+        OSSafeReleaseNULL(entry);
+    }
+    OSSafeReleaseNULL(uuid);
+    OSSafeReleaseNULL(props);
+    OSSafeReleaseNULL(match);
+}
+}
+#endif
 
 extern "C" const OSMetaClass *madrid_qemu_storage_parent(void)
 {

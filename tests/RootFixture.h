@@ -129,7 +129,12 @@ struct IOBlockStorageDevice : IOService {
     void registerService() {
         if (active != 2 || attached != 2 || !properties[0] || !properties[1] || published >= 2)
             invalid = true;
-        else clients[published++] = this;
+        // Production publishes SystemOS before OS. Keep client access keyed
+        // by the on-disk window number, independently checked by capacity.
+        else {
+            clients[published == 0 ? MADRID_ROOT_SYSTEM_OS : MADRID_ROOT_OS] = this;
+            ++published;
+        }
     }
     bool terminate() {
         if (locked) invalid = true;

@@ -80,7 +80,9 @@ def active(path, record, seal):
                 str(uuid.UUID(bytes=vol[240:256])).upper() == record["uuid"], "active volume mismatch")
         sealed, meta = bool(value(vol, 56) & 0x20), value(vol, 0x400)
         require(sealed == bool(meta), "inconsistent APFS integrity metadata")
+        # apfs_superblock_t fields in the active object, not the first APSB on disk.
         result = dict(container_xid=xid, volume_xid=value(vol, 16), active_volume_block=index,
+                      role=struct.unpack_from("<H", vol, 964)[0], snapshots=value(vol, 216),
                       sealed_volume_flag=sealed, seal_compared=False)
         if sealed:
             data, location = lookup(f, size, value(vol, 128), meta, value(vol, 16), 30)
@@ -91,7 +93,7 @@ def active(path, record, seal):
         return result
 
 
-def manifest(archive, files, records):
+def manifest(archive, files):
     inputs = OS["ipsw"]
     with archive.open("rb") as fp:
         require(file_digest(fp, "sha256").hexdigest() == inputs["archive_sha256"], "unexpected restore archive")
@@ -124,16 +126,17 @@ def manifest(archive, files, records):
                     "restore component type or checksum")
             return raw
 
+        targets = (("v57os", "OS", "SystemVolume", b"isys"),
+                   ("v57systemos", "Cryptex1,SystemOS", "Cryptex1,SystemVolume", b"cssy"))
+        originals = {role: paired(key) for role, key, _, _ in targets}
+        # Compare both release digests while scanning each 24A446 volume once.
+        records = volumes.verify_pair(*files, apple_digests={k: row[1] for k, row in originals.items()})
         report = {}
-        for index, (role, key, component, tag) in enumerate((
-                ("v57os", "OS", "SystemVolume", b"isys"),
-                ("v57systemos", "Cryptex1,SystemOS", "Cryptex1,SystemVolume", b"cssy"))):
+        for index, (role, key, component, tag) in enumerate(targets):
             path = files[index]
-            name, expected, personalized = paired(key)
+            name, expected, personalized = originals[role]
             require(name in inputs["sha256"] and name.endswith(".dmg.aea") and personalized is False,
                     "unexpected APFS image input")
-            with path.open("rb") as fp:
-                require(file_digest(fp, "sha384").digest() == expected, "original unwrapped volume digest")
             encoded = payload(component, f"Firmware/{name}.root_hash", tag, 229)
             require(encoded[:21] == b"\x30\x81\xe2\x16\x04IM4P\x16\x04"+tag+b"\x16\x010\x04\x81\xd0" and
                     struct.unpack_from("<4I", encoded, 21) == (2, 0, 1, 32), "root hash IM4P envelope")
@@ -142,7 +145,7 @@ def manifest(archive, files, records):
             if key == "OS":
                 canonical = payload("Ap,SystemVolumeCanonicalMetadata", f"Firmware/{name}.mtree", b"msys", 40104289)
                 report[role]["canonical_metadata_sha256"] = sha256(canonical).hexdigest()
-        return report
+        return records, report
 
 
 if __name__ == "__main__":
@@ -151,8 +154,7 @@ if __name__ == "__main__":
         cli.add_argument("--"+key, type=Path, required=True)
     args = cli.parse_args()
     files = (args.os_image, args.systemos_image)
-    records = volumes.verify_pair(*files)
-    checks = manifest(args.ipsw, files, records)
+    records, checks = manifest(args.ipsw, files)
     evidence = dict(volumes=records, manifest=checks, build=OS["ipsw"]["build"], root_authenticated=False,
                     personalized_manifest_supplied=False, hardware_tested=False, boot_passed=False)
     with args.output.open("x", encoding="utf8") as out:

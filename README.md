@@ -167,6 +167,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
 
 还可以用同一提交的 `madrid-qemu-armvirt` 固件卷做独立交接测试。将上述 `v57ap.py` 的 `--aavmf "$p/AAVMF"` 换成 `--armvirt "$p/armvirt" --compressor-dir "$p/edk2-tools"`，并选择新的输出目录。工具目录需提供 `TianoCompress`，系统需提供 mtools 和 dtc。测试先比对离线包的固件记录、模块及 DTB，再把配置、内核集合、ADT 和信任缓存放入 192 MiB FAT 卷。内核从固件内的 UniXNU 菜单进入，不接入 ESP。完整测试卷压缩后须小于 32 MiB，原有的小型测试仍须小于 16 MiB。查看 `handoff.boot_option` 和客户机执行点确认进入了哪个阶段。
 
+只对比固件时，可额外指定 `--armvirt-efi "$p/companion"`。把与新固件同一次构建的 `madrid-darwinboot` 解压到该目录，`madrid-qemu-fv` 解压到其 `fv/` 子目录。两边的 EL1 测试记录都要通过，三个 EFI 文件必须逐字节相同，测试内核和 DTB 的摘要也要相同。输出 `firmware_control` 会记录原固件摘要和新固件的测试记录摘要。
+
 读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
 
 ### 通用固件场景

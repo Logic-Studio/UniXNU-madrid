@@ -18,14 +18,22 @@ on:
       - 'tests/qemu/native.py'
       - '!tools/verify_efi.py'
   workflow_dispatch:
+    inputs:
+      host:
+        description: Apple Silicon runner for an independent kernel build
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-26
 
 permissions:
   contents: read
 
 jobs:
   kernel:
-    # Keep the arm64e target and Xcode 26.6 on the hosted Apple Silicon pool.
-    runs-on: macos-26
+    # Keep the target independent of hosted runner availability.
+    runs-on: ${{ inputs.host == 'macos-26' && 'macos-26' || 'macos-15' }}
     timeout-minutes: 150
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -47,9 +55,16 @@ jobs:
           python-version: '3.12'
       - name: Check Apple toolchain and install build dependencies
         run: |
-          if [[ -d /Applications/Xcode_26.6.app ]]; then
-            echo 'DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer' >> "$GITHUB_ENV"
-          fi
+          case "$(sw_vers -productVersion | cut -d. -f1)" in
+            15) toolchain=26.3 ;;
+            26) toolchain=26.6 ;;
+            *) echo 'Unsupported macOS runner' >&2; exit 1 ;;
+          esac
+          export DEVELOPER_DIR="/Applications/Xcode_${toolchain}.app/Contents/Developer"
+          test -d "$DEVELOPER_DIR"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
           brew install bison dtc
           if ! command -v unifdef; then
             brew install unifdef

@@ -325,10 +325,30 @@ def summarize(image, trace, pc, watch, samples):
     return observed
 
 
+def compare_firmware(bundled, companion):
+    """Keep the kernel, DTB, EL1 guest and all three EFI executables fixed across firmware builds."""
+    import fvboot
+    baseline = fvboot.audit_profile(bundled)
+    candidate = fvboot.audit_profile(companion)
+    for name in ("guest_sha256", "dtb_sha256"):
+        require(baseline[name] == candidate[name], "different ArmVirt witness " + name)
+    for name in (*APPLICATIONS, fvboot.DRIVER):
+        require(digest(bundled/name) == digest(companion/name), "different ArmVirt EFI " + name)
+    return dict(bundle_firmware_sha256=baseline["firmware_sha256"],
+                witness_sha256=digest(companion/"fv/firmware.json"),
+                efi_record_sha256=digest(companion/"uefi-test.json"),
+                fixed_efi_and_dtb=True)
+
+
 def run(args):
     args.efi = args.bundle/"efi"
     embedded = args.armvirt is not None
     require(embedded == bool(args.compressor_dir), "the firmware boot option requires its compressor directory")
+    companion = getattr(args, "armvirt_efi", None)
+    if companion is not None:
+        require(embedded, "ArmVirt EFI witness requires an embedded boot")
+        control = compare_firmware(args.efi, companion)
+        args.efi = companion
     owned = native.FV_OWNED if embedded else native.OWNED
     if embedded:
         args.firmware = args.armvirt/"QEMU_BOOT.fd"
@@ -339,6 +359,8 @@ def run(args):
     args.qemu = shutil.which(args.qemu)
     require(args.qemu, "qemu-system-aarch64")
     payload, image, trust, modules, info = checked(args)
+    if companion is not None:
+        info["firmware_control"] = control
     attached = args.os_image is not None or args.systemos_image is not None
     require(not args.virtio_kernel or attached, "storage variant requires both original volumes")
     info["virtio_kernel"] = bool(args.virtio_kernel)
@@ -455,6 +477,7 @@ if __name__ == "__main__":
     firmware.add_argument("--aavmf", type=Path, help="Directory containing the pinned AAVMF pair")
     firmware.add_argument("--armvirt", type=Path, help="Matched madrid-qemu-armvirt directory for FV boot")
     parser.add_argument("--compressor-dir", type=Path, help="Directory containing TianoCompress for --armvirt")
+    parser.add_argument("--armvirt-efi", type=Path, help="Matched EFI and fv/ EL1 witness for a firmware-only comparison")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--virtio-kernel", type=Path, help="Separate madrid-qemu-storage artifact for this build")
     parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")

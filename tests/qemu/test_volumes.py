@@ -28,6 +28,30 @@ class QueueMonitor:
 
 
 class MediaTests(unittest.TestCase):
+    def test_firmware_comparison(self):
+        profile = dict(guest_sha256="a"*64, dtb_sha256="b"*64, firmware_sha256="c"*64)
+        replacement = dict(profile, firmware_sha256="d"*64)
+        with tempfile.TemporaryDirectory() as tmp:
+            base, extra = (Path(tmp)/name for name in ("base", "companion"))
+            names = (*v57ap.APPLICATIONS, fvboot.DRIVER)
+            for folder in (base, extra):
+                (folder/"fv").mkdir(parents=True)
+                for name in (*names, "fv/firmware.json", "uefi-test.json"):
+                    (folder/name).write_bytes(name.encode())
+            with patch.object(fvboot, "audit_profile", side_effect=[profile, replacement]):
+                report = v57ap.compare_firmware(base, extra)
+                self.assertEqual(report["bundle_firmware_sha256"], profile["firmware_sha256"])
+                self.assertTrue(report["fixed_efi_and_dtb"])
+            for key in ("guest_sha256", "dtb_sha256"):
+                altered = dict(replacement, **{key: "e"*64})
+                with patch.object(fvboot, "audit_profile", side_effect=[profile, altered]), self.assertRaises(ValueError):
+                    v57ap.compare_firmware(base, extra)
+            for name in names:
+                (extra/name).write_bytes(b"another product")
+                with patch.object(fvboot, "audit_profile", side_effect=[profile, replacement]), self.assertRaises(ValueError):
+                    v57ap.compare_firmware(base, extra)
+                (extra/name).write_bytes(name.encode())
+
     def test_firmware_bounds(self):
         self.assertEqual(fvboot.payload_limit(64), 16 << 20)
         self.assertEqual(fvboot.payload_limit(192), 32 << 20)

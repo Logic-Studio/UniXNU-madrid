@@ -189,6 +189,7 @@ def arguments(cli):
         cli.add_argument("--" + flag, type=Path, required=True, help="Extracted artifact directory")
     cli.add_argument("--linked", type=Path, help="Private independent output of tools/relink.py")
     cli.add_argument("--standalone", type=Path, help="madrid-standalone from the same XNU build")
+    cli.add_argument("--observation", type=Path, help="Source-only native.json and serial.log")
 
 
 def inspect_outputs(args):
@@ -197,14 +198,19 @@ def inspect_outputs(args):
                "kernels": kernels(args.xnu, args.linked), "boot_image_created": False,
                "hardware_tested": False, "runtime_qualified": False}
     summary["standalone"] = None
+    observation = getattr(args, "observation", None)
+    require(not observation or args.standalone, "observation requires the standalone image")
     for name in ("volume", "fileset-volume"):
         wrapper = report(args.xnu, name)["v4_transport"]
         require(wrapper["dtb_sha256"] == summary["firmware"]["dtb_sha256"]
                 and wrapper["dtb_bytes"] == (args.x86 / "madrid.dtb").stat().st_size, "transport DTB")
     if args.standalone:
         from standalone import verified_input
-        _, info = verified_input(args.standalone, args.xnu)
+        image, info = verified_input(args.standalone, args.xnu)
         summary["standalone"] = {k: info[k] for k in ("sha256", "thread_starts_bytes", "fileset_input_sha256")}
+        if observation:
+            import boot_observation
+            summary["observation"] = boot_observation.audit(observation, args.efi, image, info)
     return summary
 
 

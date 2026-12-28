@@ -26,7 +26,12 @@ WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_
          "_StartIOKitMatching", "_trust_cache_runtime_init", "_halt_all_cpus", "_panic_spin_forever",
          "__ZN13ArmDTPlatform9configureEP9IOService", "__ZN6ArmCpu5startEP9IOService",
          "__ZN11MadridBoard5probeEP9IOServicePi", "__ZN11MadridBoard5startEP9IOService",
-         "_sleh_invalid_stack", "_arm_vm_prot_finalize", "_PE_init_kprintf")
+         "_sleh_invalid_stack", "_arm_vm_prot_finalize", "_PE_init_kprintf",
+         "__ZN6OSKext10initializeEv", "_OSRuntimeInitializeCPP",
+         "__ZN6OSKext25initWithPrelinkedInfoDictEP12OSDictionaryb7kc_kind",
+         "_image4_dlxk_get", "_image4_dlxk_link", "_image4_v2_interface_register",
+         "_trust_cache_static_init", "_DebuggerTrapWithState", "_IOKitInitializeTime",
+         "_kernel_image4_get_monitor_exports", "_xnu_image4_get_monitor_exports")
 RAM, OWNED = 1536, 768
 MACHINE = "virt-8.2,gic-version=3"
 COMMAND = "-v serial=3"
@@ -187,7 +192,7 @@ def analyze(image, trace, pc):
         return result
 
     # QEMU also logs translation-block links. Only an execution record counts.
-    visits, failures = [], []
+    visits, failures, events = [], [], []
     match = re.compile(r"^Trace \d+: [^\[]+\[[\da-fA-F]+/([\da-fA-F]+)/", re.M)
     first, site = None, None
     for event in match.finditer(trace):
@@ -200,19 +205,28 @@ def analyze(image, trace, pc):
             continue
         if watch[addr] not in visits:
             visits.append(watch[addr])
+            events.append((event.start(), {"entry": watch[addr], "pc": hex(addr)}))
             if watch[addr] == "_panic":
                 site = panic_site(image, trace[event.start():event.start()+1500], addr, locate)
     if first is not None:
-        for block in trace[first:].split("Taking exception ")[1:]:
-            kind = block.splitlines()[0]
+        faults = list(re.compile(r"^Taking exception ([^\r\n]+)", re.M).finditer(trace, first))
+        for i, event in enumerate(faults):
+            kind = event[1]
             if not re.search(r"Abort|Undefined Instruction|Alignment|Breakpoint|Prefetch", kind, re.I):
                 continue
+            # Missing ELR is still a fault. Do not borrow an address from
+            # the following exception or count an earlier firmware trap.
+            end = faults[i+1].start() if i+1 < len(faults) else len(trace)
+            block = trace[event.end():end]
             fields = dict(re.findall(r"\.\.\.with (ELR|FAR|ESR) (0x[\da-fA-F]+(?:/0x[\da-fA-F]+)?)", block))
-            if "ELR" in fields:
-                failures.append({"kind": kind, **fields, **locate(int(fields["ELR"], 16))})
+            position = locate(int(fields["ELR"], 16)) if "ELR" in fields else {"pc": None}
+            failures.append({"kind": kind, **fields, **position})
+            events.append((event.start(), {"exception": kind, "pc": position["pc"]}))
             if len(failures) == 8:
                 break
     return {"executed": visits, "first_faults": failures, "stop": locate(pc) if pc else None,
+            "chronology": [entry for _, entry in sorted(events)],
+            "watched_without_entry": sorted(set(watch.values()) - set(visits)),
             "kernel_bootstrap_observed": first is not None and "_kernel_bootstrap" in visits,
             "panic_observed": "_panic" in visits, "panic_site": site}
 
@@ -250,12 +264,17 @@ def main():
               "deadline_seconds": args.timeout, "end": reason,
               "handoff": handoff(image, serial), **analyze(image, trace, pc),
               "hardware_tested": False, "root_volume_supplied": False, "runtime_qualified": False}
+    stopping = {"_halt_all_cpus", "_panic_spin_forever", "_DebuggerTrapWithState"}
+    halted = bool(stopping.intersection(result["executed"]) or (result["stop"] or {}).get("symbol") in stopping)
+    result["early_execution_passed"] = bool(result["kernel_bootstrap_observed"] and not result["panic_observed"]
+                                             and not result["first_faults"] and reason == "deadline" and pc
+                                             and not halted)
     text = json.dumps(result, indent=2) + "\n"
     (args.output / "native.json").write_text(text, encoding="utf8")
     print(text)
     require(result["kernel_bootstrap_observed"], "stopped before confirmed kernel_bootstrap")
     require(not result["panic_observed"] and not result["first_faults"], "XNU fault in this diagnostic")
-    require(reason == "deadline" and pc is not None, "incomplete observation window")
+    require(result["early_execution_passed"], "stopped CPU or incomplete observation window")
 
 
 if __name__ == "__main__":

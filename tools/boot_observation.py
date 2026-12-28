@@ -1,0 +1,143 @@
+"""Verify a QEMU observation independently of the offline fileset and EFI checks."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import runpy
+import struct
+import subprocess
+import sys
+
+from check_board import DEVICE, UPSTREAM
+from standalone import verified_input
+from verify_efi import inspect
+from wiring import require
+
+SCRIPT = DEVICE / "tests/qemu/native.py"
+MISSING = "image4 interface not available @%s:%d"
+HALT = "stopped_missing_image4"
+EARLY = "early_window_only"
+
+
+def classification(report, watch):
+    """Cross-check two views of the first entries and all reported traps."""
+    visits, faults = report["executed"], report["first_faults"]
+    names = {name: hex(pc) for pc, name in watch.items()}
+    timeline = report["chronology"]
+    entries = [e for e in timeline if "entry" in e]
+    exceptions = [e for e in timeline if "exception" in e]
+    require(len(visits) == len(set(visits)) and set(visits) <= names.keys() and
+            report["watched_without_entry"] == sorted(names.keys() - set(visits)) and
+            len(entries) + len(exceptions) == len(timeline) and
+            entries == [{"entry": name, "pc": names[name]} for name in visits] and
+            exceptions == [{"exception": f["kind"], "pc": f["pc"]} for f in faults],
+            "execution trace inventory")
+    require(report["kernel_bootstrap_observed"] is True and
+            report["panic_observed"] is ("_panic" in visits) and
+            report["end"] == "deadline" and report["stop"] and
+            all(name in visits for name in ("_arm_init", "_kernel_bootstrap")) and
+            visits.index("_arm_init") < visits.index("_kernel_bootstrap"), "incomplete XNU observation")
+    if not report["panic_observed"]:
+        stopped = {"_halt_all_cpus", "_panic_spin_forever", "_DebuggerTrapWithState"}
+        require(not faults and report["panic_site"] is None and report["early_execution_passed"] is True
+                and not stopped.intersection(visits) and report["stop"].get("symbol") not in stopped
+                and int(report["stop"]["pc"], 16) > 0,
+                "unexplained early fault")
+        return EARLY
+    expected = ("_arm_init", "_arm_vm_init", "_kernel_bootstrap", "_kernel_bootstrap_thread",
+                "_PE_init_iokit", "_OSlibkernInit", "_trust_cache_runtime_init",
+                "_panic", "_DebuggerTrapWithState", "_halt_all_cpus")
+    require([n for n in visits if n in expected] == list(expected)
+            and {"_image4_v2_interface_register", "_bsd_init", "_IOKitBSDInit", "_StartIOKitMatching"}
+            <= set(report["watched_without_entry"]), "unexpected source-only panic sequence")
+    site = report["panic_site"]
+    require(report["early_execution_passed"] is False and site and site.get("format") == MISSING
+            and re.fullmatch(r"_trust_cache_runtime_init\.cold\.\d+", site["caller"]["symbol"])
+            and report["stop"].get("symbol") == "_halt_all_cpus", "unclassified halt")
+    require(len(faults) == 1 and "[Undefined Instruction]" in faults[0]["kind"] and
+            faults[0].get("symbol") == "_DebuggerTrapWithState" and
+            int(faults[0]["ELR"], 16) == int(faults[0]["pc"], 16) and
+            timeline.index(entries[visits.index("_DebuggerTrapWithState")]) < timeline.index(exceptions[0])
+            < timeline.index(entries[visits.index("_halt_all_cpus")]), "unrelated fault or reversed trap")
+    return HALT
+
+
+def addresses(image, report, outcome):
+    """Resolve the stop, fault and call site against the exact source-built image."""
+    symbols = image.symbols()
+
+    def pc(record):
+        address = int(record["pc"], 16)
+        offset = record["offset"]
+        require(type(offset) is int and 0 <= offset <= 65536 and address % 4 == 0 and
+                record["symbol"] in symbols.get(address-offset, ()) and
+                image.section(address) and image.section(address) == image.section(address-offset) and
+                not any(address-offset < va <= address for va in symbols), "invalid XNU symbol offset")
+        return address
+
+    if outcome == HALT:
+        pc(report["stop"])
+        pc(report["first_faults"][0])
+        call = pc(report["panic_site"]["caller"])
+        word, = struct.unpack("<I", image.read(call, 4))
+        displacement = ((word & 0x03ffffff) ^ 0x02000000) - 0x02000000
+        require(word >> 26 == 0b100101 and "_panic" in symbols.get(call + displacement*4, ()) and
+                MISSING.encode("ascii") + b"\0" in image.data, "unverified panic call or diagnostic")
+
+
+def audit(directory, efi, image, meta):
+    native = runpy.run_path(str(SCRIPT))
+    report = json.loads((directory/"native.json").read_bytes())
+    serial = (directory/"serial.log").read_bytes()
+    expected = {name: inspect((efi/name).read_bytes(), application=name == "UniXNU.efi")
+                for name in ("UniXNU.efi", "DarwinBoot.efi")}
+    require(report["kernel_sha256"] == meta["sha256"] and report["production_sha256"] == meta["fileset_input_sha256"]
+            and report["efi_sha256"] == expected and report["serial_sha256"] == sha256(serial).hexdigest()
+            and report["handoff"] == native["handoff"](image, serial.decode("utf8")),
+            "wrong native test inputs")
+    require(all(report[k] is False for k in ("hardware_tested", "root_volume_supplied", "runtime_qualified"))
+            and report["qemu"].startswith("QEMU emulator version ") and report["cpu"] == "cortex-a710"
+            and report["machine"] == native["MACHINE"] and report["icount"] == native["ICOUNT"]
+            and type(report["deadline_seconds"]) is int and 5 <= report["deadline_seconds"] <= 120
+            and all(re.fullmatch("[0-9a-f]{64}", report[k]) for k in ("adt_sha256", "firmware_sha256")),
+            "unexpected native test scope")
+    outcome = classification(report, native["checkpoints"](image))
+    addresses(image, report, outcome)
+    return {"outcome": outcome, "early_execution_passed": report["early_execution_passed"],
+            "kernel_sha256": meta["sha256"], "report_sha256": sha256((directory/"native.json").read_bytes()).hexdigest(),
+            "serial_sha256": report["serial_sha256"], "executed": report["executed"],
+            "first_faults": report["first_faults"], "panic_site": report["panic_site"], "stop": report["stop"],
+            "source_only": True, "hardware_tested": False, "runtime_qualified": False}
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    for name in ("standalone", "xnu", "efi", "observation"):
+        cli.add_argument("--" + name, required=True, type=Path)
+    cli.add_argument("--record", action="store_true", help="Run the isolated source kernel before verifying")
+    args = cli.parse_args()
+    image, meta = verified_input(args.standalone, args.xnu)
+    if args.record:
+        require(not args.observation.exists(), "fresh diagnostic directory required")
+        finder = runpy.run_path(str(UPSTREAM / "package/Scripts/qemu-run.py"))["find_firmware"]
+        firmware, variables = finder(None)
+        cmd = [sys.executable, SCRIPT, "--standalone", args.standalone, "--efi", args.efi,
+               "--firmware", firmware, "--output", args.observation, "--timeout", "60"]
+        if variables:
+            cmd += ["--variables", variables]
+        # native.py always exits unsuccessfully for a panic. Only a complete,
+        # independently classified measurement can enter an offline archive.
+        result = subprocess.run(cmd, timeout=120, check=False)
+    summary = audit(args.observation, args.efi, image, meta)
+    stopped = summary["outcome"] == HALT
+    if args.record:
+        require(result.returncode == (1 if stopped else 0), "native exit status contradicts observation")
+    if stopped:
+        print("::warning title=Source-only XNU did not boot::Stopped at trust_cache_runtime_init. "
+              "Image4 interface unavailable. No BSD startup was observed.")
+    print(json.dumps(summary, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

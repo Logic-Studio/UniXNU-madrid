@@ -26,7 +26,9 @@ KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "pr
           *[name + ".json" for name in ("kernels", "objects", "standalone", "signing", "prelink", "frameworks",
                                          "audio-verification", "ioaudio2", "donor", "volume", "fileset-volume")])
 STANDALONE = ("madrid.qemu.macho", "standalone.json")
-FILES = {"x86": PORTABLE, "arm": PORTABLE, "efi": EFI, "xnu": KERNEL, "standalone": STANDALONE}
+OBSERVATION = ("native.json", "serial.log")
+FILES = {"x86": PORTABLE, "arm": PORTABLE, "efi": EFI, "xnu": KERNEL, "standalone": STANDALONE,
+         "observation": OBSERVATION}
 
 
 def build_id(manifest, revision):
@@ -69,7 +71,8 @@ def main():
     cli.add_argument("--runs", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True, help="New output directory")
     args = cli.parse_args()
-    require(args.standalone and not args.out.exists(), "standalone and new output directory required")
+    require(args.standalone and args.observation and not args.out.exists(),
+            "standalone, boot observation and new output directory required")
     rev = subprocess.check_output(["git", "-C", DEVICE, "rev-parse", "HEAD"], text=True).strip()
     require(not subprocess.check_output(["git", "-C", DEVICE, "status", "--porcelain", "--untracked-files=no"]),
             "tracked sources have changed")
@@ -88,7 +91,12 @@ def main():
             require(source.testzip() is None and source.comment.decode("ascii") == rev
                     and source.read("UniXNU-madrid/AGENTS.md") == (DEVICE / "AGENTS.md").read_bytes(),
                     "source archive mismatch")
+        observed = ("独立源码内核的早期观测窗口没有记录到异常。"
+                    if checked["observation"]["early_execution_passed"] else
+                    "独立源码内核启动失败。初始化信任缓存时 Image4 接口不可用，未进入 BSD 初始化。")
         summary = f"""# Madrid · {PROFILE}
+
+**{observed}** 详见 `observation/native.json` 和 `observation/serial.log`。本项和 EFI 合成交接分开验证。
 
 源码版本 [`{rev[:12]}`](https://github.com/{origin['repository']}/commit/{rev})。
 

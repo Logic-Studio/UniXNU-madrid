@@ -22,6 +22,7 @@ import fileset_budget
 import metal
 import hid_target
 import verify_outputs
+import boot_observation
 import verify_efi
 import memory
 import handoff
@@ -1267,6 +1268,8 @@ class Packaging(unittest.TestCase):
             index = bundle.checksums(out)
             self.assertIn("xnu/madrid.development.macho", index)
             self.assertIn("standalone/madrid.qemu.macho", index)
+            self.assertIn("observation/native.json", index)
+            self.assertIn("observation/serial.log", index)
             for name in ("kernel.macho", ".trustcache", "boot.img", ".ipsw"):
                 self.assertNotIn(name, index)
             (out / "arm/madrid.dtb").write_bytes(b"changed")
@@ -1335,6 +1338,14 @@ class Packaging(unittest.TestCase):
         self.assertEqual(len(later["executed"]), 5)
         self.assertTrue(later["kernel_bootstrap_observed"] and later["panic_observed"])
 
+        trap = "Taking exception 1 [Undefined Instruction] on CPU 0\n"
+        gaps = result(sample(0x1100) + trap + sample(0x1200) + fault + sample(0x1300))
+        self.assertEqual([f["pc"] for f in gaps["first_faults"]], [None, "0x1440"])
+        self.assertEqual([e.get("entry", e.get("exception")) for e in gaps["chronology"]],
+                         ["_arm_init", "1 [Undefined Instruction] on CPU 0", "_kernel_bootstrap",
+                          "4 [Data Abort] on CPU 0", "_panic"])
+        self.assertEqual(gaps["watched_without_entry"], ["_arm_vm_init", "_static_if_init"])
+
         image.data = b"diagnostic %s\0hidden\0"
         image.offset = lambda pc: pc - 0x1000
         image.section = lambda pc: ({"segment": "__TEXT", "name": "__cstring", "va": 0x1000, "size": 14}
@@ -1344,6 +1355,53 @@ class Packaging(unittest.TestCase):
         self.assertEqual(site(image, fragment, 0x1300, hex), {"caller": "0x1004", "format": "diagnostic %s"})
         self.assertIsNone(site(image, fragment, 0x1100, hex))
         self.assertIsNone(site(image, "PC=1300 X00=100e X30=2000\n" + "Trace " + fragment, 0x1300, hex))
+
+    def test_source_observation(self):
+        from copy import deepcopy
+        names = ["_arm_init", "_arm_vm_init", "_kernel_bootstrap", "_kernel_bootstrap_thread",
+                 "_PE_init_iokit", "_OSlibkernInit", "_trust_cache_runtime_init", "_panic",
+                 "_DebuggerTrapWithState", "_halt_all_cpus"]
+        absent = sorted(["_image4_v2_interface_register", "_IOKitBSDInit", "_bsd_init", "_StartIOKitMatching"])
+        watch = {0x1000+i*256: n for i,n in enumerate(names+absent)}
+        events = [{"entry": n, "pc": hex(pc)} for pc,n in watch.items() if n in names]
+        reason = "1 [Undefined Instruction] on CPU 0"
+        events.insert(-1, {"exception": reason, "pc": "0x1808"})
+        fault = {"kind": reason, "ELR": "0x1808", "pc": "0x1808", "symbol": "_DebuggerTrapWithState", "offset": 8}
+        caller = {"pc": "0x2040", "symbol": "_trust_cache_runtime_init.cold.3", "offset": 64}
+        info = dict(chronology=events, executed=names, first_faults=[fault], watched_without_entry=absent,
+                    kernel_bootstrap_observed=True, panic_observed=True, early_execution_passed=False,
+                    end="deadline", panic_site={"caller": caller, "format": boot_observation.MISSING},
+                    stop={"pc": "0x1910", "symbol": "_halt_all_cpus", "offset": 16})
+        classify = boot_observation.classification
+        self.assertEqual(classify(info, watch), boot_observation.HALT)
+        for change in (dict(early_execution_passed=True), dict(end="log limit"), dict(first_faults=[]),
+                       dict(watched_without_entry=[]), dict(executed=names[:-1]), dict(panic_observed=False),
+                       dict(chronology=[events[-2], *events[:-2], events[-1]]), dict(panic_site=None),
+                       dict(panic_site={"caller":caller, "format":"different"})):
+            with self.assertRaises(ValueError):
+                classify({**info, **change}, watch)
+        bad = deepcopy(info)
+        bad["chronology"][0]["pc"] = "0x1004"
+        with self.assertRaises(ValueError):
+            classify(bad, watch)
+        early = dict(info, early_execution_passed=True, panic_observed=False, panic_site=None,
+                     executed=names[:5], watched_without_entry=sorted(absent+names[5:]),
+                     chronology=events[:5], first_faults=[], stop={"pc": "0x1414", "symbol": "_PE_init_iokit"})
+        self.assertEqual(classify(early, watch), boot_observation.EARLY)
+        with self.assertRaises(ValueError):
+            classify(dict(early, stop=info["stop"]), watch)
+
+        marks = {a:[name] for a,name in watch.items()}
+        marks[0x2000] = [caller["symbol"]]
+        offset = (0x1700-0x2040)//4
+        call = 0x94000000 | (offset & 0x03ffffff)
+        image = SimpleNamespace(data=boot_observation.MISSING.encode()+b"\0", symbols=lambda:marks,
+                                section=lambda a: "__text", read=lambda a,n: struct.pack("<I", call))
+        boot_observation.addresses(image, info, boot_observation.HALT)
+        for word in (call+1, call ^ (1<<31)):
+            image.read = lambda a,n: struct.pack("<I", word)
+            with self.assertRaises(ValueError):
+                boot_observation.addresses(image, info, boot_observation.HALT)
 
     def test_guest_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:

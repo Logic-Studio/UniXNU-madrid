@@ -70,12 +70,12 @@ bash tools/build.sh frameworks
 python3 tools/relink.py ../private/kernelcache.decompressed ../private/madrid-xnu ../private/check
 ```
 
-从同一源码版本的五份 Actions 产物解压到不同目录，再执行下列命令。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放八组串口记录以及检查两份传输报告。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
+在本仓库内对照同一提交的离线包执行下列命令，假设解压目录为 `../private/verified`。复核包括重新编译设备树、对比两套 Linux 的二进制、逐项提取静态库对象、读取真实 EFI 和 Mach-O 头、重放八组串口记录、检查两份传输报告以及复核独立内核的诊断结果。可省略 `--linked`，此时不核对本地私有预链接文件，报告会标明这一点。
 
 ```sh
-python3 tools/verify_outputs.py --x86 ../private/madrid-hardware \
-    --arm ../private/madrid-hardware-arm64 --efi ../private/madrid-darwinboot \
-    --xnu ../private/madrid-xnu --standalone ../private/madrid-standalone --linked ../private/check
+dir=../private/verified
+python3 tools/verify_outputs.py --x86 "$dir/x86" --arm "$dir/arm" --efi "$dir/efi" \
+    --xnu "$dir/xnu" --standalone "$dir/standalone" --observation "$dir/observation" --linked ../private/check
 ```
 
 独立内核的摘要会与同批次的原始 DEVELOPMENT 输入和清单交叉比对。预链接后会重新打开输出文件，检查 28 个扩展的内嵌 Mach-O、7 个只含接口元数据的条目、根组件保留的 24 条 IOKit 匹配规则以及 9 个依赖中移除的匹配声明。原始 AppleImage4 的匹配条件指向 `IOPlatformDevice` 的 `defaults`。该核查覆盖文件结构，无法确认运行时实际完成注册。
@@ -123,6 +123,20 @@ python3 tests/qemu/native.py --standalone ../private/madrid-standalone \
 QEMU 使用[按指令计数的虚拟时钟](https://www.qemu.org/docs/master/devel/tcg-icount.html)，避免主机翻译耗时被计入内核的延迟检查。该模式不能用于推算实机性能。测试 ADT 使用上游生成的 8192 字节空白 CHRP 数据和 `/options`。只对测试副本检查分区头、长度与校验和，不接触硬件 NVRAM。
 
 [源码构建 dc2b309](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52153193707) 的独立内核有 100 字节的线程重定位表。用 Cortex-A710、1,536 MiB RAM 和 768 MiB 交接窗口实测，先后执行到 `kernel_bootstrap_thread`、`PE_init_iokit`、`OSlibkernInit` 和 `trust_cache_runtime_init`。随后出现 `image4 interface not available`，停在 `halt_all_cpus`。该项运行测试失败，未进入 BSD 初始化。改变虚拟机时钟和提供标准 CHRP 均未改变 Image4 的要求。此试验只运行独立源码内核，未运行预链接集合。
+
+### 独立内核的验证结果
+
+读取离线包中的 `observation/native.json` 可查看实际执行顺序。每个入口只记录首次到达，异常最多保留八个。没有返回地址的异常也计入失败。程序用 `watched_without_entry` 区分已监视却没有执行的入口与当前构建没有的符号。不保存完整寄存器、原始跟踪或虚拟机变量。
+
+CI 用[启动核验程序](tools/boot_observation.py)复查同次构建的串口、EFI 和独立 XNU。它检查异常和调用者相对符号的偏移，还要确认报告中的调用指令确实跳到 `_panic`。源码内核在信任缓存初始化时缺少 Image4 接口，会先进入 `_panic`，再进入 `_DebuggerTrapWithState` 并停机。此时 `native.py` 仍返回非零，构建摘要和离线包均标明 `early_execution_passed = false`。未识别的异常、中断的观测、错误的输入摘要或顺序不符都会中止打包。
+
+归档成功只表示已复核本次观测。即使早期执行通过，也不代表已经挂载根卷、进入用户空间或在 Madrid 上启动。可单独复核，或在 Linux 安装 AArch64 QEMU 和 ArmVirt 固件后改用空的新目录并加 `--record` 重跑。
+
+```sh
+dir=../private/verified
+python3 tools/boot_observation.py --standalone "$dir/standalone" --xnu "$dir/xnu" \
+    --efi "$dir/efi" --observation "$dir/observation"
+```
 
 ### 独立交接程序
 

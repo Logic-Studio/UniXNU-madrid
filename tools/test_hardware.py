@@ -1339,8 +1339,7 @@ class Packaging(unittest.TestCase):
                 if n == 2:
                     with self.assertRaises(ValueError):
                         check({k: v for k, v in nodes.items() if k != "/device-tree/psci"}, n, ram, owned)
-        guide = runpy.run_path(str(DEVICE / "tests/qemu/guide.py"))
-        layout = guide["virtual_layout"]
+        layout = native["virtual_layout"]
         fdt = b"""/dts-v1/;
         / {
             #address-cells = <2>;
@@ -1385,9 +1384,18 @@ class Packaging(unittest.TestCase):
                    SCTLR_EL1="0xfc54793d", TTBR0_EL1="0x4a9dc000",
                    TTBR1_EL1="0x4a9e0000", CNTFRQ_EL0="0x3b9aca0")
         self.assertEqual(check(reg), reg)
+        old = reg.copy()
+        old["SCTLR"] = old.pop("SCTLR_EL1")
+        self.assertEqual(check(old), reg)
+        for bad in (dict(old, SCTLR="0x0"), dict(old, SCTLR_EL1="0x5"),
+                    dict(old, SCTLR="0x1ffffffffffffffff"), dict(old, SCTLR="absent")):
+            with self.assertRaises(ValueError):
+                check(bad)
         for key in reg:
             with self.assertRaises(ValueError):
                 check({**reg, key:"0x0"})
+            with self.assertRaises(ValueError):
+                check({n: v for n, v in reg.items() if n != key})
         for bit in (15, 30):
             with self.assertRaises(ValueError):
                 check(dict(reg, TCR_EL1=hex(int(reg["TCR_EL1"], 16) ^ (1 << bit))))
@@ -1536,10 +1544,42 @@ class Packaging(unittest.TestCase):
             with self.assertRaises(ValueError):
                 boot_observation.addresses(image, info, boot_observation.HALT)
 
+    @staticmethod
+    def timer_trace(negative=False):
+        def console(line):
+            return "".join(f"pl011_write addr 0x000 value 0x{byte:08x} reg DR\n"
+                           for byte in (line+"\n").encode("ascii"))
+        if negative:
+            return console("MADRID-QEMU headless handoff PASS"), "", console("MADRID-QEMU FAIL 08003")
+        pair = ("gicv3_icc_iar1_read GICv3 ICC_IAR1 read cpu 0x0 value 0x1b\n"
+                "gicv3_icc_eoir_write GICv3 ICC_EOIR1 write cpu 0x0 value 0x1b\n")
+        return console(verify_efi.TIMER), pair, console(verify_efi.IRQ)
+
+    def test_irq_trace_boundaries(self):
+        check = verify_efi.irq_window
+        start, pair, end = self.timer_trace()
+        ack, eoi = pair.splitlines(keepends=True)
+        section = start+pair*2+end
+        self.assertEqual(check(pair*300+section+pair*2), section.encode("ascii"))
+        for events in ("", pair, pair*3, eoi+ack+pair, ack+pair, pair+"unexpected\n"+pair,
+                       pair+pair.replace("0x1b", "0x1e"), pair.replace("cpu 0x0", "cpu 0x1")+pair):
+            with self.assertRaises(ValueError):
+                check(start+events+end)
+        for broken in (end+pair*2+start, start+section, section+end, section[1:], section[:-12]):
+            with self.assertRaises(ValueError):
+                check(broken)
+        left, _, right = self.timer_trace(True)
+        self.assertEqual(check(pair+left+right, negative=True), (left+right).encode("ascii"))
+        with self.assertRaises(ValueError):
+            check(left+pair+right, negative=True)
+
     def test_guest_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             path = folder / "qemu-mmu16k.clean.log"
+            start, pair, end = self.timer_trace()
+            gic = folder / "qemu-mmu16k.gic.clean.log"
+            gic.write_bytes((start+pair*2+end).encode("ascii"))
             steps = ["DarwinBoot.efi (config): started", "DarwinBootValidation.efi (config): started",
                      "TGran16 2 [supported]", *verify_efi.milestones("mmu16k")]
             def replay(messages):
@@ -1550,8 +1590,11 @@ class Packaging(unittest.TestCase):
                              ("cortex-a710", 2, 16384))
             self.assertEqual(case["virtual_timer_hz"], 62500000)
             self.assertTrue(case["second_cpu_executed"])
-            self.assertFalse(case["xnu_smp_tested"] or case["interrupt_delivery_tested"])
-            for marker in (verify_efi.SECOND, verify_efi.TIMER):
+            self.assertFalse(case["xnu_smp_tested"])
+            self.assertTrue(case["interrupt_delivery_tested"])
+            self.assertEqual((case["virtual_timer_ppi"], case["irq_count"]), (27, 2))
+            self.assertEqual(case["gic_trace_sha256"], sha256(gic.read_bytes()).hexdigest())
+            for marker in (verify_efi.SECOND, verify_efi.TIMER, verify_efi.IRQ):
                 self.assertNotIn(marker, verify_efi.milestones("headless"))
                 for changed in (steps + [marker], [m for m in steps if m != marker]):
                     with self.assertRaises(ValueError):

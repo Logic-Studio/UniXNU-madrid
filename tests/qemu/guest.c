@@ -6,8 +6,9 @@
 extern int madrid_test(void);
 extern int madrid_virtual_second(void);
 extern int madrid_timer_elapsed(void);
+extern int madrid_timer_irq(void);
 extern int madrid_test_present(const struct MadridFramebuffer *dst);
-extern int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t bytes);
+extern int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t bytes, int irq);
 
 static void uart(const char *s)
 {
@@ -137,7 +138,7 @@ void madrid_qemu_test(const uint8_t *args)
             uart("MADRID-QEMU Cortex-A710 PSCI HVC CPU1 context and virtual timer PASS\n");
         }
         uart("MADRID-QEMU 16KiB translation start\n");
-        int translation = madrid_test_translation(pa, (uint64_t)args, match ? fb : 0, span);
+        int translation = madrid_test_translation(pa, (uint64_t)args, match ? fb : 0, span, !fb);
         if (translation) {
             fail(6000 + (unsigned)translation);
             return;
@@ -146,6 +147,9 @@ void madrid_qemu_test(const uint8_t *args)
         if (!fb) {
             CHECK(madrid_timer_elapsed());
             uart("MADRID-QEMU CPU0 62500000 Hz masked virtual timer after 16KiB switch PASS\n");
+            int irq = madrid_timer_irq();
+            if (irq) { fail(8100 + (unsigned)irq); return; }
+            uart("MADRID-QEMU CPU0 GICv3 virtual timer PPI 27 IRQ and EOI twice PASS\n");
         }
     } else {
         CHECK(!match);

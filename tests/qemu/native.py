@@ -36,7 +36,7 @@ WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_
          "_kernel_image4_get_monitor_exports", "_xnu_image4_get_monitor_exports",
          "_kern_timeout_try_panic")
 RAM, OWNED = 1536, 768
-MACHINE = "virt-8.2,gic-version=3"
+MACHINE = "virt,virtualization=off,secure=off,gic-version=3"
 COMMAND = "-v serial=3"
 ICOUNT = "shift=1,align=off,sleep=on"
 
@@ -69,6 +69,50 @@ def verify_virt(adt, cpus, ram, owned):
     require(adt["/device-tree/arm-io"]["ranges"] == struct.pack("<QQQ", 0, 0x08000000, 0x04000000) and
             gic["compatible"] == b"arm,gic-v3\0" and
             gic["reg"] == struct.pack("<QQQQ", 0, 0x10000, 0xa0000, 0xf60000), "QEMU GICv3")
+
+
+def virtual_layout(blob, adt, cpus):
+    """Match pre-boot QEMU resources against the selected Apple DT, not the phone DTB."""
+    sys.path.insert(0, str(UPSTREAM / "scripts"))
+    from unixnu.devicetree import read_fdt, registers as ranges
+    nodes = list(read_fdt(blob).walk())
+
+    def device(compatible):
+        node, = [n for n in nodes if compatible in n.strings("compatible")]
+        return node
+
+    def cells(path, key, fmt):
+        return struct.unpack("<" + fmt, adt["/device-tree/" + path][key])
+
+    dram, = [n for n in nodes if n.strings("device_type") == ["memory"]]
+    memory = (cells("chosen", "dram-base", "Q")[0], cells("chosen", "dram-size", "Q")[0])
+    require(ranges(dram) == [memory], "QEMU RAM and ADT differ")
+    bus, base, size = cells("arm-io", "ranges", "QQQ")
+    a, n, b, m = cells("arm-io/intc", "reg", "4Q")
+    gic = [(base+a-bus, n), (base+b-bus, m)]
+    require(ranges(device("arm,gic-v3")) == gic and
+            all(base <= pa < pa+length <= base+size for pa, length in gic), "QEMU GIC ranges")
+    cpu = [n for n in nodes if n.strings("device_type") == ["cpu"]]
+    require(len(cpu) == cpus and all(n.strings("compatible") == ["arm,cortex-a710"] for n in cpu)
+            and sorted(ranges(n) for n in cpu) ==
+            [[(cells(f"cpus/cpu{i}", "reg", "I")[0], 0)] for i in range(cpus)], "FDT CPU affinity")
+    if cpus == 2:
+        require(device("arm,psci-1.0").properties["method"] == adt["/device-tree/psci"]["method"] and
+                all(n.strings("enable-method") == ["psci"] for n in cpu), "FDT PSCI")
+    interrupts = device("arm,armv8-timer").cells("interrupts")
+    require(len(interrupts) >= 12 and interrupts[6:8] == [1, 11] and
+            ranges(device("arm,pl011")) == [(0x9000000, 0x1000)], "virtual timer PPI or PL011")
+    return {"smp": cpus, "memory": memory, "gicv3": gic, "psci": "hvc" if cpus == 2 else None,
+            "virtual_timer_ppi": 27, "pl011": "0x9000000", "dtb_sha256": sha256(blob).hexdigest()}
+
+
+def probe(root, cpus, ram, firmware, qemu="qemu-system-aarch64"):
+    cmd = [qemu, "-M", MACHINE + ",dumpdtb=virt.dtb", "-display", "none", "-nic", "none",
+           "-accel", "tcg", "-cpu", "cortex-a710", "-m", str(ram), "-smp", str(cpus),
+           "-drive", f"if=pflash,format=raw,readonly=on,file={firmware.resolve()}"]
+    subprocess.run(cmd, cwd=root, timeout=15, check=True)
+    adt = adt_nodes((root / "esp/EFI/UniXNU/Payloads/kernel.macho.adt").read_bytes())
+    return virtual_layout((root / "virt.dtb").read_bytes(), adt, cpus)
 
 
 def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED):
@@ -339,6 +383,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="madrid-tcg-") as tmp:
         inputs = prepare(Path(tmp), args.efi, image)
+        inputs["virtual_layout"] = probe(Path(tmp), 1, RAM, args.firmware, args.qemu)
         serial, trace, pc, reason = run_vm(Path(tmp), args, checkpoints(image))
     raw = serial.encode("utf8")
     (args.output / "serial.log").write_bytes(raw)

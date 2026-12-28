@@ -112,6 +112,12 @@ def audit(directory, efi, image, meta):
             and type(report["deadline_seconds"]) is int and 5 <= report["deadline_seconds"] <= 120
             and all(re.fullmatch("[0-9a-f]{64}", report[k]) for k in ("adt_sha256", "firmware_sha256")),
             "unexpected native test scope")
+    layout = report["virtual_layout"]
+    require(layout["smp"] == 1 and layout["psci"] is None and
+            layout["memory"] == [0x40000000, native["RAM"] << 20] and
+            layout["gicv3"] == [[0x8000000, 0x10000], [0x80a0000, 0xf60000]] and
+            layout["virtual_timer_ppi"] == 27 and layout["pl011"] == "0x9000000" and
+            re.fullmatch("[0-9a-f]{64}", layout["dtb_sha256"]), "unexpected ArmVirt FDT")
     outcome = classification(report, native["checkpoints"](image))
     addresses(image, report, outcome)
     return {"outcome": outcome, "early_execution_passed": report["early_execution_passed"],

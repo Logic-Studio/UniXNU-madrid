@@ -21,7 +21,7 @@ from check_board import UPSTREAM
 from adt import adt_nodes
 from build_drivers import inputs
 from test_drivers import compile_tests
-from verify_efi import CASES, PANELS, RAMDISKS, TRANSLATED, inspect, milestones, recorded_case
+from verify_efi import CASES, PANELS, RAMDISKS, TRANSLATED, inspect, irq_window, milestones, recorded_case
 from verify_efi import release_driver, snapshot_checks, snapshot_record
 from stage_ramdisk import DRIVER
 from wiring import DEVICE, index, read_tree, require
@@ -79,6 +79,9 @@ def build(work, dtb):
     require(sym["_start"] == PAGE and len(code)+PAGE == end and end < sym["stack_top"] and
             sym["stack_top"] + PAGE == sym["second_stack_top"] <= limit < 1 << 20,
             "fixture layout")
+    vectors, sample = sym["madrid_timer_vectors"], sym["madrid_irq_sample"]
+    require(PAGE <= vectors < vectors+2048 <= data and vectors % 2048 == 0 and
+            end <= sample <= limit-32 and sample % 8 == 0, "EL1 vectors or IRQ result outside guest")
     begin, stop = sym["fixups"], sym["fixups_end"]
     require(PAGE <= begin <= stop <= data and begin % 8 == 0 and (stop-begin) % 24 == 0, "fixup section")
     addresses = set()
@@ -180,7 +183,13 @@ def translated_guest(esp, log, target, *, firmware_pair=None, cpus=2, shift=1):
     cmd += ["-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{esp.resolve()}",
             "-device", "virtio-blk-pci,drive=esp", "-device", "qemu-xhci", "-device", "usb-kbd",
             "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none", "-serial", f"file:{log}"]
+    trace = esp.parent / (log.stem + ".irq")
+    events = ("pl011_write", "gicv3_icc_iar1_read", "gicv3_icc_eoir_write", "gicv3_icc_dir_write")
+    cmd += ["-d", ",".join("trace:"+e for e in events), "-D", str(trace)]
     observe(cmd, log, target, runner, negative=cpus == 1)
+    require(0 < trace.stat().st_size <= 8 << 20, "unexpected virtual timer trace length")
+    window = irq_window(trace.read_text("utf8"), negative=cpus == 1)
+    log.with_suffix(".gic.clean.log").write_bytes(window)
 
 
 def readback(monitor, serial, work, board, placement, packed):
@@ -487,7 +496,7 @@ def timer_checks(args, work, image, dtb):
               "variables_sha256": hashlib.sha256(args.variables.read_bytes()).hexdigest(),
               "guest_sha256": hashlib.sha256(image).hexdigest(), "dtb_sha256": hashlib.sha256(dtb).hexdigest(),
               "hardware_tested": False, "xnu_executed": False, "validation_driver": False,
-              "interrupt_delivery_tested": False, "cases": []}
+              "interrupt_delivery_tested": True, "virtual_timer_ppi": 27, "cases": []}
     positive = [s for s in milestones("mmu16k") if not s.startswith(
         ("DARWINBOOT-VALIDATION:", "DARWINBOOT-VIDEO-VALIDATION:"))]
     for cpus, shift in ((2, 1), (2, 2), (1, 1)):
@@ -501,7 +510,10 @@ def timer_checks(args, work, image, dtb):
         require(all(data.count(tag) == 1 for tag in expected) and
                 [data.index(tag) for tag in expected] == sorted(data.index(tag) for tag in expected),
                 "incomplete or reordered CPU test")
+        gic = log.with_suffix(".gic.clean.log")
         report["cases"].append({"smp": cpus, "icount_shift": shift, "negative": cpus == 1,
+                                "gic_trace": gic.name, "gic_trace_sha256": hashlib.sha256(gic.read_bytes()).hexdigest(),
+                                "irq_count": 2 if cpus == 2 else 0,
                                 "markers": expected, "serial": clean.name,
                                 "serial_sha256": hashlib.sha256(clean.read_bytes()).hexdigest()})
     (args.timers / "timers.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf8")

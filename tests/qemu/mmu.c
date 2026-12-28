@@ -130,7 +130,7 @@ static int compare_framebuffer(uint64_t fb, uint64_t bytes)
     return 0;
 }
 
-int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t bytes)
+int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t bytes, int irq)
 {
     const uint64_t rw = (uintptr_t)data_start, end = (uintptr_t)memory_end;
     const uint64_t surface = (uintptr_t)texture_start;
@@ -154,6 +154,14 @@ int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t
     for (uint64_t page = start; page < end; page += PAGE)
         CHECK(map(page, page, ram | (page < rw ? READ_ONLY : PXN), &used));
     CHECK(map(UART, UART, PXN, &used));
+    if (irq) {
+        // Headless virt with GICv3 only. Its distributor, CPU0 redistributor
+        // and SGI/PPI frame fit in the same L2 slot as PL011.
+        CHECK(!fb && !bytes);
+        CHECK(map(0x08000000u, 0x08000000u, PXN, &used));
+        CHECK(map(0x080a0000u, 0x080a0000u, PXN, &used));
+        CHECK(map(0x080b0000u, 0x080b0000u, PXN, &used));
+    }
     CHECK(map(ALIAS, (uintptr_t)data, ram | READ_ONLY | PXN, &used));
     if (fb) {
         CHECK(bytes && bytes <= 16u * 1024 * 1024 && !((fb | bytes) % PAGE));
@@ -167,7 +175,7 @@ int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t
 
     // 32-bit TTBR0 range, TG0=16 KiB, non-cacheable walks. TTBR1 disabled.
     // MAIR 0 = device nGnRnE, 1 = normal non-cacheable, 2 = normal WB
-    // for texture backing. PL011 is the only MMIO. Data caches stay off.
+    // for texture backing. PL011 and the optional GIC use Device memory.
     const uint64_t tcr = 32u | (3u << 12) | (2u << 14) | (32u << 16) | (1u << 23) | (1u << 30);
     __asm__ volatile (
         "dsb sy\nmsr mair_el1, %0\nmsr tcr_el1, %1\nisb\n"
@@ -178,6 +186,7 @@ int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t
     __asm__ volatile ("mrs %0, tcr_el1" : "=r"(actual));
     CHECK((ctl & 1) && actual == tcr);
     CHECK(translate(start + PAGE, false) == start + PAGE);
+    CHECK(translate(0x080b0100u, true) == (irq ? 0x080b0100u : UINT64_MAX));
     CHECK(translate(start + PAGE, true) == UINT64_MAX && translate(rw, true) == rw);
     CHECK(translate(ALIAS-1, false) == UINT64_MAX && translate(ALIAS+PAGE, false) == UINT64_MAX);
     CHECK(translate(args, false) == UINT64_MAX && translate(0, false) == UINT64_MAX);

@@ -139,15 +139,17 @@ python3 tests/qemu/guide.py --standalone ../private/madrid-standalone \
 
 测试用 `make-dt.py --armvirt --armcpu --smp N --owned-memory-size 0x20000000` 生成一核和双核的虚拟 ADT，声明实际 1 GiB RAM、TCG、VMM 和空白 NVRAM。每种拓扑的三次启动用同一个 ADT 文件。启动前用 `-M virt,...,dumpdtb=virt.dtb` 导出相同机型的 FDT，对照 CPU 型号和编号、DRAM、PSCI、GICv3 两段寄存器、虚拟计时器 PPI 27 及 PL011 地址。`clocks.json` 只保留资源摘要和哈希。GDB 停在 `_panic` 入口后再核对 `TCR_EL1`、`SCTLR_EL1`、两个页表基址和 `CNTFRQ_EL0`。两核配置只表示提供了第二个虚拟 CPU，本阶段没有证明 XNU 已唤醒次核。
 
-| 对照项 | QEMU 参数 | Windows QEMU 11.2 的首次 panic |
+| 对照项 | QEMU 参数 | Windows QEMU 8.2 和 11.2 的首次 panic |
 | --- | --- | --- |
-| 上游原始脚本 | `-accel tcg` | 两种拓扑均为 `_kern_timeout_try_panic` |
+| 上游默认参数 | `-accel tcg` | 两种拓扑均为 `_kern_timeout_try_panic` |
 | 单线程 | `-accel tcg,thread=single` | 两种拓扑仍在同一超时函数中停止 |
 | 单线程加指令计时 | 再加 `-icount shift=1,align=off,sleep=on` | 两种拓扑均到达 `_trust_cache_runtime_init.cold.3+40`，报告 Image4 接口缺失 |
 
-上游 `gdb-stop.py` 没有单独的计时参数。后两组使用摘要固定的临时脚本副本，只修改传给 QEMU 的选项。GDB 与独立跟踪都使用 `shift=1,align=off,sleep=on` 进行指令计时，保留空闲等待，避免无活动计时器时卡住。独立的 `native.py` 不插入断点，使用 1,536 MiB RAM 和 768 MiB 窗口。详见 [QEMU 指令计时说明](https://www.qemu.org/docs/master/system/invocation.html)。这些结果不能用于估算手机性能。
+三组都从按摘要固定的上游 `gdb-stop.py` 生成临时副本。[QEMU 8.2](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/helper.c#L8837) 在 GDB XML 中把 64 位控制寄存器命名为 `SCTLR`，11.2 使用 `SCTLR_EL1`。副本从 XML 读取实际编号和寄存器值，两种名称都缺失或同时出现时停止。报告中的 `sctlr_xml_name` 保留原始名称。上游脚本和子模块保持原样。
 
-独立跟踪通过私有管道使用 [QMP 协议](https://www.qemu.org/docs/master/interop/qmp-spec.html)。先暂停虚拟 CPU，收到握手并协商能力后才开始计时。结束时逐条确认暂停、检查 `query-status`、读取 PC 并退出。事件与命令响应分开处理，警告单独写入临时文件。无法取得暂停状态、命令应答超时或缺少 PC 均判定为观察失败，不会推断内核停机。
+对照组沿用上游的 QEMU 参数，另外两组只改变 TCG 线程和计时方式。GDB 与独立跟踪都使用 `shift=1,align=off,sleep=on` 进行指令计时，保留空闲等待，避免无活动计时器时卡住。独立的 `native.py` 不插入断点，使用 1,536 MiB RAM 和 768 MiB 窗口。详见 [QEMU 指令计时说明](https://www.qemu.org/docs/master/system/invocation.html)。这些结果不能用于估算手机性能。
+
+独立跟踪通过私有管道使用 [QMP 协议](https://www.qemu.org/docs/master/interop/qmp-spec.html)。先暂停虚拟 CPU，收到握手并协商能力后才开始计时。结束时逐条确认暂停、检查 `query-status`、读取 PC 并退出。事件与命令响应分开处理，警告单独写入临时文件。无法取得暂停状态、命令应答超时或缺少 PC 均判定为观察失败，不会推断内核停机。 独立跟踪与停点工具都指定 `virt,virtualization=off,secure=off,gic-version=3`，分别导出各自内存和 CPU 配置下的 FDT。
 
 可以先运行 `python3 tests/qemu/monitor.py`。这个测试仅在虚拟 RAM 中放置两条 AArch64 指令，不加载固件、内核和磁盘。它使用与独立内核相同的 QMP 和跟踪参数，检查 `0x40200000` 处的 WFI 已执行、暂停时 PC 为 `0x40200004`。再进行内核对照时，程序会同时比对 QEMU 版本、EFI、内核、固件代码和空白变量模板的摘要。
 
@@ -169,12 +171,14 @@ python3 tools/boot_observation.py --standalone "$dir/standalone" --xnu "$dir/xnu
 
 ### 独立交接程序
 
-测试使用实际的 RELEASE `UniXNU.efi`、`DarwinBoot.efi` 和同批编译的验证驱动。虚拟机使用一个 CPU 核心，启动源为只读 ESP 或内存中的只读 FAT。仅在临时目录生成合成的 AArch64 测试程序、测试 ADT 和测试信任数据。QEMU 不接入手机和外部磁盘，不执行 iOS 内核。
+测试使用实际的 RELEASE `UniXNU.efi`、`DarwinBoot.efi` 和同批编译的验证驱动。除双核计时测试外，虚拟机使用一个 CPU 核心，启动源为只读 ESP 或内存中的只读 FAT。仅在临时目录生成合成的 AArch64 测试程序、测试 ADT 和测试信任数据。QEMU 不接入手机和外部磁盘，不执行 iOS 内核。
 
 上游验证驱动检查 33 个异常请求和 8 组错误视频参数。成功交接后，独立程序检查 EL1、启动参数、16 KiB 对齐和通过 RAM 盘传输的 Madrid DTB，再执行同一套可移植驱动测试。通过时写入 `out/uefi-test.json` 和每种配置的串口日志。
 
 - `headless`、普通 `GOP` 和 `chosen32` 使用不支持 16 KiB 页的 Cortex-A72，作为对照。
-- `mmu16k` 使用 Cortex-A710、两个虚拟 CPU、GICv3 和指令计时。独立的 EL1 程序通过 PSCI HVC 检查 CPU1 初始状态，为它提供专用栈并启动它。CPU1 校验调用参数、核心编号和计时器状态后才回应。CPU0 进入 16 KiB 页表后再检查一次 62.5 MHz 虚拟计时器。两核均观察到从未到期变为到期，测试过程中屏蔽中断并恢复计时器。未测试 XNU 次核启动和中断投递。
+- `mmu16k` 使用 Cortex-A710、两个虚拟 CPU、GICv3 和指令计时。独立的 EL1 程序通过 PSCI HVC 检查 CPU1 初始状态，为它提供专用栈并启动它。CPU1 校验调用参数、核心编号和计时器状态后才回应。CPU0 进入 16 KiB 页表后再检查一次 62.5 MHz 虚拟计时器。两核都先检查屏蔽中断时的到期状态。
+- 只有上述无屏测试会为 CPU0 映射三个虚拟 GICv3 页面，确认处理器编号后唤醒 Redistributor。计时器到期时先核对待处理中断，再解除屏蔽。EL1 向量连续两轮读取 PPI 27 并完成应答，每轮都要清除活动和待处理状态。清理时恢复计时器、向量表、优先级和中断配置。此项验证自建客体内的投递，不证明 XNU 次核或真机中断可用。
+- [QEMU GIC 事件](https://github.com/qemu/qemu/blob/v8.2.2/hw/intc/trace-events#L107-L111)会包含固件阶段的中断。因此检查程序按 [PL011 写入](https://github.com/qemu/qemu/blob/v8.2.2/hw/char/trace-events#L51) 确定测试范围。归档只保留 `qemu-mmu16k.gic.clean.log` 中的两条串口标记及其间的两次应答，复核时拒绝错误的中断号、CPU、次数或次序。
 - 两种屏幕、`ufs` 和 `chosen64` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
 - 测试固件为虚拟帧缓冲区独占按 16 KiB 对齐、向上取整的页。开启 EL1 地址转换后，绘制前逐项比对 CPU 和 GPU 页表覆盖的物理地址、只读 GPU 权限及首尾保护页。主屏占用 774 个 CPU 页和 3096 个 GPU 叶条目，背屏分别为 143 和 572。串口复核独立检查实际物理范围与 256 MiB 的加载窗口互不重叠。
 - CI 另用一份临时构建的 [ArmVirtQemu 固件](https://github.com/tianocore/edk2/tree/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg)，向 [ramfb](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/OvmfPkg/QemuRamfbDxe/QemuRamfb.c) 追加两种分辨率。测试选择器调用 GOP 切换模式后运行同一份应用，核对菜单截图、行跨度和交接结果。可按 [工作流](.github/workflows/uefi.yml) 构建测试固件并为 `bash tools/build.sh qemu` 指定 `MADRID_QEMU_FIRMWARE`。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
@@ -208,7 +212,7 @@ python3 tests/qemu/run.py --dtb ../private/verified/x86/madrid.dtb \
   --variables ../private/AAVMF_VARS.fd --timers ../private/qemu-timers
 ```
 
-该命令校验发布清单中的 DTB 和两个 EFI 摘要，编译测试程序，先后运行双核 `shift=1`、双核 `shift=2` 和单核反例。最后一组缺少 CPU1，必须在次核检查处仅出现一次 `MADRID-QEMU FAIL 08003`，不得出现双核和驱动成功标记。查看 `timers.json` 与三份串口日志。这个本地复测无需 DarwinBootValidation 驱动，不能替代 CI 的完整 UEFI 测试。
+该命令校验发布清单中的 DTB 和两个 EFI 摘要，编译测试程序，先后运行双核 `shift=1`、双核 `shift=2` 和单核反例。最后一组缺少 CPU1，必须在次核检查处仅出现一次 `MADRID-QEMU FAIL 08003`，不得出现双核和驱动成功标记。查看 `timers.json`、三份串口日志和对应的 `*.gic.clean.log`。两组双核日志各应包含两次应答，单核反例在指定范围内应为零次。这个本地复测无需 DarwinBootValidation 驱动，不能替代 CI 的完整 UEFI 测试。
 
 Windows QEMU 11.2 随附的固件在进入 UniXNU 前会记录部分设备探测错误。对照使用 [Ubuntu Noble 的 AAVMF](https://packages.ubuntu.com/noble-updates/all/qemu-efi-aarch64/download) 2024.02-2ubuntu0.10，代码和空白模板摘要与 Linux 工作流相同。此时先前的八条早期诊断消失，两次独立内核观察的 20 个入口、panic 和停机位置相同。没有据此推断虚拟 TPM 或真机功能。
 

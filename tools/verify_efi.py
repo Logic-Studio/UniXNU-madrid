@@ -100,6 +100,7 @@ CASES = ("headless", "mmu16k", "GOP", *PANELS, "ufs", *RAMDISKS)
 TRANSLATED = ("mmu16k", *PANELS, "ufs", "chosen64")
 SECOND = "MADRID-QEMU Cortex-A710 PSCI HVC CPU1 context and virtual timer PASS"
 TIMER = "MADRID-QEMU CPU0 62500000 Hz masked virtual timer after 16KiB switch PASS"
+IRQ = "MADRID-QEMU CPU0 GICv3 virtual timer PPI 27 IRQ and EOI twice PASS"
 UFS = ("MADRID-UFS QEMU PCI 1b36:0013 PASS", "MADRID-UFS LUN0 4096-byte primary and backup PASS",
        "MADRID-UFS LUN4 after absent LUNs 1-3 PASS",
        "MADRID-UFS LUN4 4096-byte primary and backup PASS", "MADRID-UFS sda36 and six slot budgets PASS",
@@ -135,6 +136,31 @@ def translated_scanout(serial, width, height):
             and 0x40000000 <= start < end <= 0x80000000
             and (end <= kernel or start >= kernel + size), "overlapping or unaligned virtual scanout")
     return (end - start) // 16384
+
+
+def irq_window(text, *, negative=False):
+    """Keep the guest's UART-delimited GIC trace. EDK II also handles PPI 27."""
+    start, end = (("MADRID-QEMU headless handoff PASS", "MADRID-QEMU FAIL 08003")
+                  if negative else (TIMER, IRQ))
+    pattern = re.compile(r"^pl011_write addr 0x0+ value 0x([0-9a-f]+) reg DR$", re.M)
+    writes = list(pattern.finditer(text))
+    uart = bytes(int(m[1], 16) & 255 for m in writes)
+    left, right = (s.encode("ascii")+b"\n" for s in (start, end))
+    require(uart.count(left) == uart.count(right) == uart.count(left+right) == 1, "UART IRQ markers")
+    offset = uart.index(left)
+    rows = text[writes[offset].start():writes[offset+len(left+right)-1].end()].splitlines()
+    # No other text may be published. Only reads of IAR1, matching EOIs
+    # and optional split deactivations are allowed between the two lines.
+    for group, tag in ((rows[:len(left)], left), (rows[-len(right):], right)):
+        require(len(group) == len(tag) and all((m := pattern.fullmatch(row)) and int(m[1], 16) == b
+                                               for row, b in zip(group, tag)), "IRQ UART framing")
+    actions = rows[len(left):-len(right)]
+    ack = "gicv3_icc_iar1_read GICv3 ICC_IAR1 read cpu 0x0 value 0x1b"
+    eoi = "gicv3_icc_eoir_write GICv3 ICC_EOIR1 write cpu 0x0 value 0x1b"
+    deactivate = "gicv3_icc_dir_write GICv3 ICC_DIR write cpu 0x0 value 0x1b"
+    require(actions == [] if negative else actions in ([ack, eoi]*2, [ack, eoi, deactivate]*2),
+            "wrong virtual timer interrupt sequence")
+    return ("\n".join(rows)+"\n").encode("ascii")
 
 
 def milestones(name):
@@ -178,7 +204,7 @@ def milestones(name):
         expected += ["MADRID-QEMU 16KiB translation start",
                      "MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS"]
         if name == "mmu16k":
-            expected.append(TIMER)
+            expected.extend((TIMER, IRQ))
     else:
         expected += ["MADRID-QEMU control without 16KiB translation"]
     if name in PANELS:
@@ -237,7 +263,7 @@ def recorded_case(directory, name):
     serial = blob.decode("utf8")
     translated = name in TRANSLATED
     gop = name not in ("headless", "mmu16k")
-    require(serial.count(SECOND) == serial.count(TIMER) == int(name == "mmu16k"),
+    require(serial.count(SECOND) == serial.count(TIMER) == serial.count(IRQ) == int(name == "mmu16k"),
             "missing or misplaced virtual CPU test")
     require(serial.count("MADRID-UFS ") == (len(UFS) if name == "ufs" else 0), "unexpected UFS probe")
     require(serial.count(" BGRX scanout PASS") == int(name in PANELS), "unexpected scanout")
@@ -269,8 +295,11 @@ def recorded_case(directory, name):
             "unavailable_window": 0x200200000 if gop else 0x40000000,
             "serial_sha256": hashlib.sha256(blob).hexdigest()}
     if name == "mmu16k":
+        trace = (directory/"qemu-mmu16k.gic.clean.log").read_bytes()
+        require(irq_window(trace.decode("ascii")) == trace, "unfiltered virtual interrupt trace")
+        case["gic_trace_sha256"] = hashlib.sha256(trace).hexdigest()
         case.update(smp=2, second_cpu_executed=True, virtual_timer_hz=62500000,
-                    interrupt_delivery_tested=False, xnu_smp_tested=False)
+                    interrupt_delivery_tested=True, virtual_timer_ppi=27, irq_count=2, xnu_smp_tested=False)
     if name in PANELS:
         width, height = PANELS[name]
         require(f"UNIXNU: ui: graphics {width}x{height}," in serial, "menu resolution")

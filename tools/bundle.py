@@ -19,7 +19,7 @@ from wiring import require
 
 PORTABLE = ("madrid.dtb", "libMadridPortable.a", "objects.json")
 EFI = ("DarwinBoot.efi", "UniXNU.efi", DRIVER, "uefi-test.json",
-       *[f"qemu-{name.lower()}.clean.log" for name in CASES],
+       "qemu-mmu16k.gic.clean.log", *[f"qemu-{name.lower()}.clean.log" for name in CASES],
        *[f"qemu-{name.lower()}{suffix}.png" for name in PANELS for suffix in ("", "-scanout")])
 KERNEL = ("madrid.development.macho", "madrid.release.noctf", "libMadrid.a", "prelinked.sha256",
           "MadridDigitizer.o", "digitizer.json", "MadridQshDevice.o", "qsh-device.json",

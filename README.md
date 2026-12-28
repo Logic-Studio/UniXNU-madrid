@@ -6,7 +6,9 @@
 
 ## V57AP 内核启动进度
 
-已在隔离的 QEMU virt 中观测到原厂 Image4、AMFI、CoreTrust 注册和 BSD 根设备查找。该次观测使用本地严格预链接的 24A446 集合与原始信任缓存，没有网络、根盘或真机直通。进度止于 `IOFindBSDRoot`，未证明根卷挂载、认证、用户空间或 Madrid 硬件启动成功。CI 中的开源内核对照没有原厂扩展，仍会在信任缓存初始化时报告 Image4 接口缺失。
+本地严格预链接的 24A446 集合加载了原厂 CoreTrust、Image4、Image4 V2 和 AMFI。四个接口均已注册，静态信任缓存也已加载。CI 的开源内核对照缺少原厂扩展，仍会在信任缓存初始化时报 Image4 接口缺失。两组测试使用不同的输入。
+
+[只读根盘对照记录](evidence/qemu-v57ap-storage.json)显示，不含虚拟块驱动的内核在有盘和无盘时都会进入 `IOFindBSDRoot` 的服务等待。给 QEMU 加盘后，两个虚拟设备各收到 22 次读取，此后计数不再增加。单独运行锁定版 VirtIO 队列时，QEMU 8.2 和 11.2 都读回了两份原始卷的全部有效超级块及首尾窗口，写入均为零。磁盘读取、XNU 挂载、根认证和启动用户空间分别记录。
 
 按 [UniXNU 完整性策略](https://unixnu.com/concepts/security) 和 [同版 fuxi 配置](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/os-profiles/ios-27.0.1-24A446-v57ap/profile.toml#L46-L59) 使用 `sha2-384`、`osenvironment=main`、32 位的 `amfi-only-platform-code=1` 和 `manifest-properties` 节点。保留完整的 `AppleSecurityExtension` 依赖和原始入口，由 XNU 自行注册接口。没有借用其他内核缓存的 AMFI 初始化地址。
 
@@ -122,6 +124,44 @@ python3 tools/platform_rpc.py ../private/v57ap.decompressed ../private/mac17j.de
 Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU 对无监控器平台的错误处理](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)。四个接口只会返回参数错误或监控器失败。配置未知或启用了监控器时会阻止编译。主机测试核对来源和实际返回值。即使全部符号完成绑定，产物仍仅供离线检查，不代表策略装载成功、系统通过认证或能在手机上运行。
 
 ## QEMU 交接测试
+
+### 用原始系统卷复测
+
+以下步骤仅在本地 QEMU 使用。`madrid-v57ap-offline` 和 `madrid-qemu-storage` 分别解压到 `../private/verified` 和 `../private/virtio`，需要同一次构建的 DEVELOPMENT 内核。测试链接保留 16 KiB 页和原厂存储框架，参照 [fuxi 的延迟注册顺序](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/package/SourceStorage.cpp)，在 IOBSD 发布后加载原厂 IOStorageFamily、核对 144 字节的基类、加载 APFS，再注册只读虚拟块驱动。真机包不含这份驱动。
+
+准备与[配置](os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)匹配的原始 IPSW、解包后的两份只读 APFS 容器、`kernelcache.decompressed` 及 `trust.bundle`。后两项由 `tools/build.sh inputs` 准备，信任缓存顺序为 StaticTrustCache、Cryptex1,SystemTrustCache。两份 64 MiB 的 Ubuntu Noble AAVMF 文件放在 `../private/AAVMF`，代码和变量模板摘要见 [v57ap.py](tests/qemu/v57ap.py)。所有原始输入、临时 EFI 和本地生成的集合均留在仓库之外。每次使用新的输出目录。
+
+```sh
+p=../private
+os="$p/043-70219-666.dmg"
+systemos="$p/043-69319-711.dmg"
+python3 tests/qemu/test_volumes.py -v
+python3 tests/qemu/media_audit.py --ipsw "$p/iPhone18,3_27.0.1_24A446_Restore.ipsw" \
+  --os-image "$os" --systemos-image "$systemos" --output "$p/media.json"
+python3 tests/qemu/virtio_read.py --os-image "$os" --systemos-image "$systemos" \
+  --qemu qemu-system-aarch64 --output "$p/queue.json"
+python3 tests/qemu/ufs_media.py --os-image "$os" --systemos-image "$systemos" \
+  --qemu qemu-system-aarch64 --output "$p/ufs-media.json"
+python3 tools/relink.py "$p/kernelcache.decompressed" "$p/verified/xnu" "$p/control"
+python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/control" \
+  --trust-cache "$p/trust.bundle" --aavmf "$p/AAVMF" --timeout 180 \
+  --os-image "$os" --systemos-image "$systemos" --output "$p/control-observed"
+python3 tests/qemu/virtio_relink.py --bundle "$p/verified" --virtio-kernel "$p/virtio" \
+  --kernelcache "$p/kernelcache.decompressed" --output "$p/linked-virtio"
+python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
+  --virtio-kernel "$p/virtio" --trust-cache "$p/trust.bundle" --aavmf "$p/AAVMF" \
+  --os-image "$os" --systemos-image "$systemos" --output "$p/virtio-observed" --timeout 240
+```
+
+`media_audit.py` 比较两个客户安装清单、原始卷 SHA-384、当前对象映射、UUID 和原始 IM4P 载荷。OS 指向物理块 65536 的卷超级块，没有设置封印标志，恢复包另有 `msys` 元数据。SystemOS 指向物理块 97427，完整性元数据中的摘要与 `cssy` 一致。这些比对没有提供个性化签名。两个原厂卷均不可写。测试不会创建 Data 或访问设备 GPT。
+
+`virtio_read.py` 用本次构建锁定的 [VirtioMmioBlock](https://github.com/UniXNU/VirtioMmioBlock/tree/4e1013eb8c45077b57f8d38d61b389fe899ea1c3) 的寄存器和队列代码运行独立 EL1 测试，需要上游子模块、Clang 和 LLD。CRC 只用于核对读回窗口，整卷仍按 SHA-256 检查。每个 `--qemu` 指定一个可执行文件，可传多项。
+
+`ufs_media.py` 要求 QEMU 11。它在临时目录用合成的主备 GPT、`SHNGROOT` 头和两个原始文件组成只读 LUN 0，另提供合成的 LUN 4。空白范围只存储稀疏映射。启动前用 QMP 检查各段、源文件身份和所有节点的只读状态。Madrid 的 UFS 和 SCSI 代码在 EL1 下核对了 30 条命令，其中包含两条容量查询和 28 条读命令。16 个读取窗口覆盖两个容器的首尾、跨 16 KiB 页的范围及六处带有效校验和的 APSB。此项测试不运行 XNU，不证明真机 GPT 或主控可用。QEMU 8.2 的 UFS 响应长度异常仍由 `ufs.py --legacy-control` 单独检查。
+
+读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
+
+### 通用固件场景
 
 在 [UniXNU QEMU 指南](https://unixnu.com/reference/qemu) 的通用 UEFI 测试中，CI 先保留 Madrid RELEASE 的结果，再用独立的上游 DEBUG 包运行 `package/Scripts/smoke.sh` 的临时副本。锁定版本的 `Config.c` 增加了 `Tools`，原脚本仍写三项。副本将该计数改为四项，逐项检查四个操作和默认的 `exit`。无图形模式返回固件后，运行器用 `--finish-on-expect` 在最后一个预期标记出现两秒后结束，保留 40 秒上限和全部拒绝条件。六组场景包括默认项、键盘、无图形控制台、只读分区切片、14 种加载器输入和两种界面尺寸，共 20 次启动。产物 `madrid-qemu-common` 单独保留预期及拒绝标记、实际串口日志、菜单和竖屏截图。检查 `common.json` 每项的 `end` 可区分虚拟机关机和命中预期后停止。触发主机超时会令测试失败。该组使用 Cortex-A72，只验证通用固件行为。16 KiB 内核入口另用 Cortex-A710。
 

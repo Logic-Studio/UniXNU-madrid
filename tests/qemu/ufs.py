@@ -23,16 +23,20 @@ BAD_GPT = "MR-UFS GPT rejected"
 BAD_LENGTH = "MR-UFS response length rejected"
 
 
+def transfer(lun, lba, size, length=2):
+    status = bytearray(18)
+    status[0], status[2] = 0x21, lun
+    status[10:12] = struct.pack(">H", length)
+    cmd = struct.pack(">BBQIB", lun, 0x9e if not lba else 0x88, lba, size, 0)
+    return "MR-UFS RX " + (cmd+status).hex()
+
+
 def sequence(case):
     """Reconstruct every CDB, completion and marker independently of the guest."""
-    require(case in ("read", "backup", "length"), "unknown virtual UFS test")
+    require(case in ("read", "backup", "length", "header"), "unknown virtual UFS test")
     lines = list(START)
     def receive(lun, lba, size):
-        status = bytearray(18)
-        status[0], status[2] = 0x21, lun
-        status[10:12] = struct.pack(">H", 512 if case == "length" else 2)
-        cmd = struct.pack(">BBQIB", lun, 0x9e if not lba else 0x88, lba, size, 0)
-        lines.append("MR-UFS RX " + (cmd+status).hex())
+        lines.append(transfer(lun, lba, size, 512 if case == "length" else 2))
 
     for lun, last in ((0, 257824766), (4, 200000)):
         receive(lun, 0, 32)
@@ -44,6 +48,8 @@ def sequence(case):
         return lines+[BAD_GPT]
     lines.append("MR-UFS primary and backup GPT PASS")
     receive(0, 4870151, 16384)
+    if case == "header":
+        return lines
     receive(0, 257824759, 12288)
     lines.append("MR-UFS SHNGROOT and partial tail PASS")
     for offset in (256, 260, 512, 516):
@@ -79,11 +85,13 @@ def audit(directory):
     return report
 
 
-def build(work):
-    (work/"MadridRootTest.inc").write_text(root_oracle(), encoding="ascii")
+def build(work, *, media=None):
+    (work/"MadridRootTest.inc").write_text(root_oracle() if media is None else media, encoding="ascii")
     flags = ["--target=aarch64-none-elf", "-Oz", "-ffreestanding", "-fno-stack-protector", "-mgeneral-regs-only",
              "-mstrict-align", "-Wall", "-Wextra", "-Werror", "-std=c11", "-DMADRID_UFS_VIRT_TEST=1",
              "-I", DEVICE/"drivers", "-I", work]
+    if media is not None:
+        flags.append("-DMADRID_UFS_ORIGINAL=1")
     objects = []
     for src in (DEVICE/"drivers/MadridStorage.c", DEVICE/"drivers/MadridUfs.c", HERE/"ufs_el1.c"):
         obj = work/(src.stem+".o")

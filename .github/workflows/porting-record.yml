@@ -71,6 +71,7 @@ jobs:
         working-directory: UniXNU-madrid
         run: |
           python3 tools/test_hardware.py -v
+          python3 tests/qemu/test_volumes.py -v
           mkdir -p out
           python3 tools/check_board.py --dtb out/madrid.dtb
           python3 tools/memory.py

@@ -15,8 +15,8 @@ permissions:
 
 jobs:
   kernel:
-    # Both hosted pools provide Xcode 26.6. The target stays arm64e on either host.
-    runs-on: macos-26-intel
+    # Keep the arm64e target and Xcode 26.6 on the hosted Apple Silicon pool.
+    runs-on: macos-26
     timeout-minutes: 150
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -80,11 +80,14 @@ jobs:
           path: VirtioMmioBlock
           persist-credentials: false
       - name: Link the separate QEMU-only VirtIO MMIO storage kernel
+        timeout-minutes: 12
         run: |
-          if ! command -v llvm-objcopy && [[ ! -x "$(brew --prefix llvm)/bin/llvm-objcopy" ]]; then
-            brew install llvm
+          llvm="$(brew --prefix)/opt/llvm@20/bin"
+          if [[ ! -x "$llvm/llvm-objcopy" ]]; then
+            brew install llvm@20
           fi
-          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          export PATH="$llvm:$PATH"
+          llvm-objcopy --version
           bash UniXNU-madrid/tools/build.sh qemu-storage
       - name: Keep the source-only QEMU storage link separate from device products
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

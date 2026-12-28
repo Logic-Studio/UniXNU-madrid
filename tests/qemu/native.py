@@ -59,7 +59,7 @@ COMMAND = "-v serial=3"
 ICOUNT = "shift=1,align=off,sleep=on"
 
 
-def verify_virt(adt, cpus, ram, owned, *, trust=False):
+def verify_virt(adt, cpus, ram, owned, *, trust=False, volumes=None):
     """Require the upstream TCG fixture to match the guest we actually start."""
     check_platform(adt)
     check_security_inputs(adt)
@@ -75,7 +75,11 @@ def verify_virt(adt, cpus, ram, owned, *, trust=False):
             chosen["dram-base"] == struct.pack("<Q", 0x40000000) and
             chosen["dram-size"] == struct.pack("<Q", ram << 20) and
             adt["/device-tree/chosen/memory-map"] == memory_map and
-            not {"boot-manifest-hash", "root-matching"}.intersection(chosen), "unexpected virtual ADT")
+            "boot-manifest-hash" not in chosen and ("root-matching" in chosen) == bool(volumes),
+            "unexpected virtual ADT")
+    if volumes:
+        from adt import check_root
+        require(trust and check_root(adt, volumes), "original root and trust cache required")
     prefix = "/device-tree/cpus/"
     require({key for key in adt if key.startswith(prefix)} ==
             {prefix + f"cpu{i}" for i in range(cpus)}, "QEMU CPU count")
@@ -129,13 +133,18 @@ def virtual_layout(blob, adt, cpus):
             "virtual_timer_ppi": 27, "pl011": "0x9000000", "dtb_sha256": sha256(blob).hexdigest()}
 
 
-def probe(root, cpus, ram, firmware, qemu="qemu-system-aarch64", *, boot=None):
+def dump_virt(root, cpus, ram, firmware, qemu, boot=None):
     cmd = [qemu, "-M", MACHINE + ",dumpdtb=virt.dtb", "-display", "none", "-nic", "none",
            "-accel", "tcg", "-cpu", "cortex-a710", "-m", str(ram), "-smp", str(cpus),
            *(boot or ["-drive", f"if=pflash,format=raw,readonly=on,file={firmware.resolve()}"])]
     subprocess.run(cmd, cwd=root, timeout=15, check=True)
+    return (root/"virt.dtb").read_bytes()
+
+
+def probe(root, cpus, ram, firmware, qemu="qemu-system-aarch64", *, boot=None):
+    blob = dump_virt(root, cpus, ram, firmware, qemu, boot)
     adt = adt_nodes((root / "esp/EFI/UniXNU/Payloads/kernel.macho.adt").read_bytes())
-    return virtual_layout((root / "virt.dtb").read_bytes(), adt, cpus)
+    return virtual_layout(blob, adt, cpus)
 
 
 def configuration_hash(raw):
@@ -148,20 +157,23 @@ def configuration_hash(raw):
     return sha256(raw[:start] + bytes(len(seed)) + raw[start+len(seed):]).hexdigest()
 
 
-def armvirt_tree(tree, cpus=1, ram=RAM, owned=OWNED, *, trust=False):
+def armvirt_tree(tree, cpus=1, ram=RAM, owned=OWNED, *, trust=False, volumes=None, fdt=None):
+    require(bool(volumes) == bool(fdt), "supply the volume profile with the actual virtual FDT")
+    block = (["--virtio-mmio-fdt", fdt, "--root-match-volume-uuid", volumes["root"]["os_volume_uuid"]]
+             if volumes else [])
     subprocess.run([sys.executable, UPSTREAM/"scripts/qemu-entry/make-dt.py", "--output", tree, "--armvirt",
                     "--armcpu", "--qemu-accel", "tcg", "--smp", str(cpus),
                     "--qemu-vmm-present", "--nvram-proxy", "--dram-size", str(ram << 20),
                     "--crypto-hash-method", "sha2-384", "--amfi-platform-only", "--osenvironment", "main",
-                    *(["--trust-cache"] if trust else []),
+                    *(["--trust-cache"] if trust else []), *block,
                     "--owned-memory-size", hex(owned << 20)], check=True, stdout=subprocess.PIPE)
     raw = virtual_window.armvirt_text_capability(tree.read_bytes())
     tree.write_bytes(raw)
-    verify_virt(adt_nodes(raw), cpus, ram, owned, trust=trust)
+    verify_virt(adt_nodes(raw), cpus, ram, owned, trust=trust, volumes=volumes)
     return raw
 
 
-def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False, trust=False):
+def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False, trust=False, volumes=None):
     boot = temp / "esp/EFI/BOOT"
     boot.mkdir(parents=True)
     base = temp / "esp/EFI/UniXNU"
@@ -174,7 +186,7 @@ def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False, trust
         dest.write_bytes(source)
     (files / "kernel.macho").write_bytes(image.data)
     tree = files / "kernel.macho.adt"
-    raw = armvirt_tree(tree, cpus, ram, owned, trust=trust)
+    raw = armvirt_tree(tree, cpus, ram, owned, trust=trust, volumes=volumes, fdt=temp/"virt.dtb" if volumes else None)
     if span:
         require((cpus, ram, owned) == (1, RAM, OWNED), "unexpected virtual span topology")
         raw = virtual_window.qemu_span(raw, owned)
@@ -261,17 +273,17 @@ def excluded_pages(monitor, image):
     return int(row[2], 16)
 
 
-def run_vm(temp, args, symbols, sample=None, *, progress=None):
+def run_vm(temp, args, symbols, sample=None, *, progress=None, initial=None, disks=()):
     boot = ["-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}"]
     if args.variables:
         shutil.copyfile(args.variables, temp / "variables.fd")
         boot += ["-drive", "if=pflash,format=raw,file=variables.fd"]
     boot += ["-drive", "if=none,id=esp,format=raw,readonly=on,file=fat:esp",
              "-device", "virtio-blk-pci,drive=esp"]
-    return observe(temp, args.qemu, boot, symbols, args.timeout, sample, progress=progress)
+    return observe(temp, args.qemu, [*boot, *disks], symbols, args.timeout, sample, progress=progress, initial=initial)
 
 
-def observe(temp, qemu, boot, symbols, timeout, sample=None, *, progress=None):
+def observe(temp, qemu, boot, symbols, timeout, sample=None, *, progress=None, initial=None):
     log, trace = temp / "serial.log", temp / "tcg.log"
     filters = ",".join(hex(a) + "+4" for a in symbols)
     cmd = [qemu, "-M", MACHINE, "-accel", "tcg,thread=single", "-icount", ICOUNT, "-cpu", "cortex-a710",
@@ -282,6 +294,8 @@ def observe(temp, qemu, boot, symbols, timeout, sample=None, *, progress=None):
             cmd, cwd=temp, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors) as vm:
         try:
             monitor = Monitor(vm)
+            if initial is not None:
+                initial(monitor)
             monitor.command("cont")
             start = time.monotonic()
             deadline, checkpoint = start + timeout, start + 20

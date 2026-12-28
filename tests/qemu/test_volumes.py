@@ -1,0 +1,174 @@
+"""Hermetic checks for the optional read-only APFS observer. Does not start QEMU or need Apple files."""
+from hashlib import sha256
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+from unittest.mock import patch
+import uuid
+
+import native
+import media_audit
+import ufs_media
+import v57ap
+import volumes
+
+
+class QueueMonitor:
+    def __init__(self):
+        self.rows = [{"device": d, "inserted": {"drv": "raw", "ro": True, "image": {"virtual-size": size}}}
+                     for d, size in (("v57os", 4096), ("v57systemos", 8192))]
+        self.stats = [{"device": r["device"], "stats": dict(rd_bytes=512, rd_operations=1, wr_bytes=0,
+                                                            wr_operations=0)} for r in self.rows]
+
+    def command(self, name):
+        return {"query-block": self.rows, "query-blockstats": self.stats}[name]
+
+
+class MediaTests(unittest.TestCase):
+    def test_ufs_container(self):
+        records = {"v57"+name: {"bytes": size, "sha256": volumes.OS["root"][name+"_image_sha256"]}
+                   for name, size in volumes.IMAGES}
+        page, size = ufs_media.root_header(records)
+        self.assertEqual((len(page), size), (4096, 16503537664))
+        self.assertEqual(sha256(page).hexdigest(), "12372fb6a093cce2932d61dee1d7cbc0a1122635cfa3e005a1d5cad2a0b322f7")
+        self.assertEqual(page[4064:], sha256(page[:4064]).digest())
+        with self.assertRaises(ValueError):
+            ufs_media.root_header(dict(records, v57os=dict(records["v57os"], bytes=512)))
+        for gap in (-512, 0, 1, 1 << 40):
+            with self.assertRaises(ValueError):
+                ufs_media.zero_extent(gap)
+
+    def test_ufs_extents(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(volumes, "IMAGES",
+                (("os", 1 << 20), ("systemos", 2 << 20))):
+            work = Path(temp)
+            files = [work/"left.bin", work/"right.bin"]
+            records = {}
+            for path, (name, length) in zip(files, volumes.IMAGES, strict=True):
+                path.write_bytes(bytes(length))
+                records["v57"+name] = dict(bytes=length, sha256=sha256(bytes(length)).hexdigest())
+            header, total = ufs_media.root_header(records)
+            capacity = ufs_media.compose(work, files, header, total)
+            self.assertEqual(capacity, {"d0": 257824767*4096, "d4": 200001*4096})
+            rows = (work/"lun0.vmdk").read_text("ascii").splitlines()
+            self.assertNotIn("", rows)
+            entries = [row.split() for row in rows if row.startswith("RW ")]
+            self.assertEqual(len(entries), 7)
+            sizes = [int(r[1])*512 for r in entries]
+            self.assertEqual(sum(sizes), capacity["d0"])
+            self.assertEqual(sum(sizes[:2]), 4870151*4096)
+            self.assertEqual(sum(sizes[2:5]), total)
+            self.assertEqual((work/"header.bin").read_bytes()[:4096], header)
+            for i, name in ((1, "leading"), (5, "trailing")):
+                data = (work/(name+".vmdk")).read_bytes()
+                self.assertEqual(data[:4], b"KDMV")
+                self.assertEqual(struct.unpack_from("<Q", data, 12)[0]*512, sizes[i])
+                self.assertLessEqual(len(data), 131072)
+                self.assertFalse(any(data[512:]))
+
+    def test_monitor(self):
+        records = {"v57os": dict(bytes=4096), "v57systemos": dict(bytes=8192)}
+        self.assertEqual(set(volumes.inspect(QueueMonitor(), records)), set(records))
+        for mutation in (lambda q: q.rows.pop(), lambda q: q.rows.append(q.rows[0]),
+                         lambda q: q.rows[1]["inserted"].update(ro=False),
+                         lambda q: q.rows[1]["inserted"].update(backing_file="disk"),
+                         lambda q: q.rows[0]["inserted"].update(drv="qcow2"),
+                         lambda q: q.rows[0]["inserted"]["image"].update({"virtual-size": 0}),
+                         lambda q: q.stats[0]["stats"].update(wr_operations=1),
+                         lambda q: q.stats[1]["stats"].update(unmap_operations=1),
+                         lambda q: q.stats.pop()):
+            q = QueueMonitor()
+            mutation(q)
+            with self.assertRaises(ValueError):
+                volumes.inspect(q, records)
+
+    def test_superblock_identity(self):
+        # This two-block fixture is never accepted as a profile volume or attached to a VM.
+        def block(magic):
+            raw = bytearray(4096)
+            raw[32:36] = magic
+            struct.pack_into("<IQ", raw, 36, 4096, 2)
+            if magic == b"APSB":
+                raw[240:256] = uuid.UUID(int=42).bytes
+            mod = (1 << 32)-1
+            data = struct.unpack_from("<1022I", raw, 8)
+            a = sum(data) % mod
+            b = sum((len(data)-i)*v for i, v in enumerate(data)) % mod
+            struct.pack_into("<II", raw, 0, mod-(a+b)%mod, b or mod)
+            return raw
+        raw = block(b"NXSB") + block(b"APSB")
+        pin = sha256(raw).hexdigest()
+        volume = str(uuid.UUID(int=42)).upper()
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp)/"root"
+            f.write_bytes(raw)
+            self.assertEqual(volumes.verify(f, 8192, pin, volume)["superblocks"], [4096])
+            for size, digest, identity in ((4096, pin, volume), (8192, "0"*64, volume),
+                                          (8192, pin, str(uuid.UUID(int=1)))):
+                with self.assertRaises(ValueError):
+                    volumes.verify(f, size, digest, identity)
+            with self.assertRaises(ValueError):
+                volumes.verify_pair(f, f)
+            with self.assertRaises(ValueError):
+                volumes.verify_pair(f, None)
+            for index in (8, 4104):
+                changed = raw.copy()
+                changed[index] ^= 1
+                f.write_bytes(changed)
+                with self.assertRaises(ValueError):
+                    volumes.verify(f, len(raw), sha256(changed).hexdigest(), volume)
+            path = Path(tmp)/"bad,readonly=off"
+            path.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                volumes.drives(f, path)
+
+    def test_ioctl(self):
+        trace = "Trace 0: 00000 [00/00001238/0/0]\nPC=1238 X00=0000000000000050\n"
+        self.assertEqual(v57ap.root_result(trace, 0x1238), 80)
+        self.assertIsNone(v57ap.root_result(trace, 0x1230))
+        self.assertIsNone(v57ap.root_result(trace.replace("PC=1238", "PC=1234"), 0x1238))
+        self.assertIsNone(v57ap.root_result(trace.replace("X00", "X01"), 0x1238))
+        self.assertIsNone(v57ap.root_result(trace.replace("Trace ", "Linking "), 0x1238))
+
+    def test_map_bounds(self):
+        from io import BytesIO
+        raw = BytesIO(bytes(4096))
+        for address in (-1, 0, 1):
+            with self.assertRaises(ValueError):
+                media_audit.physical(raw, 4096, address, 0x4000000b)
+        self.assertEqual(raw.tell(), 4096)
+        with self.assertRaises(ValueError):
+            media_audit.lookup(raw, 4096, 0, 1026, 12, 13)
+
+    def test_milestones(self):
+        entries = [*v57ap.PATH, "_madrid_qemu_storage_start", "_native_virtio_read_checkpoint"]
+        sample = dict.fromkeys(v57ap.INTERFACES, True)
+        sample.update(_madrid_qemu_storage_stage=7, _madrid_qemu_storage_error=0,
+                      _madrid_qemu_storage_disks=2, _madrid_qemu_storage_nubs=32, _native_virtio_ready=1,
+                      _native_virtio_read_requests=2, _native_virtio_read_failures=0, _rootvnode=False)
+        info = dict(executed=entries, samples=[sample], outcome="waiting_for_root", virtio_kernel=True,
+                    unreturned_faults=0, unclassified_faults=False, panic_observed=False, root_wait=True,
+                    after_boot={"v57os": {"rd_bytes": 512}, "v57systemos": {"rd_bytes": 512}}, rootauth_errno=None)
+        check = v57ap.disk_outcome
+        self.assertEqual(check(dict(info, virtio_kernel=False)), "no_transport_control")
+        self.assertEqual(check(info), "transport_ready_waiting_for_root")
+        for name in ("_native_virtio_ready", "_madrid_qemu_storage_disks", "_madrid_qemu_storage_nubs",
+                     "_native_virtio_read_requests"):
+            self.assertEqual(check(dict(info, samples=[dict(sample, **{name: 0})])), "transport_incomplete")
+        self.assertEqual(check(dict(info, samples=[dict(sample, _madrid_qemu_storage_error=1)])),
+                         "storage_setup_incomplete")
+        entries.append("_vfs_mountroot")
+        self.assertEqual(check(info), "mount_started")
+        sample["_rootvnode"] = True
+        self.assertEqual(check(info), "root_vnode_set")
+        self.assertEqual(check(dict(info, rootauth_errno=80)), "root_authentication_rejected")
+        self.assertEqual(check(dict(info, rootauth_errno=0)), "root_authentication_passed")
+        entries.append("_load_init_program")
+        self.assertEqual(check(dict(info, rootauth_errno=0)), "init_load_attempted")
+        self.assertEqual(check(dict(info, rootauth_errno=80)), "root_authentication_rejected")
+        self.assertEqual(native.COMMAND, "-v serial=3")
+
+
+if __name__ == "__main__":
+    unittest.main()

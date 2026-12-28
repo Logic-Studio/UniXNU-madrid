@@ -1,4 +1,4 @@
-"""Local-only V57AP boot observation on QEMU virt. No kernel patches, root disk, network or passthrough."""
+"""Local-only V57AP boot observation. Optional read-only original APFS pair, no network or passthrough."""
 import argparse
 from collections import Counter
 from hashlib import sha256
@@ -6,10 +6,12 @@ import json
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 
 import native
+import volumes
 import boot_collection
 import boot_extensions
 from verify_outputs import OS, PROFILE, SPEC, digest, mapping, products_at, report
@@ -23,13 +25,18 @@ FIRMWARE = {"AAVMF_CODE.fd": "545e2eda871a00dba51c0df48a34829fe3b0de6ec10ea760c7
 APPLICATIONS = {"UniXNU.efi": "d8c89fa19a86b515b9c6b767517ff62911380eb02144f7be902980fde83afe3d",
                 "DarwinBoot.efi": "c051278be36da025f094e1802e1d597462cc072454ccf4dfa11cf10e15bcf343"}
 INTERFACES = ("_coretrust", "_img4if", "__image4_v2_interface", "_amfi")
-COUNTERS = {"_armdt_platform_configured": 4, "_armdt_platform_defaults_count": 4, "_rootvp": 8,
+COUNTERS = {"_armdt_platform_configured": 4, "_armdt_platform_defaults_count": 4, "_rootvp": 8, "_rootvnode": 8,
             "_sched_tick": 4, "_armcpu_timer_interrupts": 8}
+DRIVER = {name: 4 for name in ("_madrid_qemu_storage_stage", "_madrid_qemu_storage_nubs",
+          "_madrid_qemu_storage_disks", "_madrid_qemu_storage_error", "_native_virtio_ready",
+          "_native_virtio_read_requests", "_native_virtio_read_failures")}
 WAIT = "__ZN9IOService14waitForServiceEP12OSDictionaryP13mach_timespec"
 ROOT = "_IOFindBSDRoot"
 EXTRA = ("_ml_unsafe_kernel_text_init", "_ml_unsafe_kernel_text", "_sdt_init", "_fbt_init",
          "_mac_policy_register", "_panic_with_thread_kernel_state", "_panic_trap_to_debugger",
-         "_load_init_program", "_mountroot", "_vfs_mountroot", WAIT)
+         "_load_init_program", "_vfs_mountroot", WAIT, "_bsdinit_task", "_set_rootvnode",
+         "_load_init_program_at_path", "_exec_activate_image", "_bsd_autoconf",
+         "_madrid_qemu_storage_start", "_native_virtio_read_checkpoint")
 PATH = ("_arm_init", "_PE_set_kc_header", "_kernel_bootstrap", "_kernel_bootstrap_thread",
         "__ZN12KLDBootstrap23readPrelinkedExtensionsEP14mach_header_647kc_kind",
         "__ZN6OSKext25initWithPrelinkedInfoDictEP12OSDictionaryb7kc_kind",
@@ -51,6 +58,11 @@ def checked(args):
     data = report(xnu, "prelink")
     development, reference = products_at(xnu)
     mapping(data, digest(development), digest(reference), True)
+    volume = report(xnu, "fileset-volume")
+    require(data["sha256"] == volume["kernel_sha256"], "device fileset volume mismatch")
+    if args.virtio_kernel:
+        from virtio_relink import verify
+        data = verify(xnu, args.virtio_kernel, args.linked)
     local = report(args.linked, "kernel")
     require(data == report(args.linked, "prelink") and data["scope"] == PROFILE and
             local["format"] == "MH_FILESET" and local["mapping_complete"] is True and
@@ -61,10 +73,9 @@ def checked(args):
     require(fileset.is_file() and not fileset.is_symlink() and 0 < fileset.stat().st_size == data["bytes"] < 256 << 20
             and bundle.is_file() and not bundle.is_symlink() and bundle.stat().st_size == 95004, "invalid input size")
     raw, trust = fileset.read_bytes(), bundle.read_bytes()
-    volume = report(xnu, "fileset-volume")
     kernel_id, trust_id = sha256(raw).hexdigest(), sha256(trust).hexdigest()
     require(data["inputs"]["kernelcache_sha256"] == SPEC["kernelcache_sha256"] and
-            kernel_id == data["sha256"] == local["candidate_sha256"] == volume["kernel_sha256"] and
+            kernel_id == data["sha256"] == local["candidate_sha256"] and
             [trust_id] == OS["payload"]["trust_cache_sha256"] == [volume["trust_cache_sha256"]],
             "wrong fileset or original trust cache")
     payload = Image(raw)
@@ -85,14 +96,15 @@ def checked(args):
                                        profile=PROFILE, firmware=FIRMWARE, components=len(rows))
 
 
-def snapshot_fields(image):
+def snapshot_fields(image, *, virtio=False):
     addresses = {name: pc for pc, names in image.symbols().items() for name in names}
     fields = {}
-    for name, size in {**dict.fromkeys(INTERFACES, 8), **COUNTERS}.items():
+    for name, size in {**dict.fromkeys(INTERFACES, 8), **COUNTERS, **(DRIVER if virtio else {})}.items():
         pc = addresses[name]
         section = image.section(pc)
         kind = ("__DATA_CONST", "__const") if name in INTERFACES else ("__DATA", "__common")
-        require(pc % size == 0 and section and (section["segment"], section["name"]) == kind and
+        allowed = {kind} | ({("__DATA", "__bss"), ("__DATA", "__data")} if name in DRIVER else set())
+        require(pc % size == 0 and section and (section["segment"], section["name"]) in allowed and
                 image.section(pc+size-1) == section, "unexpected XNU field " + name)
         fields[name] = (pc, size)
     return fields
@@ -113,7 +125,7 @@ def snapshot(monitor, fields):
     for name, (address, size) in fields.items():
         value = read_scalar(monitor, address, size)
         if value is not None:
-            result[name] = bool(value) if name in INTERFACES or name == "_rootvp" else value
+            result[name] = bool(value) if name in (*INTERFACES, "_rootvp", "_rootvnode") else value
     return result
 
 
@@ -131,6 +143,35 @@ def root_wait(trace, watch, locate):
                 site = locate(registers["X30"] - 4)
                 if site.get("symbol") == ROOT:
                     return site
+    return None
+
+
+def root_ioctl(image):
+    """Locate the single direct VNOP_IOCTL return in bsd_init using the source kernel's symbols."""
+    names = {n: pc for pc, group in image.symbols().items() for n in group}
+    start = names["_bsd_init"]
+    end = min(pc for pc in image.function_starts() if pc > start)
+    hits = []
+    for pc in range(start, end, 4):
+        inst, = struct.unpack("<I", image.read(pc, 4))
+        if inst >> 26 != 0x25:
+            continue
+        target = pc + (((inst & 0x3ffffff) ^ 0x2000000) - 0x2000000)*4
+        # FSIOC_KERNEL_ROOTAUTH is _IOW('h', 51, uint32_t). Require the actual
+        # immediate loads of 0x80046833 into w1 immediately before this call.
+        if target == names["_VNOP_IOCTL"] and image.read(pc-20, 8) == bytes.fromhex("61068d528100b072"):
+            hits.append(pc+4)
+    require(len(hits) == 1, "unexpected V57AP bsd_init root authentication call")
+    return hits[0]
+
+
+def root_result(trace, address):
+    event = re.search(r"^Trace \d+: [^\[]+\[[\da-fA-F]+/0*" + f"{address:x}" + "/", trace, re.M)
+    if event:
+        block = trace[event.start():event.start()+1500].split("\nTrace ", 1)[0]
+        values = {k: int(v, 16) for k, v in re.findall(r"\b(PC|X0?0)\s*=\s*([0-9a-fA-F]+)", block)}
+        if values.get("PC") == address and ("X00" in values or "X0" in values):
+            return values.get("X00", values.get("X0")) & 0xffffffff
     return None
 
 
@@ -156,6 +197,38 @@ def classify(observed):
             ready[-1]["instructions"] <= ready[0]["instructions"]):
         return "insufficient_progress"
     return "waiting_for_root"
+
+
+def disk_outcome(info):
+    """Report the last demonstrable mount milestone. Firmware reads alone cannot qualify guest I/O."""
+    entries, final = info["executed"], info["samples"][-1]
+    errno = info["rootauth_errno"]
+    if errno is not None and errno != 0:
+        return "root_authentication_rejected"
+    if info["panic_observed"] or HALTS.intersection(entries):
+        return info["outcome"]
+    if info["unclassified_faults"] or info["unreturned_faults"]:
+        return "unexpected_fault"
+    if not info["virtio_kernel"]:
+        return "no_transport_control" if info["outcome"] == "waiting_for_root" else info["outcome"]
+    if (not all(final.get(name) is True for name in INTERFACES) or
+            "_madrid_qemu_storage_start" not in entries or final.get("_madrid_qemu_storage_stage") != 7 or
+            final.get("_madrid_qemu_storage_error") != 0):
+        return "storage_setup_incomplete"
+    if (final.get("_madrid_qemu_storage_nubs") != 32 or final.get("_madrid_qemu_storage_disks") != 2 or
+            final.get("_native_virtio_ready") != 1 or final.get("_native_virtio_read_requests", 0) < 2 or
+            final.get("_native_virtio_read_failures") != 0 or "_native_virtio_read_checkpoint" not in entries or
+            not all(r["rd_bytes"] > 0 for r in info["after_boot"].values())):
+        return "transport_incomplete"
+    if "_vfs_mountroot" not in entries:
+        return "transport_ready_waiting_for_root" if info["root_wait"] else "transport_ready"
+    if not final.get("_rootvnode"):
+        return "mount_started"
+    if errno is None:
+        return "root_vnode_set"
+    if "_load_init_program" in entries:
+        return "init_load_attempted"
+    return "root_authentication_passed"
 
 
 def summarize(image, trace, pc, watch, samples):
@@ -186,22 +259,44 @@ def run(args):
     args.qemu = shutil.which(args.qemu)
     require(args.qemu, "qemu-system-aarch64")
     payload, image, trust, info = checked(args)
-    fields = snapshot_fields(image)
+    attached = args.os_image is not None or args.systemos_image is not None
+    require(not args.virtio_kernel or attached, "storage variant requires both original volumes")
+    info["virtio_kernel"] = bool(args.virtio_kernel)
+    records, disks = {}, []
+    if attached:
+        records = volumes.verify_pair(args.os_image, args.systemos_image)
+        info["volumes"] = records
+        disks = volumes.drives(args.os_image, args.systemos_image)
+    fields = snapshot_fields(image, virtio=info["virtio_kernel"])
     watch = native.checkpoints(image, EXTRA)
+    require(("_madrid_qemu_storage_start" in watch.values()) == info["virtio_kernel"],
+            "mismatched QEMU storage link")
+    if attached:
+        auth = root_ioctl(image)
+        watch[auth] = "bsd_init.rootauth_return"
     require(set(PATH + (WAIT, "_panic", "_halt_all_cpus")) <= set(watch.values()), "required XNU checkpoints")
     locate = native.symbolizer(image)
     args.output.mkdir(parents=True, exist_ok=False)
     samples = []
 
+    def initial(monitor):
+        info["before_boot"] = volumes.inspect(monitor, records)
+        require(not any(any(row.values()) for row in info["before_boot"].values()), "I/O before guest start")
+
     def progress(monitor, pc):
         position = locate(pc)
         count = monitor.command("query-replay")["icount"]
         samples.append(dict(instructions=count, position=position, **snapshot(monitor, fields)))
+        if attached:
+            samples[-1]["disks"] = volumes.statistics(monitor, records)
         return position.get("symbol") in HALTS
 
     with tempfile.TemporaryDirectory(prefix="madrid-isolated-") as tmp:
         work = Path(tmp)
-        info.update(native.prepare(work, args.efi, payload, trust=True))
+        if attached:
+            boot = ["-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}", *disks]
+            blob = native.dump_virt(work, 1, native.RAM, args.firmware, args.qemu, boot)
+        info.update(native.prepare(work, args.efi, payload, trust=True, volumes=OS if attached else None))
         esp = work/"esp"
         base = esp/"EFI/UniXNU/Payloads"
         (base/"kernel.macho.trustcache").write_bytes(trust)
@@ -213,19 +308,33 @@ def run(args):
                 digest(base/"kernel.macho") == info["kernel_sha256"] and
                 digest(base/"kernel.macho.trustcache") == info["trust_sha256"] and
                 (esp/"EFI/UniXNU/unixnu.toml").read_bytes() == native.kernel_config(), "unexpected ESP inputs")
-        info["virtual_layout"] = native.probe(work, 1, native.RAM, args.firmware, args.qemu)
-        serial, trace, pc, reason = native.run_vm(work, args, watch, progress=progress)
+        if attached:
+            adt = native.adt_nodes((base/"kernel.macho.adt").read_bytes())
+            layout = native.virtual_layout(blob, adt, 1)
+            info["virtual_layout"] = dict(layout, **volumes.check_tree(blob, adt))
+        else:
+            info["virtual_layout"] = native.probe(work, 1, native.RAM, args.firmware, args.qemu)
+        serial, trace, pc, reason = native.run_vm(work, args, watch, progress=progress,
+                                                initial=initial if attached else None, disks=disks)
+    if attached:
+        info["after_boot"] = samples[-1]["disks"]
+        info["rootauth_errno"] = root_result(trace, auth)
+        require(volumes.verify_pair(args.os_image, args.systemos_image) == records, "guest changed original media")
+        info["volumes_rechecked"] = True
     raw = serial.encode("utf8")
     (args.output/"serial.log").write_bytes(raw)
     info.update(summarize(image, trace, pc, watch, samples), end=reason, serial_sha256=sha256(raw).hexdigest(),
                 handoff=native.handoff(payload, serial), qemu=subprocess.check_output(
                     [args.qemu, "--version"], text=True).splitlines()[0],
                 machine=native.MACHINE, icount=native.ICOUNT, host_timeout_seconds=args.timeout,
-                hardware_tested=False, root_volume_supplied=False, runtime_qualified=False, boot_passed=False)
+                hardware_tested=False, root_volume_supplied=attached, runtime_qualified=False, boot_passed=False)
+    if attached:
+        info["outcome"] = disk_outcome(info)
     (args.output/"observed.json").write_text(json.dumps(info, indent=2, sort_keys=True)+"\n", encoding="utf8")
-    print("V57AP", info["outcome"], len(info["executed"]), "first entries. No root disk or userland.")
-    if info["outcome"] != "waiting_for_root":
-        raise SystemExit("Guest stopped or the root wait could not be confirmed. See observed.json.")
+    print("V57AP", info["outcome"], len(info["executed"]), "first entries. APFS pair attached:", attached)
+    if info["outcome"] not in {"waiting_for_root", "no_transport_control", "init_load_attempted",
+                               "root_authentication_passed"}:
+        raise SystemExit("Observation ended without reaching the expected milestone. See observed.json.")
 
 
 if __name__ == "__main__":
@@ -233,5 +342,8 @@ if __name__ == "__main__":
     for option in ("bundle", "linked", "trust-cache", "aavmf", "output"):
         parser.add_argument("--" + option, type=Path, required=True)
     parser.add_argument("--qemu", default="qemu-system-aarch64")
+    parser.add_argument("--virtio-kernel", type=Path, help="Separate madrid-qemu-storage artifact for this build")
+    parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")
+    parser.add_argument("--systemos-image", type=Path, help="Unmodified 24A446 SystemOS APFS container")
     parser.add_argument("--timeout", type=int, default=120, help="Observation deadline in host seconds")
     run(parser.parse_args())

@@ -81,6 +81,7 @@ def compile_objects(ctx, scratch, family, driver):
     record, cwd = hid_target.kernel_recipe(ctx.tree)
     objects = []
     for path in sources:
+        print("QEMU storage compile", path.name, flush=True)
         obj = scratch/(path.stem+".o")
         cmd = build_drivers.service_command(record, ctx.tree, obj, path)
         cmd[1:1] = ["-I", str(include), "-idirafter", str(sdk/"System/Library/Frameworks/Kernel.framework/Versions/A/Headers")]
@@ -184,6 +185,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="madrid-virtio-", dir=obj) as tmp:
         scratch = Path(tmp)
         drivers = late_objects(compile_objects(ctx, scratch, family, driver))
+        print("QEMU storage objects ready, compiling the IOBSD observer", flush=True)
         env["XNU_EXTRA_LD_ARCHIVES"] += " " + " ".join(str(p) for p in drivers)
         original, hook = compile_hook(obj, scratch)
         saved, backup = scratch/"kernel.saved", scratch/"iobsd.saved"
@@ -194,9 +196,14 @@ def main():
             try:
                 shutil.copyfile(hook, original)
                 log = ctx.logs/"kernel-virtio.log"
+                print("Relinking the QEMU DEVELOPMENT kernel", flush=True)
                 with log.open("wb") as output:
-                    subprocess.run(["bash", "scripts/build-xnu-4k-baseline.sh"], cwd=ctx.tree, env=env,
-                                   check=True, stdout=output, stderr=subprocess.STDOUT)
+                    result = subprocess.run(["bash", "scripts/build-xnu-4k-baseline.sh"], cwd=ctx.tree, env=env,
+                                            stdout=output, stderr=subprocess.STDOUT)
+                if result.returncode:
+                    for line in log.read_text("utf8", errors="replace").splitlines()[-40:]:
+                        print(line[:500])
+                    result.check_returncode()
                 require(digest(original) == digest(hook), "IOBSD was recompiled by make")
                 shutil.copyfile(generated, target)
             finally:

@@ -1,7 +1,25 @@
 // Bare EL1 test for the explicitly assigned PCI device on QEMU virt only.
-// No firmware services, kernel collection, real storage, or physical board code.
+// No firmware services, kernel collection, or physical storage access.
 #include "MadridUfs.h"
 #include "MadridRootTest.inc"
+
+#ifdef MADRID_UFS_ORIGINAL
+#include "MadridWiring.inc"
+static const uint8_t TestPins[2][32] = MADRID_ROOT_HASHES;
+
+static uint32_t crc32(const uint8_t *p, uint32_t n)
+{
+    uint32_t crc = ~0u;
+    while (n--) {
+        crc ^= *p++;
+        for (unsigned i = 0; i < 8; i++)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0u);
+    }
+    return ~crc;
+}
+#else
+enum { TestRequests = 16 };
+#endif
 
 #ifndef MADRID_UFS_VIRT_TEST
 #error "QEMU test only"
@@ -71,7 +89,7 @@ static bool ring(void)
 
 static bool submit(void *ctx, uint64_t epoch, unsigned tag, uint32_t bytes)
 {
-    if (ctx != list || tag || epoch != EPOCH || ++submits > 16) return false;
+    if (ctx != list || tag || epoch != EPOCH || ++submits > TestRequests) return false;
     const uint8_t *cmd = list + MADRID_UFS_COMMAND;
     const uint8_t *rsp = list + MADRID_UFS_RESPONSE;
     if (cmd[1] != 0x40 || (cmd[16] != 0x88 && cmd[16] != 0x9e) || !ring()) return false;
@@ -156,6 +174,22 @@ static void test(void)
     for (unsigned i = 0; i < sizeof(TestHeader); i++) CHECK(scratch[i] == TestHeader[i]);
     CHECK(madrid_root_decode(&v.layout, EPOCH, scratch, sizeof(TestHeader), TestHeader+4064, TestPins, &v.root));
     CHECK(madrid_scsi_read(&v, EPOCH, (257824761u-4870151u)/4, scratch, PAGE));
+#ifdef MADRID_UFS_ORIGINAL
+    for (unsigned i = 0; i < PAGE; i++) CHECK(scratch[i] == 0);
+    serial("MR-UFS V57AP SHNGROOT PASS\n");
+    for (unsigned i = 0; i < sizeof(Windows)/sizeof(*Windows); i++) {
+        const struct Window *w = &Windows[i];
+        CHECK(madrid_root_blocks(&v, EPOCH, w->disk) == Sectors[w->disk]);
+        CHECK(madrid_root_read(&v, EPOCH, w->disk, w->first, out, w->bytes, scratch, PAGE));
+        CHECK(crc32(out, w->bytes) == w->crc);
+        for (unsigned j = 0; j < PAGE; j++) CHECK(scratch[j] == 0);
+    }
+    for (unsigned i = 0; i < 2; i++) {
+        CHECK(!madrid_root_read(&v, EPOCH, i, Sectors[i], out, 512, scratch, PAGE));
+        CHECK(!madrid_root_read(&v, EPOCH, i, Sectors[i]-1, out, 1024, scratch, PAGE));
+    }
+    serial("MR-UFS V57AP APFS windows PASS\n");
+#else
     for (unsigned i = 0; i < PAGE; i++) CHECK(scratch[i] == (i < 12288 ? 'a'+i/4096 : 0));
     serial("MR-UFS SHNGROOT and partial tail PASS\n");
     for (unsigned n = 0; n < 2; n++) {
@@ -165,8 +199,9 @@ static void test(void)
         for (unsigned i = 0; i < bytes; i++) CHECK(out[i] == (n ? 0x80 : 0x20)+first+i/512);
         CHECK(!madrid_root_read(&v, EPOCH, n, first+1, out, bytes, scratch, PAGE));
     }
-    CHECK(submits == 16 && !q.busy && !q.failed && madrid_scsi_close(&v, EPOCH));
-    CHECK(!madrid_scsi_read(&v, EPOCH, 0, scratch, PAGE) && submits == 16);
+#endif
+    CHECK(submits == TestRequests && !q.busy && !q.failed && madrid_scsi_close(&v, EPOCH));
+    CHECK(!madrid_scsi_read(&v, EPOCH, 0, scratch, PAGE) && submits == TestRequests);
     write_reg(0x60, 0);
     CHECK(!read_reg(0x58));
     serial("MR-UFS OS SystemOS read-only PASS\n");

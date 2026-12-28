@@ -1,0 +1,261 @@
+{
+  "scope": "Isolated QEMU TCG and host-only media checks. No network, physical device or writable root volume.",
+  "controls_kernel": {
+    "revision": "5f9350eb8bd3f7b6991cf925f071f2bb5d3a02b4",
+    "profile": "ios-27.0.1-24A446-v57ap",
+    "components": 40,
+    "kernel_sha256": "a16d7e26562106fd80f1f46fa861647b797193d8eff97da7ea76f3f1b63073a2",
+    "trust_sha256": "1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b",
+    "firmware": {
+      "AAVMF_CODE.fd": "545e2eda871a00dba51c0df48a34829fe3b0de6ec10ea760c75f1fc1c6a29dc5",
+      "AAVMF_VARS.fd": "b3b855c5a80310168051164986855692d1bdb06e67619856177965cd87c6774f"
+    },
+    "efi_sha256": {
+      "DarwinBoot.efi": "c051278be36da025f094e1802e1d597462cc072454ccf4dfa11cf10e15bcf343",
+      "UniXNU.efi": "d8c89fa19a86b515b9c6b767517ff62911380eb02144f7be902980fde83afe3d"
+    },
+    "machine": "virt,virtualization=off,secure=off,gic-version=3",
+    "icount": "shift=1,align=off,sleep=on"
+  },
+  "ordered_checkpoints": [
+    "_coretrust_interface_register",
+    "_img4_interface_register",
+    "_image4_v2_interface_register",
+    "_amfi_interface_register",
+    "_trust_cache_runtime_init",
+    "_load_static_trust_cache",
+    "_StartIOKitMatching",
+    "_bsd_init",
+    "_sdt_init",
+    "_ml_unsafe_kernel_text",
+    "_fbt_init",
+    "_IOKitBSDInit",
+    "_IOFindBSDRoot"
+  ],
+  "controls": [
+    {
+      "test": "diskless",
+      "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host_seconds": 94,
+      "adt_config_sha256": "f67df95bee2f262d908debc47249bf2d0bd3fa609caaa10d8c39cbd41572ad0c",
+      "first_entries": 66,
+      "iofindbsdroot_wait_call_offset": 1512,
+      "scheduler_ticks": [
+        1,
+        86
+      ],
+      "retried_aborts": 49,
+      "unreturned_aborts": 0,
+      "rootvp": false,
+      "block_stats": null
+    },
+    {
+      "test": "diskless",
+      "qemu": "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)",
+      "host_seconds": 168,
+      "adt_config_sha256": "f67df95bee2f262d908debc47249bf2d0bd3fa609caaa10d8c39cbd41572ad0c",
+      "first_entries": 66,
+      "iofindbsdroot_wait_call_offset": 1512,
+      "scheduler_ticks": [
+        4,
+        51
+      ],
+      "retried_aborts": 49,
+      "unreturned_aborts": 0,
+      "rootvp": false,
+      "block_stats": null
+    },
+    {
+      "test": "disks_without_transport",
+      "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host_seconds": 100,
+      "adt_config_sha256": "0cd41db1ecbb9e8a751ac5a4870500bfbb283f5790c4e8e3f12c20f8c10ab2c6",
+      "first_entries": 66,
+      "iofindbsdroot_wait_call_offset": 1512,
+      "scheduler_ticks": [
+        1,
+        92
+      ],
+      "retried_aborts": 49,
+      "unreturned_aborts": 0,
+      "rootvp": false,
+      "block_stats": {
+        "v57os": {
+          "rd_bytes": 17408,
+          "rd_operations": 22,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        },
+        "v57systemos": {
+          "rd_bytes": 17408,
+          "rd_operations": 22,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        }
+      }
+    },
+    {
+      "test": "disks_without_transport",
+      "qemu": "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)",
+      "host_seconds": 147,
+      "adt_config_sha256": "0cd41db1ecbb9e8a751ac5a4870500bfbb283f5790c4e8e3f12c20f8c10ab2c6",
+      "first_entries": 66,
+      "iofindbsdroot_wait_call_offset": 1512,
+      "scheduler_ticks": [
+        4,
+        42
+      ],
+      "retried_aborts": 49,
+      "unreturned_aborts": 0,
+      "rootvp": false,
+      "block_stats": {
+        "v57os": {
+          "rd_bytes": 17408,
+          "rd_operations": 22,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        },
+        "v57systemos": {
+          "rd_bytes": 17408,
+          "rd_operations": 22,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        }
+      }
+    }
+  ],
+  "diskless_deadline": {
+    "caller": "_IOFindBSDRoot.cold.6",
+    "offset": 100,
+    "message": "Failed to mount root device @%s:%d",
+    "halted": true
+  },
+  "restore_media": {
+    "boot_passed": false,
+    "build": "24A446",
+    "hardware_tested": false,
+    "manifest": {
+      "v57os": {
+        "active_volume_block": 65536,
+        "apple_sha384": "9a5a939d156086be8c3b79ae80b66d7a9a18a48a031957350458f9ce8062cde92cadf44c73a1753dc6386a4bec380b1d",
+        "canonical_metadata_sha256": "60a809cb1db8f1cb080e85ea3fcd0c0b2d522b4593ebc6e61f1d0d389346c3c3",
+        "container_xid": 499,
+        "personalization_required": true,
+        "root_hash_sha256": "d1afbcfe861acb05134b3ab090be210cf6ca6e37707f4be7044e2a8fc5b655b6",
+        "seal_compared": false,
+        "sealed_volume_flag": false,
+        "type": "isys",
+        "volume_xid": 499
+      },
+      "v57systemos": {
+        "active_volume_block": 97427,
+        "apple_sha384": "af589e43e0ed09458da2a42611a322a61974aaba1627b837e7e7223cfc31d023798fd89609e616029db2fd28063c9e1a",
+        "container_xid": 16,
+        "integrity_block": 60869,
+        "personalization_required": true,
+        "root_hash_sha256": "b160543970f6a4ec33cec7dff00b04e3ce7b68807061ea36e61ac6a973fea5fe",
+        "seal_compared": true,
+        "sealed_volume_flag": true,
+        "type": "cssy",
+        "volume_xid": 16
+      }
+    },
+    "personalized_manifest_supplied": false,
+    "root_authenticated": false,
+    "volumes": {
+      "v57os": {
+        "block_bytes": 4096,
+        "bytes": 10345250816,
+        "sha256": "5f4750d97cb86cd21ab8b0243948edc7ce350bb95b01992c87b3ca0e0b2130c1",
+        "superblocks": [
+          268435456,
+          339300352
+        ],
+        "uuid": "A2237493-68A2-454A-BC51-E8F295BE13DF"
+      },
+      "v57systemos": {
+        "block_bytes": 4096,
+        "bytes": 6157238272,
+        "sha256": "fc8357f0a5f9a93bca173712e803fcc915216196a61464059cf0f8c8f2beadb0",
+        "superblocks": [
+          249217024,
+          389873664,
+          399028224,
+          399060992
+        ],
+        "uuid": "1FF48D03-2062-45C0-BBAE-8E5634756B19"
+      }
+    }
+  },
+  "bare_el1_queue": {
+    "boot_passed": false,
+    "hardware_tested": false,
+    "observed": {
+      "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)": {
+        "v57os": {
+          "rd_bytes": 197632,
+          "rd_operations": 11,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        },
+        "v57systemos": {
+          "rd_bytes": 205824,
+          "rd_operations": 13,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        }
+      },
+      "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)": {
+        "v57os": {
+          "rd_bytes": 197632,
+          "rd_operations": 11,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        },
+        "v57systemos": {
+          "rd_bytes": 205824,
+          "rd_operations": 13,
+          "wr_bytes": 0,
+          "wr_operations": 0
+        }
+      }
+    },
+    "source_guest_sha256": "af7567bec3cb44cc3996faf2cf6a9723624a8c649261a8019a6950bf9fa13705",
+    "transport_sha256": "f5fcefba23fa1a1634916431e0f7ab8743e34e12c032228ec8f7c28619256f42",
+    "xnu_executed": false
+  },
+  "xnu_storage_transport_in_controls": false,
+  "root_mount_observed": false,
+  "root_authenticated": false,
+  "init_attempt_observed": false,
+  "hardware_tested": false,
+  "boot_passed": false,
+  "bare_el1_ufs": {
+    "boot_passed": false,
+    "container_bytes": 16503537664,
+    "hardware_tested": false,
+    "header_sha256": "12372fb6a093cce2932d61dee1d7cbc0a1122635cfa3e005a1d5cad2a0b322f7",
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "requests": 30,
+    "serial_sha256": "a92b98232bf233fef426b504288e2a500dab3fbcc28d805a5f04d7ad6fedde36",
+    "source_guest_sha256": "a97f07febe43ecb0970d8d8d5f29bd074c24f0036bec354841db2d3ff7ba2ed8",
+    "stats": {
+      "d0": {
+        "rd_bytes": 364544,
+        "rd_operations": 24,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      },
+      "d4": {
+        "rd_bytes": 40960,
+        "rd_operations": 4,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      }
+    },
+    "synthetic_gpt": true,
+    "windows": 16,
+    "xnu_executed": false,
+    "repeated": true
+  }
+}

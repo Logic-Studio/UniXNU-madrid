@@ -92,14 +92,14 @@ def inspect(monitor, records):
     return statistics(monitor, records)
 
 
-def statistics(monitor, records):
+def statistics(monitor, records, *, writable=False):
     counts = {}
     for row in monitor.command("query-blockstats"):
         device = row.get("device")
         if device in records:
             stats = row["stats"]
-            require(device not in counts and stats["wr_bytes"] == stats["wr_operations"] == 0 and
-                    stats.get("unmap_operations", 0) == 0, "write to source media")
+            require(device not in counts and (writable or (stats["wr_bytes"] == stats["wr_operations"] == 0 and
+                    stats.get("unmap_operations", 0) == 0)), "write to source media or duplicate backend")
             counts[device] = {k: stats[k] for k in ("rd_bytes", "rd_operations", "wr_bytes", "wr_operations")}
     require(counts.keys() == records.keys(), "missing guest block statistics")
     return counts

@@ -49,7 +49,9 @@ def root_object(parent, inputs):
         require((parent/name).read_bytes() == (inputs/name).read_bytes(), "mixed root client " + name)
     raw = (inputs/"MadridRootDevice.o").read_bytes()
     require(sha256(raw).hexdigest() == proof["root_object_sha256"], "virtual LUN root object")
-    return raw
+    overlay = (inputs/virtio_link.QEMU_ROOT).read_bytes()
+    require(sha256(overlay).hexdigest() == proof["overlay_object_sha256"], "QEMU overlay client")
+    return overlay
 
 
 def link(xnu, extra, donor, destination):
@@ -71,6 +73,7 @@ def link(xnu, extra, donor, destination):
         options = []
         if "root_object_sha256" in proof:
             shutil.copyfile(extra/"virtio.json", inputs/"virtio.json")
+            shutil.copyfile(extra/virtio_link.QEMU_ROOT, inputs/virtio_link.QEMU_ROOT)
             options = ["--qemu-lun-parent", xnu]
         for out in (destination, check):
             subprocess.run([sys.executable, DEVICE/"tools/relink.py", donor, inputs, out, "--upstream", UPSTREAM, *options],

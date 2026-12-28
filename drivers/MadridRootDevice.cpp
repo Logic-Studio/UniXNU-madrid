@@ -5,6 +5,13 @@
 #include <IOKit/IOKitKeys.h>
 #include "MadridRootDevice.h"
 
+#ifdef MADRID_QEMU_OVERLAY
+// Only the isolated test kernel links these endpoints. The device build
+// retains the read-only SCSI contract and has no write transport.
+extern "C" bool madrid_qemu_root_writable(void);
+extern "C" bool madrid_qemu_root_write(MadridScsiVolume *, uint64_t, unsigned, uint64_t, const void *, unsigned);
+#endif
+
 #if defined(__arm64e__)
 static_assert(sizeof(IOBlockStorageDevice) == 144 && alignof(IOBlockStorageDevice) == 8,
               "V57AP IOBlockStorageDevice layout");
@@ -50,7 +57,14 @@ public:
         return window ? system : os;
     }
     char *getRevisionString() override { static char value[] = "24A446"; return value; }
-    char *getAdditionalDeviceInfoString() override { static char value[] = "Read-only"; return value; }
+    char *getAdditionalDeviceInfoString() override {
+#ifdef MADRID_QEMU_OVERLAY
+        static char overlay[] = "QEMU overlay";
+        if (madrid_qemu_root_writable()) return overlay;
+#endif
+        static char value[] = "Read-only";
+        return value;
+    }
     IOReturn reportBlockSize(UInt64 *size) override {
         if (!size) return kIOReturnBadArgument;
         *size = MADRID_ROOT_BLOCK;
@@ -64,7 +78,11 @@ public:
     }
     IOReturn reportWriteProtection(bool *flag) override {
         if (!flag) return kIOReturnBadArgument;
+#ifdef MADRID_QEMU_OVERLAY
+        *flag = !madrid_qemu_root_writable();
+#else
         *flag = true;
+#endif
         return kIOReturnSuccess;
     }
     IOReturn reportMaxValidBlock(UInt64 *last) override {
@@ -89,6 +107,10 @@ bool MadridRootDevice::prepare(MadridRootPair *parent, IOService *controller, un
 {
     if (!init(nullptr) || !setProperty(kIOMaximumBlockCountReadKey, maxBlocks, 32) ||
         !setProperty(kIOMaximumByteCountReadKey, pageBytes, 32)) return false;
+#ifdef MADRID_QEMU_OVERLAY
+    if (madrid_qemu_root_writable() && (!setProperty(kIOMaximumBlockCountWriteKey, maxBlocks, 32) ||
+        !setProperty(kIOMaximumByteCountWriteKey, pageBytes, 32))) return false;
+#endif
     parent->retain();
     pair = parent;
     window = index;
@@ -151,6 +173,13 @@ IOReturn MadridRootPair::transfer(unsigned index, UInt64 blocks, UInt64 block, u
     IOLockLock(mutex);
     IOReturn status = kIOReturnNoMedia;
     if (madrid_root_blocks(source, generation, index) == blocks) {
+#ifdef MADRID_QEMU_OVERLAY
+        if (output->getDirection() == kIODirectionOut) {
+            if (output->readBytes(0, scratch, bytes) != bytes) status = kIOReturnUnderrun;
+            else status = madrid_qemu_root_write(source, generation, index, block, scratch, bytes)
+                              ? kIOReturnSuccess : kIOReturnIOError;
+        } else
+#endif
         if (!madrid_root_read(source, generation, index, block, scratch, bytes, scratch+pageBytes, pageBytes))
             status = kIOReturnIOError;
         else
@@ -167,7 +196,12 @@ IOReturn MadridRootDevice::doAsyncReadWrite(IOMemoryDescriptor *output, UInt64 b
     // IOBlockStorageDriver completes rejected requests itself. Once accepted,
     // return success and report precisely one result after releasing the lock.
     if (!pair || !output || !completion || !completion->action) return kIOReturnBadArgument;
-    if (output->getDirection() != kIODirectionIn) return kIOReturnNotWritable;
+    if (output->getDirection() != kIODirectionIn) {
+#ifdef MADRID_QEMU_OVERLAY
+        if (output->getDirection() != kIODirectionOut || !madrid_qemu_root_writable())
+#endif
+            return kIOReturnNotWritable;
+    }
     if (!count || count > maxBlocks || block >= blocks || count > blocks-block ||
         output->getLength() != count*MADRID_ROOT_BLOCK) return kIOReturnBadArgument;
     unsigned bytes = static_cast<unsigned>(count * MADRID_ROOT_BLOCK);

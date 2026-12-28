@@ -9,6 +9,8 @@ import uuid
 
 import native
 import boot_events
+import block_events
+import cow_media
 import fvboot
 import media_audit
 import ufs_media
@@ -31,6 +33,95 @@ class QueueMonitor:
 
 
 class MediaTests(unittest.TestCase):
+    def test_writable_graph(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, monitor = Path(tmp), QueueMonitor()
+            disks = object.__new__(cow_media.Disks)
+            disks.sizes = {"v57os": 4096, "v57systemos": 8192}
+            disks.files = [folder/(key+".dmg") for key in disks.sizes]
+            disks.top = {key: folder/(key+".qcow2") for key in disks.sizes}
+            disks.sources = {k: ("raw", f) for k, f in zip(disks.sizes, disks.files, strict=True)}
+            nodes = []
+            for row in monitor.rows:
+                key = row["device"]
+                src, top = disks.sources[key][1], disks.top[key]
+                src.touch()
+                top.touch()
+                nodes.extend([dict(file=str(src), drv="file", ro=True), dict(file=str(top), drv="file", ro=False)])
+                disk = row["inserted"]
+                disk.update(file=str(top), backing_file=str(src), drv="qcow2", ro=False,
+                            cache={"writeback": False, "no-flush": False})
+                disk["image"]["backing-image"] = {"format": "raw", "virtual-size": disks.sizes[key]}
+            call = monitor.command
+            monitor.command = lambda n: nodes if n == "query-named-block-nodes" else call(n)
+            monitor.stats[0]["stats"].update(wr_bytes=512, wr_operations=1)
+            self.assertEqual(disks.inspect(monitor)["v57os"]["wr_bytes"], 512)
+            with self.assertRaises(ValueError):
+                volumes.statistics(monitor, disks.sizes)
+            first = monitor.rows[0]["inserted"]
+            for target, field, bad in ((first, "ro", True), (first["cache"], "no-flush", True),
+                                       (first["cache"], "writeback", True), (nodes[0], "ro", False),
+                                       (first, "backing_file", str(disks.files[1])),
+                                       (first["image"]["backing-image"], "format", "qcow2")):
+                old = target[field]
+                target[field] = bad
+                with self.assertRaises(ValueError):
+                    disks.inspect(monitor)
+                target[field] = old
+            other = folder/"other"
+            other.touch()
+            nodes.append(dict(file=str(other), drv="file", ro=False))
+            with self.assertRaises(ValueError):
+                disks.inspect(monitor)
+
+    def test_block_reads(self):
+        records = {k: {"bytes": 65536, "superblocks": [8192]} for k in ("v57os", "v57systemos")}
+        def stats(n, sectors):
+            return dict(rd_operations=n, rd_bytes=sectors*512, wr_operations=0, wr_bytes=0)
+
+        def read(unit, sector, count):
+            return f"virtio_blk_handle_read vdev 0x1234{unit} req 0000abcd sector {sector} nsectors {count}\n"
+
+        entry = "Trace 0: 0xd00d [100/00000000ffff0000/00/00]\n"
+        collect = block_events.collect
+        counts = {"v57os": stats(2, 16), "v57systemos": stats(1, 8)}
+        trace = read(3, 1, 1) + read(2, 0, 8) + read(1, 0, 8) + entry + read(1, 16, 8)
+        report = collect(trace, records, counts, entry=0xffff0000, esp=True)
+        self.assertEqual(report["queues"]["v57os"]["firmware"], {"requests": 1, "bytes": 4096})
+        self.assertEqual(report["guest_apfs"]["v57os"],
+                         {"requests": 1, "container_superblock": False, "volume_superblocks": 1})
+        self.assertEqual(report["guest_apfs"]["v57systemos"]["requests"], 0)
+        self.assertNotIn("1234", str(report))
+        self.assertNotIn("abcd", str(report))
+        for bad in (trace.replace(entry, ""), trace.replace("vdev", "invalid"), trace.replace("sector 16", "sector 127"),
+                    trace + read(1, 0, 1), trace + read(4, 1, 1)):
+            self.assertIsNone(collect(bad, records, counts, entry=0xffff0000, esp=True))
+        identical = dict.fromkeys(records, stats(1, 8))
+        self.assertIsNone(collect(read(1, 16, 8)+read(2, 0, 8), records, identical, entry=None))
+        same = collect(read(1, 0, 8)+read(2, 0, 8), records, identical, entry=None)
+        self.assertTrue(all(r["container_superblock"] for r in same["guest_apfs"].values()))
+        identical["v57os"] = dict(stats(1, 8), wr_operations=1)
+        self.assertIsNone(collect(read(1, 0, 8)+read(2, 0, 8), records, identical, entry=None))
+        identical["v57os"]["wr_bytes"] = 4096
+        writes = read(1, 16, 8).replace("handle_read", "handle_write")
+        result = collect(read(1, 0, 8)+read(2, 0, 8)+writes, records, identical, entry=None)
+        self.assertEqual(result["guest_apfs"]["v57os"]["write_bytes"], 4096)
+        self.assertNotIn("write_bytes", result["guest_apfs"]["v57systemos"])
+        self.assertIsNone(collect(trace+writes, records, counts, entry=0xffff0000, esp=True))
+
+    def test_lun_reads(self):
+        records = {k: {"bytes": 65536, "superblocks": [8192]} for k in ("v57os", "v57systemos")}
+        base = ufs_media.FIRST * ufs_media.SECTOR + ufs_media.MIB
+        capacity = {"d0": base+2*65536, "d4": 8192}
+        counts = {"d0": dict(rd_operations=2, rd_bytes=8192, wr_bytes=0, wr_operations=0),
+                  "d4": dict(rd_operations=1, rd_bytes=4096, wr_bytes=0, wr_operations=0)}
+        trace = "".join(f"virtio_blk_handle_read vdev {unit} req abcd sector {offset//512} nsectors 8\n"
+                        for unit, offset in ((2, 0), (1, base), (1, base+65536+8192)))
+        report = block_events.collect(trace, records, counts, entry=None, capacities=capacity)
+        self.assertTrue(report["guest_apfs"]["v57os"]["container_superblock"])
+        self.assertFalse(report["guest_apfs"]["v57systemos"]["container_superblock"])
+        self.assertEqual(report["guest_apfs"]["v57systemos"]["volume_superblocks"], 1)
+
     def test_lun_parent(self):
         with tempfile.TemporaryDirectory() as tmp:
             parent, variant = Path(tmp)/"device", Path(tmp)/"virtual"
@@ -39,10 +130,12 @@ class MediaTests(unittest.TestCase):
                 (folder/"MadridRootDevice.o").write_bytes(b"root")
                 (folder/"root-device.json").write_bytes(b"report")
                 (folder/"madrid.release.noctf").write_bytes(b"reference")
-            proof = {"root_object_sha256": sha256(b"root").hexdigest()}
+            (variant/virtio_link.QEMU_ROOT).write_bytes(b"overlay")
+            proof = {"root_object_sha256": sha256(b"root").hexdigest(),
+                     "overlay_object_sha256": sha256(b"overlay").hexdigest()}
             reference = {"sha256": sha256(b"reference").hexdigest()}
             with patch.object(virtio_relink, "identity", return_value=(proof, reference)) as identity:
-                self.assertEqual(virtio_relink.root_object(parent, variant), b"root")
+                self.assertEqual(virtio_relink.root_object(parent, variant), b"overlay")
                 identity.assert_called_once_with(parent, variant)
                 for path in variant.iterdir():
                     content = path.read_bytes()
@@ -93,6 +186,8 @@ class MediaTests(unittest.TestCase):
         self.assertNotIn("registerService()", result)
         self.assertIn("madrid_qemu_capture(this, provider, capacity", result)
         self.assertIn("unit->readSectors(sector, bytes)", result)
+        self.assertIn("unit->writeSectors(sector, bytes)", result)
+        self.assertIn("readOnly ? nullptr", result)
         for changed in ("", text+text, text.replace("registerService()", "start()")):
             with self.assertRaises(ValueError):
                 virtio_link.whole_lun_transport(changed)

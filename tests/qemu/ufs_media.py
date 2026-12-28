@@ -136,15 +136,7 @@ def inspect(monitor, files, capacities, *, firmware=None):
                 disk["drv"] == ("vmdk" if key == "d0" else "qcow2") and not disk.get("backing_file"),
                 f"unexpected LUN {key} {disk['drv']} ro={disk['ro']} size={disk['image']['virtual-size']} "
                 f"expected={size} backing={bool(disk.get('backing_file'))}")
-    extents = disks["d0"]["image"]["format-specific"]["data"]["extents"]
-    root = FIRST*SECTOR
-    first, last = 6*SECTOR, 5*SECTOR
-    sizes = [size for _, size in volumes.IMAGES]
-    tail = capacities["d0"]-last-root-MIB-sum(sizes)
-    require([e["virtual-size"] for e in extents] == [first, root-first, MIB, *sizes, tail, last]
-            and [e["format"] for e in extents] == ["FLAT", "SPARSE", "FLAT", "FLAT", "FLAT", "SPARSE", "FLAT"]
-            and all(Path(e["filename"]).is_absolute() and Path(e["filename"]).samefile(path)
-                    for e, path in zip(extents[3:5], files, strict=True)), "VMDK extent mapping")
+    inspect_extents(disks["d0"]["image"], capacities, files)
     nodes = monitor.command("query-named-block-nodes")
     require(nodes and all(row["ro"] is True for row in nodes), "writable node")
     paths = [Path(row["file"]) for row in nodes if row["drv"] == "file"]
@@ -153,6 +145,18 @@ def inspect(monitor, files, capacities, *, firmware=None):
     for origin in files:
         require(sum(p.is_absolute() and p.samefile(origin) for p in paths) == 1, "original not mapped exactly once")
     return volumes.statistics(monitor, capacities)
+
+
+def inspect_extents(image, capacities, files):
+    extents = image["format-specific"]["data"]["extents"]
+    root = FIRST*SECTOR
+    first, last = 6*SECTOR, 5*SECTOR
+    sizes = [size for _, size in volumes.IMAGES]
+    tail = capacities["d0"]-last-root-MIB-sum(sizes)
+    require([e["virtual-size"] for e in extents] == [first, root-first, MIB, *sizes, tail, last]
+            and [e["format"] for e in extents] == ["FLAT", "SPARSE", "FLAT", "FLAT", "FLAT", "SPARSE", "FLAT"]
+            and all(Path(e["filename"]).is_absolute() and Path(e["filename"]).samefile(path)
+                    for e, path in zip(extents[3:5], files, strict=True)), "VMDK extent mapping")
 
 
 def read_counts(log):

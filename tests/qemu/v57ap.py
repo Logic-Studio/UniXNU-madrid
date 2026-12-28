@@ -1,4 +1,4 @@
-"""Local-only V57AP boot observation. Optional read-only original APFS pair, no network or passthrough."""
+"""Local V57AP boot with private writable views of the APFS pair, no network or passthrough."""
 import argparse
 from collections import Counter
 from hashlib import sha256
@@ -12,6 +12,8 @@ import tempfile
 
 import native
 import boot_events
+import block_events
+import cow_media
 import volumes
 import boot_collection
 import boot_extensions
@@ -32,7 +34,8 @@ COUNTERS = {"_armdt_platform_configured": 4, "_armdt_platform_defaults_count": 4
             "_PAGE_SHIFT_CONST": 4, "_kernel_task": 8}
 DRIVER = {name: 4 for name in ("_madrid_qemu_storage_stage", "_madrid_qemu_storage_nubs",
           "_madrid_qemu_storage_disks", "_madrid_qemu_storage_error", "_native_virtio_ready",
-          "_native_virtio_read_requests", "_native_virtio_read_failures")}
+          "_native_virtio_read_requests", "_native_virtio_read_failures",
+          "_madrid_qemu_write_requests", "_madrid_qemu_write_failures")}
 LUN_STAGE = "_madrid_qemu_lun_stage"
 LUN_PATH = ("_madrid_qemu_capture", "_madrid_qemu_publish", "_madrid_scsi_open", "_madrid_root_open",
             "_madrid_roots_open", "_madrid_root_read")
@@ -351,7 +354,8 @@ def disk_outcome(info):
         return "storage_setup_incomplete"
     if (final.get("_madrid_qemu_storage_nubs") != 32 or final.get("_madrid_qemu_storage_disks") != 2 or
             final.get("_native_virtio_ready") != 1 or final.get("_native_virtio_read_requests", 0) < 2 or
-            final.get("_native_virtio_read_failures") != 0 or "_native_virtio_read_checkpoint" not in entries or
+            final.get("_native_virtio_read_failures") != 0 or final.get("_madrid_qemu_write_failures", 0) != 0 or
+            "_native_virtio_read_checkpoint" not in entries or
             not all(r["rd_bytes"] > 0 for r in info["after_boot"].values())):
         return "transport_incomplete"
     if "_vfs_mountroot" not in entries:
@@ -434,16 +438,13 @@ def run(args):
     require(not args.virtio_kernel or attached, "storage variant requires both original volumes")
     info["virtio_kernel"] = bool(args.virtio_kernel)
     info["synthetic_gpt"] = luns
-    records, disks = {}, []
+    writable = attached and not args.read_only
+    records, disks, views = {}, [], None
+    info["writable_disks"] = writable
     if attached:
         records = volumes.verify_pair(args.os_image, args.systemos_image)
         info["volumes"] = records
-        if luns:
-            import ufs_media
-            import virtio_read
-            disks = virtio_read.lun_drives()
-        else:
-            disks = volumes.drives(args.os_image, args.systemos_image)
+        files_pair = args.os_image, args.systemos_image
     fields = snapshot_fields(image, virtio=info["virtio_kernel"], luns=luns)
     clients = LUN_PATH if luns and info["virtio_kernel"] else ()
     watch = native.checkpoints(image, EXTRA + (PUBLICATION if attached else ()) + clients)
@@ -462,11 +463,29 @@ def run(args):
     require(set(PATH + (WAIT, "_panic", "_halt_all_cpus")) <= set(watch.values()), "required XNU checkpoints")
     locate = native.symbolizer(image)
     args.output.mkdir(parents=True, exist_ok=False)
+    if writable:
+        views = cow_media.Disks(args.output/"disks", args.qemu, files_pair, records, luns=luns)
+        disks = views.drives()
+        if luns:
+            capacities = views.sizes
+            info["virtual_luns"] = dict(bytes=capacities, header_sha256=views.header)
+    elif luns:
+        import ufs_media
+        import virtio_read
+        disks = virtio_read.lun_drives()
+    elif attached:
+        disks = volumes.drives(*files_pair)
+    if attached:
+        disks.extend(block_events.OPTIONS)
     samples = []
 
     def initial(monitor):
-        info["before_boot"] = (ufs_media.inspect(monitor, files_pair, capacities, firmware=args.firmware)
-                               if luns else volumes.inspect(monitor, records))
+        if views:
+            info["before_boot"] = views.inspect(monitor, firmware=args.firmware,
+                                                variables=None if embedded else work/"variables.fd")
+        else:
+            info["before_boot"] = (ufs_media.inspect(monitor, files_pair, capacities, firmware=args.firmware)
+                                   if luns else volumes.inspect(monitor, records))
         require(not any(any(row.values()) for row in info["before_boot"].values()), "I/O before guest start")
 
     def progress(monitor, pc):
@@ -474,16 +493,18 @@ def run(args):
         count = monitor.command("query-replay")["icount"]
         samples.append(dict(instructions=count, position=position, **snapshot(monitor, fields)))
         if attached:
-            samples[-1]["disks"] = volumes.statistics(monitor, capacities if luns else records)
+            samples[-1]["disks"] = volumes.statistics(monitor, capacities if luns else records, writable=writable)
         return position.get("symbol") in HALTS
 
     def stopped(monitor):
         info["boot_markers"] = boot_events.collect(monitor, log_pointer)
+        if views:
+            require(samples[-1]["disks"] == views.inspect(monitor, firmware=args.firmware,
+                    variables=None if embedded else work/"variables.fd"), "changed final disks")
 
     with tempfile.TemporaryDirectory(prefix="madrid-isolated-") as tmp:
         work = Path(tmp)
-        if luns:
-            files_pair = args.os_image, args.systemos_image
+        if luns and not views:
             header, size = ufs_media.root_header(records)
             capacities = ufs_media.compose(work, files_pair, header, size)
             info["virtual_luns"] = dict(bytes=capacities, header_sha256=sha256(header).hexdigest())
@@ -530,8 +551,13 @@ def run(args):
             if attached:
                 require(volumes.verify_pair(args.os_image, args.systemos_image) == records, "guest changed original media")
                 info["volumes_rechecked"] = True
+                if views:
+                    info["overlays"] = views.check()
     if attached:
         info["after_boot"] = samples[-1]["disks"]
+        entry, = (pc for pc, label in watch.items() if label == "_arm_init")
+        info["block_reads"] = block_events.collect(trace, records, info["after_boot"], entry=entry,
+                                                   capacities=capacities if luns else None, esp=not embedded)
         events = {name: root_results(trace, pc) for name, pc in returns.items()}
         info["root_returns"] = events
         info["findroot_return"] = events["findroot"][-1] if events["findroot"] else None
@@ -576,6 +602,7 @@ if __name__ == "__main__":
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--virtio-kernel", type=Path, help="Separate madrid-qemu-storage artifact for this build")
     parser.add_argument("--virtual-luns", action="store_true", help="Use the synthetic GPT and SHNGROOT mapping with ArmVirt")
+    parser.add_argument("--read-only", action="store_true", help="Run a read-only control instead of new writable overlays")
     parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")
     parser.add_argument("--systemos-image", type=Path, help="Unmodified 24A446 SystemOS APFS container")
     parser.add_argument("--timeout", type=int, default=120, help="Observation deadline in host seconds")

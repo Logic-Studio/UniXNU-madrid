@@ -13,6 +13,7 @@ on:
       - 'tests/qemu/MadridLunBinding.*'
       - 'tests/qemu/MadridVirtualLuns.h'
       - 'tests/qemu/virtio_link.py'
+      - 'tests/qemu/virtio_rw.py'
       # The collected bundle verifies the ROM and its same-revision EL1 witness.
       - 'tests/qemu/PayloadHob.h'
       - 'tests/qemu/fv_image.py'
@@ -187,6 +188,7 @@ jobs:
           name: madrid-qemu-luns
           path: |
             UniXNU-madrid/out/virtio-luns/madrid.development.macho
+              UniXNU-madrid/out/virtio-luns/MadridOverlayClient.o
             UniXNU-madrid/out/virtio-luns/virtio.json
           if-no-files-found: error
           retention-days: 7

@@ -20,16 +20,20 @@ from wiring import require
 from unixnu import cli, feeds, kernel
 from unixnu.config import Context
 from unixnu.util import tool
+import virtio_rw
 
 VIRTIO = "4e1013eb8c45077b57f8d38d61b389fe899ea1c3"
 BASE = "91391448f3abced8238f71cce6b9f1062bd22e43994243e25c86df3e73ffd848"
 TRANSPORT = "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5"
 LATE_CLASSES = ("IOBlockStorageDevice", "NativeVirtioBlock", "MadridRootDevice")
+QEMU_ROOT = "MadridOverlayClient.o"
 LUN_SYMBOLS = {"_madrid_qemu_lun_stage", "_madrid_qemu_capture", "_madrid_qemu_publish", "_madrid_roots_open",
-               "_madrid_roots_close", "__ZTV16MadridRootDevice"}
+               "_madrid_roots_close", "__ZTV16MadridRootDevice", "_madrid_qemu_root_write",
+               "_madrid_qemu_root_writable"}
 DIAGNOSTICS = ("_madrid_qemu_storage_start", "_madrid_qemu_storage_stage", "_madrid_qemu_storage_nubs",
                "_madrid_qemu_storage_error", "_madrid_qemu_storage_disks", "_native_virtio_ready",
-               "_native_virtio_read_requests", "_native_virtio_read_failures", "_native_virtio_read_checkpoint")
+               "_native_virtio_read_requests", "_native_virtio_read_failures", "_native_virtio_read_checkpoint",
+               "_madrid_qemu_write_requests", "_madrid_qemu_write_failures")
 
 
 def digest(path):
@@ -87,6 +91,14 @@ def whole_lun_transport(text):
           if (success) memcpy(out, unit->readBuffer(), bytes);
           IOLockUnlock(unit->gate);
           return success;
+      }, readOnly ? nullptr : +[](IOService *device, uint64_t sector, const void *data, uint32_t bytes) -> bool {
+          auto *unit = static_cast<NativeVirtioBlock *>(device);
+          if (!data || !bytes || bytes > transferSize) return false;
+          IOLockLock(unit->gate);
+          memcpy(unit->transferMemory->getBytesNoCopy(), data, bytes);
+          bool success = unit->writeSectors(sector, bytes) == kIOReturnSuccess;
+          IOLockUnlock(unit->gate);
+          return success;
       });""")
 
 
@@ -97,15 +109,16 @@ def compile_objects(ctx, scratch, family, driver, *, luns=False):
     transport = driver/"NativeVirtioBlock.cpp"
     sources = (scratch/source.name, scratch/transport.name, Path(__file__).with_name("MadridVirtio.cpp").resolve())
     if luns:
-        sources += (sources[2].with_name("MadridLunBinding.cpp"),)
+        sources += (sources[2].with_name("MadridLunBinding.cpp"), storage_target.CLIENT.source)
     for path, expected in ((source, BASE), (transport, TRANSPORT)):
         blob = pinned_source(path, expected)
         require(subprocess.check_output(["git", "-C", path.parent, "cat-file", "blob", "HEAD:"+path.name]) == blob,
                 "unrelated Git blob " + path.name)
         if path == source:
             blob = source_base(blob.decode("utf8")).encode("utf8")
-        elif luns:
-            blob = whole_lun_transport(blob.decode("utf8")).encode("utf8")
+        else:
+            adapter = virtio_rw.driver(blob.decode("utf8"))
+            blob = (whole_lun_transport(adapter) if luns else adapter).encode("utf8")
         (scratch/path.name).write_bytes(blob)
     include = scratch/"include"
     headers = include/"IOKit/storage"
@@ -124,7 +137,8 @@ def compile_objects(ctx, scratch, family, driver, *, luns=False):
         cmd[1:1] = ["-I", str(include), "-idirafter", str(sdk/"System/Library/Frameworks/Kernel.framework/Versions/A/Headers")]
         cmd += ["-mgeneral-regs-only", "-Wno-deprecated-volatile", "-Wno-deprecated-declarations"]
         if luns:
-            cmd += ["-DMADRID_WHOLE_LUNS=1", "-DMADRID_KERNEL=1", "-iquote", str(sources[2].parent),
+            cmd += ["-DMADRID_WHOLE_LUNS=1", "-DMADRID_KERNEL=1", "-DMADRID_QEMU_OVERLAY=1",
+                    "-iquote", str(sources[2].parent),
                     "-iquote", str(DEVICE/"drivers")]
         if path == sources[0]:
             cmd += ["-Wno-error"]  # original IOStorageFamily source, as in the upstream source-storage build
@@ -134,10 +148,10 @@ def compile_objects(ctx, scratch, family, driver, *, luns=False):
     if luns:
         from kc_image import Image
         native = Image((DEVICE/"out/madrid.development.macho").read_bytes())
-        root = scratch/storage_target.CLIENT.obj
-        root.write_bytes(storage_target.audit(DEVICE/"out", native))
-        build_drivers.check_object(root)
-        objects.append(root)
+        raw = storage_target.audit(DEVICE/"out", native)
+        require(storage_target.dispatch(objects[-1].read_bytes()) == storage_target.dispatch(raw),
+                "overlay client changed the storage dispatch table")
+        shutil.copyfile(objects[-1], DEVICE/"out/virtio-luns"/QEMU_ROOT)
     return objects
 
 
@@ -207,9 +221,15 @@ def audit_link(path, production):
             not (LUN_SYMBOLS | set(DIAGNOSTICS)) & {n for group in Image(native).symbols().values() for n in group}
             and "__ZTV20IOBlockStorageDevice" not in symbols and "_MadridQemu__ZTV20IOBlockStorageDevice" in symbols,
             "incomplete storage link or collision with original storage class")
-    inputs = {}
+    inputs = {"overlay_source_sha256": digest(Path(virtio_rw.__file__))}
     if whole:
         device = storage_target.audit(production.parent, Image(native))
+        overlay = (path.parent/QEMU_ROOT).read_bytes()
+        build_drivers.check_object_data(QEMU_ROOT, overlay)
+        _, imports = hid_target.symbols(storage_target.CLIENT, overlay)
+        require({"_madrid_qemu_root_write", "_madrid_qemu_root_writable"} <= imports and
+                storage_target.dispatch(overlay) == storage_target.dispatch(device), "overlay root dispatch")
+        inputs["overlay_object_sha256"] = sha256(overlay).hexdigest()
         inputs["root_object_sha256"] = sha256(device).hexdigest()
         inputs["binding_sha256"] = {n: digest(Path(__file__).with_name(n)) for n in (
             "MadridLunBinding.cpp", "MadridLunBinding.h", "MadridVirtualLuns.h", "virtio_link.py")}

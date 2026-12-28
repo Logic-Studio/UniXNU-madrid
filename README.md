@@ -129,7 +129,9 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 ### 用原始系统卷复测
 
-以下步骤仅在本地 QEMU 使用。`madrid-v57ap-offline` 和 `madrid-qemu-storage` 分别解压到 `../private/verified` 和 `../private/virtio`，需要同一次构建的 DEVELOPMENT 内核。测试链接保留 16 KiB 页和原厂存储框架，参照 [fuxi 的延迟注册顺序](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/package/SourceStorage.cpp)，在 IOBSD 发布后加载原厂 IOStorageFamily、核对 144 字节的基类、加载 APFS，再注册只读虚拟块驱动。真机包不含这份驱动。
+以下步骤仅在本地 QEMU 使用。`madrid-v57ap-offline` 和 `madrid-qemu-storage` 分别解压到 `../private/verified` 和 `../private/virtio`，需要同一次构建的 DEVELOPMENT 内核。测试链接保留 16 KiB 页和原厂存储框架，参照 [fuxi 的延迟注册顺序](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/package/SourceStorage.cpp)，在 IOBSD 发布后加载原厂 IOStorageFamily、核对 144 字节的基类、加载 APFS，再注册支持可写差分盘和只读对照的虚拟块驱动。真机包不含这份驱动。
+
+启动测试默认用 QEMU 同目录的 `qemu-img` 创建可写 qcow2 差分盘。文件保存在新输出目录的 `disks/` 下，使用直写缓存模式。保留底盘文件与合成 LUN 的绝对路径。启动前和退出后均检查 QMP 的读写属性、磁盘身份及队列统计，关闭 QEMU 后执行 `qemu-img check`，再核对原始文件。需要重现只读对照时，在 `v57ap.py` 后添加 `--read-only`。
 
 准备与[配置](os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)匹配的原始 IPSW、解包后的两份只读 APFS 容器、`kernelcache.decompressed` 及 `trust.bundle`。后两项由 `tools/build.sh inputs` 准备，信任缓存顺序为 StaticTrustCache、Cryptex1,SystemTrustCache。两份 64 MiB 的 Ubuntu Noble AAVMF 文件放在 `../private/AAVMF`，代码和变量模板摘要见 [v57ap.py](tests/qemu/v57ap.py)。所有原始输入、临时 EFI 和本地生成的集合均留在仓库之外。每次使用新的输出目录。
 
@@ -138,6 +140,10 @@ p=../private
 os="$p/043-70219-666.dmg"
 systemos="$p/043-69319-711.dmg"
 python3 tests/qemu/test_volumes.py -v
+python3 tests/qemu/write_probe.py --os-image "$os" --systemos-image "$systemos" \
+  --qemu qemu-system-aarch64 --output "$p/writes.json"
+python3 tests/qemu/virtio_read.py --virtual-luns --writable-clients --xnu-source "$p/xnu" \
+  --os-image "$os" --systemos-image "$systemos" --qemu qemu-system-aarch64 --output "$p/clients.json"
 python3 tests/qemu/media_audit.py --ipsw "$p/iPhone18,3_27.0.1_24A446_Restore.ipsw" \
   --os-image "$os" --systemos-image "$systemos" --output "$p/media.json"
 python3 tests/qemu/virtio_read.py --os-image "$os" --systemos-image "$systemos" \
@@ -157,13 +163,15 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
   --os-image "$os" --systemos-image "$systemos" --output "$p/virtio-observed" --timeout 240
 ```
 
-`media_audit.py` 比较两个客户安装清单、原始卷 SHA-384、当前对象映射、UUID 和原始 IM4P 载荷。OS 指向物理块 65536 的卷超级块，没有设置封印标志，恢复包另有 `msys` 元数据。SystemOS 指向物理块 97427，完整性元数据中的摘要与 `cssy` 一致。这些比对没有提供个性化签名。两个原厂卷均不可写。测试不会创建 Data 或访问设备 GPT。
+`media_audit.py` 比较两个客户安装清单、原始卷 SHA-384、当前对象映射、UUID 和原始 IM4P 载荷。OS 指向物理块 65536 的卷超级块，没有设置封印标志，恢复包另有 `msys` 元数据。SystemOS 指向物理块 97427，完整性元数据中的摘要与 `cssy` 一致。这些比对没有提供个性化签名。原始文件只用作底盘。测试不会创建 Data 或访问设备 GPT。
 
 `virtio_read.py` 用本次构建锁定的 [VirtioMmioBlock](https://github.com/UniXNU/VirtioMmioBlock/tree/4e1013eb8c45077b57f8d38d61b389fe899ea1c3) 的寄存器和队列代码运行独立 EL1 测试，需要上游子模块、Clang 和 LLD。CRC 只用于核对读回窗口，整卷仍按 SHA-256 检查。每个 `--qemu` 指定一个可执行文件，可传多项。
 
 加上 `--virtual-luns` 后，测试通过 [SCSI 只读接口](drivers/MadridStorage.c) 读两块合成磁盘。与下方 UFS 测试共用分区布局、原始卷、读取窗口和预期命令序列。QEMU 8.2 和 11.2 各自从 LUN 0 读出 364544 字节，从 LUN 4 读出 40960 字节，均为零写入。这条路径可在不依赖 QEMU UFS 控制器的情况下检查分区寻址。
 
 在 `virtio_read.py --virtual-luns` 后追加 `--xnu-source "$p/xnu"` 并指定新输出文件，可以测试两套 Madrid 客户端。传入的本地 Git 仓库须含 `unixnu.lock` 指定的 XNU 提交。测试提取该版本的 SHA-256 源码，用真实的 `madrid_root_open` 核对临时头部，并通过 `MadridRootDevice` 检查每次完成回调、拒绝写入和资源释放。IOKit 使用测试替身。每个 QEMU 版本都会另跑两次，分别模拟临时头部摘要错误和带有效头部摘要的错误 OS 标识，两种情况都必须在发布前停止。
+
+`write_probe.py` 在临时差分层上实际写入 512 字节、16 KiB 和 64 KiB，关闭虚拟机后再次启动，核对变化并恢复测试范围。它覆盖直接挂盘和整盘两种方式。`--writable-clients` 另测 Madrid 客户端的跨页写入及回调。两种测试都在裸机 EL1 运行。完整 XNU 启动时查看 `block_reads`，它按首次执行 `_arm_init` 的位置拆分固件和内核的请求。只有请求数量、字节数及容量与 QMP 一致时才报告。设备归属无法确定时返回 `null`。
 
 `ufs_media.py` 要求 QEMU 11。它在临时目录用合成的主备 GPT、`SHNGROOT` 头和两个原始文件组成只读 LUN 0，另提供合成的 LUN 4。空白范围只存储稀疏映射。启动前用 QMP 检查各段、源文件身份和所有节点的只读状态。Madrid 的 UFS 和 SCSI 代码在 EL1 下核对了 30 条命令，其中包含两条容量查询和 28 条读命令。16 个读取窗口覆盖两个容器的首尾、跨 16 KiB 页的范围及六处带有效校验和的 APSB。此项测试不运行 XNU，不证明真机 GPT 或主控可用。QEMU 8.2 的 UFS 响应长度异常仍由 `ufs.py --legacy-control` 单独检查。
 
@@ -184,7 +192,7 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
   --os-image "$os" --systemos-image "$systemos" --output "$p/luns-observed"
 ```
 
-整盘内核在识别两条只读队列后，使用与设备构建一起编译的 `MadridRootDevice.o`。检查两套 GPT、校验头部 SHA-256 并核对两个镜像的预期摘要后，才请求发布 OS 和 SystemOS。阶段计数 `_madrid_qemu_lun_stage` 到达 5 表示两个客户端已请求发布。检查 `publication_requests` 区分驱动和文件系统注册、块设备与字符设备节点请求。查看 `root_returns` 中的 `findroot`、`mountroot` 和 `rootauth` 判断各次返回值。空列表表示未观测到返回，`null` 表示缺少有效的寄存器记录。测试盘使用合成 GPT，不能用于填写真机的 `[userdata]`。
+整盘内核在识别两条队列后使用单独编译的 `MadridOverlayClient.o`，对应的源文件与设备构建共用。只有 QEMU 测试版启用 `MADRID_QEMU_OVERLAY`，允许在两份系统卷各自的窗口内写入差分层。检查两套 GPT、校验头部 SHA-256 并核对两个镜像的预期摘要后，才请求发布 OS 和 SystemOS。阶段计数 `_madrid_qemu_lun_stage` 到达 5 表示两个客户端已请求发布。检查 `publication_requests` 区分驱动和文件系统注册、块设备与字符设备节点请求。查看 `root_returns` 中的 `findroot`、`mountroot` 和 `rootauth` 判断各次返回值。空列表表示未观测到返回，`null` 表示缺少有效的寄存器记录。测试盘使用合成 GPT，不能用于填写真机的 `[userdata]`。
 
 读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
 

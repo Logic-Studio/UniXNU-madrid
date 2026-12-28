@@ -42,6 +42,10 @@ using IOByteCount = uint64_t;
 using IOOptionBits = uint32_t;
 using IOReturn = int;
 enum { kIOReturnSuccess, kIOReturnBadArgument, kIOReturnTimeout, kIOReturnIOError };
+#if defined(MADRID_COW_EL1) || defined(MADRID_QEMU_OVERLAY)
+enum { kIOReturnNotWritable = 4 };
+static uint32_t madrid_qemu_write_requests, madrid_qemu_write_failures;
+#endif
 enum { kernel_task, kIODirectionInOut, kIOMemoryPhysicallyContiguous, kMillisecondScale };
 alignas(16384) static unsigned char ring[4096];
 alignas(16384) static unsigned char payload[65536];
@@ -80,11 +84,10 @@ struct IOBufferMemoryDescriptor {
     void *getBytesNoCopy() const { return ptr; }
 };
 
-// Generated in a private build directory. The register accesses, queue setup,
-// reset and read path come verbatim from the pinned VirtioMmioBlock component.
+// The writable probe and QEMU kernel share the same adaptation of the pinned queue.
 #include "Queue.inc"
 
-#ifndef MADRID_LUNS_EL1
+#if !defined(MADRID_LUNS_EL1) && !defined(MADRID_COW_EL1)
 struct Window { uint64_t sector; uint32_t bytes, crc; };
 struct Medium { uint64_t sectors; const Window *windows; size_t count; };
 #endif
@@ -99,7 +102,9 @@ static uint32_t crc32(const uint8_t *bytes, uint32_t length) {
     return ~sum;
 }
 
-#ifdef MADRID_LUNS_EL1
+#ifdef MADRID_COW_EL1
+#include "cow_el1.inc"
+#elif defined(MADRID_LUNS_EL1)
 #ifdef MADRID_LUN_CLIENT_EL1
 #include "root_client.inc"
 #else
@@ -181,10 +186,19 @@ static void testLuns() {
     CHECK(!port.receive(&bus, epoch, 0, command, result, 4096, &response));
     CHECK(madrid_scsi_close(&volume, epoch));
 #endif
+#ifdef MADRID_QEMU_OVERLAY
+    CHECK(native_virtio_read_requests == TestRequests-2+8 && !native_virtio_read_failures);
+    CHECK(madrid_qemu_write_requests == 4 && !madrid_qemu_write_failures);
+#else
     CHECK(native_virtio_read_requests == TestRequests-2 && !native_virtio_read_failures);
+#endif
     CHECK(disks[0].reset() && disks[1].reset());
     print("Virtual LUNs APFS windows verified\n");
+#ifdef MADRID_QEMU_OVERLAY
+    print("Madrid root clients writable PASS\n");
+#else
     print("V57AP VirtIO read-only PASS\n");
+#endif
 }
 #endif
 
@@ -193,7 +207,9 @@ static void test() {
     __asm__ volatile("mrs %0, CurrentEL" : "=r"(el));
     __asm__ volatile("mrs %0, sctlr_el1" : "=r"(ctl));
     CHECK(el == 4 && !(ctl & 0x1005));
-#ifdef MADRID_LUNS_EL1
+#ifdef MADRID_COW_EL1
+    testWritable();
+#elif defined(MADRID_LUNS_EL1)
     testLuns();
 #else
     unsigned mask = 0;

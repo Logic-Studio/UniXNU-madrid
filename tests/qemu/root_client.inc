@@ -39,6 +39,16 @@ static bool read(IOService *media, uint64_t sector, void *out, uint32_t bytes)
     return true;
 }
 
+#ifdef MADRID_QEMU_OVERLAY
+static bool write(IOService *media, uint64_t sector, const void *data, uint32_t bytes)
+{
+    NativeVirtioBlock *disk = media->disk;
+    if (!disk || !data || !bytes || bytes > transferSize) return false;
+    memcpy(disk->transferMemory->getBytesNoCopy(), data, bytes);
+    return disk->writeSectors(sector, bytes) == kIOReturnSuccess;
+}
+#endif
+
 static bool released(IOService *devices, IOService *nubs)
 {
     for (unsigned i = 0; i < 2; i++) {
@@ -55,7 +65,11 @@ static bool exercise(NativeVirtioBlock **disks, uint8_t *page, uint8_t *result, 
     for (unsigned n = 0; n < 2; n++) {
         unsigned i = 1-n;
         devices[i].disk = disks[i];
-        if (!madrid_qemu_capture(&devices[i], &nubs[i], disks[i]->capacity, read) ||
+        MadridQemuWrite writer = nullptr;
+#ifdef MADRID_QEMU_OVERLAY
+        if (!disks[i]->readOnly) writer = write;
+#endif
+        if (!madrid_qemu_capture(&devices[i], &nubs[i], disks[i]->capacity, read, writer) ||
             madrid_qemu_capture(&devices[i], &nubs[i], disks[i]->capacity, read)) return false;
     }
     if (!madrid_qemu_publish(32, 2)) {
@@ -72,7 +86,12 @@ static bool exercise(NativeVirtioBlock **disks, uint8_t *page, uint8_t *result, 
         uint64_t last = 0;
         bool ro = false;
         if (!client || client->reportMaxValidBlock(&last) || last+1 != Sectors[w.disk] ||
-            client->reportWriteProtection(&ro) || !ro) return false;
+            client->reportWriteProtection(&ro)) return false;
+#ifdef MADRID_QEMU_OVERLAY
+        if (ro || !client->properties[2] || !client->properties[3]) return false;
+#else
+        if (!ro || client->properties[2] || client->properties[3]) return false;
+#endif
         rootfixture::IOMemoryDescriptor buffer{result, w.bytes, rootfixture::kIODirectionIn, false};
         rootfixture::Result status{};
         rootfixture::IOStorageCompletion done{&status, rootfixture::complete, rootfixture::io};
@@ -81,11 +100,39 @@ static bool exercise(NativeVirtioBlock **disks, uint8_t *page, uint8_t *result, 
             status.actual != w.bytes || crc32(result, w.bytes) != w.crc) return false;
 
         buffer.direction = rootfixture::kIODirectionOut;
+#ifdef MADRID_QEMU_OVERLAY
+        if (w.first != 31) continue;
+        if (w.bytes != MADRID_STORAGE_PAGE || madrid_qemu_root_write(&volume, epoch+1, w.disk, w.first, result, w.bytes) ||
+            madrid_qemu_root_write(&volume, epoch, 2, 0, result, w.bytes) ||
+            madrid_qemu_root_write(&volume, epoch, w.disk, last, result, w.bytes) ||
+            client->doAsyncReadWrite(&buffer, last, w.bytes/512, nullptr, &done) !=
+                rootfixture::kIOReturnBadArgument || status.calls != 1) return false;
+        buffer.shortWrite = true;
+        if (client->doAsyncReadWrite(&buffer, w.first, w.bytes/512, nullptr, &done) || status.calls != 2 ||
+            status.status != rootfixture::kIOReturnUnderrun || status.actual) return false;
+        buffer.shortWrite = false;
+        // The 16 KiB request starts one sector before the page boundary.
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            for (unsigned j = 0; j < w.bytes; ++j) result[j] ^= 0x5a;
+            const uint32_t expected = crc32(result, w.bytes);
+            if ((expected == w.crc) != (pass == 1)) return false;
+            for (unsigned op = 0; op < 2; ++op) {
+                buffer.direction = op ? rootfixture::kIODirectionIn : rootfixture::kIODirectionOut;
+                if (op) memset(result, 0, w.bytes);
+                if (client->doAsyncReadWrite(&buffer, w.first, w.bytes/512, nullptr, &done) ||
+                    status.calls != 3+pass*2+op || status.status != rootfixture::kIOReturnSuccess ||
+                    status.actual != w.bytes) return false;
+            }
+            if (crc32(result, w.bytes) != expected) return false;
+        }
+#else
         if (client->doAsyncReadWrite(&buffer, w.first, w.bytes/512, nullptr, &done) !=
             rootfixture::kIOReturnNotWritable || status.calls != 1) return false;
+#endif
     }
     if (!rootfixture::madrid_roots_close(&roots, epoch) || roots || !madrid_scsi_close(&volume, epoch)) return false;
     shutdownUnits();
+    if (madrid_qemu_root_writable() || madrid_qemu_root_write(&volume, epoch, 0, 0, result, 512)) return false;
     return released(devices, nubs);
 }
 } // namespace lunfixture

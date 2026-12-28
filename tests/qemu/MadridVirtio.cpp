@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// QEMU virt only. The source driver probes coherent VirtIO MMIO nubs and accepts
-// only modern read-only devices. Apple IOStorageFamily handles media publication.
+// QEMU virt only. The source driver probes coherent VirtIO MMIO nubs, with
+// writable overlays or read-only controls. IOStorageFamily handles publication.
 #include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/IOService.h>
 #include <IOKit/storage/IOBlockStorageDevice.h>

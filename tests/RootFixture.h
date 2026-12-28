@@ -8,6 +8,7 @@ using UInt32 = uint32_t;
 enum { kIOReturnSuccess, kIOReturnBadArgument, kIOReturnUnsupported, kIOReturnNotWritable,
        kIOReturnIOError, kIOReturnNoMedia, kIOReturnUnderrun, kIODirectionIn, kIODirectionOut };
 enum { kIOMaximumBlockCountReadKey = 1, kIOMaximumByteCountReadKey = 2 };
+enum { kIOMaximumBlockCountWriteKey = 3, kIOMaximumByteCountWriteKey = 4 };
 enum Fault { OK, Lock, Memory, SecondObject, Property, Attach, Start, Terminate };
 static Fault fault;
 static unsigned nodes, attached, active, published;
@@ -65,6 +66,12 @@ struct IOMemoryDescriptor {
     bool shortWrite;
     int getDirection() { return direction; }
     UInt64 getLength() { return length; }
+    UInt64 readBytes(UInt64 at, void *p, UInt64 bytes) {
+        if (!locked || at || bytes != length || bytes > MADRID_STORAGE_PAGE) { invalid = true; return 0; }
+        if (shortWrite) --bytes;
+        for (size_t i = 0; i < bytes; ++i) static_cast<uint8_t *>(p)[i] = data[i];
+        return bytes;
+    }
     UInt64 writeBytes(UInt64 at, const void *p, UInt64 bytes) {
         if (!locked || at || bytes != length || bytes > MADRID_STORAGE_PAGE) { invalid = true; return 0; }
         if (shortWrite) --bytes;
@@ -100,10 +107,10 @@ class IOService : public OSObject {};
 struct IOBlockStorageDevice;
 static IOBlockStorageDevice *clients[2];
 struct IOBlockStorageDevice : IOService {
-    bool properties[2]{};
+    bool properties[4]{};
     bool init(void *) { return true; }
     bool setProperty(unsigned key, UInt64 value, unsigned bits) {
-        if (bits != 32 || !key || key > 2 || value != (key == 1 ? 32u : 16384u)) { invalid = true; return false; }
+        if (bits != 32 || !key || key > 4 || value != (key % 2 ? 32u : 16384u)) { invalid = true; return false; }
         properties[key-1] = true;
         return nodes != 3 || fault != Property;
     }

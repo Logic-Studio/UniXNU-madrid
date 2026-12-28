@@ -1,5 +1,5 @@
 {
-  "scope": "Isolated QEMU TCG and host-only media checks. No network, physical device or writable root volume.",
+  "scope": "Isolated QEMU TCG and host-only media checks. No network or physical device. All writes use private qcow2 overlays.",
   "controls_kernel": {
     "revision": "5f9350eb8bd3f7b6991cf925f071f2bb5d3a02b4",
     "profile": "ios-27.0.1-24A446-v57ap",
@@ -637,5 +637,240 @@
         "wr_operations": 0
       }
     }
+  },
+  "bare_el1_writes": {
+    "boot_passed": false,
+    "guest_queue_sha256": "ff2e0f8a70e15fb54d33dc2f2e9568aa1fedcd35814ffecafdb73a560db49edf",
+    "hardware_tested": false,
+    "originals_rechecked": true,
+    "xnu_executed": false,
+    "qemu": [
+      "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)"
+    ],
+    "layouts": {
+      "direct": {
+        "per_boot": {
+          "v57os": {
+            "rd_bytes": 164864,
+            "rd_operations": 6,
+            "wr_bytes": 82432,
+            "wr_operations": 3
+          },
+          "v57systemos": {
+            "rd_bytes": 164864,
+            "rd_operations": 6,
+            "wr_bytes": 82432,
+            "wr_operations": 3
+          }
+        },
+        "phases": {
+          "reopen": "efacb25f50cbe19d335b423e97401286b6b84827ed5c30349427d3246c8e2a6a",
+          "write": "ba77c8d4ee88b3588f1cfbcbb28d3cf1fc1c6bd3ed552b237fb34bd8072b5ab9"
+        },
+        "qcow2_checks": true
+      },
+      "luns": {
+        "per_boot": {
+          "d0": {
+            "rd_bytes": 329728,
+            "rd_operations": 12,
+            "wr_bytes": 164864,
+            "wr_operations": 6
+          },
+          "d4": {
+            "rd_bytes": 164864,
+            "rd_operations": 6,
+            "wr_bytes": 82432,
+            "wr_operations": 3
+          }
+        },
+        "phases": {
+          "reopen": "1daae4fc3035dc6ba1a0e3bbae9b89ba2cb224c1396d7523a9dc27c1a45216d5",
+          "write": "80742ffe8ec3b5deb511585d401747cf4c2b43c04cfb20910ccf1bc5292683c7"
+        },
+        "qcow2_checks": true
+      }
+    }
+  },
+  "bare_el1_writable_clients": {
+    "boot_passed": false,
+    "completion_count": 26,
+    "digest_source": "ac9718fb1af618d5ce8678d0dc6e8a58f252216f",
+    "hardware_tested": false,
+    "iokit_test_doubles": true,
+    "root_clients": 2,
+    "scsi_over_virtio": true,
+    "short_input_errors": 2,
+    "source_guest_sha256": "2cef570fab54c6b22b7d2f15de559dbbe5d5d867f6b9f517124b4cb285ca0568",
+    "synthetic_gpt": true,
+    "transport_sha256": "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5",
+    "writable_clients": true,
+    "write_completions": 4,
+    "xnu_executed": false,
+    "qemu": [
+      "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)"
+    ],
+    "per_boot": {
+      "guest_apfs": {
+        "v57os": {
+          "container_superblock": true,
+          "requests": 12,
+          "volume_superblocks": 2,
+          "write_bytes": 32768,
+          "write_requests": 2
+        },
+        "v57systemos": {
+          "container_superblock": true,
+          "requests": 14,
+          "volume_superblocks": 4,
+          "write_bytes": 32768,
+          "write_requests": 2
+        }
+      },
+      "queues": {
+        "d0": {
+          "firmware": {
+            "bytes": 0,
+            "requests": 0
+          },
+          "guest": {
+            "bytes": 495616,
+            "requests": 32,
+            "write_bytes": 65536,
+            "write_requests": 4
+          }
+        },
+        "d4": {
+          "firmware": {
+            "bytes": 0,
+            "requests": 0
+          },
+          "guest": {
+            "bytes": 40960,
+            "requests": 4
+          }
+        }
+      }
+    },
+    "invalid_manifest_controls": [
+      "digest",
+      "identity"
+    ],
+    "invalid_manifest_writes": 0
+  },
+  "request_controls": {
+    "revision": "4455cdb40ef2aa89d2db6f02a5dc6832c64d50ec",
+    "kernel_sha256": "ab037a025f334d5581f793b34abb5a56e7dcf5b24711c7e95f3f6139d1614327",
+    "trust_sha256": "1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b",
+    "virtio_kernel": false,
+    "volumes_rechecked": true,
+    "boot_passed": false,
+    "runs": [
+      {
+        "qemu": "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)",
+        "firmware": {
+          "AAVMF_CODE.fd": "545e2eda871a00dba51c0df48a34829fe3b0de6ec10ea760c75f1fc1c6a29dc5",
+          "AAVMF_VARS.fd": "b3b855c5a80310168051164986855692d1bdb06e67619856177965cd87c6774f"
+        },
+        "layout": "raw",
+        "writable": false,
+        "host_timeout_seconds": 215,
+        "per_disk": {
+          "firmware": {
+            "bytes": 17408,
+            "requests": 22
+          },
+          "guest": {
+            "bytes": 0,
+            "requests": 0
+          }
+        },
+        "root_returns": {
+          "findroot": [],
+          "mountroot": [],
+          "rootauth": []
+        },
+        "outcome": "no_transport_control"
+      },
+      {
+        "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+        "firmware": {
+          "QEMU_BOOT.fd": "16c7407a044f0f0ef65afc90a2e03132d769fa2b8e588d91690d0f9cec5fd6bd"
+        },
+        "layout": "virtual_luns",
+        "writable": false,
+        "host_timeout_seconds": 196,
+        "per_disk": {
+          "firmware": {
+            "bytes": 10240,
+            "requests": 14
+          },
+          "guest": {
+            "bytes": 0,
+            "requests": 0
+          }
+        },
+        "root_returns": {
+          "findroot": [],
+          "mountroot": [],
+          "rootauth": []
+        },
+        "outcome": "no_transport_control"
+      },
+      {
+        "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+        "firmware": {
+          "AAVMF_CODE.fd": "545e2eda871a00dba51c0df48a34829fe3b0de6ec10ea760c75f1fc1c6a29dc5",
+          "AAVMF_VARS.fd": "b3b855c5a80310168051164986855692d1bdb06e67619856177965cd87c6774f"
+        },
+        "layout": "raw",
+        "writable": true,
+        "host_timeout_seconds": 132,
+        "per_disk": {
+          "firmware": {
+            "bytes": 17408,
+            "requests": 22
+          },
+          "guest": {
+            "bytes": 0,
+            "requests": 0
+          }
+        },
+        "root_returns": {
+          "findroot": [],
+          "mountroot": [],
+          "rootauth": []
+        },
+        "outcome": "no_transport_control"
+      },
+      {
+        "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+        "firmware": {
+          "QEMU_BOOT.fd": "be5e1b86aaee7590eb908146b01b40bf530895619634c8b6e75dc36b741b6e52"
+        },
+        "layout": "virtual_luns",
+        "writable": true,
+        "host_timeout_seconds": 195,
+        "per_disk": {
+          "firmware": {
+            "bytes": 10240,
+            "requests": 14
+          },
+          "guest": {
+            "bytes": 0,
+            "requests": 0
+          }
+        },
+        "root_returns": {
+          "findroot": [],
+          "mountroot": [],
+          "rootauth": []
+        },
+        "outcome": "no_transport_control"
+      }
+    ],
+    "writes": 0
   }
 }

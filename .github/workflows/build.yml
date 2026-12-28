@@ -25,19 +25,18 @@ on:
       host:
         description: Hosted Mac for an independent arm64e kernel build
         type: choice
-        default: macos-15
+        default: macos-26-intel
         options:
-          - macos-15
+          - macos-26-intel
           - macos-26
-          - macos-15-intel
 
 permissions:
   contents: read
 
 jobs:
   kernel:
-    # Keep the target independent of hosted runner availability.
-    runs-on: ${{ (inputs.host == 'macos-26' || inputs.host == 'macos-15') && inputs.host || 'macos-15-intel' }}
+    # The V57AP RELEASE reference needs the Xcode 26.6 code generator.
+    runs-on: ${{ inputs.host == 'macos-26' && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 150
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -59,13 +58,9 @@ jobs:
           python-version: '3.12'
       - name: Check Apple toolchain and install build dependencies
         run: |
-          case "$(sw_vers -productVersion | cut -d. -f1)" in
-            15) toolchain=26.3 ;;
-            26) toolchain=26.6 ;;
-            *) echo 'Unsupported macOS runner' >&2; exit 1 ;;
-          esac
-          export DEVELOPER_DIR="/Applications/Xcode_${toolchain}.app/Contents/Developer"
+          export DEVELOPER_DIR="/Applications/Xcode_26.6.app/Contents/Developer"
           test -d "$DEVELOPER_DIR"
+          test "$(xcodebuild -version | head -n 1)" = "Xcode 26.6"
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version

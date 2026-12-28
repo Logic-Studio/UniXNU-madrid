@@ -1339,6 +1339,43 @@ class Packaging(unittest.TestCase):
                 if n == 2:
                     with self.assertRaises(ValueError):
                         check({k: v for k, v in nodes.items() if k != "/device-tree/psci"}, n, ram, owned)
+        guide = runpy.run_path(str(DEVICE / "tests/qemu/guide.py"))
+        layout = guide["virtual_layout"]
+        fdt = b"""/dts-v1/;
+        / {
+            #address-cells = <2>;
+            #size-cells = <2>;
+            memory@40000000 { device_type = "memory"; reg = <0 0x40000000 0 0x40000000>; };
+            psci { compatible = "arm,psci-1.0"; method = "hvc"; };
+            gic: intc@8000000 {
+                compatible = "arm,gic-v3";
+                reg = <0 0x8000000 0 0x10000>, <0 0x80a0000 0 0xf60000>;
+                interrupt-controller;
+                #address-cells = <0>;
+                #interrupt-cells = <3>;
+            };
+            timer { compatible = "arm,armv8-timer"; interrupt-parent = <&gic>;
+                    interrupts = <1 13 4>, <1 14 4>, <1 11 4>, <1 10 4>; };
+            uart@9000000 { compatible = "arm,pl011"; reg = <0 0x9000000 0 0x1000>; };
+            cpus {
+                #address-cells = <1>;
+                #size-cells = <0>;
+                cpu@0 { device_type = "cpu"; compatible = "arm,cortex-a710"; enable-method = "psci"; reg = <0>; };
+                cpu@1 { device_type = "cpu"; compatible = "arm,cortex-a710"; enable-method = "psci"; reg = <1>; };
+            };
+        };"""
+        def compile_fdt(source):
+            # Some Windows dtc builds open stdout in text mode.
+            with tempfile.TemporaryDirectory() as folder:
+                dts = Path(folder) / "qemu.dts"
+                dts.write_bytes(source)
+                return compile_tree(dts, SOC, dts.with_suffix(".dtb"))
+        self.assertEqual(layout(compile_fdt(fdt), nodes, 2)["virtual_timer_ppi"], 27)
+        for old, new in ((b'"hvc"', b'"smc"'), (b"0x80a0000", b"0x80c0000"),
+                         (b"1 11 4", b"1 12 4"), (b"arm,cortex-a710", b"arm,cortex-a72"),
+                         (b"0x40000000>", b"0x60000000>")):
+            with self.subTest(fdt=old), self.assertRaises(ValueError):
+                layout(compile_fdt(fdt.replace(old, new)), nodes, 2)
 
     def test_qemu_timing_comparison(self):
         from copy import deepcopy
@@ -1477,11 +1514,38 @@ class Packaging(unittest.TestCase):
             def replay(messages):
                 path.write_text("\n".join(messages), encoding="utf8")
                 return verify_efi.recorded_case(folder, "mmu16k")
-            self.assertEqual(replay(steps)["cpu_translation_bytes"], 16384)
+            case = replay(steps)
+            self.assertEqual((case["cpu"], case["smp"], case["cpu_translation_bytes"]),
+                             ("cortex-a710", 2, 16384))
+            self.assertEqual(case["virtual_timer_hz"], 62500000)
+            self.assertTrue(case["second_cpu_executed"])
+            self.assertFalse(case["xnu_smp_tested"] or case["interrupt_delivery_tested"])
+            for marker in (verify_efi.SECOND, verify_efi.TIMER):
+                self.assertNotIn(marker, verify_efi.milestones("headless"))
+                for changed in (steps + [marker], [m for m in steps if m != marker]):
+                    with self.assertRaises(ValueError):
+                        replay(changed)
             for messages in (steps[1:], steps[:-1], steps + steps[-1:], steps[:-2] + steps[-2:][::-1],
                              steps+["ASSERT"], steps+["FAIL"], steps[:2] + steps[3:]):
                 with self.assertRaises(ValueError):
                     replay(messages)
+
+    def test_common_harness(self):
+        smoke = runpy.run_path(str(DEVICE / "tests/qemu/smoke.py"))
+        original = (UPSTREAM / "package/Scripts/smoke.sh").read_text("utf8")
+        adapted = smoke["smoke_script"](UPSTREAM / "package")
+        self.assertEqual(adapted.count("--no-gop --timeout 40 --finish-on-expect"), 1)
+        self.assertIn("shown 4 entries, default 0 'exit'", adapted)
+        self.assertEqual(adapted.replace("shown 4 entries, default 0 'exit'", "shown 3 entries, default 0 'exit'")
+                         .replace("--no-gop --timeout 40 --finish-on-expect", "--no-gop --timeout 40"), original)
+        labels = ("Return to firmware", "Restart", "Power off", "Tools")
+        console = "\n".join(f"{i}. {s}  [action]" for i, s in enumerate(labels, 1))
+        serial = (console + "\nUNIXNU: menu: shown 4 entries, default 0 'exit'\n"
+                  "UNIXNU: boot: entry 'exit' (Return to firmware)\nUNIXNU: action: exit\n")
+        smoke["check_actions"](serial)
+        for term in (*labels, "default 0", "action: exit"):
+            with self.assertRaises(ValueError):
+                smoke["check_actions"](serial.replace(term, "?"))
 
     def test_scanout_samples(self):
         # A PNG with valid chunk CRCs can still have the wrong colors.

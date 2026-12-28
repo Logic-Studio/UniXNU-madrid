@@ -25,7 +25,13 @@ def smoke_script(package):
     builtin = config.split("mBuiltinConfig[] =", 1)[1].split(";", 1)[0]
     require(re.findall(r'id = \\"(\w+)\\"', builtin) == ["exit", "reset", "shutdown", "tools"],
             "review updated built-in firmware actions")
-    return source.replace(old, old.replace("3 entries", "4 entries"))
+    # The degraded app returns to AAVMF, leaving the VM running. Use the
+    # runner's observation window after the last exit marker, with the same
+    # upper bound, expectations and rejection patterns.
+    option = "--no-gop --timeout 40"
+    require(source.count(option) == 1, "review degraded console timeout")
+    return source.replace(old, old.replace("3 entries", "4 entries")).replace(
+        option, option + " --finish-on-expect")
 
 
 def check_actions(serial):
@@ -65,6 +71,7 @@ def records(directory, transcript):
         # the timeout. Report that separately from missing expectations.
         end = ("timeout" if "timeout: stopping QEMU" in chunk else
                "expectations" if "expectations complete: stopping QEMU" in chunk else "VM exit")
+        require(end != "timeout", "QEMU host deadline reached for " + case)
         results[case] = {"end": end, "serial_sha256": sha256(raw).hexdigest(), **markers}
     require(set(results) == cases, "missing common QEMU case")
     screens = {}
@@ -83,7 +90,7 @@ def main():
     if sys.argv[1:] == ["--stage"]:
         with (package / "Scripts/madrid-smoke.sh").open("x", encoding="utf8", newline="\n") as script:
             script.write(adapted)
-        print("Pinned Config.c has four built-in actions. Corrected only the degraded menu count in a copy.")
+        print("Degraded console uses four built-in entries and stops after the expected exit action.")
         return
     require(len(sys.argv) == 1 and (package / "Scripts/madrid-smoke.sh").read_text(encoding="utf8") == adapted,
             "unexpected test script")
@@ -94,7 +101,8 @@ def main():
         qemu=subprocess.check_output(["qemu-system-aarch64", "--version"], text=True).splitlines()[0],
         scenarios=6, cpu="cortex-a72", target="DEBUG", hardware_tested=False,
         upstream_smoke_sha256=sha256((package / "Scripts/smoke.sh").read_bytes()).hexdigest(),
-        harness_sha256=sha256(adapted.encode()).hexdigest(), adjustment="degraded count 3 to 4 for Tools",
+        harness_sha256=sha256(adapted.encode()).hexdigest(),
+        adjustments=["degraded count 3 to 4 for Tools", "finish after degraded exit markers"],
         firmware_sha256=sha256(code.read_bytes()).hexdigest(),
         variables_sha256=sha256(variables.read_bytes()).hexdigest() if variables else None,
         efi_sha256={p.name: sha256(p.read_bytes()).hexdigest()

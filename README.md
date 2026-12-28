@@ -108,7 +108,7 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 ## QEMU 交接测试
 
-在 [UniXNU QEMU 指南](https://unixnu.com/reference/qemu) 的通用 UEFI 测试中，CI 先保留 Madrid RELEASE 的结果，再用独立的上游 DEBUG 包运行 `package/Scripts/smoke.sh` 的临时副本。锁定版本的 `Config.c` 增加了 `Tools`，原脚本仍写三项。副本仅将该计数改为四项，并在归档前逐项检查四个操作和默认的 `exit`。六组场景包括默认项、键盘、无图形控制台、只读分区切片、14 种加载器输入和两种界面尺寸，共 20 次启动。产物 `madrid-qemu-common` 单独保留预期及拒绝标记、实际串口日志、菜单和竖屏截图。检查 `common.json` 每项的 `end` 可区分虚拟机关机、命中预期后停止和到时停止。该组使用 Cortex-A72，只验证通用固件行为。16 KiB 内核入口另用 Cortex-A710。
+在 [UniXNU QEMU 指南](https://unixnu.com/reference/qemu) 的通用 UEFI 测试中，CI 先保留 Madrid RELEASE 的结果，再用独立的上游 DEBUG 包运行 `package/Scripts/smoke.sh` 的临时副本。锁定版本的 `Config.c` 增加了 `Tools`，原脚本仍写三项。副本将该计数改为四项，逐项检查四个操作和默认的 `exit`。无图形模式返回固件后，运行器用 `--finish-on-expect` 在最后一个预期标记出现两秒后结束，保留 40 秒上限和全部拒绝条件。六组场景包括默认项、键盘、无图形控制台、只读分区切片、14 种加载器输入和两种界面尺寸，共 20 次启动。产物 `madrid-qemu-common` 单独保留预期及拒绝标记、实际串口日志、菜单和竖屏截图。检查 `common.json` 每项的 `end` 可区分虚拟机关机和命中预期后停止。触发主机超时会令测试失败。该组使用 Cortex-A72，只验证通用固件行为。16 KiB 内核入口另用 Cortex-A710。
 
 完整预链接的输入 `madrid.development.macho` 带有 `LC_DYLD_CHAINED_FIXUPS`，不可直接当作独立内核使用。对本轮源码二进制做的 QEMU 诊断记录到 `arm_init`，随后在 `static_if_init+0x40` 发生数据访问异常。该文件的 `__TEXT,__thread_starts` 大小为零。不要把这个输入文件或未获运行资格的 fileset 作为可启动镜像。
 
@@ -137,7 +137,7 @@ python3 tests/qemu/guide.py --standalone ../private/madrid-standalone \
   --output ../private/qemu-clocks
 ```
 
-测试用 `make-dt.py --armvirt --armcpu --smp N --owned-memory-size 0x20000000` 生成一核和双核的虚拟 ADT，声明实际 1 GiB RAM、TCG、VMM 和空白 NVRAM。每种拓扑的三次启动用同一个 ADT 文件。启动前检查 CPU 编号、PSCI、GICv3 和 62.5 MHz 计数器。GDB 停在 `_panic` 入口后再核对 `TCR_EL1`、`SCTLR_EL1`、两个页表基址和 `CNTFRQ_EL0`。两核配置只表示提供了第二个虚拟 CPU，本阶段没有证明 XNU 已唤醒次核。
+测试用 `make-dt.py --armvirt --armcpu --smp N --owned-memory-size 0x20000000` 生成一核和双核的虚拟 ADT，声明实际 1 GiB RAM、TCG、VMM 和空白 NVRAM。每种拓扑的三次启动用同一个 ADT 文件。启动前用 `-M virt,...,dumpdtb=virt.dtb` 导出相同机型的 FDT，对照 CPU 型号和编号、DRAM、PSCI、GICv3 两段寄存器、虚拟计时器 PPI 27 及 PL011 地址。`clocks.json` 只保留资源摘要和哈希。GDB 停在 `_panic` 入口后再核对 `TCR_EL1`、`SCTLR_EL1`、两个页表基址和 `CNTFRQ_EL0`。两核配置只表示提供了第二个虚拟 CPU，本阶段没有证明 XNU 已唤醒次核。
 
 | 对照项 | QEMU 参数 | Windows QEMU 11.2 的首次 panic |
 | --- | --- | --- |
@@ -153,7 +153,7 @@ python3 tests/qemu/guide.py --standalone ../private/madrid-standalone \
 
 读取离线包中的 `observation/native.json` 可查看实际执行顺序。每个入口只记录首次到达，异常最多保留八个。没有返回地址的异常也计入失败。程序用 `watched_without_entry` 区分已监视却没有执行的入口与当前构建没有的符号。不保存完整寄存器、原始跟踪或虚拟机变量。
 
-CI 用[启动核验程序](tools/boot_observation.py)复查同次构建的串口、EFI 和独立 XNU。它检查异常和调用者相对符号的偏移，还要确认报告中的调用指令确实跳到 `_panic`。源码内核在信任缓存初始化时缺少 Image4 接口，会先进入 `_panic`，再进入 `_DebuggerTrapWithState` 并停机。此时 `native.py` 仍返回非零，构建摘要和离线包均标明 `early_execution_passed = false`。未识别的异常、中断的观测、错误的输入摘要或顺序不符都会中止打包。
+CI 用[启动核验程序](tools/boot_observation.py)复查同次构建的串口、EFI 和独立 XNU。它检查异常和调用者相对符号的偏移，还要确认调用指令确实跳到 `_panic`，且后续异常处的 `0xe7ffdeff` 与 XNU 的 `TRAP_DEBUGGER` 一致。源码内核在信任缓存初始化时缺少 Image4 接口，会先进入 `_panic`，再进入 `_DebuggerTrapWithState` 并停机。此时 `native.py` 仍返回非零，构建摘要和离线包均标明 `early_execution_passed = false`。未识别的异常、中断的观测、错误的输入摘要或顺序不符都会中止打包。
 
 归档成功只表示已复核本次观测。即使早期执行通过，也不代表已经挂载根卷、进入用户空间或在 Madrid 上启动。可单独复核，或在 Linux 安装 AArch64 QEMU 和 ArmVirt 固件后改用空的新目录并加 `--record` 重跑。
 
@@ -170,7 +170,8 @@ python3 tools/boot_observation.py --standalone "$dir/standalone" --xnu "$dir/xnu
 上游验证驱动检查 33 个异常请求和 8 组错误视频参数。成功交接后，独立程序检查 EL1、启动参数、16 KiB 对齐和通过 RAM 盘传输的 Madrid DTB，再执行同一套可移植驱动测试。通过时写入 `out/uefi-test.json` 和每种配置的串口日志。
 
 - `headless`、普通 `GOP` 和 `chosen32` 使用不支持 16 KiB 页的 Cortex-A72，作为对照。
-- `mmu16k`、两种屏幕、`ufs` 和 `chosen64` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
+- `mmu16k` 使用 Cortex-A710、两个虚拟 CPU、GICv3 和指令计时。独立的 EL1 程序通过 PSCI HVC 检查 CPU1 初始状态，为它提供专用栈并启动它。CPU1 校验调用参数、核心编号和计时器状态后才回应。CPU0 进入 16 KiB 页表后再检查一次 62.5 MHz 虚拟计时器。两核均观察到从未到期变为到期，测试过程中屏蔽中断并恢复计时器。未测试 XNU 次核启动和中断投递。
+- 两种屏幕、`ufs` 和 `chosen64` 使用 [QEMU 的 max CPU](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/tcg/cpu64.c#L1172)。测试程序为自己的文本、数据和串口建立 16 KiB 映射并打开 EL1 地址转换。它检查只读映射及两端的空页，再把同一个物理页交给板级 GPU 页表生成器。CPU 逐段查询得到的地址应与四个 4 KiB 叶条目一致。测试不安装 GPU 页表，也不访问真实 SMMU。
 - 测试固件为虚拟帧缓冲区独占按 16 KiB 对齐、向上取整的页。开启 EL1 地址转换后，绘制前逐项比对 CPU 和 GPU 页表覆盖的物理地址、只读 GPU 权限及首尾保护页。主屏占用 774 个 CPU 页和 3096 个 GPU 叶条目，背屏分别为 143 和 572。串口复核独立检查实际物理范围与 256 MiB 的加载窗口互不重叠。
 - CI 另用一份临时构建的 [ArmVirtQemu 固件](https://github.com/tianocore/edk2/tree/fbe0805b2091393406952e84724188f8c1941837/ArmVirtPkg)，向 [ramfb](https://github.com/tianocore/edk2/blob/fbe0805b2091393406952e84724188f8c1941837/OvmfPkg/QemuRamfbDxe/QemuRamfb.c) 追加两种分辨率。测试选择器调用 GOP 切换模式后运行同一份应用，核对菜单截图、行跨度和交接结果。可按 [工作流](.github/workflows/uefi.yml) 构建测试固件并为 `bash tools/build.sh qemu` 指定 `MADRID_QEMU_FIRMWARE`。虚拟 GOP 无法验证 Madrid 的 DSI、亮度或实际刷新率。
 - 每种分辨率都从同一台虚拟机取得两帧。第一帧是菜单，第二帧是退出启动服务后由 EL1 测试程序经 `madrid_fb_blit` 写入的[校准图](tests/qemu/chart.c)。[检查程序](tools/verify_efi.py) 对 QMP 截图解压、核对 RGB 行数据和预先固定的主机参考散列。两屏共检查 3,751,488 个像素，包括单像素边框、灰阶、颜色顺序、细线和棋盘格。两个场景独立运行。
@@ -192,6 +193,20 @@ python3 tools/boot_observation.py --standalone "$dir/standalone" --xnu "$dir/xnu
 上游的 `WindowSize.h` 和 `Test/window-size.c` 将内存窗口上限定为 16 GiB。随附生成器仍把 8 GiB 加 2 MiB 当作超限输入。本测试按当前上限生成 16 GiB 加 2 MiB 的越界样本，并保留原值作为格式正确但虚拟机没有足够内存的样本。两种错误必须由原始验证驱动分别判定。未修改加载器和验证驱动。
 
 只构建测试程序时可运行 `python3 tests/qemu/run.py --dtb out/madrid.dtb`。独立程序依赖 QEMU virt 的串口和内存布局，不进入正式镜像。
+
+### 用本地发布包复测虚拟计时器
+
+解压同一提交的 `madrid-v57ap-offline`，在下列命令中用实际目录替换 `../private/verified`。命令需要可交叉编译 AArch64 的 Clang、LLD、llvm-objcopy、llvm-nm 和 `qemu-system-aarch64`。两份 64 MiB 文件分别是发行版 AAVMF 的代码和空白变量模板，测试时使用变量副本。Windows 上也可以显式指定这两个路径。
+
+```sh
+python3 tests/qemu/run.py --dtb ../private/verified/x86/madrid.dtb \
+  --efi ../private/verified/efi --firmware ../private/AAVMF_CODE.fd \
+  --variables ../private/AAVMF_VARS.fd --timers ../private/qemu-timers
+```
+
+该命令校验发布清单中的 DTB 和两个 EFI 摘要，编译测试程序，先后运行双核 `shift=1`、双核 `shift=2` 和单核反例。最后一组缺少 CPU1，必须在次核检查处仅出现一次 `MADRID-QEMU FAIL 08003`，不得出现双核和驱动成功标记。查看 `timers.json` 与三份串口日志。这个本地复测无需 DarwinBootValidation 驱动，不能替代 CI 的完整 UEFI 测试。
+
+Windows QEMU 11.2 随附的固件在进入 UniXNU 前会记录部分设备探测错误。对照使用 [Ubuntu Noble 的 AAVMF](https://packages.ubuntu.com/noble-updates/all/qemu-efi-aarch64/download) 2024.02-2ubuntu0.10，代码和空白模板摘要与 Linux 工作流相同。此时先前的八条早期诊断消失，两次独立内核观察的 20 个入口、panic 和停机位置相同。没有据此推断虚拟 TPM 或真机功能。
 
 ## 双屏触控
 

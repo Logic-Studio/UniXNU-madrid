@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -23,10 +24,55 @@ from wiring import require
 FIXTURE = native.UPSTREAM / "scripts/qemu-entry"
 STOP_SHA = "30f99434c8128ec8609803f767a8aac3ff6aef5b09cba92b1cf966add278952e"
 CLOCK = "shift=1,align=off,sleep=on"
+MACHINE = "virt,virtualization=off,secure=off,gic-version=3"
 RAM, OWNED = 1024, 512
 MODES = ("upstream", "single", "icount")
 TRACE = ("_arm_init", "_kernel_bootstrap", "_kern_timeout_try_panic", "_trust_cache_runtime_init")
 SYSTEM = ("ID_AA64MMFR0_EL1", "SCTLR_EL1", "TCR_EL1", "TTBR0_EL1", "TTBR1_EL1", "CNTFRQ_EL0")
+
+
+def virtual_layout(blob, adt, cpus):
+    """Match pre-boot QEMU resources against the selected Apple DT, not the phone DTB."""
+    sys.path.insert(0, str(native.UPSTREAM / "scripts"))
+    from unixnu.devicetree import read_fdt, registers as ranges
+    nodes = list(read_fdt(blob).walk())
+
+    def device(compatible):
+        node, = [n for n in nodes if compatible in n.strings("compatible")]
+        return node
+
+    def cells(path, key, fmt):
+        return struct.unpack("<" + fmt, adt["/device-tree/" + path][key])
+
+    dram, = [n for n in nodes if n.strings("device_type") == ["memory"]]
+    memory = (cells("chosen", "dram-base", "Q")[0], cells("chosen", "dram-size", "Q")[0])
+    require(ranges(dram) == [memory], "QEMU RAM and ADT differ")
+    bus, base, size = cells("arm-io", "ranges", "QQQ")
+    a, n, b, m = cells("arm-io/intc", "reg", "4Q")
+    gic = [(base+a-bus, n), (base+b-bus, m)]
+    require(ranges(device("arm,gic-v3")) == gic and
+            all(base <= pa < pa+length <= base+size for pa, length in gic), "QEMU GIC ranges")
+    cpu = [n for n in nodes if n.strings("device_type") == ["cpu"]]
+    require(len(cpu) == cpus and all(n.strings("compatible") == ["arm,cortex-a710"] for n in cpu)
+            and sorted(ranges(n) for n in cpu) ==
+            [[(cells(f"cpus/cpu{i}", "reg", "I")[0], 0)] for i in range(cpus)], "FDT CPU affinity")
+    if cpus == 2:
+        require(device("arm,psci-1.0").properties["method"] == adt["/device-tree/psci"]["method"] and
+                all(n.strings("enable-method") == ["psci"] for n in cpu), "FDT PSCI")
+    interrupts = device("arm,armv8-timer").cells("interrupts")
+    require(len(interrupts) >= 12 and interrupts[6:8] == [1, 11] and
+            ranges(device("arm,pl011")) == [(0x9000000, 0x1000)], "virtual timer PPI or PL011")
+    return {"smp": cpus, "memory": memory, "gicv3": gic, "psci": "hvc" if cpus == 2 else None,
+            "virtual_timer_ppi": 27, "pl011": "0x9000000", "dtb_sha256": sha256(blob).hexdigest()}
+
+
+def probe(root, cpus):
+    cmd = ["qemu-system-aarch64", "-M", MACHINE + ",dumpdtb=virt.dtb",
+           "-display", "none", "-nic", "none", "-accel", "tcg", "-cpu", "cortex-a710",
+           "-m", str(RAM), "-smp", str(cpus), "-drive", "if=pflash,format=raw,readonly=on,file=code.fd"]
+    subprocess.run(cmd, cwd=root, timeout=15, check=True)
+    adt = native.adt_nodes((root / "esp/EFI/UniXNU/Payloads/kernel.macho.adt").read_bytes())
+    return virtual_layout((root / "virt.dtb").read_bytes(), adt, cpus)
 
 
 def stage_runner(folder, mode):
@@ -186,7 +232,7 @@ def main():
               "qemu": subprocess.check_output(["qemu-system-aarch64", "--version"], text=True).splitlines()[0],
               "runner_sha256": STOP_SHA, "firmware_sha256": digest(args.firmware),
               "variables_sha256": digest(args.variables) if args.variables else None,
-              "machine": "virt,virtualization=off,secure=off,gic-version=3", "cpu": "cortex-a710",
+              "machine": MACHINE, "cpu": "cortex-a710", "virtual_layouts": [],
               "ram_mib": RAM, "owned_mib": OWNED, "source_only": True, "hardware_tested": False,
               "runtime_qualified": False, "boot_passed": False, "cases": []}
     baseline = json.loads((args.native / "native.json").read_bytes()) if args.native else None
@@ -203,6 +249,7 @@ def main():
                 # The upstream ESP runner only discovers this sibling name.
                 shutil.copyfile(args.variables, root / "edk2-arm-vars.fd")
             inputs = native.prepare(root, args.efi, image, cpus=cpus, ram=RAM, owned=OWNED)
+            report["virtual_layouts"].append(probe(root, cpus))
             require(report.setdefault("efi_sha256", inputs["efi_sha256"]) == inputs["efi_sha256"],
                     "different EFI inputs")
             if args.native:

@@ -25,7 +25,27 @@ _start:
 1:
   wfe
   b 1b
+
+// QEMU virt exposes PSCI through HVC when EL2 and the secure world are off.
+.global madrid_psci
+madrid_psci:
+  hvc #0
+  ret
+
+.global madrid_second_entry
+madrid_second_entry:
+  msr daifset, #15
+  adr x9, second_stack_top
+  mov sp, x9
+  // CPU0 already applied the relocations. x0 holds the PSCI context ID.
+  bl madrid_qemu_secondary
+4:
+  dsb sy
+  wfi
+  b 4b
 .section .bss.stack, "aw", %nobits
 .balign 16
   .skip 0x40000
 stack_top:
+  .skip 0x4000
+second_stack_top:

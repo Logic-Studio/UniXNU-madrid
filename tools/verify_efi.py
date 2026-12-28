@@ -98,6 +98,8 @@ CARDS = {"DSI-1": "d8697fa9cf6756cb8a38481be48bc708532d5949b8626267b1d898230bf8f
 RAMDISKS = ("chosen32", "chosen64")
 CASES = ("headless", "mmu16k", "GOP", *PANELS, "ufs", *RAMDISKS)
 TRANSLATED = ("mmu16k", *PANELS, "ufs", "chosen64")
+SECOND = "MADRID-QEMU Cortex-A710 PSCI HVC CPU1 context and virtual timer PASS"
+TIMER = "MADRID-QEMU CPU0 62500000 Hz masked virtual timer after 16KiB switch PASS"
 UFS = ("MADRID-UFS QEMU PCI 1b36:0013 PASS", "MADRID-UFS LUN0 4096-byte primary and backup PASS",
        "MADRID-UFS LUN4 after absent LUNs 1-3 PASS",
        "MADRID-UFS LUN4 4096-byte primary and backup PASS", "MADRID-UFS sda36 and six slot budgets PASS",
@@ -170,9 +172,13 @@ def milestones(name):
                         "MADRID-RAMDISK LBA 2047+2 CRC and bounds PASS",
                         f"MADRID-RAMDISK {name} PASS",
                         "MADRID-RAMDISK FAT application PASS"]
+    if name == "mmu16k":
+        expected.append(SECOND)
     if name in TRANSLATED:
         expected += ["MADRID-QEMU 16KiB translation start",
                      "MADRID-QEMU EL1 16KiB MMU and four inactive 4KiB GPU leaves PASS"]
+        if name == "mmu16k":
+            expected.append(TIMER)
     else:
         expected += ["MADRID-QEMU control without 16KiB translation"]
     if name in PANELS:
@@ -231,6 +237,8 @@ def recorded_case(directory, name):
     serial = blob.decode("utf8")
     translated = name in TRANSLATED
     gop = name not in ("headless", "mmu16k")
+    require(serial.count(SECOND) == serial.count(TIMER) == int(name == "mmu16k"),
+            "missing or misplaced virtual CPU test")
     require(serial.count("MADRID-UFS ") == (len(UFS) if name == "ufs" else 0), "unexpected UFS probe")
     require(serial.count(" BGRX scanout PASS") == int(name in PANELS), "unexpected scanout")
     require(serial.count(" NativeMetal wait ") == int(name in PANELS), "unexpected drawable")
@@ -255,11 +263,14 @@ def recorded_case(directory, name):
         idx = serial.find(marker, pos)
         require(idx >= pos and serial.count(marker) == 1, "out-of-order or duplicate QEMU handoff: " + marker)
         pos = idx + len(marker)
-    case = {"mode": name, "cpu": "max" if translated else "cortex-a72",
+    case = {"mode": name, "cpu": "cortex-a710" if name == "mmu16k" else "max" if translated else "cortex-a72",
             "cpu_translation_bytes": 16384 if translated else None,
             "milestones": expected, "invalid_window": 0x400200000,
             "unavailable_window": 0x200200000 if gop else 0x40000000,
             "serial_sha256": hashlib.sha256(blob).hexdigest()}
+    if name == "mmu16k":
+        case.update(smp=2, second_cpu_executed=True, virtual_timer_hz=62500000,
+                    interrupt_delivery_tested=False, xnu_smp_tested=False)
     if name in PANELS:
         width, height = PANELS[name]
         require(f"UNIXNU: ui: graphics {width}x{height}," in serial, "menu resolution")

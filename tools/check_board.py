@@ -44,6 +44,8 @@ def resolved(upstream, soc, work):
             and board["os"]["name"] == PROFILE and board["os"]["arch"] == "arm64e", "selected platform")
     require(active_page_size(ctx) == board["arch"]["page_size"] == 16384
             and env["XNU_ARM64_16K_PAGES"] == "1" and env["XNU_NATIVE_CS_HASH_CACHE"] == "0", "signing pages")
+    require(env["XNU_ARMCPU"] == "1" and env["XNU_NATIVE_ARCH_TIMER"] == "1",
+            "ArmCpu and native architectural timer")
     require(len(selected) == len(specs) and env["XNU_BUILD_ARCHIVES"] == "1", "kernel archive inputs")
     for key in ("SHENG_PMGR", "NATIVE_ADRENO", "NATIVE_UFS"):
         require(env["XNU_" + key] == "0", "incompatible controller " + key)

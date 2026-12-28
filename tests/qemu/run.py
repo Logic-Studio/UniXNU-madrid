@@ -60,7 +60,7 @@ def build(work, dtb):
     # and their fixtures. Keep the existing 1 MiB EL1 mapping bound.
     objects = compile_tests(UPSTREAM, DEVICE.parent/"QcomQshSensors", work, [*flags, "-Oz"])
     include, _ = inputs(UPSTREAM, DEVICE.parent/"QcomQshSensors")
-    for source in ("entry.S", "guest.c", "chart.c", "mmu.c"):
+    for source in ("entry.S", "guest.c", "chart.c", "mmu.c", "timer.c"):
         obj = work / (source + ".o")
         subprocess.run(["clang", *flags, "-O2", "-Wall", "-Wextra", "-Werror", *[f"-I{p}" for p in include],
                         f"-DMADRID_DTB_SIZE={len(dtb)}u",
@@ -76,7 +76,8 @@ def build(work, dtb):
            if len(fields := line.split()) == 3 and re.fullmatch("[0-9a-fA-F]+", fields[0])}
     code = raw.read_bytes()
     data, end, limit = sym["data_start"], sym["file_end"], sym["memory_end"]
-    require(sym["_start"] == PAGE and len(code)+PAGE == end and end < sym["stack_top"] <= limit < 1 << 20,
+    require(sym["_start"] == PAGE and len(code)+PAGE == end and end < sym["stack_top"] and
+            sym["stack_top"] + PAGE == sym["second_stack_top"] <= limit < 1 << 20,
             "fixture layout")
     begin, stop = sym["fixups"], sym["fixups_end"]
     require(PAGE <= begin <= stop <= data and begin % 8 == 0 and (stop-begin) % 24 == 0, "fixup section")
@@ -118,24 +119,32 @@ def prepare(work, binaries, validator, image, dtb):
     boot = esp / "EFI/BOOT"
     boot.mkdir()
     app, driver = binaries / "UniXNU.efi", binaries / "DarwinBoot.efi"
-    identities = {app.name: inspect(app.read_bytes(), application=True), driver.name: inspect(driver.read_bytes()),
-                  validator.name: inspect(validator.read_bytes())}
+    identities = {app.name: inspect(app.read_bytes(), application=True), driver.name: inspect(driver.read_bytes())}
     shutil.copyfile(app, boot / "BOOTAA64.EFI")
     shutil.copyfile(driver, files / "DarwinBoot.efi")
-    shutil.copyfile(validator, files / "DarwinBootValidation.efi")
-    # The pinned loader accepts through 16 GiB, while its fixture generator
-    # still defines "large" as 8 GiB + 2 MiB. Use the actual negative boundary
-    # from Test/window-size.c. Neither the validator nor the loader is modified.
-    subprocess.run([sys.executable, TEST/"make-fixtures.py", files, "--memory-size", "0x10000000"], check=True)
-    subprocess.run(["clang", "-Wall", "-Werror", TEST/"window-size.c", "-o", work/"window-test"], check=True)
-    subprocess.run([work/"window-test"], check=True)
-    memory_case(files, "large-memory-window", 0x200200000, 0x400200000)
+    # The local CPU-only probe uses published RELEASE files. It cannot
+    # produce the release qualification report or run the validation driver.
+    fixtures = files if validator else work / "fixtures"
+    subprocess.run([sys.executable, TEST/"make-fixtures.py", fixtures, "--memory-size", "0x10000000"], check=True)
+    validation = ""
+    if validator:
+        identities[validator.name] = inspect(validator.read_bytes())
+        shutil.copyfile(validator, files / "DarwinBootValidation.efi")
+        validation = '[[driver]]\npath = "Payloads/DarwinBootValidation.efi"\n'
+        # The upstream negative boundary is 16 GiB, not the generator's 8 GiB.
+        subprocess.run(["clang", "-Wall", "-Werror", TEST/"window-size.c", "-o", work/"window-test"], check=True)
+        subprocess.run([work/"window-test"], check=True)
+        memory_case(files, "large-memory-window", 0x200200000, 0x400200000)
+    else:
+        prior = json.loads((binaries/"uefi-test.json").read_bytes())
+        require(all(prior["efi_sha256"][k] == v for k, v in identities.items())
+                and prior["dtb_sha256"] == hashlib.sha256(dtb).hexdigest(), "unmatched published DTB or EFI")
     (files / "madrid-test.macho").write_bytes(image)
     for suffix in (".adt", ".trustcache"):
-        shutil.copyfile(files / ("kernel.macho"+suffix), files / ("madrid-test.macho"+suffix))
+        shutil.copyfile(fixtures / ("kernel.macho"+suffix), files / ("madrid-test.macho"+suffix))
     (files / "board.dtb").write_bytes(dtb.ljust(padded(len(dtb)), b"\0"))
     subprocess.run([sys.executable, TEST/"packed_ramdisk.py", files/"board.dtb", files/"board.packed"], check=True)
-    (base / "unixnu.toml").write_text("""version = 1
+    (base / "unixnu.toml").write_text(f"""version = 1
 [boot]
 timeout = 2
 default = "madrid-test"
@@ -143,9 +152,7 @@ default = "madrid-test"
 autoload = false
 [[driver]]
 path = "Payloads/DarwinBoot.efi"
-[[driver]]
-path = "Payloads/DarwinBootValidation.efi"
-[[entry]]
+{validation}[[entry]]
 id = "madrid-test"
 title = "Madrid QEMU tests"
 type = "xnu"
@@ -156,12 +163,15 @@ initrd = "Payloads/board.packed"
     return esp, identities
 
 
-def translated_guest(esp, log, target):
+def translated_guest(esp, log, target, *, firmware_pair=None, cpus=2, shift=1):
     # The pinned runner has no CPU selector. Reuse its stock firmware discovery
     # and serial cleanup, launching this diskless TCG case with TGran16 support.
     runner = runpy.run_path(str(UPSTREAM/"package/Scripts/qemu-run.py"))
-    firmware, template = runner["find_firmware"](None)
-    cmd = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "max", "-smp", "1", "-m", "1024",
+    firmware, template = firmware_pair or runner["find_firmware"](None)
+    require(cpus in (1, 2) and shift in (1, 2), "unexpected virtual CPU settings")
+    cmd = ["qemu-system-aarch64", "-M", "virt,virtualization=off,secure=off,gic-version=3",
+           "-accel", "tcg,thread=single", "-icount", f"shift={shift},align=off,sleep=on",
+           "-cpu", "cortex-a710", "-smp", str(cpus), "-m", "1024",
            "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}"]
     if template:
         variables = esp.parent / "vars.fd"
@@ -170,7 +180,7 @@ def translated_guest(esp, log, target):
     cmd += ["-drive", f"if=none,id=esp,format=raw,readonly=on,file=fat:{esp.resolve()}",
             "-device", "virtio-blk-pci,drive=esp", "-device", "qemu-xhci", "-device", "usb-kbd",
             "-nic", "none", "-display", "none", "-no-reboot", "-monitor", "none", "-serial", f"file:{log}"]
-    observe(cmd, log, target, runner)
+    observe(cmd, log, target, runner, negative=cpus == 1)
 
 
 def readback(monitor, serial, work, board, placement, packed):
@@ -202,7 +212,7 @@ def readback(monitor, serial, work, board, placement, packed):
     return report
 
 
-def observe(cmd, log, target, runner, *, qmp_path=None, snapshot=None):
+def observe(cmd, log, target, runner, *, qmp_path=None, snapshot=None, negative=False):
     log.unlink(missing_ok=True)
     graphics = qmp_path and snapshot is None
     evidence = None
@@ -251,7 +261,11 @@ def observe(cmd, log, target, runner, *, qmp_path=None, snapshot=None):
                     vm.kill()
     clean = runner["ANSI"].sub("", log.read_text("utf8", errors="replace"))
     log.with_suffix(".clean.log").write_text(clean, encoding="utf8")
-    if target not in clean or "FAIL" in clean or "ASSERT" in clean:
+    if negative:
+        require(target == "MADRID-QEMU FAIL 08003" and clean.count(target) == 1 and
+                clean.count("FAIL") == 1 and "ASSERT" not in clean and "PSCI HVC CPU1" not in clean and
+                "portable drivers PASS" not in clean, "missing CPU1 was not correctly rejected")
+    elif target not in clean or "FAIL" in clean or "ASSERT" in clean:
         print(clean[-5500:], file=sys.stderr)
         raise RuntimeError(f"{log.stem} did not complete")
     print("\n".join(s for s in clean.splitlines() if "TGran16" in s or "MADRID-" in s))
@@ -460,20 +474,63 @@ def exercise(esp, output, name, panels=None):
     return recorded_case(output, name)
 
 
+def timer_checks(args, work, image, dtb):
+    """Exercise both virtual timers, then prove that the guest needs a real second CPU."""
+    from verify_efi import SECOND
+    for path in (args.firmware, args.variables):
+        require(path.is_file() and path.stat().st_size == 64 << 20 and "," not in str(path.resolve()),
+                "AAVMF code and variable template")
+    esp, identities = prepare(work, args.efi, None, image, dtb)
+    args.timers.mkdir(parents=True, exist_ok=False)
+    report = {"qemu": subprocess.check_output(["qemu-system-aarch64", "--version"], text=True).splitlines()[0],
+              "efi_sha256": identities, "firmware_sha256": hashlib.sha256(args.firmware.read_bytes()).hexdigest(),
+              "variables_sha256": hashlib.sha256(args.variables.read_bytes()).hexdigest(),
+              "guest_sha256": hashlib.sha256(image).hexdigest(), "dtb_sha256": hashlib.sha256(dtb).hexdigest(),
+              "hardware_tested": False, "xnu_executed": False, "validation_driver": False,
+              "interrupt_delivery_tested": False, "cases": []}
+    positive = [s for s in milestones("mmu16k") if not s.startswith(
+        ("DARWINBOOT-VALIDATION:", "DARWINBOOT-VIDEO-VALIDATION:"))]
+    for cpus, shift in ((2, 1), (2, 2), (1, 1)):
+        expected = (positive if cpus == 2 else
+                    positive[:positive.index(SECOND)] + ["MADRID-QEMU FAIL 08003"])
+        log = args.timers / f"cpu{cpus}-shift{shift}.log"
+        translated_guest(esp, log, expected[-1], firmware_pair=(args.firmware, args.variables),
+                         cpus=cpus, shift=shift)
+        clean = log.with_suffix(".clean.log")
+        data = clean.read_text("utf8")
+        require(all(data.count(tag) == 1 for tag in expected) and
+                [data.index(tag) for tag in expected] == sorted(data.index(tag) for tag in expected),
+                "incomplete or reordered CPU test")
+        report["cases"].append({"smp": cpus, "icount_shift": shift, "negative": cpus == 1,
+                                "markers": expected, "serial": clean.name,
+                                "serial_sha256": hashlib.sha256(clean.read_bytes()).hexdigest()})
+    (args.timers / "timers.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dtb", type=Path, required=True)
     parser.add_argument("--efi", type=Path, help="Directory of release binaries. Omit for a build-only test.")
     parser.add_argument("--validation", type=Path, help="DarwinBoot validation driver from the same build.")
+    parser.add_argument("--timers", type=Path, help="New directory for local CPU-only results with published EFI")
+    parser.add_argument("--firmware", type=Path, help="AAVMF code for --timers")
+    parser.add_argument("--variables", type=Path, help="AAVMF blank variable template for --timers")
     parser.add_argument("--panels", type=Path, default=os.getenv("MADRID_QEMU_FIRMWARE"),
                         help="ArmVirtQemu firmware and test selector from firmware.py")
     args = parser.parse_args()
-    require(bool(args.efi) == bool(args.validation), "supply EFI and validation paths together")
+    if args.timers:
+        require(args.efi and args.firmware and args.variables and not args.validation and not args.panels,
+                "timer tests need published EFI, firmware and variables only")
+    else:
+        require(not args.firmware and not args.variables and bool(args.efi) == bool(args.validation),
+                "supply EFI and validation paths together")
     require(not args.panels or args.efi, "virtual panel tests require EFI inputs")
     dtb = args.dtb.read_bytes()
     with tempfile.TemporaryDirectory(prefix="madrid-virt-") as tmp:
         work = Path(tmp)
         image = build(work, dtb)
+        if args.timers:
+            return timer_checks(args, work, image, dtb)
         if args.efi:
             esp, identities = prepare(work, args.efi, args.validation, image, dtb)
             cases = [exercise(esp, args.efi, mode) for mode in CASES if mode not in (*PANELS, "ufs", *RAMDISKS)]

@@ -88,7 +88,8 @@ jobs:
           test -x "$UNIXNU_EDK2/BaseTools/Source/C/bin/GenFw"
           test ! -e package/Build/Smoke
           set -o pipefail
-          JOBS=4 TARGET=DEBUG bash package/Scripts/smoke.sh | tee common-qemu.log
+          python3 ../UniXNU-madrid/tests/qemu/smoke.py --stage
+          JOBS=4 TARGET=DEBUG bash package/Scripts/madrid-smoke.sh | tee common-qemu.log
           python3 ../UniXNU-madrid/tests/qemu/smoke.py
       - name: Keep common firmware evidence separate from Madrid release diagnostics
         if: always()

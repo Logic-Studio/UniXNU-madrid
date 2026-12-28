@@ -32,6 +32,9 @@ COUNTERS = {"_armdt_platform_configured": 4, "_armdt_platform_defaults_count": 4
 DRIVER = {name: 4 for name in ("_madrid_qemu_storage_stage", "_madrid_qemu_storage_nubs",
           "_madrid_qemu_storage_disks", "_madrid_qemu_storage_error", "_native_virtio_ready",
           "_native_virtio_read_requests", "_native_virtio_read_failures")}
+LUN_STAGE = "_madrid_qemu_lun_stage"
+LUN_PATH = ("_madrid_qemu_capture", "_madrid_qemu_publish", "_madrid_scsi_open", "_madrid_root_open",
+            "_madrid_roots_open", "_madrid_root_read")
 WAIT = "__ZN9IOService14waitForServiceEP12OSDictionaryP13mach_timespec"
 ROOT = "_IOFindBSDRoot"
 STORAGE = "com.apple.iokit.IOStorageFamily"
@@ -164,15 +167,19 @@ def checked(args):
     return payload, kernel, trust, module_starts(payload, rows, fixups), info
 
 
-def snapshot_fields(image, *, virtio=False):
+def snapshot_fields(image, *, virtio=False, luns=False):
     addresses = {name: pc for pc, names in image.symbols().items() for name in names}
+    require((LUN_STAGE in addresses) == (virtio and luns), "wrong kernel for selected disk layout")
+    extra = dict(DRIVER) if virtio else {}
+    if luns and virtio:
+        extra[LUN_STAGE] = 4
     fields = {}
-    for name, size in {**dict.fromkeys(INTERFACES, 8), **COUNTERS, **(DRIVER if virtio else {})}.items():
+    for name, size in {**dict.fromkeys(INTERFACES, 8), **COUNTERS, **extra}.items():
         pc = addresses[name]
         section = image.section(pc)
         const = name in (*INTERFACES, "_kernel_task", "_PAGE_SHIFT_CONST")
         kind = ("__DATA_CONST", "__const") if const else ("__DATA", "__common")
-        allowed = {kind} | ({("__DATA", "__bss"), ("__DATA", "__data")} if name in DRIVER else set())
+        allowed = {kind} | ({("__DATA", "__bss"), ("__DATA", "__data")} if name in extra else set())
         require(pc % size == 0 and section and (section["segment"], section["name"]) in allowed and
                 image.section(pc+size-1) == section, "unexpected XNU field " + name)
         fields[name] = (pc, size)
@@ -220,23 +227,28 @@ def root_wait(trace, watch, locate):
     return None
 
 
-def root_ioctl(image):
-    """Locate the single direct VNOP_IOCTL return in bsd_init using the source kernel's symbols."""
+def root_returns(image):
+    """Locate the separate root discovery, mount and authentication returns in the source kernel."""
     names = {n: pc for pc, group in image.symbols().items() for n in group}
     start = names["_bsd_init"]
     end = min(pc for pc in image.function_starts() if pc > start)
-    hits = []
+    targets = {names[ROOT]: "findroot", names["_vfs_mountroot"]: "mountroot", names["_VNOP_IOCTL"]: "rootauth"}
+    hits = {}
     for pc in range(start, end, 4):
         inst, = struct.unpack("<I", image.read(pc, 4))
         if inst >> 26 != 0x25:
             continue
         target = pc + (((inst & 0x3ffffff) ^ 0x2000000) - 0x2000000)*4
-        # FSIOC_KERNEL_ROOTAUTH is _IOW('h', 51, uint32_t). Require the actual
-        # immediate loads of 0x80046833 into w1 immediately before this call.
-        if target == names["_VNOP_IOCTL"] and image.read(pc-20, 8) == bytes.fromhex("61068d528100b072"):
-            hits.append(pc+4)
-    require(len(hits) == 1, "unexpected V57AP bsd_init root authentication call")
-    return hits[0]
+        if target not in targets:
+            continue
+        key = targets[target]
+        # Only the explicit FSIOC_KERNEL_ROOTAUTH request carries 0x80046833 in w1.
+        if key == "rootauth" and (pc < start+20 or image.read(pc-20, 8) != bytes.fromhex("61068d528100b072")):
+            continue
+        require(key not in hits and pc+4 < end, "ambiguous bsd_init call site " + key)
+        hits[key] = pc+4
+    require(list(hits) == ["findroot", "mountroot", "rootauth"], "unexpected V57AP bsd_init root calls")
+    return hits
 
 
 def publication_calls(trace, watch, ranges):
@@ -280,14 +292,18 @@ def storage_sections(payload):
     return ranges
 
 
-def root_result(trace, address):
-    event = re.search(r"^Trace \d+: [^\[]+\[[\da-fA-F]+/0*" + f"{address:x}" + "/", trace, re.M)
-    if event:
+def root_results(trace, address):
+    """Keep the order of retries. A missing register dump cannot imply success."""
+    results = []
+    pattern = r"^Trace \d+: [^\[\n]+\[[\da-fA-F]+/0*" + f"{address:x}" + "/"
+    for event in re.finditer(pattern, trace, re.M | re.I):
         block = trace[event.start():event.start()+1500].split("\nTrace ", 1)[0]
         values = {k: int(v, 16) for k, v in re.findall(r"\b(PC|X0?0)\s*=\s*([0-9a-fA-F]+)", block)}
         if values.get("PC") == address and ("X00" in values or "X0" in values):
-            return values.get("X00", values.get("X0")) & 0xffffffff
-    return None
+            results.append(values.get("X00", values.get("X0")) & 0xffffffff)
+        else:
+            results.append(None)
+    return results
 
 
 def classify(observed):
@@ -326,6 +342,8 @@ def disk_outcome(info):
         return "unexpected_fault"
     if not info["virtio_kernel"]:
         return "no_transport_control" if info["outcome"] == "waiting_for_root" else info["outcome"]
+    if info.get("synthetic_gpt") and (final.get(LUN_STAGE) != 5 or not set(LUN_PATH[:-1]) <= set(entries)):
+        return "virtual_lun_setup_incomplete"
     if (not all(final.get(name) is True for name in INTERFACES) or
             "_madrid_qemu_storage_start" not in entries or final.get("_madrid_qemu_storage_stage") != 7 or
             final.get("_madrid_qemu_storage_error") != 0):
@@ -336,9 +354,15 @@ def disk_outcome(info):
             not all(r["rd_bytes"] > 0 for r in info["after_boot"].values())):
         return "transport_incomplete"
     if "_vfs_mountroot" not in entries:
+        if info.get("findroot_return") == 0:
+            return "root_device_selected"
         return "transport_ready_waiting_for_root" if info["root_wait"] else "transport_ready"
-    if not final.get("_rootvnode"):
+    if info.get("mountroot_errno") not in (None, 0):
+        return "root_mount_failed"
+    if info.get("findroot_return") != 0 or info.get("mountroot_errno") is None:
         return "mount_started"
+    if not final.get("_rootvnode"):
+        return "root_mounted"
     if errno is None:
         return "root_vnode_set"
     if "_load_init_program" in entries:
@@ -404,29 +428,41 @@ def run(args):
     if companion is not None:
         info["firmware_control"] = control
     attached = args.os_image is not None or args.systemos_image is not None
+    luns = getattr(args, "virtual_luns", False)
+    require(not luns or (attached and embedded), "whole LUNs require both originals and the ESP-free firmware")
     require(not args.virtio_kernel or attached, "storage variant requires both original volumes")
     info["virtio_kernel"] = bool(args.virtio_kernel)
+    info["synthetic_gpt"] = luns
     records, disks = {}, []
     if attached:
         records = volumes.verify_pair(args.os_image, args.systemos_image)
         info["volumes"] = records
-        disks = volumes.drives(args.os_image, args.systemos_image)
-    fields = snapshot_fields(image, virtio=info["virtio_kernel"])
-    watch = native.checkpoints(image, EXTRA + (PUBLICATION if attached else ()))
+        if luns:
+            import ufs_media
+            import virtio_read
+            disks = virtio_read.lun_drives()
+        else:
+            disks = volumes.drives(args.os_image, args.systemos_image)
+    fields = snapshot_fields(image, virtio=info["virtio_kernel"], luns=luns)
+    clients = LUN_PATH if luns and info["virtio_kernel"] else ()
+    watch = native.checkpoints(image, EXTRA + (PUBLICATION if attached else ()) + clients)
+    require(set(clients) <= set(watch.values()), "missing Madrid LUN checkpoints")
     require(not modules.keys() & watch.keys(), "extension and kernel entries overlap")
     watch.update(modules)
     require(("_madrid_qemu_storage_start" in watch.values()) == info["virtio_kernel"],
             "mismatched QEMU storage link")
     if attached:
-        auth = root_ioctl(image)
-        watch[auth] = "bsd_init.rootauth_return"
+        returns = root_returns(image)
+        require(not set(returns.values()) & watch.keys(), "duplicate root checkpoints")
+        watch.update({pc: "bsd_init."+name+"_return" for name, pc in returns.items()})
     require(set(PATH + (WAIT, "_panic", "_halt_all_cpus")) <= set(watch.values()), "required XNU checkpoints")
     locate = native.symbolizer(image)
     args.output.mkdir(parents=True, exist_ok=False)
     samples = []
 
     def initial(monitor):
-        info["before_boot"] = volumes.inspect(monitor, records)
+        info["before_boot"] = (ufs_media.inspect(monitor, files_pair, capacities, firmware=args.firmware)
+                               if luns else volumes.inspect(monitor, records))
         require(not any(any(row.values()) for row in info["before_boot"].values()), "I/O before guest start")
 
     def progress(monitor, pc):
@@ -434,11 +470,16 @@ def run(args):
         count = monitor.command("query-replay")["icount"]
         samples.append(dict(instructions=count, position=position, **snapshot(monitor, fields)))
         if attached:
-            samples[-1]["disks"] = volumes.statistics(monitor, records)
+            samples[-1]["disks"] = volumes.statistics(monitor, capacities if luns else records)
         return position.get("symbol") in HALTS
 
     with tempfile.TemporaryDirectory(prefix="madrid-isolated-") as tmp:
         work = Path(tmp)
+        if luns:
+            files_pair = args.os_image, args.systemos_image
+            header, size = ufs_media.root_header(records)
+            capacities = ufs_media.compose(work, files_pair, header, size)
+            info["virtual_luns"] = dict(bytes=capacities, header_sha256=sha256(header).hexdigest())
         if attached:
             boot = ["-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}", *disks]
             blob = native.dump_virt(work, 1, native.RAM, args.firmware, args.qemu, boot)
@@ -484,7 +525,11 @@ def run(args):
                 info["volumes_rechecked"] = True
     if attached:
         info["after_boot"] = samples[-1]["disks"]
-        info["rootauth_errno"] = root_result(trace, auth)
+        events = {name: root_results(trace, pc) for name, pc in returns.items()}
+        info["root_returns"] = events
+        info["findroot_return"] = events["findroot"][-1] if events["findroot"] else None
+        info["mountroot_errno"] = events["mountroot"][-1] if events["mountroot"] else None
+        info["rootauth_errno"] = events["rootauth"][0] if len(events["rootauth"]) == 1 else None
         info["publication_requests"] = publication_calls(trace, watch, storage_sections(payload))
     raw = serial.encode("utf8")
     (args.output/"serial.log").write_bytes(raw)
@@ -523,6 +568,7 @@ if __name__ == "__main__":
     parser.add_argument("--armvirt-efi", type=Path, help="Matched EFI and fv/ EL1 witness for a firmware-only comparison")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--virtio-kernel", type=Path, help="Separate madrid-qemu-storage artifact for this build")
+    parser.add_argument("--virtual-luns", action="store_true", help="Use the synthetic GPT and SHNGROOT mapping with ArmVirt")
     parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")
     parser.add_argument("--systemos-image", type=Path, help="Unmodified 24A446 SystemOS APFS container")
     parser.add_argument("--timeout", type=int, default=120, help="Observation deadline in host seconds")

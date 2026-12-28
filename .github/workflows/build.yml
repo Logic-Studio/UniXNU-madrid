@@ -10,6 +10,8 @@ on:
       - '!evidence/qemu-v57ap-storage.json'
       - '!tests/qemu/**'
       - 'tests/qemu/MadridVirtio.cpp'
+      - 'tests/qemu/MadridLunBinding.*'
+      - 'tests/qemu/MadridVirtualLuns.h'
       - 'tests/qemu/virtio_link.py'
       # The collected bundle verifies the ROM and its same-revision EL1 witness.
       - 'tests/qemu/PayloadHob.h'
@@ -20,12 +22,13 @@ on:
   workflow_dispatch:
     inputs:
       host:
-        description: Apple Silicon runner for an independent kernel build
+        description: Hosted Mac for an independent arm64e kernel build
         type: choice
         default: macos-15
         options:
           - macos-15
           - macos-26
+          - macos-15-intel
 
 permissions:
   contents: read
@@ -33,7 +36,7 @@ permissions:
 jobs:
   kernel:
     # Keep the target independent of hosted runner availability.
-    runs-on: ${{ inputs.host == 'macos-26' && 'macos-26' || 'macos-15' }}
+    runs-on: ${{ (inputs.host == 'macos-26' || inputs.host == 'macos-15') && inputs.host || 'macos-15-intel' }}
     timeout-minutes: 150
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -113,12 +116,20 @@ jobs:
             brew install llvm@20
           fi
           export PATH="$llvm:$PATH"
+          echo "$llvm" >> "$GITHUB_PATH"
           llvm-objcopy --version
           # Only this open-source compile runs here. No restore media has been fetched.
           set -o pipefail
           bash UniXNU-madrid/tools/build.sh qemu-storage 2>&1 | tee "$RUNNER_TEMP/madrid-storage.log"
+      - name: Link the separate QEMU Madrid root clients over virtual LUNs
+        id: luns
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -o pipefail
+          bash UniXNU-madrid/tools/build.sh qemu-luns 2>&1 | tee -a "$RUNNER_TEMP/madrid-storage.log"
       - name: Retain the first storage compile errors while the device build continues
-        if: failure() && steps.storage.outcome == 'failure'
+        if: failure() && (steps.storage.outcome == 'failure' || steps.luns.outcome == 'failure')
         shell: bash
         run: |
           python3 - <<'PY'
@@ -132,19 +143,30 @@ jobs:
           (root/"madrid-storage-errors.txt").write_text("\n".join(summary or ["No compiler diagnostics captured."])+"\n")
           PY
       - name: Publish the bounded source-only compile summary on failure
-        if: failure() && steps.storage.outcome == 'failure'
+        if: failure() && (steps.storage.outcome == 'failure' || steps.luns.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: madrid-storage-errors
           path: ${{ runner.temp }}/madrid-storage-errors.txt
           retention-days: 1
       - name: Keep the source-only QEMU storage link separate from device products
+        if: always() && !cancelled() && steps.storage.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: madrid-qemu-storage
           path: |
             UniXNU-madrid/out/virtio/madrid.development.macho
             UniXNU-madrid/out/virtio/virtio.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Keep the virtual LUN test separate from the direct transport and device
+        if: always() && !cancelled() && steps.luns.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-qemu-luns
+          path: |
+            UniXNU-madrid/out/virtio-luns/madrid.development.macho
+            UniXNU-madrid/out/virtio-luns/virtio.json
           if-no-files-found: error
           retention-days: 7
       - name: Compile RELEASE LTO reference

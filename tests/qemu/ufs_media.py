@@ -116,8 +116,18 @@ def oracle(files, records, header):
     return "\n".join(rows), "\n".join(log), count, requests
 
 
-def inspect(monitor, files, capacities):
+def inspect(monitor, files, capacities, *, firmware=None):
     rows = monitor.command("query-block")
+    if firmware is not None:
+        # virt has a version-dependent set of empty removable drive slots.
+        # Every inserted backend must be either the measured ROM or a known LUN.
+        rows = [row for row in rows if row.get("inserted") is not None]
+        flash = [row["inserted"] for row in rows if row["device"] == "pflash0"]
+        require(len(flash) == 1 and flash[0]["ro"] is True and flash[0]["drv"] == "raw"
+                and not flash[0].get("backing_file") and flash[0]["image"]["virtual-size"] == 64 << 20
+                and Path(flash[0]["file"]).is_absolute() and Path(flash[0]["file"]).samefile(firmware),
+                "unexpected firmware backend")
+        rows = [row for row in rows if row["device"] != "pflash0"]
     disks = {row["device"]: row["inserted"] for row in rows}
     require(len(rows) == len(capacities) and disks.keys() == capacities.keys(), "unexpected block backend")
     for key, size in capacities.items():
@@ -138,6 +148,8 @@ def inspect(monitor, files, capacities):
     nodes = monitor.command("query-named-block-nodes")
     require(nodes and all(row["ro"] is True for row in nodes), "writable node")
     paths = [Path(row["file"]) for row in nodes if row["drv"] == "file"]
+    if firmware is not None:
+        require(sum(p.is_absolute() and p.samefile(firmware) for p in paths) == 1, "firmware not mapped exactly once")
     for origin in files:
         require(sum(p.is_absolute() and p.samefile(origin) for p in paths) == 1, "original not mapped exactly once")
     return volumes.statistics(monitor, capacities)

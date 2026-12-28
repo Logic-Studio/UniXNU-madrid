@@ -28,6 +28,16 @@ class QueueMonitor:
 
 
 class MediaTests(unittest.TestCase):
+    def test_whole_lun_transport(self):
+        text = "  native_virtio_read_checkpoint(this);\n  registerService();\n  return true;"
+        result = virtio_link.whole_lun_transport(text)
+        self.assertNotIn("registerService()", result)
+        self.assertIn("madrid_qemu_capture(this, provider, capacity", result)
+        self.assertIn("unit->readSectors(sector, bytes)", result)
+        for changed in ("", text+text, text.replace("registerService()", "start()")):
+            with self.assertRaises(ValueError):
+                virtio_link.whole_lun_transport(changed)
+
     def test_publication_requests(self):
         watch = {0x400 + 4*i: label for i, label in enumerate(v57ap.PUBLICATION)}
         addresses = {label: pc for pc, label in watch.items()}
@@ -209,11 +219,39 @@ class MediaTests(unittest.TestCase):
 
     def test_ioctl(self):
         trace = "Trace 0: 00000 [00/00001238/0/0]\nPC=1238 X00=0000000000000050\n"
-        self.assertEqual(v57ap.root_result(trace, 0x1238), 80)
-        self.assertIsNone(v57ap.root_result(trace, 0x1230))
-        self.assertIsNone(v57ap.root_result(trace.replace("PC=1238", "PC=1234"), 0x1238))
-        self.assertIsNone(v57ap.root_result(trace.replace("X00", "X01"), 0x1238))
-        self.assertIsNone(v57ap.root_result(trace.replace("Trace ", "Linking "), 0x1238))
+        self.assertEqual(v57ap.root_results(trace, 0x1238), [80])
+        self.assertEqual(v57ap.root_results(trace, 0x1230), [])
+        wrong = trace.replace("PC=1238", "PC=1234")
+        self.assertEqual(v57ap.root_results(wrong, 0x1238), [None])
+        self.assertEqual(v57ap.root_results(trace.replace("X00", "X01"), 0x1238), [None])
+        self.assertEqual(v57ap.root_results(trace.replace("Trace ", "Linking "), 0x1238), [])
+        retry = trace.replace("0050", "0000").replace("X00", "X0")
+        self.assertEqual(v57ap.root_results(trace+wrong+retry, 0x1238), [80, None, 0])
+
+    def test_root_returns(self):
+        code = bytearray(96)
+
+        class Kernel:
+            def symbols(self):
+                return {32: ["_bsd_init"], 512: [v57ap.ROOT], 768: ["_vfs_mountroot"], 1024: ["_VNOP_IOCTL"]}
+
+            def function_starts(self):
+                return [32, 96]
+
+            def read(self, pc, count):
+                return code[pc:pc+count]
+
+        for pc, target in ((32, 512), (40, 768), (48, 1024), (84, 1024)):
+            struct.pack_into("<I", code, pc, 0x94000000 | (target-pc)//4)
+        code[64:72] = bytes.fromhex("61068d528100b072")
+        self.assertEqual(v57ap.root_returns(Kernel()), dict(findroot=36, mountroot=44, rootauth=88))
+        code[64] ^= 1
+        with self.assertRaises(ValueError):
+            v57ap.root_returns(Kernel())
+        code[64] ^= 1
+        struct.pack_into("<I", code, 44, 0x94000000 | (768-44)//4)
+        with self.assertRaises(ValueError):
+            v57ap.root_returns(Kernel())
 
     def test_runtime_pages(self):
         row = dict(_kernel_task=True, _page_size=16384, _page_shift=14, _PAGE_SHIFT_CONST=14)
@@ -272,15 +310,27 @@ class MediaTests(unittest.TestCase):
         check = v57ap.disk_outcome
         self.assertEqual(check(dict(info, virtio_kernel=False)), "no_transport_control")
         self.assertEqual(check(info), "transport_ready_waiting_for_root")
+        luns = dict(info, synthetic_gpt=True, executed=[*entries, *v57ap.LUN_PATH])
+        self.assertEqual(check(luns), "virtual_lun_setup_incomplete")
+        luns["samples"] = [dict(sample, **{v57ap.LUN_STAGE: 5})]
+        self.assertEqual(check(luns), "transport_ready_waiting_for_root")
+        self.assertEqual(check(dict(luns, executed=entries)), "virtual_lun_setup_incomplete")
         for name in ("_native_virtio_ready", "_madrid_qemu_storage_disks", "_madrid_qemu_storage_nubs",
                      "_native_virtio_read_requests"):
             self.assertEqual(check(dict(info, samples=[dict(sample, **{name: 0})])), "transport_incomplete")
         self.assertEqual(check(dict(info, samples=[dict(sample, _madrid_qemu_storage_error=1)])),
                          "storage_setup_incomplete")
+        info["findroot_return"] = 0
+        self.assertEqual(check(info), "root_device_selected")
         entries.append("_vfs_mountroot")
         self.assertEqual(check(info), "mount_started")
+        self.assertEqual(check(dict(info, mountroot_errno=6)), "root_mount_failed")
+        info["mountroot_errno"] = 0
+        self.assertEqual(check(info), "root_mounted")
         sample["_rootvnode"] = True
         self.assertEqual(check(info), "root_vnode_set")
+        self.assertEqual(check(dict(info, mountroot_errno=None, rootauth_errno=0)), "mount_started")
+        self.assertEqual(check(dict(info, findroot_return=None, rootauth_errno=0)), "mount_started")
         self.assertEqual(check(dict(info, rootauth_errno=80)), "root_authentication_rejected")
         self.assertEqual(check(dict(info, rootauth_errno=0)), "root_authentication_passed")
         entries.append("_load_init_program")

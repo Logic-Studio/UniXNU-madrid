@@ -169,6 +169,19 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
 
 只对比固件时，可额外指定 `--armvirt-efi "$p/companion"`。把与新固件同一次构建的 `madrid-darwinboot` 解压到该目录，`madrid-qemu-fv` 解压到其 `fv/` 子目录。两边的 EL1 测试记录都要通过，三个 EFI 文件必须逐字节相同，测试内核和 DTB 的摘要也要相同。输出 `firmware_control` 会记录原固件摘要和新固件的测试记录摘要。
 
+要通过 Madrid 存储客户端验证整盘路径，单独解压同次构建的 `madrid-qemu-luns` 至 `$p/luns`，并使用上面相同的 `os` 和 `systemos` 路径。命令只适用于 ArmVirt 固件模式。虚拟 LUN 的原始 GPT 不会作为启动介质发布。
+
+```sh
+python3 tests/qemu/virtio_relink.py --bundle "$p/verified" --virtio-kernel "$p/luns" \
+  --kernelcache "$p/kernelcache.decompressed" --output "$p/linked-luns"
+python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
+  --virtio-kernel "$p/luns" --trust-cache "$p/trust.bundle" --virtual-luns \
+  --armvirt "$p/armvirt" --compressor-dir "$p/edk2-tools" --timeout 300 \
+  --os-image "$os" --systemos-image "$systemos" --output "$p/luns-observed"
+```
+
+整盘内核在识别两条只读队列后，使用与设备构建一起编译的 `MadridRootDevice.o`。检查两套 GPT、校验头部 SHA-256 并核对两个镜像的预期摘要后，才请求发布 OS 和 SystemOS。阶段计数 `_madrid_qemu_lun_stage` 到达 5 表示两个客户端已请求发布。检查 `publication_requests` 区分驱动和文件系统注册、块设备与字符设备节点请求。查看 `root_returns` 中的 `findroot`、`mountroot` 和 `rootauth` 判断各次返回值。空列表表示未观测到返回，`null` 表示缺少有效的寄存器记录。测试盘使用合成 GPT，不能用于填写真机的 `[userdata]`。
+
 读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
 
 ### 通用固件场景

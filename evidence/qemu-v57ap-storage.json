@@ -481,5 +481,45 @@
     "outcome": "no_transport_control",
     "volumes_rechecked": true,
     "rootauth_errno": null
+  },
+  "virtual_lun_control": {
+    "revision": "4455cdb40ef2aa89d2db6f02a5dc6832c64d50ec",
+    "kernel_sha256": "ab037a025f334d5581f793b34abb5a56e7dcf5b24711c7e95f3f6139d1614327",
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "host_timeout_seconds": 175,
+    "firmware": {
+      "QEMU_BOOT.fd": "16c7407a044f0f0ef65afc90a2e03132d769fa2b8e588d91690d0f9cec5fd6bd"
+    },
+    "outcome": "no_transport_control",
+    "virtual_luns": {
+      "bytes": {
+        "d0": 1056050245632,
+        "d4": 819204096
+      },
+      "header_sha256": "12372fb6a093cce2932d61dee1d7cbc0a1122635cfa3e005a1d5cad2a0b322f7"
+    },
+    "after_boot": {
+      "d0": {
+        "rd_bytes": 10240,
+        "rd_operations": 14,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      },
+      "d4": {
+        "rd_bytes": 10240,
+        "rd_operations": 14,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      }
+    },
+    "root_returns": {
+      "findroot": [],
+      "mountroot": [],
+      "rootauth": []
+    },
+    "volumes_rechecked": true,
+    "virtio_kernel": false,
+    "synthetic_gpt": true,
+    "bus_publication_complete": true
   }
 }

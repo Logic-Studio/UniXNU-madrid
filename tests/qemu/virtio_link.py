@@ -1,4 +1,5 @@
 """Link a separate QEMU DEVELOPMENT kernel. Requires a completed Madrid build on macOS."""
+import argparse
 from hashlib import sha256
 import json
 import os
@@ -23,7 +24,9 @@ from unixnu.util import tool
 VIRTIO = "4e1013eb8c45077b57f8d38d61b389fe899ea1c3"
 BASE = "91391448f3abced8238f71cce6b9f1062bd22e43994243e25c86df3e73ffd848"
 TRANSPORT = "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5"
-OBJECTS = ("IOBlockStorageDevice", "NativeVirtioBlock", "MadridVirtio")
+LATE_CLASSES = ("IOBlockStorageDevice", "NativeVirtioBlock", "MadridRootDevice")
+LUN_SYMBOLS = {"_madrid_qemu_lun_stage", "_madrid_qemu_capture", "_madrid_qemu_publish", "_madrid_roots_open",
+               "_madrid_roots_close", "__ZTV16MadridRootDevice"}
 DIAGNOSTICS = ("_madrid_qemu_storage_start", "_madrid_qemu_storage_stage", "_madrid_qemu_storage_nubs",
                "_madrid_qemu_storage_error", "_madrid_qemu_storage_disks", "_native_virtio_ready",
                "_native_virtio_read_requests", "_native_virtio_read_failures", "_native_virtio_read_checkpoint")
@@ -71,18 +74,38 @@ def checkout(path, revision):
         ["git", "-C", path, "status", "--porcelain", "--untracked-files=all"]), "dirty or unpinned " + path.name)
 
 
-def compile_objects(ctx, scratch, family, driver):
+def whole_lun_transport(text):
+    """Keep the pinned queue. Transfer ownership to Madrid instead of publishing raw GPT media."""
+    anchor = "  native_virtio_read_checkpoint(this);\n  registerService();\n  return true;"
+    require(text.count(anchor) == 1, "unexpected VirtIO publication")
+    return '#include "MadridLunBinding.h"\n' + text.replace(anchor, """  native_virtio_read_checkpoint(this);
+  return madrid_qemu_capture(this, provider, capacity,
+      [](IOService *device, uint64_t sector, void *out, uint32_t bytes) -> bool {
+          auto *unit = static_cast<NativeVirtioBlock *>(device);
+          IOLockLock(unit->gate);
+          bool success = unit->readSectors(sector, bytes) == kIOReturnSuccess;
+          if (success) memcpy(out, unit->readBuffer(), bytes);
+          IOLockUnlock(unit->gate);
+          return success;
+      });""")
+
+
+def compile_objects(ctx, scratch, family, driver, *, luns=False):
     checkout(driver, VIRTIO)
     checkout(family, hid_target.revision("IOStorageFamily"))
     source = family/"IOBlockStorageDevice.cpp"
     transport = driver/"NativeVirtioBlock.cpp"
     sources = (scratch/source.name, scratch/transport.name, Path(__file__).with_name("MadridVirtio.cpp").resolve())
+    if luns:
+        sources += (sources[2].with_name("MadridLunBinding.cpp"),)
     for path, expected in ((source, BASE), (transport, TRANSPORT)):
         blob = pinned_source(path, expected)
         require(subprocess.check_output(["git", "-C", path.parent, "cat-file", "blob", "HEAD:"+path.name]) == blob,
                 "unrelated Git blob " + path.name)
         if path == source:
             blob = source_base(blob.decode("utf8")).encode("utf8")
+        elif luns:
+            blob = whole_lun_transport(blob.decode("utf8")).encode("utf8")
         (scratch/path.name).write_bytes(blob)
     include = scratch/"include"
     headers = include/"IOKit/storage"
@@ -100,11 +123,21 @@ def compile_objects(ctx, scratch, family, driver):
         cmd = build_drivers.service_command(record, ctx.tree, obj, path)
         cmd[1:1] = ["-I", str(include), "-idirafter", str(sdk/"System/Library/Frameworks/Kernel.framework/Versions/A/Headers")]
         cmd += ["-mgeneral-regs-only", "-Wno-deprecated-volatile", "-Wno-deprecated-declarations"]
+        if luns:
+            cmd += ["-DMADRID_WHOLE_LUNS=1", "-DMADRID_KERNEL=1", "-iquote", str(sources[2].parent),
+                    "-iquote", str(DEVICE/"drivers")]
         if path == sources[0]:
             cmd += ["-Wno-error"]  # original IOStorageFamily source, as in the upstream source-storage build
         subprocess.run(cmd, cwd=cwd, check=True)
         build_drivers.check_object(obj)
         objects.append(obj)
+    if luns:
+        from kc_image import Image
+        native = Image((DEVICE/"out/madrid.development.macho").read_bytes())
+        root = scratch/storage_target.CLIENT.obj
+        root.write_bytes(storage_target.audit(DEVICE/"out", native))
+        build_drivers.check_object(root)
+        objects.append(root)
     return objects
 
 
@@ -113,21 +146,22 @@ def late_objects(objects):
     # after compilation so virtual method signatures and PAC types cannot change.
     objcopy = tool("llvm-objcopy")
     files = []
-    for i, obj in enumerate(objects):
+    for obj in objects:
         flags = []
-        if i < 2:
-            ctor = "__GLOBAL__sub_I_" + OBJECTS[i] + ".cpp"
+        delayed = obj.stem in LATE_CLASSES
+        if delayed:
+            ctor = "__GLOBAL__sub_I_" + obj.stem + ".cpp"
             flags += ["--remove-section=__DATA,__mod_init_func", "--globalize-symbol=" + ctor]
         names = set(subprocess.check_output(["xcrun", "nm", "-j", obj], text=True).splitlines())
         renamed = sorted(s for s in names if "20IOBlockStorageDevice" in s)
-        if i < 2:
+        if delayed:
             require(renamed and ctor in names, "missing source storage symbols in " + obj.name)
         flags += ["--redefine-sym=" + s + "=_MadridQemu" + s for s in renamed]
         target = obj.with_suffix(".late.o")
         subprocess.run([objcopy, *flags, obj, target], check=True)
         build_drivers.check_object(target)
         exports = set(subprocess.check_output(["xcrun", "nm", "-g", "-j", target], text=True).splitlines())
-        require(not exports.intersection(renamed) and (i >= 2 or ctor in exports), "unisolated storage class")
+        require(not exports.intersection(renamed) and (not delayed or ctor in exports), "unisolated storage class")
         files.append(target)
     return files
 
@@ -167,18 +201,29 @@ def audit_link(path, production):
     standalone.layout(native, False)
     standalone.layout(qemu, False)
     symbols = {n for names in Image(qemu).symbols().values() for n in names}
+    whole = bool(LUN_SYMBOLS & symbols)
+    require(not whole or LUN_SYMBOLS <= symbols, "incomplete Madrid virtual LUNs")
     require(set(DIAGNOSTICS) <= symbols and "_OSKextLoadKextWithIdentifier" in symbols and
-            "_madrid_qemu_storage_start" not in {n for group in Image(native).symbols().values() for n in group}
+            not (LUN_SYMBOLS | set(DIAGNOSTICS)) & {n for group in Image(native).symbols().values() for n in group}
             and "__ZTV20IOBlockStorageDevice" not in symbols and "_MadridQemu__ZTV20IOBlockStorageDevice" in symbols,
             "incomplete storage link or collision with original storage class")
+    inputs = {}
+    if whole:
+        device = storage_target.audit(production.parent, Image(native))
+        inputs["root_object_sha256"] = sha256(device).hexdigest()
+        inputs["binding_sha256"] = {n: digest(Path(__file__).with_name(n)) for n in (
+            "MadridLunBinding.cpp", "MadridLunBinding.h", "MadridVirtualLuns.h", "virtio_link.py")}
     return dict(development=audit(path), parent_sha256=sha256(native).hexdigest(), transport_revision=VIRTIO,
                 transport_sha256=TRANSPORT, family_sha256=BASE, family_revision=hid_target.revision("IOStorageFamily"),
                 observer_sha256=digest(Path(__file__).with_name("MadridVirtio.cpp")), page_size=16384,
-                qemu_only=True, hardware_tested=False, runtime_qualified=False)
+                qemu_only=True, hardware_tested=False, runtime_qualified=False, **inputs)
 
 
 def main():
     require(sys.platform == "darwin", "Xcode required")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--virtual-luns", action="store_true")
+    luns = parser.parse_args().virtual_luns
     ctx = Context(cli.parser().parse_args(["status", "-D", str(DEVICE)]))
     env = {**os.environ, **kernel.xnu_env(ctx), **kernel.version_env(feeds.resolve(ctx), ctx)}
     require(ctx.board["os"]["name"] == PROFILE and ctx.config_name == "madrid_defconfig" and
@@ -189,7 +234,7 @@ def main():
     obj = ctx.tree/"build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837"
     generated = obj/"mach.development.bcm2837.unstripped"
     production = DEVICE/"out/madrid.development.macho"
-    directory = DEVICE/"out/virtio"
+    directory = DEVICE/("out/virtio-luns" if luns else "out/virtio")
     directory.mkdir(exist_ok=False)
     target = directory/production.name
     require(generated.read_bytes() == production.read_bytes() and not generated.is_symlink() and
@@ -198,7 +243,7 @@ def main():
                UNIXNU_GENERATED_DIR=str(ctx.tree/"build/generated"))
     with tempfile.TemporaryDirectory(prefix="madrid-virtio-", dir=obj) as tmp:
         scratch = Path(tmp)
-        drivers = late_objects(compile_objects(ctx, scratch, family, driver))
+        drivers = late_objects(compile_objects(ctx, scratch, family, driver, luns=luns))
         print("QEMU storage objects ready, compiling the IOBSD observer", flush=True)
         env["XNU_EXTRA_LD_ARCHIVES"] += " " + " ".join(str(p) for p in drivers)
         original, hook = compile_hook(obj, scratch)
@@ -209,7 +254,7 @@ def main():
             original.rename(backup)
             try:
                 shutil.copyfile(hook, original)
-                log = ctx.logs/"kernel-virtio.log"
+                log = ctx.logs/("kernel-virtio-luns.log" if luns else "kernel-virtio.log")
                 print("Relinking the QEMU DEVELOPMENT kernel", flush=True)
                 with log.open("wb") as output:
                     result = subprocess.run(["bash", "scripts/build-xnu-4k-baseline.sh"], cwd=ctx.tree, env=env,
@@ -227,6 +272,7 @@ def main():
         require(digest(original) == before and generated.read_bytes() == production.read_bytes(),
                 "production input restoration failed")
     report = audit_link(target, production)
+    require(("root_object_sha256" in report) == luns, "wrong QEMU storage kernel variant")
     (directory/"virtio.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf8")
     print("Separate QEMU virtio DEVELOPMENT kernel", report["development"]["sha256"])
 

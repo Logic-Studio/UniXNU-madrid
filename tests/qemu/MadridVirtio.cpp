@@ -16,6 +16,10 @@ static_assert(sizeof(IOBlockStorageDevice) == 144, "V57AP IOStorageFamily layout
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" void initQemuBase(void) __asm__("__GLOBAL__sub_I_IOBlockStorageDevice.cpp");
 extern "C" void initQemuDriver(void) __asm__("__GLOBAL__sub_I_NativeVirtioBlock.cpp");
+#ifdef MADRID_WHOLE_LUNS
+#include "MadridLunBinding.h"
+extern "C" void initQemuRoots(void) __asm__("__GLOBAL__sub_I_MadridRootDevice.cpp");
+#endif
 
 extern "C" {
 volatile uint32_t madrid_qemu_storage_stage;
@@ -84,6 +88,9 @@ extern "C" void madrid_qemu_storage_start(void)
     if (!token) return;
     initQemuBase();
     initQemuDriver();
+#ifdef MADRID_WHOLE_LUNS
+    initQemuRoots();
+#endif
     OSReturn status = OSMetaClass::postModLoad(token);
     madrid_qemu_storage_error = static_cast<uint32_t>(status);
     if (status != kOSReturnSuccess) return;
@@ -100,5 +107,8 @@ extern "C" void madrid_qemu_storage_start(void)
         if (startTransport(nub)) madrid_qemu_storage_disks = madrid_qemu_storage_disks + 1;
     }
     iter->release();
+#ifdef MADRID_WHOLE_LUNS
+    if (!madrid_qemu_publish(madrid_qemu_storage_nubs, madrid_qemu_storage_disks)) return;
+#endif
     madrid_qemu_storage_stage = 7;
 }

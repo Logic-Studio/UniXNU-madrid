@@ -49,7 +49,7 @@ probe_kernel_warnings() {
     fi
 }
 case "$1" in
-    native|standalone|qemu-storage|digitizer|root-device|reference|frameworks) probe_kernel_warnings ;;
+    native|standalone|qemu-storage|qemu-luns|digitizer|root-device|reference|frameworks) probe_kernel_warnings ;;
 esac
 unixnu() { python3 ./unixnu "$@" -D "$device"; }
 fetch_locked() {
@@ -102,6 +102,9 @@ case "$1" in
         ;;
     qemu-storage)
         python3 "$device/tests/qemu/virtio_link.py"
+        ;;
+    qemu-luns)
+        python3 "$device/tests/qemu/virtio_link.py" --virtual-luns
         ;;
     root-device)
         fetch_locked IOStorageFamily

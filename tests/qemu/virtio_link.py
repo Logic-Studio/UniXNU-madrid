@@ -1,0 +1,214 @@
+"""Link a separate QEMU DEVELOPMENT kernel. Requires a completed Madrid build on macOS."""
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"tools"))
+import build_drivers
+import hid_target
+import standalone
+import storage_target
+from check_board import DEVICE, PROFILE
+from verify_kernel import audit
+from wiring import require
+from unixnu import cli, feeds, kernel
+from unixnu.config import Context
+from unixnu.util import tool
+
+VIRTIO = "4e1013eb8c45077b57f8d38d61b389fe899ea1c3"
+BASE = "91391448f3abced8238f71cce6b9f1062bd22e43994243e25c86df3e73ffd848"
+TRANSPORT = "f5fcefba23fa1a1634916431e0f7ab8743e34e12c032228ec8f7c28619256f42"
+OBJECTS = ("IOBlockStorageDevice", "NativeVirtioBlock", "MadridVirtio")
+DIAGNOSTICS = ("_madrid_qemu_storage_start", "_madrid_qemu_storage_stage", "_madrid_qemu_storage_nubs",
+               "_madrid_qemu_storage_error", "_madrid_qemu_storage_disks", "_native_virtio_ready",
+               "_native_virtio_read_requests", "_native_virtio_read_failures", "_native_virtio_read_checkpoint")
+
+
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def source_base(text):
+    # Match UniXNU's arm64e source-storage adapter. Keep C++ declarations intact
+    # for arm64e authenticated dispatch. Only the new class gets a different registry name.
+    anchor = "OSDefineMetaClassAndAbstractStructors(IOBlockStorageDevice,IOService)"
+    require(text.count(anchor) == 1, "unexpected IOStorageFamily metaclass")
+    return text.replace(anchor, """
+extern "C" const OSMetaClass *madrid_qemu_storage_parent(void);
+OSDefineMetaClassWithInit(IOBlockStorageDevice, IOService, )
+IOBlockStorageDevice::MetaClass::MetaClass()
+    : OSMetaClass("MadridQemuBlockDevice", madrid_qemu_storage_parent(), sizeof(IOBlockStorageDevice)) {}
+OSDefineAbstractStructors(IOBlockStorageDevice, IOService)
+OSDefineOperatorMethods(IOBlockStorageDevice)
+""")
+
+
+def observer_source(text):
+    # Make exactly one call after IOBSD publication in a private copy. In particular,
+    # IOFindBSDRoot and the VFS root authentication path stay byte-for-byte source identical.
+    anchor = 'kern_return_t\nIOKitBSDInit( void )\n{\n\tIOService::publishResource("IOBSD");'
+    require(text.count(anchor) == 1, "unexpected IOBSD publication")
+    return text.replace(anchor, 'extern "C" void madrid_qemu_storage_start(void);\n\n' +
+                        anchor + '\n\tmadrid_qemu_storage_start();')
+
+
+def checkout(path, revision):
+    require(build_drivers.identity(path) == revision and not subprocess.check_output(
+        ["git", "-C", path, "status", "--porcelain", "--untracked-files=all"]), "dirty or unpinned " + path.name)
+
+
+def compile_objects(ctx, scratch, family, driver):
+    checkout(driver, VIRTIO)
+    checkout(family, hid_target.revision("IOStorageFamily"))
+    source = family/"IOBlockStorageDevice.cpp"
+    transport = driver/"NativeVirtioBlock.cpp"
+    require(digest(source) == BASE and digest(transport) == TRANSPORT, "storage source hash")
+    sources = (scratch/source.name, transport, Path(__file__).with_name("MadridVirtio.cpp").resolve())
+    sources[0].write_text(source_base(source.read_text("utf8")), encoding="utf8")
+    include = scratch/"include"
+    headers = include/"IOKit/storage"
+    headers.mkdir(parents=True)
+    for path in family.glob("*.h"):
+        shutil.copyfile(path, headers/path.name)
+    sdk = Path(subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip())
+    shutil.copyfile(sdk/"usr/include/TargetConditionals.h", include/"TargetConditionals.h")
+    storage_target.check_headers({p.relative_to(include).as_posix(): digest(p) for p in include.rglob("*.h")})
+    record, cwd = hid_target.kernel_recipe(ctx.tree)
+    objects = []
+    for path in sources:
+        obj = scratch/(path.stem+".o")
+        cmd = build_drivers.service_command(record, ctx.tree, obj, path)
+        cmd[1:1] = ["-I", str(include), "-idirafter", str(sdk/"System/Library/Frameworks/Kernel.framework/Versions/A/Headers")]
+        cmd += ["-mgeneral-regs-only", "-Wno-deprecated-volatile", "-Wno-deprecated-declarations"]
+        if path == sources[0]:
+            cmd += ["-Wno-error"]  # original IOStorageFamily source, as in the upstream source-storage build
+        subprocess.run(cmd, cwd=cwd, check=True)
+        build_drivers.check_object(obj)
+        objects.append(obj)
+    return objects
+
+
+def late_objects(objects):
+    # Prefix only symbols owned by our copy of IOBlockStorageDevice. Do this
+    # after compilation so virtual method signatures and PAC types cannot change.
+    objcopy = tool("llvm-objcopy")
+    files = []
+    for i, obj in enumerate(objects):
+        flags = []
+        if i < 2:
+            ctor = "__GLOBAL__sub_I_" + OBJECTS[i] + ".cpp"
+            flags += ["--remove-section=__DATA,__mod_init_func", "--globalize-symbol=" + ctor]
+        names = set(subprocess.check_output(["xcrun", "nm", "-j", obj], text=True).splitlines())
+        renamed = sorted(s for s in names if "20IOBlockStorageDevice" in s)
+        if i < 2:
+            require(renamed and ctor in names, "missing source storage symbols in " + obj.name)
+        flags += ["--redefine-sym=" + s + "=_MadridQemu" + s for s in renamed]
+        target = obj.with_suffix(".late.o")
+        subprocess.run([objcopy, *flags, obj, target], check=True)
+        build_drivers.check_object(target)
+        exports = set(subprocess.check_output(["xcrun", "nm", "-g", "-j", target], text=True).splitlines())
+        require(not exports.intersection(renamed) and (i >= 2 or ctor in exports), "unisolated storage class")
+        files.append(target)
+    return files
+
+
+def compile_hook(obj, scratch):
+    recipe, = obj.rglob("IOKitBSDInit.cpo.json")
+    record = json.loads(recipe.read_text("utf8").strip().rstrip(","))
+    cwd = Path(record["directory"])
+    src = (cwd/record["file"]).resolve(strict=True)
+    dest = recipe.with_suffix("")
+    require(src.name == "IOKitBSDInit.cpp" and dest.is_file() and not dest.is_symlink() and
+            dest.resolve().is_relative_to(obj.resolve()), "unexpected XNU IOBSD object")
+    source, result = scratch/src.name, scratch/dest.name
+    source.write_text(observer_source(src.read_text("utf8")), encoding="utf8")
+    # Keep the compiler and flags of the actual IOBSD object, redirecting only its outputs.
+    options = []
+    it = iter(record["arguments"])
+    for arg in it:
+        if arg == record["file"]:
+            options.append(str(source))
+        elif arg == "-o":
+            next(it)
+            options += ["-o", str(result)]
+        elif arg in ("-MF", "-MT", "-MQ", "-MJ"):
+            next(it)
+        elif arg not in ("-MD", "-MMD", "-MP"):
+            options.append(arg)
+    require("-c" in options and options.count(str(source)) == options.count(str(result)) == 1, "IOBSD recipe")
+    subprocess.run(options + ["-iquote", str(src.parent)], cwd=cwd, check=True)
+    build_drivers.check_object(result)
+    return dest, result
+
+
+def audit_link(path, production):
+    from kc_image import Image
+    native, qemu = production.read_bytes(), path.read_bytes()
+    standalone.layout(native, False)
+    standalone.layout(qemu, False)
+    symbols = {n for names in Image(qemu).symbols().values() for n in names}
+    require(set(DIAGNOSTICS) <= symbols and "_OSKextLoadKextWithIdentifier" in symbols and
+            "_madrid_qemu_storage_start" not in {n for group in Image(native).symbols().values() for n in group}
+            and "__ZTV20IOBlockStorageDevice" not in symbols and "_MadridQemu__ZTV20IOBlockStorageDevice" in symbols,
+            "incomplete storage link or collision with original storage class")
+    return dict(development=audit(path), parent_sha256=sha256(native).hexdigest(), transport_revision=VIRTIO,
+                transport_sha256=TRANSPORT, family_sha256=BASE, family_revision=hid_target.revision("IOStorageFamily"),
+                observer_sha256=digest(Path(__file__).with_name("MadridVirtio.cpp")), page_size=16384,
+                qemu_only=True, hardware_tested=False, runtime_qualified=False)
+
+
+def main():
+    require(sys.platform == "darwin", "Xcode required")
+    ctx = Context(cli.parser().parse_args(["status", "-D", str(DEVICE)]))
+    env = {**os.environ, **kernel.xnu_env(ctx), **kernel.version_env(feeds.resolve(ctx), ctx)}
+    require(ctx.board["os"]["name"] == PROFILE and ctx.config_name == "madrid_defconfig" and
+            env["XNU_KERNEL_CHAINED_FIXUPS"] == env["XNU_ARM64_16K_PAGES"] == "1" and
+            env["XNU_NATIVE_CS_HASH_CACHE"] == "0" and env["UNIXNU_XNU_ARCH"] == "arm64e", "QEMU link config")
+    family, = (DEVICE.parent/"UniXNU/out/feeds").glob("IOStorageFamily-*")
+    driver = DEVICE.parent/"VirtioMmioBlock"
+    obj = ctx.tree/"build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837"
+    generated = obj/"mach.development.bcm2837.unstripped"
+    production = DEVICE/"out/madrid.development.macho"
+    directory = DEVICE/"out/virtio"
+    directory.mkdir(exist_ok=False)
+    target = directory/production.name
+    require(generated.read_bytes() == production.read_bytes() and not generated.is_symlink() and
+            (obj/".page-size-mode").read_text().strip() == "1", "expected primary production build")
+    env.update(ZERO_AR_DATE="1", JOBS=str(ctx.jobs), UNIXNU_PATCH_LIST=str(ctx.work/"xnu-patches.list"),
+               UNIXNU_GENERATED_DIR=str(ctx.tree/"build/generated"))
+    with tempfile.TemporaryDirectory(prefix="madrid-virtio-", dir=obj) as tmp:
+        scratch = Path(tmp)
+        drivers = late_objects(compile_objects(ctx, scratch, family, driver))
+        env["XNU_EXTRA_LD_ARCHIVES"] += " " + " ".join(str(p) for p in drivers)
+        original, hook = compile_hook(obj, scratch)
+        saved, backup = scratch/"kernel.saved", scratch/"iobsd.saved"
+        before = digest(original)
+        generated.rename(saved)
+        try:
+            original.rename(backup)
+            try:
+                shutil.copyfile(hook, original)
+                log = ctx.logs/"kernel-virtio.log"
+                with log.open("wb") as output:
+                    subprocess.run(["bash", "scripts/build-xnu-4k-baseline.sh"], cwd=ctx.tree, env=env,
+                                   check=True, stdout=output, stderr=subprocess.STDOUT)
+                require(digest(original) == digest(hook), "IOBSD was recompiled by make")
+                shutil.copyfile(generated, target)
+            finally:
+                backup.replace(original)
+        finally:
+            saved.replace(generated)
+        require(digest(original) == before and generated.read_bytes() == production.read_bytes(),
+                "production input restoration failed")
+    report = audit_link(target, production)
+    (directory/"virtio.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf8")
+    print("Separate QEMU virtio DEVELOPMENT kernel", report["development"]["sha256"])
+
+
+if __name__ == "__main__":
+    main()

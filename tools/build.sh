@@ -74,6 +74,9 @@ case "$1" in
     standalone)
         python3 "$device/tools/standalone.py"
         ;;
+    qemu-storage)
+        python3 "$device/tests/qemu/virtio_link.py"
+        ;;
     root-device)
         fetch_locked IOStorageFamily
         storage=("$PWD"/out/feeds/IOStorageFamily-*)
@@ -166,5 +169,5 @@ PY
         python3 "$device/tools/runtime.py" --sign-new "$dir/probe.dylib" > "$out/signing.json"
         cat "$out/signing.json"
         ;;
-    *) echo 'Use package, qemu, native, standalone, reference, inputs, audio, volume, prelink, fileset-volume, frameworks, root-device, digitizer or signing.' >&2; exit 2 ;;
+    *) echo 'Use package, qemu, native, standalone, qemu-storage, reference, inputs, audio, volume, prelink, fileset-volume, frameworks, root-device, digitizer or signing.' >&2; exit 2 ;;
 esac

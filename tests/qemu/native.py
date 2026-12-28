@@ -59,11 +59,14 @@ COMMAND = "-v serial=3"
 ICOUNT = "shift=1,align=off,sleep=on"
 
 
-def verify_virt(adt, cpus, ram, owned):
+def verify_virt(adt, cpus, ram, owned, *, trust=False):
     """Require the upstream TCG fixture to match the guest we actually start."""
     check_platform(adt)
     check_security_inputs(adt)
     chosen = adt["/device-tree/chosen"]
+    memory_map = {"name": b"memory-map\0"}
+    if trust:
+        memory_map["TrustCache"] = bytes(16)
     require(cpus in (1, 2) and ram in (1024, 1536, 2048) and owned in (FV_OWNED, 512, 768) and owned < ram and
             adt["/device-tree"]["model"] == b"qemu-entry-fixture\0" and
             adt["/device-tree"]["compatible"] == b"linux,dummy-virt\0" and
@@ -71,7 +74,8 @@ def verify_virt(adt, cpus, ram, owned):
             chosen["darwinboot-memory-size"] == struct.pack("<Q", owned << 20) and
             chosen["dram-base"] == struct.pack("<Q", 0x40000000) and
             chosen["dram-size"] == struct.pack("<Q", ram << 20) and
-            set(adt["/device-tree/chosen/memory-map"]) == {"name"}, "unexpected virtual ADT")
+            adt["/device-tree/chosen/memory-map"] == memory_map and
+            not {"boot-manifest-hash", "root-matching"}.intersection(chosen), "unexpected virtual ADT")
     prefix = "/device-tree/cpus/"
     require({key for key in adt if key.startswith(prefix)} ==
             {prefix + f"cpu{i}" for i in range(cpus)}, "QEMU CPU count")
@@ -144,19 +148,20 @@ def configuration_hash(raw):
     return sha256(raw[:start] + bytes(len(seed)) + raw[start+len(seed):]).hexdigest()
 
 
-def armvirt_tree(tree, cpus=1, ram=RAM, owned=OWNED):
+def armvirt_tree(tree, cpus=1, ram=RAM, owned=OWNED, *, trust=False):
     subprocess.run([sys.executable, UPSTREAM/"scripts/qemu-entry/make-dt.py", "--output", tree, "--armvirt",
                     "--armcpu", "--qemu-accel", "tcg", "--smp", str(cpus),
                     "--qemu-vmm-present", "--nvram-proxy", "--dram-size", str(ram << 20),
                     "--crypto-hash-method", "sha2-384", "--amfi-platform-only", "--osenvironment", "main",
+                    *(["--trust-cache"] if trust else []),
                     "--owned-memory-size", hex(owned << 20)], check=True, stdout=subprocess.PIPE)
     raw = virtual_window.armvirt_text_capability(tree.read_bytes())
     tree.write_bytes(raw)
-    verify_virt(adt_nodes(raw), cpus, ram, owned)
+    verify_virt(adt_nodes(raw), cpus, ram, owned, trust=trust)
     return raw
 
 
-def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False):
+def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False, trust=False):
     boot = temp / "esp/EFI/BOOT"
     boot.mkdir(parents=True)
     base = temp / "esp/EFI/UniXNU"
@@ -169,7 +174,7 @@ def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False):
         dest.write_bytes(source)
     (files / "kernel.macho").write_bytes(image.data)
     tree = files / "kernel.macho.adt"
-    raw = armvirt_tree(tree, cpus, ram, owned)
+    raw = armvirt_tree(tree, cpus, ram, owned, trust=trust)
     if span:
         require((cpus, ram, owned) == (1, RAM, OWNED), "unexpected virtual span topology")
         raw = virtual_window.qemu_span(raw, owned)
@@ -256,17 +261,17 @@ def excluded_pages(monitor, image):
     return int(row[2], 16)
 
 
-def run_vm(temp, args, symbols, sample=None):
+def run_vm(temp, args, symbols, sample=None, *, progress=None):
     boot = ["-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}"]
     if args.variables:
         shutil.copyfile(args.variables, temp / "variables.fd")
         boot += ["-drive", "if=pflash,format=raw,file=variables.fd"]
     boot += ["-drive", "if=none,id=esp,format=raw,readonly=on,file=fat:esp",
              "-device", "virtio-blk-pci,drive=esp"]
-    return observe(temp, args.qemu, boot, symbols, args.timeout, sample)
+    return observe(temp, args.qemu, boot, symbols, args.timeout, sample, progress=progress)
 
 
-def observe(temp, qemu, boot, symbols, timeout, sample=None):
+def observe(temp, qemu, boot, symbols, timeout, sample=None, *, progress=None):
     log, trace = temp / "serial.log", temp / "tcg.log"
     filters = ",".join(hex(a) + "+4" for a in symbols)
     cmd = [qemu, "-M", MACHINE, "-accel", "tcg,thread=single", "-icount", ICOUNT, "-cpu", "cortex-a710",
@@ -278,15 +283,27 @@ def observe(temp, qemu, boot, symbols, timeout, sample=None):
         try:
             monitor = Monitor(vm)
             monitor.command("cont")
-            deadline = time.monotonic() + timeout
+            start = time.monotonic()
+            deadline, checkpoint = start + timeout, start + 20
+            reason = "deadline"
             while time.monotonic() < deadline:
                 if vm.poll() is not None:
                     raise RuntimeError("QEMU exited before the observation deadline")
                 if (trace.is_file() and trace.stat().st_size > 16 << 20) or (
                         log.is_file() and log.stat().st_size > 2 << 20):
                     raise RuntimeError("QEMU log limit reached")
+                if progress is not None and time.monotonic() >= checkpoint:
+                    pc = monitor.stop_pc()
+                    if progress(monitor, pc):
+                        reason = "guest stopped"
+                        break
+                    monitor.command("cont")
+                    checkpoint = time.monotonic() + 15
                 time.sleep(0.25)
-            pc = monitor.stop_pc()
+            else:
+                pc = monitor.stop_pc()
+                if progress is not None:
+                    progress(monitor, pc)
             if sample is not None:
                 sample(monitor)
             monitor.command("quit")
@@ -301,12 +318,12 @@ def observe(temp, qemu, boot, symbols, timeout, sample=None):
                 print(message, file=sys.stderr)
     serial = log.read_text("utf8", errors="replace")
     serial = re.sub(r"\x1b\[[0-9;?=]*[A-Za-z]|\x1b[()][A-Za-z0-9]", "", serial)
-    return serial, trace.read_text("utf8", errors="replace"), pc, "deadline"
+    return serial, trace.read_text("utf8", errors="replace"), pc, reason
 
 
-def checkpoints(image):
+def checkpoints(image, extra=()):
     symbols = {n: a for a, names in image.symbols().items() for n in names}
-    watched = {symbols[n]: n for n in WATCH if n in symbols}
+    watched = {symbols[n]: n for n in (*WATCH, *extra) if n in symbols}
     require(all(n in watched.values() for n in ("_arm_init", "_static_if_init", "_arm_vm_init",
                                                 "_kernel_bootstrap", "_panic")), "missing XNU checkpoints")
     return watched
@@ -389,8 +406,9 @@ def symbolizer(image):
     return locate
 
 
-def analyze(image, trace, pc):
-    watch = checkpoints(image)
+def analyze(image, trace, pc, *, watch=None, max_faults=8, exception_returns=False):
+    if watch is None:
+        watch = checkpoints(image)
     locate = symbolizer(image)
     # QEMU also logs translation-block links. Only an execution record counts.
     visits, failures, events = [], [], []
@@ -420,10 +438,15 @@ def analyze(image, trace, pc):
             end = faults[i+1].start() if i+1 < len(faults) else len(trace)
             block = trace[event.end():end]
             fields = dict(re.findall(r"\.\.\.with (ELR|FAR|ESR) (0x[\da-fA-F]+(?:/0x[\da-fA-F]+)?)", block))
+            if exception_returns:
+                # The observer runs with one CPU. Never match an unrelated, later exception return.
+                ret = re.search(r"^Exception return from AArch64 EL1 to AArch64 EL1 PC (0x[0-9a-fA-F]+)\s*$",
+                                block, re.M)
+                fields["retried"] = bool(ret and "ELR" in fields and int(ret[1], 16) == int(fields["ELR"], 16))
             position = locate(int(fields["ELR"], 16)) if "ELR" in fields else {"pc": None}
             failures.append({"kind": kind, **fields, **position})
             events.append((event.start(), {"exception": kind, "pc": position["pc"]}))
-            if len(failures) == 8:
+            if len(failures) == max_faults:
                 break
     return {"executed": visits, "first_faults": failures, "stop": locate(pc) if pc else None,
             "chronology": [entry for _, entry in sorted(events)],

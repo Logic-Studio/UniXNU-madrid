@@ -73,6 +73,28 @@ jobs:
       - name: Compile the read-only root client against the locked IOStorageFamily
         if: always() && !cancelled() && steps.native.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh root-device
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/VirtioMmioBlock
+          ref: 4e1013eb8c45077b57f8d38d61b389fe899ea1c3
+          path: VirtioMmioBlock
+          persist-credentials: false
+      - name: Link the separate QEMU-only VirtIO MMIO storage kernel
+        run: |
+          if ! command -v llvm-objcopy && [[ ! -x "$(brew --prefix llvm)/bin/llvm-objcopy" ]]; then
+            brew install llvm
+          fi
+          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          bash UniXNU-madrid/tools/build.sh qemu-storage
+      - name: Keep the source-only QEMU storage link separate from device products
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-qemu-storage
+          path: |
+            UniXNU-madrid/out/virtio/madrid.development.macho
+            UniXNU-madrid/out/virtio/virtio.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Compile RELEASE LTO reference
         id: reference
         if: always() && steps.native.outcome == 'success'

@@ -2042,6 +2042,14 @@ class Packaging(unittest.TestCase):
         self.assertEqual(early["first_faults"][0]["symbol"], "_static_if_init")
         self.assertEqual(early["stop"]["offset"], 64)
         self.assertFalse(result(sample(0x1200))["kernel_bootstrap_observed"])
+        ret = "Exception return from AArch64 EL1 to AArch64 EL1 PC 0x1440\n"
+        def retried(suffix):
+            return native["analyze"](image, sample(0x1100)+fault+suffix, 0x1440,
+                                     exception_returns=True)["first_faults"][0]["retried"]
+        self.assertTrue(retried(ret))
+        self.assertFalse(retried(ret.replace("1440", "1444")))
+        self.assertFalse(retried(fault + ret))
+        self.assertFalse(retried(""))
         later = result(sample(0x1100, 0x1400, 0x1400, 0x1500, 0x1200, 0x1300))
         self.assertEqual(len(later["executed"]), 5)
         self.assertTrue(later["kernel_bootstrap_observed"] and later["panic_observed"])
@@ -2063,6 +2071,38 @@ class Packaging(unittest.TestCase):
         self.assertEqual(site(image, fragment, 0x1300, hex), {"caller": "0x1004", "format": "diagnostic %s"})
         self.assertIsNone(site(image, fragment, 0x1100, hex))
         self.assertIsNone(site(image, "PC=1300 X00=100e X30=2000\n" + "Trace " + fragment, 0x1300, hex))
+
+    def test_v57ap_wait(self):
+        sys.path.insert(0, str(DEVICE/"tests/qemu"))
+        import v57ap
+        import virtio_link
+        trace = ("Trace 0: 10 [0/100/0/0]\nPC=100 X30=104\n"
+                 "Trace 0: 20 [0/200/0/0]\nPC=200 X30=114\n")
+        watch = {0x100: v57ap.ROOT, 0x200: v57ap.WAIT}
+        def wait(text):
+            return v57ap.root_wait(text, watch, lambda pc: {"symbol": v57ap.ROOT if pc == 0x110 else "other"})
+        self.assertIsNone(wait(trace.replace("114", "214")))
+        self.assertIsNone(wait(trace.split("\n", 2)[2]))
+        row = dict.fromkeys(v57ap.INTERFACES, True)
+        row.update(_armdt_platform_defaults_count=1, _armdt_platform_configured=1,
+                   _rootvp=False, _armcpu_timer_interrupts=1)
+        samples = [dict(row, instructions=i*100, _sched_tick=i) for i in (1, 2)]
+        case = dict(executed=list(v57ap.PATH), samples=samples, root_wait=wait(trace),
+                    panic_observed=False, unclassified_faults=False, unreturned_faults=0, stop=None)
+        self.assertEqual(v57ap.classify(case), "waiting_for_root")
+        for change in (dict(unreturned_faults=1), dict(unclassified_faults=True),
+                       dict(samples=samples[:1]), dict(root_wait=None), dict(executed=list(v57ap.PATH[1:])),
+                       dict(samples=[samples[0], dict(samples[1], _img4if=False)])):
+            self.assertNotEqual(v57ap.classify({**case, **change}), "waiting_for_root")
+        self.assertEqual(v57ap.classify(dict(case, panic_observed=True)), "kernel_panic")
+        self.assertEqual(v57ap.classify(dict(case, panic_observed=True,
+                         panic_site={"format": "Failed to mount root device @%s:%d"})), "root_mount_failed")
+        anchor = 'kern_return_t\nIOKitBSDInit( void )\n{\n\tIOService::publishResource("IOBSD");'
+        source = virtio_link.observer_source(anchor + '\n}\nIOFindBSDRoot()\n')
+        self.assertTrue(source.endswith('madrid_qemu_storage_start();\n}\nIOFindBSDRoot()\n'))
+        for invalid in ("", anchor+anchor):
+            with self.assertRaises((ValueError, RuntimeError)):
+                virtio_link.observer_source(invalid)
 
     def test_source_observation(self):
         from copy import deepcopy

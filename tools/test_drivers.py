@@ -78,7 +78,8 @@ def run(tree, qsh, out, *, hid=False):
         library = out / "drivers.dll"
         subprocess.run(["ld.lld.exe", "-flavor", "link", "/dll", "/noentry", "/nodefaultlib",
                         "/export:madrid_test", "/export:madrid_hid_fixture", "/export:madrid_verify_storage",
-                        "/export:madrid_userdata_page", f"/out:{library}", *objects], check=True)
+                        "/export:madrid_userdata_page", "/export:madrid_sensor_fixture", f"/out:{library}", *objects],
+                       check=True)
         # Load in a child so the DLL is always released before cleaning the test directory.
         command = [sys.executable, "-c", """
 import ctypes, sys
@@ -88,13 +89,14 @@ if rc:
     sys.exit(f"Madrid driver test failed at {rc}")
 if len(sys.argv) > 2:
     data = ctypes.create_string_buffer(1024)
-    driver.madrid_hid_fixture.argtypes = [ctypes.c_uint, ctypes.c_void_p, ctypes.c_size_t]
-    driver.madrid_hid_fixture.restype = ctypes.c_size_t
-    for panel in (1, 2):
-        n = driver.madrid_hid_fixture(panel, data, len(data))
-        if not 0 < n <= len(data):
-            sys.exit("invalid fixture size")
-        sys.stdout.buffer.write(data.raw[:n])
+    for fixture, ids in ((driver.madrid_hid_fixture, (1, 2)), (driver.madrid_sensor_fixture, range(5))):
+        fixture.argtypes = [ctypes.c_uint, ctypes.c_void_p, ctypes.c_size_t]
+        fixture.restype = ctypes.c_size_t
+        for index in ids:
+            n = fixture(index, data, len(data))
+            if not 0 < n <= len(data):
+                sys.exit("invalid fixture size")
+            sys.stdout.buffer.write(data.raw[:n])
 """, library]
     else:
         exe = out / "drivers"

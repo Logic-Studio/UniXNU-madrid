@@ -2,6 +2,11 @@
 #include "MadridQrtr.h"
 #include "GlinkSender.h"
 #include "MadridSensorHid.h"
+#ifndef MADRID_QEMU
+#include "MadridQshDevice.h"
+int qsh_fixture_start(MadridQshDevice **, const MadridSensorHid &, const MadridSscSource &);
+int qsh_fixture_check(MadridQshDevice **, const MadridSensorPacket &, bool);
+#endif
 #define EXPECT(expr) do { if (!(expr)) return __LINE__; } while (0)
 
 namespace {
@@ -12,7 +17,92 @@ struct Peer {
     SnsSample last;
     MadridSensors *hub;
     MadridQshRoute route;
+    MadridSensorQueue *queue;
+#ifndef MADRID_QEMU
+    MadridQshDevice *device;
+#endif
+    bool invalid;
 };
+
+struct Receiver {
+    MadridSensorQueue *queue;
+    MadridSensorPacket packet;
+    bool reject, invalid;
+};
+bool consume(void *context, const MadridSensorPacket *packet) {
+    auto &r = *static_cast<Receiver *>(context);
+    if (!r.queue->busy || madrid_sensor_drain(r.queue, 3, consume, &r) != MADRID_SENSOR_REJECTED)
+        r.invalid = true;
+    if (r.reject) return false;
+    r.packet = *packet;
+    return true;
+}
+
+static MadridSensorPacket captured[5];
+int queue_test(const MadridSensorHid &binding) {
+    auto &hub = *binding.hub;
+    auto &s = hub.core.sensor[binding.kind];
+    const SnsSample saved = s.last;
+    MadridSensorQueue q{};
+    q.binding = binding;
+    q.binding.sequence = UINT32_MAX;
+    Receiver r{&q, {}, false, false};
+    for (unsigned lap = 0; lap < 4; ++lap) {
+        for (unsigned n = 0; n < MADRID_SENSOR_DEPTH; ++n) {
+            ++s.last.timestamp;
+            s.last.value[0] = INT32_MIN;
+            s.last.value[1] = INT32_MAX;
+            s.last.value[2] = n & 1 ? 4096 : -4096;
+            EXPECT(madrid_sensor_offer(&q, 4, &s.last, s.last.timestamp) == MADRID_SENSOR_REJECTED);
+            EXPECT(madrid_sensor_offer(&q, 3, &s.last, s.last.timestamp) == MADRID_SENSOR_QUEUED);
+            EXPECT(madrid_sensor_offer(&q, 3, &s.last, s.last.timestamp+1) == MADRID_SENSOR_REJECTED);
+        }
+        ++s.last.timestamp;
+        EXPECT(madrid_sensor_offer(&q, 3, &s.last, s.last.timestamp) == MADRID_SENSOR_FULL);
+        for (unsigned n = 0; n < MADRID_SENSOR_DEPTH; ++n) {
+            r.reject = true;
+            EXPECT(madrid_sensor_drain(&q, 3, consume, &r) == MADRID_SENSOR_RETRY);
+            r.reject = false;
+            EXPECT(madrid_sensor_drain(&q, 3, consume, &r) == MADRID_SENSOR_DELIVERED && !r.invalid);
+            auto &f = r.packet;
+            EXPECT(f.event.sequence == lap*MADRID_SENSOR_DEPTH+n+1 && f.clipped_axes == 3);
+            EXPECT(f.event.x == INT32_MIN && f.event.y == INT32_MAX && f.event.z == (n & 1 ? 4096 : -4096));
+            EXPECT(f.data[0] == 2 && f.data[1] == 1 && f.data[2] == 128 && f.data[3] == 255 && f.data[4] == 127);
+            EXPECT(f.data[5] == (n & 1 ? 63 : 193) && f.data[6] == (n & 1 ? 0 : 255));
+        }
+    }
+    EXPECT(!q.count && madrid_sensor_offer(&q, 3, &s.last, s.last.timestamp) == MADRID_SENSOR_QUEUED);
+    ++hub.subscription[binding.kind];
+    EXPECT(madrid_sensor_drain(&q, 3, consume, &r) == MADRID_SENSOR_STALE && q.count == 1);
+    --hub.subscription[binding.kind];
+    s.last = saved;
+    return 0;
+}
+
+int feature_test() {
+    uint8_t data[10]{};
+    const uint32_t intervals[] = {0, 1, 20000, 0x7fffffff};
+    for (unsigned kind = 0; kind < 5; ++kind) {
+        for (uint32_t us : intervals) {
+            const bool allowed = kind < 3;
+            EXPECT(madrid_sensor_feature(kind, us, data, 9) == (allowed || !us));
+            if (!allowed && us) continue;
+            uint32_t result = UINT32_MAX;
+            EXPECT(madrid_sensor_interval(kind, data, 9, &result) == allowed);
+            EXPECT(result == (allowed ? us : UINT32_MAX));
+            for (unsigned i = 0; i < 10; ++i) {
+                if (i != 9) EXPECT(!madrid_sensor_interval(kind, data, i, &result));
+                if (i != 0 && i < 4) continue;
+                data[i] ^= 128;
+                EXPECT(!madrid_sensor_interval(kind, data, i == 9 ? 10 : 9, &result));
+                data[i] ^= 128;
+            }
+        }
+    }
+    EXPECT(!madrid_sensor_feature(5, 0, data, 9) && !madrid_sensor_feature(2, UINT32_MAX, data, 9));
+    EXPECT(!madrid_sensor_feature(0, 1, data, 8) && !madrid_sensor_interval(0, nullptr, 9, nullptr));
+    return 0;
+}
 
 uint32_t le32(const uint8_t *p) {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
@@ -56,6 +146,12 @@ void receive_sample(void *ctx, const SnsSample *value) {
     auto &p = *static_cast<Peer *>(ctx);
     ++p.delivered;
     p.last = *value;
+#ifndef MADRID_QEMU
+    if (madrid_qsh_device_offer(p.device, 3, value, (1ULL << 44) + value->timestamp) != MADRID_SENSOR_QUEUED)
+        p.invalid = true;
+#endif
+    if (!p.queue || madrid_sensor_offer(p.queue, 3, value, (1ULL << 44) + value->timestamp) != MADRID_SENSOR_QUEUED)
+        p.invalid = true;
 }
 void put16(uint8_t *p, unsigned n) { p[0] = n & 255; p[1] = n >> 8; }
 void put32(uint8_t *p, uint32_t n) { put16(p, n & 65535); put16(p+2, n >> 16); }
@@ -151,7 +247,10 @@ unsigned attributes(uint8_t (&pkt)[512], SscSuid id, int stream) {
 }
 
 int madrid_sensors_test() {
+    if (int rc = feature_test()) return rc;
     static MadridSensors hub{};
+    static MadridSensorQueue streams[5]{};
+    __builtin_memset(streams, 0, sizeof(streams));
     SfxAxes axes[3]{};
     Peer p{};
     p.hub = &hub;
@@ -248,10 +347,17 @@ int madrid_sensors_test() {
     const SscSuid other{0x301,0x404};
     EXPECT(!madrid_sensor_hid_bind(&hid, &hub, 3, kind, &other, &front));
     EXPECT(madrid_sensor_hid_bind(&hid, &hub, 3, kind, &proximity, &front));
+    auto &prox = streams[kind];
+    prox.binding = hid;
+    p.queue = &prox;
+    Receiver r{&prox, {}, true, false};
     uint32_t bytes = 0;
     const auto *descriptor = madrid_sensor_hid_descriptor(&hid, &bytes);
     EXPECT(descriptor && bytes > 30 && descriptor[4] == 8 && descriptor[bytes-1] == 0xc0);
     EXPECT(!madrid_sensor_hid_demand(&hid, SNS_HID_KEY_REPORT_INTERVAL, 1));
+#ifndef MADRID_QEMU
+    if (int rc = qsh_fixture_start(&p.device, hid, front)) return rc;
+#endif
     EXPECT(madrid_sensor_hid_demand(&hid, SNS_HID_KEY_DETECTION_MODE, 1));
     EXPECT(core.conn[slot].pending_msg == SSC_MSG_ON_CHANGE_CONFIG && answer(hub, slot, p.tx[slot]));
     EXPECT(core.sensor[kind].active == SNS_ON_CHANGE);
@@ -261,6 +367,8 @@ int madrid_sensors_test() {
     size = report(pkt, proximity, SSC_MSG_PROXIMITY_EVENT, 20, near, sizeof(near));
     for (unsigned n = 0; n < size; ++n) EXPECT(!input(slot, n));
     EXPECT(!p.delivered && input(slot, size) && p.delivered == 1 && p.last.value[0] == 1);
+    EXPECT(madrid_sensor_hid_demand(&hid, SNS_HID_KEY_DETECTION_MODE, 1) && p.delivered == 1);
+    EXPECT(prox.count == 1 && madrid_sensor_drain(&prox, 3, consume, &r) == MADRID_SENSOR_RETRY);
     SnsHidEvent event{};
     EXPECT(madrid_sensor_hid_event(&hid, &event) && event.sequence == 1 &&
            event.type == SNS_HID_EVENT_PROXIMITY && event.mask == SNS_HID_PROXIMITY_NEAR);
@@ -269,6 +377,17 @@ int madrid_sensors_test() {
     EXPECT(input(slot, report(pkt, proximity, SSC_MSG_PROXIMITY_RECURRENT, 21, far, sizeof(far))));
     EXPECT(p.delivered == 2 && p.last.kind == kind && !p.last.value[0] && p.last.timestamp == 21);
     EXPECT(madrid_sensor_hid_event(&hid, &event) && event.sequence == 2 && event.mask == 0);
+    r.reject = false;
+    EXPECT(prox.count == 2 && madrid_sensor_drain(&prox, 3, consume, &r) == MADRID_SENSOR_DELIVERED);
+    EXPECT(r.packet.source_ticks == 20 && r.packet.absolute == (1ULL << 44)+20 && r.packet.event.mask == 0x40);
+    EXPECT(r.packet.bytes == 2 && r.packet.data[0] == 2 && r.packet.data[1] == 255);
+    captured[kind] = r.packet;
+    EXPECT(madrid_sensor_drain(&prox, 3, consume, &r) == MADRID_SENSOR_DELIVERED && !prox.count);
+    EXPECT(!r.packet.data[1] && !r.packet.event.mask && r.packet.event.sequence == 2 && !r.invalid);
+#ifndef MADRID_QEMU
+    if (int rc = qsh_fixture_check(&p.device, captured[kind], false)) return rc;
+    if (int rc = qsh_fixture_check(&p.device, r.packet, true)) return rc;
+#endif
     EXPECT(madrid_sensor_hid_demand(&hid, SNS_HID_KEY_DETECTION_MODE, 0));
     EXPECT(core.conn[slot].pending_msg == SSC_MSG_DISABLE_REQ && answer(hub, slot, p.tx[slot]));
     EXPECT(!core.sensor[kind].active && !input(slot, report(pkt, proximity, SSC_MSG_PROXIMITY_EVENT,
@@ -287,7 +406,13 @@ int madrid_sensors_test() {
         MadridSensorHid channel{};
         EXPECT(!madrid_sensor_hid_bind(&channel, &hub, 3, k, &id, &rear));
         EXPECT(madrid_sensor_hid_bind(&channel, &hub, 3, k, &id, &sources[k]));
+        auto &stream = streams[k];
+        stream.binding = channel;
+        p.queue = r.queue = &stream;
         EXPECT(madrid_sensor_hid_descriptor(&channel, &bytes) && bytes > 30);
+#ifndef MADRID_QEMU
+        if (int rc = qsh_fixture_start(&p.device, channel, sources[k])) return rc;
+#endif
         EXPECT(madrid_sensor_hid_demand(&channel, SNS_HID_KEY_REPORT_INTERVAL, 20000) == !light);
         EXPECT(core.conn[port].pending && answer(hub, port, p.tx[port]));
         EXPECT(core.sensor[k].active == (light ? SNS_ON_CHANGE : SNS_STREAMING));
@@ -296,6 +421,17 @@ int madrid_sensors_test() {
         size = report(pkt, id, SSC_MSG_SENSOR_EVENT, 30+k, axes_data, sizeof(axes_data));
         EXPECT(input(port, size) && !input(port, size));
         EXPECT(madrid_sensor_hid_event(&channel, &event) && event.type == events[k] && event.sequence == 1);
+        EXPECT(!p.invalid && !r.invalid && stream.count == 1);
+        if (light) captured[k] = stream.packets[0]; // keep queued across the SSC restart
+        else {
+            EXPECT(madrid_sensor_drain(&stream, 3, consume, &r) == MADRID_SENSOR_DELIVERED);
+            EXPECT(r.packet.bytes == 7 && !r.packet.clipped_axes && r.packet.event.type == events[k]);
+            captured[k] = r.packet;
+            if (int rc = queue_test(channel)) return rc;
+        }
+#ifndef MADRID_QEMU
+        if (int rc = qsh_fixture_check(&p.device, captured[k], true)) return rc;
+#endif
         if (light) EXPECT(event.level == 1);
         else {
             EXPECT(event.x && event.x == p.last.value[0] && event.y == p.last.value[1] && event.z == p.last.value[2]);
@@ -305,7 +441,11 @@ int madrid_sensors_test() {
         EXPECT(!madrid_sensor_hid_event(&channel, &event));
     }
     EXPECT(p.found == 31 && p.delivered == 6);
+    EXPECT(madrid_sensor_hid_demand(&hid, SNS_HID_KEY_DETECTION_MODE, 1) && core.sensor[kind].demand_us);
+    EXPECT(service(3) && core.sensor[kind].demand_us && !service(2) && core.sensor[kind].demand_us);
     EXPECT(service(4));
+    EXPECT(!core.sensor[kind].demand_us && !madrid_sensors_demand(&hub, kind, 1));
+    EXPECT(madrid_sensor_drain(&streams[PaganiSensorLight], 3, consume, &r) == MADRID_SENSOR_STALE);
     EXPECT(!madrid_sensor_hid_descriptor(&hid, &bytes) && !bytes && !madrid_sensor_hid_event(&hid, &event));
     EXPECT(!madrid_sensor_hid_demand(&hid, SNS_HID_KEY_DETECTION_MODE, 1));
     EXPECT(!madrid_sensors_server(&hub, SSC_QMI_SERVICE, true, 7, 19, 1, 3));
@@ -325,3 +465,19 @@ int madrid_sensors_test() {
     EXPECT(!service(4) && service(5) && !core.up && p.delivered == 6);
     return 0;
 }
+
+#ifndef MADRID_QEMU
+extern "C" size_t madrid_sensor_fixture(unsigned kind, uint8_t *out, size_t capacity) {
+    if (kind >= 5 || !out) return 0;
+    const auto &frame = captured[kind];
+    uint32_t n = 0;
+    const auto *desc = sns_hid_descriptor(kind, &n);
+    size_t total = 1 + n + MADRID_SENSOR_FEATURE_BYTES + frame.bytes;
+    if (!desc || !frame.bytes || n > 255 || total > capacity) return 0;
+    out[0] = (uint8_t)n;
+    for (unsigned i = 0; i < n; ++i) out[i+1] = desc[i];
+    if (!madrid_sensor_feature(kind, kind < 3 ? 20000 : 0, out+1+n, MADRID_SENSOR_FEATURE_BYTES)) return 0;
+    for (unsigned i = 0; i < frame.bytes; ++i) out[1+n+MADRID_SENSOR_FEATURE_BYTES+i] = frame.data[i];
+    return total;
+}
+#endif

@@ -158,7 +158,10 @@ def kernels(directory, linked=None):
     data = report(directory, "prelink")
     image = Image(development.read_bytes())
     layout = fileset_budget.validate(data["layout"], image)
-    hid = hid_target.audit((directory / "MadridDigitizer.o").read_bytes(), image, report(directory, "digitizer"))
+    hid = {c.label: hid_target.audit(c, (directory / c.obj).read_bytes(), image, report(directory, c.label))
+           for c in hid_target.CLIENTS}
+    require(report(directory, "digitizer")["headers"] == report(directory, "qsh-device")["headers"],
+            "mixed IOHIDFamily headers")
     for name, result in (("prelink", data), ("frameworks", report(directory, "frameworks"))):
         mapping(result, native, reference, name == "prelink")
         if linked:
@@ -176,7 +179,7 @@ def kernels(directory, linked=None):
     return {"archive": archive(directory, False), "development": native, "release": reference,
             "v4_data_only": report(directory, "fileset-volume")["v4_transport"],
             "offline_fileset": data["sha256"], "fileset_bytes": data["bytes"],
-            "collection": data["collection"], "layout": layout, "digitizer": hid,
+            "collection": data["collection"], "layout": layout, "hid_clients": hid,
             "independent_relink_compared": linked is not None, "test_fat_padded_bytes": padded,
             "boot_limit": check.BOARD["bootimg"]["max_image_bytes"]}
 

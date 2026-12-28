@@ -126,36 +126,41 @@ class Hardware(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "compile recipe"):
                 recipe(invalid)
         copied = service_command(dict(file=source, arguments=args + ["-MMD", "-MP", "-MF", "old.d",
-                                 "-MT", "old.o", "-MJ", "old.json"]), self.work, dest, hid_target.SOURCE)
-        self.assertIn(str(hid_target.SOURCE), copied)
+                                 "-MT", "old.o", "-MJ", "old.json"]), self.work, dest, hid_target.DIGITIZER.source)
+        self.assertIn(str(hid_target.DIGITIZER.source), copied)
         self.assertFalse(set(copied) & {"-MMD", "-MP", "-MF", "old.d", "-MT", "old.o", "-MJ", "old.json"})
 
-    def test_digitizer_object(self):
+    def test_hid_objects(self):
+        for client in hid_target.CLIENTS:
+            with self.subTest(client=client.name):
+                self.check_hid_client(client)
+
+    def check_hid_client(self, client):
         names = b"\0"
         entries = bytearray()
-        for defined, symbols in ((True, hid_target.ENTRY | {hid_target.VTABLE}),
-                                 (False, hid_target.BRIDGE | {"__ZN11IOHIDDevice5startEP9IOService"})):
+        for defined, symbols in ((True, client.entries | {client.vtable}),
+                                 (False, client.bridge | {"__ZN11IOHIDDevice5startEP9IOService"})):
             for symbol in sorted(symbols):
                 entries += struct.pack("<IBBHQ", len(names), 15 if defined else 1, int(defined), 0, 0)
                 names += symbol.encode() + b"\0"
         raw = (struct.pack("<14I", 0xfeedfacf, 0x100000c, 2, 1, 3, 120, 0, 0, 0x32, 24, 2, 27 << 16, 0, 0) +
                struct.pack("<II64x", 0x19, 72) +
                struct.pack("<6I", 2, 24, 152, len(entries)//16, 152 + len(entries), len(names)) + entries + names)
-        kernel = SimpleNamespace(symbols=lambda: {0: hid_target.BRIDGE})
+        kernel = SimpleNamespace(symbols=lambda: {0: client.bridge})
         headers = {p: "a"*64 for p in (hid_target.PUBLIC, hid_target.GENERATED, "TargetConditionals.h")}
-        report = hid_target.describe(raw, kernel, headers)
-        audit = hid_target.audit(raw, kernel, report)
-        self.assertEqual((audit["bridge"], audit["missing_in_development"], audit["linked"]), (6, 1, False))
+        report = hid_target.describe(client, raw, kernel, headers)
+        audit = hid_target.audit(client, raw, kernel, report)
+        self.assertEqual((audit["bridge"], audit["missing_in_development"], audit["linked"]), (len(client.bridge), 1, False))
         for key in ("abi_qualified", "linked", "hardware_tested"):
             with self.assertRaises(ValueError):
-                hid_target.audit(raw, kernel, {**report, key: True})
-        for bad in (raw[:-1], raw[0:152] + bytes(4) + raw[156:], raw.replace(b"_madrid_hid", b"_madrid_bad"),
+                hid_target.audit(client, raw, kernel, {**report, key: True})
+        for bad in (raw[:-1], raw[0:152] + bytes(4) + raw[156:], raw.replace(b"_madrid_", b"_broken_"),
                     raw.replace(b"11IOHIDDevice", b"11otherDevice")):
             with self.assertRaises(ValueError):
-                hid_target.audit(bad, kernel, report)
-        for symbols in (hid_target.BRIDGE | hid_target.ENTRY, set(), set(report["imports"])):
+                hid_target.audit(client, bad, kernel, report)
+        for symbols in (client.bridge | client.entries, set(), set(report["imports"])):
             with self.assertRaises(ValueError):
-                hid_target.describe(raw, SimpleNamespace(symbols=lambda: {0: symbols}), headers)
+                hid_target.describe(client, raw, SimpleNamespace(symbols=lambda: {0: symbols}), headers)
 
     def test_no_monitor_contract(self):
         upstream = UPSTREAM / "profiles/os" / platform_rpc.REFERENCE / "patches/xnu-12377/macos-darwin26-kpi.patch"

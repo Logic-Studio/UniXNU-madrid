@@ -24,6 +24,7 @@ bool madrid_sensors_init(struct MadridSensors *hub, const SnsOps *ops, const Sfx
     for (unsigned kind = 0; kind < TYPE_COUNT; ++kind)
         for (unsigned j = 0; j < SSC_TYPE_MAX; ++j) config.type[kind][j] = types[kind][j];
     hub->ops = *ops;
+    for (unsigned i = 0; i < TYPE_COUNT; ++i) hub->subscription[i] = 0;
 #if DEVELOPMENT || DEBUG
     config.log = ops->trace != NULL;
 #else
@@ -46,14 +47,22 @@ bool madrid_sensors_server(struct MadridSensors *hub, uint32_t service, bool up,
     }
     if (!up && (!core->up || core->node != node || core->port != port ||
                 core->instance != instance || core->generation != generation)) return false;
+    // The upstream restart path normally carries demand across a new SSC
+    // session. Madrid authenticates the SUID and wiring per generation.
+    // Drop demand locally without sending disables to a replacement server.
+    for (unsigned i = 0; i < TYPE_COUNT; ++i) core->sensor[i].demand_us = 0;
     sns_core_server(core, up, node, port, instance, generation);
     return true;
 }
 
 bool madrid_sensors_demand(struct MadridSensors *hub, unsigned kind, uint32_t interval_us)
 {
-    if (!initialized(hub) || hub->core.cfg.mode != 3 || kind >= TYPE_COUNT || kind == PaganiSensorLight)
+    if (!initialized(hub) || !hub->core.up || hub->core.cfg.mode != 3 || kind >= TYPE_COUNT ||
+        kind == PaganiSensorLight || !hub->core.sensor[kind].found ||
+        hub->core.sensor[kind].attr_state != 2 || hub->core.sensor[kind].failed)
         return false;
+    if (hub->core.sensor[kind].demand_us == interval_us) return true;
+    if (!interval_us || !hub->core.sensor[kind].demand_us) ++hub->subscription[kind];
     sns_core_demand(&hub->core, kind, interval_us);
     return true;
 }

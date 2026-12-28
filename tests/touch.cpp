@@ -384,7 +384,9 @@ static int digitizer_test() {
     fail = Deliver;
     EXPECT(!madrid_digitizer_close(&front, 19, stamp+1) && front && !bufferHeld && !terminations);
     fail = Terminate;
+    touchOwner = &front;
     EXPECT(!madrid_digitizer_close(&front, 19, stamp+1) && front && terminations == 1);
+    EXPECT(!touchOwner && !invalid);
     EXPECT(front->delivered == 2 && !front->frame[1] && front->frame[2] == 6 && front->stamp == stamp+1);
     EXPECT(madrid_digitizer_irq(front, 19, stamp+2) == MADRID_IRQ_REJECTED);
     fail = None;

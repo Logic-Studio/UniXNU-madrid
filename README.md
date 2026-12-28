@@ -277,6 +277,16 @@ Madrid 的 `odm/etc/audio/sku_art/resourcemanager_art_mtp.xml` 指定 `QAIF-QAIF
 
 ## 传感器
 
+[MadridQshDevice](drivers/MadridQshDevice.cpp) 为加速度、陀螺仪、磁力计、前置光感及接近各提供一个独立的 IOHIDDevice 接口。它使用 [QcomQshSensors 的通用描述符](https://github.com/UniXNU/QcomQshSensors/blob/6fd6328913a59247ad386d10496faa49011738b8/SensorsHid.c)，输入报告 ID 为 2，特性报告 ID 为 1。不要混用同仓库 Fuxi 专用的报告格式。macOS 的 `digitizer` 步骤同时编译 `MadridQshDevice.o`，检查八个内核接口并保存 `qsh-device.json`。两个 HID 对象都保持独立。
+
+每类传感器仅允许一个已核实的拥有者。提供方在同一串行队列中完成以下步骤。
+
+1. 发现唯一 SUID、验证属性和接线后调用 `madrid_qsh_device_open`。运动报告间隔可通过 HID 写入，延迟必须为零。提供方定期调用 `madrid_qsh_device_update` 应用最后一次请求。接近检测由提供方显式控制，环境光由 SSC 的变化通知驱动。
+2. 在样本回调中调用 `madrid_qsh_device_offer`，同时传入匹配的 Mach 绝对时间。每路保留八帧，QTimer 只用来核对 SSC 样本。若队列已满，暂停推进该路接收，在下一样本到来前腾出空间并重交当前样本。
+3. 离开接收回调后调用 `madrid_qsh_device_drain`。仅在成功交付时移出队首。退订、重新订阅或 SSC 重启后均不得重放旧帧。旧设备通过 `madrid_qsh_device_close` 释放，重新发现后再绑定。连接换代会清除旧订阅，重复的同代公告保持当前连接。
+
+运动轴从 16.16 转成带三位小数的有符号 16 位值，按最近值舍入并限制在 ±32767 内。队列保存原始定点值和发生限幅的轴位图。光感传递整数 lux，接近事件的接收器掩码为 `0x40`，对应 Consumer 报告的近值 `0xff`，远值为零。主机测试使用 hid-tools 解码编译产物的五种描述符和报告，测试输入均为合成数据。
+
 `MadridSensors` 使用锁定的 QcomQshSensors 管理器和 SSC 协议。未提供经过校准的三组坐标轴映射时只发现服务并读取属性。经上层明确提供映射后才能进入数据模式。加速计、陀螺仪、磁力计、环境光和接近传感器的默认选择来自本次 OTA 的注册表。光感和接近传感器要求按变化上报。前后 TCS3760 的集线器总线分别为 5 和 3，地址均为 `0x39`，不能凭地址分配 SUID。
 
 板级 [QRTR 适配](drivers/MadridQrtr.c) 对应本机 OTA 的两条 SMEM GLINK 通道。ADSP 使用 IPCC 客户端 3 的信号 0，网络编号 2，`qcom,no-wake-svc` 包含服务 400。基带使用客户端 2 的信号 0。两者与 SMP2P 的信号 2 分开，传感器路径只接受 ADSP。路由提供方需分配查询及五类传感器所用的六个本地端口，并提供节点编号和服务代次。节点编号不能从处理器编号或网络编号推算。

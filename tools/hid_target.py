@@ -1,5 +1,6 @@
-"""Build and examine an isolated arm64e IOHIDDevice client from source."""
+"""Build and examine isolated arm64e IOHIDDevice clients from source."""
 import argparse
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -17,14 +18,40 @@ from check_board import DEVICE, PROFILE, UPSTREAM
 from fileset_budget import object_usage
 from wiring import require
 
-SOURCE = DEVICE / "drivers/MadridDigitizer.cpp"
 PUBLIC = "IOKit/hid/IOHIDDevice.h"
 GENERATED = "HIDDriverKit/IOHIDDevice.h"
 FAMILY = "IOHIDFamily"
-OBJECT = "MadridDigitizer.o"
-BRIDGE = {"_madrid_hid_" + key for key in ("irq_open", "descriptor", "feature", "irq", "retry", "close")}
-ENTRY = {"_madrid_digitizer_" + key for key in ("open", "irq", "retry", "close")}
-VTABLE = "__ZTV15MadridDigitizer"
+
+
+@dataclass(frozen=True)
+class Client:
+    name: str
+    label: str
+    entries: frozenset
+    bridge: frozenset
+
+    @property
+    def source(self):
+        return DEVICE / "drivers" / (self.name + ".cpp")
+
+    @property
+    def obj(self):
+        return self.name + ".o"
+
+    @property
+    def vtable(self):
+        return "__ZTV" + str(len(self.name)) + self.name
+
+
+DIGITIZER = Client("MadridDigitizer", "digitizer",
+                   frozenset("_madrid_digitizer_" + key for key in ("open", "irq", "retry", "close")),
+                   frozenset("_madrid_hid_" + key for key in ("irq_open", "descriptor", "feature", "irq", "retry", "close")))
+SENSOR = Client("MadridQshDevice", "qsh-device",
+                frozenset("_madrid_qsh_device_" + key for key in ("open", "update", "offer", "drain", "close")),
+                frozenset({"_madrid_sensor_hid_bind", "_madrid_sensor_hid_descriptor", "_madrid_sensor_hid_demand",
+                           "_madrid_sensor_feature", "_madrid_sensor_interval", "_madrid_sensor_offer",
+                           "_madrid_sensor_drain", "_sns_hid_kind"}))
+CLIENTS = (DIGITIZER, SENSOR)
 
 
 def revision():
@@ -37,9 +64,9 @@ def revision():
     return lock
 
 
-def symbols(raw):
+def symbols(client, raw):
     """Read nlist_64 in the actual object, including private external definitions."""
-    build_drivers.check_object_data(OBJECT, raw)
+    build_drivers.check_object_data(client.obj, raw)
     count, extent = struct.unpack_from("<II", raw, 16)
     pos, table = 32, None
     for _ in range(count):
@@ -71,26 +98,26 @@ def symbols(raw):
     return defined, imports
 
 
-def describe(raw, kernel, headers):
-    defined, imports = symbols(raw)
-    require(ENTRY | {VTABLE} <= defined and BRIDGE <= imports, "Goodix entry points or HID bridge missing")
+def describe(client, raw, kernel, headers):
+    defined, imports = symbols(client, raw)
+    require(client.entries | {client.vtable} <= defined and client.bridge <= imports, client.name + " entry points or HID bridge missing")
     native = {s for values in kernel.symbols().values() for s in values}
     required = sorted(imports - native)
-    require(BRIDGE <= native and not (ENTRY | {VTABLE}) & native
+    require(client.bridge <= native and not (client.entries | {client.vtable}) & native
             and any("11IOHIDDevice" in s for s in required), "incorrect family link boundary")
     require({PUBLIC, GENERATED, "TargetConditionals.h"} <= headers.keys()
             and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in headers.values()), "HID header evidence")
-    return dict(source=SOURCE.name, source_sha256=sha256(SOURCE.read_bytes()).hexdigest(),
-                revision=revision(), headers=headers, triple=build_drivers.TRIPLE, object=OBJECT,
-                sha256=sha256(raw).hexdigest(), sections=object_usage(raw), entries=sorted(ENTRY),
-                vtable=VTABLE, imports=sorted(imports), missing_in_development=required,
-                bridge=sorted(BRIDGE), linked=False, abi_qualified=False, hardware_tested=False)
+    return dict(source=client.source.name, source_sha256=sha256(client.source.read_bytes()).hexdigest(),
+                revision=revision(), headers=headers, triple=build_drivers.TRIPLE, object=client.obj,
+                sha256=sha256(raw).hexdigest(), sections=object_usage(raw), entries=sorted(client.entries),
+                vtable=client.vtable, imports=sorted(imports), missing_in_development=required,
+                bridge=sorted(client.bridge), linked=False, abi_qualified=False, hardware_tested=False)
 
 
-def audit(raw, kernel, report):
-    require(report == describe(raw, kernel, report["headers"]), "IOHIDFamily compile audit mismatch")
+def audit(client, raw, kernel, report):
+    require(report == describe(client, raw, kernel, report["headers"]), "IOHIDFamily compile audit mismatch")
     return dict(sha256=report["sha256"], revision=report["revision"], imports=len(report["imports"]),
-                missing_in_development=len(report["missing_in_development"]), bridge=len(BRIDGE),
+                missing_in_development=len(report["missing_in_development"]), bridge=len(client.bridge),
                 linked=False, abi_qualified=False, hardware_tested=False)
 
 
@@ -109,7 +136,7 @@ def dependencies(path, cwd, include):
     return used
 
 
-def compile_object(tree, family, out, temp):
+def compile_objects(tree, family, out, temp):
     require(build_drivers.identity(family) == revision() and not subprocess.check_output(
         ["git", "-C", family, "status", "--porcelain", "--untracked-files=all"]), "dirty IOHIDFamily source")
     recipe = tree / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json"
@@ -125,21 +152,22 @@ def compile_object(tree, family, out, temp):
     sdk = Path(subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip())
     shutil.copyfile(sdk / "usr/include/TargetConditionals.h", include / "TargetConditionals.h")
     fallback = sdk / "System/Library/Frameworks/Kernel.framework/Versions/A/Headers"
-    obj, deps = temp / OBJECT, temp / "digitizer.d"
-    command = build_drivers.service_command(record, tree, obj, SOURCE)
-    command[1:1] = ["-I", str(include), "-idirafter", str(fallback)]
-    command.extend(["-mgeneral-regs-only", "-MD", "-MF", str(deps)])
-    for name in ("drivers/NativeIOA2Audio/include", "drivers/QcomGeniSpi", "kits/ArmSmmu4K", "refer/QcomQshSensors"):
-        command.extend(["-I", str(tree / name)])
-    subprocess.run(command, check=True, cwd=cwd)
     sys.path.insert(0, str(UPSTREAM / "kits/XnuPrelink"))
     from kc_image import Image
     kernel = Image((out / "madrid.development.macho").read_bytes())
-    raw = obj.read_bytes()
-    report = describe(raw, kernel, dependencies(deps, cwd, include))
-    shutil.copyfile(obj, out / OBJECT)
-    (out / "digitizer.json").write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf8")
-    print("Goodix IOHIDDevice compile audit", audit(raw, kernel, report))
+    for client in CLIENTS:
+        obj, deps = temp / client.obj, temp / (client.label + ".d")
+        command = build_drivers.service_command(record, tree, obj, client.source)
+        command[1:1] = ["-I", str(include), "-idirafter", str(fallback)]
+        command.extend(["-mgeneral-regs-only", "-MD", "-MF", str(deps)])
+        for name in ("drivers/NativeIOA2Audio/include", "drivers/QcomGeniSpi", "kits/ArmSmmu4K", "refer/QcomQshSensors"):
+            command.extend(["-I", str(tree / name)])
+        subprocess.run(command, check=True, cwd=cwd)
+        raw = obj.read_bytes()
+        report = describe(client, raw, kernel, dependencies(deps, cwd, include))
+        shutil.copyfile(obj, out / client.obj)
+        (out / (client.label + ".json")).write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf8")
+        print(client.name, "IOHIDDevice compile audit", audit(client, raw, kernel, report))
 
 
 if __name__ == "__main__":
@@ -148,4 +176,4 @@ if __name__ == "__main__":
         cli.add_argument("--" + arg, type=Path, required=True)
     args = cli.parse_args()
     with tempfile.TemporaryDirectory() as scratch:
-        compile_object(args.tree.resolve(), args.family.resolve(), args.out.resolve(), Path(scratch).resolve())
+        compile_objects(args.tree.resolve(), args.family.resolve(), args.out.resolve(), Path(scratch).resolve())

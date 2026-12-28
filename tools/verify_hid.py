@@ -1,11 +1,46 @@
-"""Decode synthetic Goodix reports from the compiled Madrid driver with hid-tools."""
+"""Decode Goodix and QSH reports from the compiled Madrid drivers with hid-tools."""
 from hidtools.hid import ReportDescriptor
 from wiring import require
 
 
+def sensors(data):
+    expected = (
+        ("accel", 3, [0x200453, 0x200454, 0x200455], [-102, -204, -306]),
+        ("gyro", 9, [0x200457, 0x200458, 0x200459], [1000, 2000, 3000]),
+        ("mag", 10, [0x200485, 0x200486, 0x200487], [1000, 2000, 3000]),
+        ("ambient", 4, [0x2004d1], [1]),
+        ("proximity", 8, [0xc0109], [255]),
+    )
+    for name, usage, keys, values in expected:
+        require(data and 0 < data[0] < len(data), "QSH descriptor length")
+        end = data[0] + 1
+        descriptor = ReportDescriptor.from_bytes(list(data[1:end]))
+        require(set(descriptor.input_reports) == {2} and set(descriptor.feature_reports) == {1}
+                and not descriptor.output_reports, "QSH report identifiers")
+        packet, feature = descriptor.input_reports[2], descriptor.feature_reports[1]
+        axes = len(keys) == 3
+        n = 7 if axes else 5 if name == "ambient" else 2
+        require(packet.application == feature.application == (0xff000000 | usage)
+                and packet.size == n and feature.size == 9 and len(data) >= end+9+n,
+                "QSH shape " + name)
+        raw = list(data[end:end+9])
+        require(raw[0] == 1 and [f.usage for f in feature.fields] == [0x20030e, 0x20031b]
+                and [f.get_values(raw)[0] for f in feature.fields] == [20000 if axes else 0, 0],
+                "QSH interval and latency")
+        raw = list(data[end+9:end+9+n])
+        require(raw[0] == 2 and [f.usage for f in packet.fields] == keys
+                and [f.get_values(raw)[0] for f in packet.fields] == values, "QSH readings " + name)
+        if axes:
+            require(all((f.unit_exp, f.logical_min, f.logical_max, f.size) == (-3, -32767, 32767, 16)
+                        for f in packet.fields), "QSH signed decimal axes")
+        data = data[end+9+n:]
+        print("QSH", name, "decoded", values)
+    require(not data, "trailing QSH reports")
+
+
 def verify(data):
     size = 595 + 2 + 62 * 2
-    require(len(data) == size * 2, "HID fixture length")
+    require(len(data) > size * 2, "HID fixture length")
     for i, (xmax, ymax, physical_x, physical_y) in enumerate(((1207, 2623, 732, 1590), (595, 975, 378, 619))):
         frame = data[i*size:(i+1)*size]
         descriptor = ReportDescriptor.from_bytes(list(frame[:595]))
@@ -37,3 +72,4 @@ def verify(data):
             corners = [tip, 0, 0, xmax if i else 0, 0, tip, 0, 9, 0 if i else xmax, ymax]
             require(values[:10] == corners and not any(values[10:]), "contact lifecycle or rotation")
         print(f"DSI-{i+1} HID parsed 10 fingers, {xmax+1}x{ymax+1}, IDs 0 and 9 down and up")
+    sensors(data[2*size:])

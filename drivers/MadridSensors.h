@@ -12,6 +12,7 @@ extern "C" {
 struct MadridSensors {
     SnsCore core;
     SnsOps ops;
+    uint64_t subscription[PaganiSensorProximity + 1];
 };
 
 bool madrid_sensors_init(struct MadridSensors *hub, const SnsOps *ops, const SfxAxes maps[3]);

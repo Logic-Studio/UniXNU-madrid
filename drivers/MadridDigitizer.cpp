@@ -18,6 +18,7 @@ class MadridDigitizer : public IOHIDDevice {
     uint32_t location = 0;
     uint64_t generation = 0;
     bool closing = false;
+    bool terminating = false;
 
     static bool submit(void *context, unsigned port, uint64_t ticks, const uint8_t *packet, size_t bytes);
 public:
@@ -101,7 +102,7 @@ MadridIrqResult MadridDigitizer::sample(uint64_t epoch, uint64_t ticks, bool ret
 
 bool MadridDigitizer::shutdownStream(uint64_t epoch, uint64_t ticks)
 {
-    if (epoch != generation || stream.busy) return false;
+    if (epoch != generation || stream.busy || terminating) return false;
     if (isInactive()) return true; // removal already stopped this consumer
     if (!closing) {
         if (!madrid_hid_close(&stream, ticks)) return false;
@@ -109,7 +110,10 @@ bool MadridDigitizer::shutdownStream(uint64_t epoch, uint64_t ticks)
     }
     // No IRQ callbacks after the lift. Let IOKit finish detach outside the
     // provider work loop. A rejected terminate can be retried without SPI.
-    return terminate();
+    terminating = true;
+    if (terminate()) return true;
+    terminating = false;
+    return false;
 }
 
 extern "C" MadridDigitizer *madrid_digitizer_open(IOService *provider, const MadridIrqProfile *profile, geni_spi *spi)

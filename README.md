@@ -8,6 +8,8 @@
 
 本地严格预链接的 24A446 集合加载了原厂 CoreTrust、Image4、Image4 V2 和 AMFI。四个接口均已注册，静态信任缓存也已加载。CI 的开源内核对照缺少原厂扩展，仍会在信任缓存初始化时报 Image4 接口缺失。两组测试使用不同的输入。
 
+对 `4455cdb` 的两次完整集合跟踪中，QEMU 8.2 无盘与 QEMU 11.2 双盘的 75 个首次执行点顺序一致。按 `kmod_info_t` 的入口记录，IOStorageFamily 和六个安全扩展先后执行，IOBSD 发布后还进入了压缩扩展和 APFS。APFS 与四个 I/O 框架均已绑定 `_kernel_task` 和 `_PAGE_SHIFT_CONST`，运行时任务存在，`page_size` 为 16384，两个页移位值都是 14。检查依据是[同版 fuxi 的挂载记录](https://github.com/bangprovn/ios-fuxi/blob/main/docs-lanes/ios27.md)中提及的导入符号。这里保留原始根认证路径，未观测到认证返回。
+
 [只读根盘对照记录](evidence/qemu-v57ap-storage.json)显示，不含虚拟块驱动的内核在有盘和无盘时都会进入 `IOFindBSDRoot` 的服务等待。给 QEMU 加盘后，两个虚拟设备各收到 22 次读取，此后计数不再增加。单独运行锁定版 VirtIO 队列时，QEMU 8.2 和 11.2 都读回了两份原始卷的全部有效超级块及首尾窗口，写入均为零。磁盘读取、XNU 挂载、根认证和启动用户空间分别记录。
 
 按 [UniXNU 完整性策略](https://unixnu.com/concepts/security) 和 [同版 fuxi 配置](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/os-profiles/ios-27.0.1-24A446-v57ap/profile.toml#L46-L59) 使用 `sha2-384`、`osenvironment=main`、32 位的 `amfi-only-platform-code=1` 和 `manifest-properties` 节点。保留完整的 `AppleSecurityExtension` 依赖和原始入口，由 XNU 自行注册接口。没有借用其他内核缓存的 AMFI 初始化地址。

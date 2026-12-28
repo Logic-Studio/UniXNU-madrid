@@ -26,12 +26,17 @@ APPLICATIONS = {"UniXNU.efi": "d8c89fa19a86b515b9c6b767517ff62911380eb02144f7be9
                 "DarwinBoot.efi": "c051278be36da025f094e1802e1d597462cc072454ccf4dfa11cf10e15bcf343"}
 INTERFACES = ("_coretrust", "_img4if", "__image4_v2_interface", "_amfi")
 COUNTERS = {"_armdt_platform_configured": 4, "_armdt_platform_defaults_count": 4, "_rootvp": 8, "_rootvnode": 8,
-            "_sched_tick": 4, "_armcpu_timer_interrupts": 8}
+            "_armdt_platform_bus_count": 4, "_armdt_platform_device_count": 4,
+            "_sched_tick": 4, "_armcpu_timer_interrupts": 8, "_page_size": 8, "_page_shift": 4,
+            "_PAGE_SHIFT_CONST": 4, "_kernel_task": 8}
 DRIVER = {name: 4 for name in ("_madrid_qemu_storage_stage", "_madrid_qemu_storage_nubs",
           "_madrid_qemu_storage_disks", "_madrid_qemu_storage_error", "_native_virtio_ready",
           "_native_virtio_read_requests", "_native_virtio_read_failures")}
 WAIT = "__ZN9IOService14waitForServiceEP12OSDictionaryP13mach_timespec"
 ROOT = "_IOFindBSDRoot"
+STORAGE = "com.apple.iokit.IOStorageFamily"
+MODULES = boot_extensions.SECURITY | {STORAGE, boot_extensions.APFS, boot_extensions.DECMPFS}
+IO_FRAMEWORKS = {STORAGE, "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOGPUFamily", "com.apple.iokit.IOSurface"}
 EXTRA = ("_ml_unsafe_kernel_text_init", "_ml_unsafe_kernel_text", "_sdt_init", "_fbt_init",
          "_mac_policy_register", "_panic_with_thread_kernel_state", "_panic_trap_to_debugger",
          "_load_init_program", "_vfs_mountroot", WAIT, "_bsdinit_task", "_set_rootvnode",
@@ -47,6 +52,59 @@ PATH = ("_arm_init", "_PE_set_kc_header", "_kernel_bootstrap", "_kernel_bootstra
         "_fbt_init", "_IOKitBSDInit", ROOT)
 HALTS = {"_panic", "_halt_all_cpus", "_DebuggerTrapWithState", "_panic_spin_forever",
          "_panic_with_thread_kernel_state", "_panic_trap_to_debugger"}
+
+
+def storage_matches(rows):
+    """Check the original V57AP whole-disk and BSD client matches before running."""
+    apfs = boot_extensions.APFS
+    for name, match, cls, provider, field, value in (
+            (STORAGE, "IOBlockStorageDriver", "IOBlockStorageDriver", "IOBlockStorageDevice",
+             "IOPropertyMatch", {"device-type": "Generic"}),
+            (STORAGE, "IOMediaBSDClient", "IOMediaBSDClient", "IOMedia", "IOResourceMatch", "IOBSD"),
+            (apfs, "AppleAPFSContainerSchemeWholeDisk", "AppleAPFSContainerScheme", "IOMedia",
+             "IOPropertyMatch", [{"Whole": True}]),
+            (apfs, "AppleAPFSMediaBSDClient", "AppleAPFSMediaBSDClient", "AppleAPFSMedia", "IOResourceMatch", "IOBSD"),
+            (apfs, "AppleAPFSVolumeBSDClient", "AppleAPFSVolumeBSDClient", "AppleAPFSVolume", "IOResourceMatch", "IOBSD")):
+        item = rows[name]["IOKitPersonalities"].get(match, {})
+        require(rows[name]["OSBundleRequired"] == "Local-Root" and item.get("IOClass") == cls and
+                item.get("CFBundleIdentifier") == item.get("IOPersonalityPublisher") == name and
+                item.get("IOProviderClass") == provider and item.get(field) == value, "storage match " + match)
+
+
+def data_imports(payload, kernel, fixups):
+    """Read the final pointer targets from the linked images, independently of the mapping report."""
+    names = {name: address for address, group in kernel.symbols().items() for name in group}
+    checks = {}
+    for name in sorted(IO_FRAMEWORKS | {boot_extensions.APFS}):
+        image = Image(payload.data, payload.entries[name][1])
+        targets = Counter(fixups[slot][0] for sec in image.sections
+                          if sec["name"] in ("__got", "__auth_got", "__auth_ptr")
+                          for slot in range(sec["va"], sec["va"]+sec["size"], 8) if slot in fixups)
+        symbols = ["_kernel_task", "_PAGE_SHIFT_CONST"]
+        if name == boot_extensions.APFS:
+            symbols.extend(["_rootdev", "_rootvp"])
+        require(all(targets[names[symbol]] == 1 for symbol in symbols), "root data imports " + name)
+        checks[name] = symbols
+    return checks
+
+
+def module_starts(payload, rows, fixups):
+    """Use the linked kmod_info_t and entry fixup. Some kmod names are placeholders."""
+    storage_matches(rows)
+    entries = {}
+    for name in sorted(MODULES):
+        info = rows[name]["_PrelinkKmodInfo"] & boot_extensions.MASK
+        image = Image(payload.data, payload.entries[name][1])
+        slot = info + boot_extensions.KMOD_START
+        area = image.section(info)
+        require(area and area["segment"] == "__DATA" and area == image.section(slot+7)
+                and slot in fixups, "invalid kmod slot " + name)
+        address = fixups[slot][0]
+        section = image.section(address)
+        require(address not in entries and section and section["segment"] == "__TEXT_EXEC" and
+                section["name"] == "__text" and address in image.function_starts(), "invalid kmod start " + name)
+        entries[address] = "kmod."+name
+    return entries
 
 
 def checked(args):
@@ -92,8 +150,10 @@ def checked(args):
         require(path.is_file() and path.stat().st_size == 64 << 20 and digest(path) == expected, "AAVMF " + name)
     for name, expected in APPLICATIONS.items():
         require(inspect((args.efi/name).read_bytes(), application=name == "UniXNU.efi") == expected, "EFI " + name)
-    return payload, kernel, trust, dict(revision=build["revision"], kernel_sha256=kernel_id, trust_sha256=trust_id,
-                                       profile=PROFILE, firmware=FIRMWARE, components=len(rows))
+    fixups = payload.fixups()
+    info = dict(revision=build["revision"], kernel_sha256=kernel_id, trust_sha256=trust_id,
+                profile=PROFILE, firmware=FIRMWARE, components=len(rows), data_imports=data_imports(payload, kernel, fixups))
+    return payload, kernel, trust, module_starts(payload, rows, fixups), info
 
 
 def snapshot_fields(image, *, virtio=False):
@@ -102,7 +162,8 @@ def snapshot_fields(image, *, virtio=False):
     for name, size in {**dict.fromkeys(INTERFACES, 8), **COUNTERS, **(DRIVER if virtio else {})}.items():
         pc = addresses[name]
         section = image.section(pc)
-        kind = ("__DATA_CONST", "__const") if name in INTERFACES else ("__DATA", "__common")
+        const = name in (*INTERFACES, "_kernel_task", "_PAGE_SHIFT_CONST")
+        kind = ("__DATA_CONST", "__const") if const else ("__DATA", "__common")
         allowed = {kind} | ({("__DATA", "__bss"), ("__DATA", "__data")} if name in DRIVER else set())
         require(pc % size == 0 and section and (section["segment"], section["name"]) in allowed and
                 image.section(pc+size-1) == section, "unexpected XNU field " + name)
@@ -125,8 +186,13 @@ def snapshot(monitor, fields):
     for name, (address, size) in fields.items():
         value = read_scalar(monitor, address, size)
         if value is not None:
-            result[name] = bool(value) if name in (*INTERFACES, "_rootvp", "_rootvnode") else value
+            result[name] = bool(value) if name in (*INTERFACES, "_rootvp", "_rootvnode", "_kernel_task") else value
     return result
+
+
+def runtime_pages(sample):
+    return (sample.get("_kernel_task") is True and sample.get("_page_size") == 16384 and
+            sample.get("_page_shift") == sample.get("_PAGE_SHIFT_CONST") == 14)
 
 
 def root_wait(trace, watch, locate):
@@ -258,7 +324,7 @@ def run(args):
     require(40 <= args.timeout <= 1200 and "," not in str(args.firmware.resolve()), "invalid observation settings")
     args.qemu = shutil.which(args.qemu)
     require(args.qemu, "qemu-system-aarch64")
-    payload, image, trust, info = checked(args)
+    payload, image, trust, modules, info = checked(args)
     attached = args.os_image is not None or args.systemos_image is not None
     require(not args.virtio_kernel or attached, "storage variant requires both original volumes")
     info["virtio_kernel"] = bool(args.virtio_kernel)
@@ -269,6 +335,8 @@ def run(args):
         disks = volumes.drives(args.os_image, args.systemos_image)
     fields = snapshot_fields(image, virtio=info["virtio_kernel"])
     watch = native.checkpoints(image, EXTRA)
+    require(not modules.keys() & watch.keys(), "extension and kernel entries overlap")
+    watch.update(modules)
     require(("_madrid_qemu_storage_start" in watch.values()) == info["virtio_kernel"],
             "mismatched QEMU storage link")
     if attached:
@@ -308,19 +376,25 @@ def run(args):
                 digest(base/"kernel.macho") == info["kernel_sha256"] and
                 digest(base/"kernel.macho.trustcache") == info["trust_sha256"] and
                 (esp/"EFI/UniXNU/unixnu.toml").read_bytes() == native.kernel_config(), "unexpected ESP inputs")
+        adt = native.adt_nodes((base/"kernel.macho.adt").read_bytes())
+        bus = "/device-tree/arm-io"
+        require(adt[bus].get("device_type") == b"qemu-virt\0", "QEMU transport parent")
+        info["declared_bus_devices"] = sum(key.startswith(bus+"/") and key.count("/") == 3 for key in adt)
         if attached:
-            adt = native.adt_nodes((base/"kernel.macho.adt").read_bytes())
             layout = native.virtual_layout(blob, adt, 1)
             info["virtual_layout"] = dict(layout, **volumes.check_tree(blob, adt))
         else:
             info["virtual_layout"] = native.probe(work, 1, native.RAM, args.firmware, args.qemu)
-        serial, trace, pc, reason = native.run_vm(work, args, watch, progress=progress,
-                                                initial=initial if attached else None, disks=disks)
+        try:
+            serial, trace, pc, reason = native.run_vm(work, args, watch, progress=progress,
+                                                    initial=initial if attached else None, disks=disks)
+        finally:
+            if attached:
+                require(volumes.verify_pair(args.os_image, args.systemos_image) == records, "guest changed original media")
+                info["volumes_rechecked"] = True
     if attached:
         info["after_boot"] = samples[-1]["disks"]
         info["rootauth_errno"] = root_result(trace, auth)
-        require(volumes.verify_pair(args.os_image, args.systemos_image) == records, "guest changed original media")
-        info["volumes_rechecked"] = True
     raw = serial.encode("utf8")
     (args.output/"serial.log").write_bytes(raw)
     info.update(summarize(image, trace, pc, watch, samples), end=reason, serial_sha256=sha256(raw).hexdigest(),
@@ -328,10 +402,19 @@ def run(args):
                     [args.qemu, "--version"], text=True).splitlines()[0],
                 machine=native.MACHINE, icount=native.ICOUNT, host_timeout_seconds=args.timeout,
                 hardware_tested=False, root_volume_supplied=attached, runtime_qualified=False, boot_passed=False)
+    info["module_entries"] = [v.removeprefix("kmod.") for v in info["executed"] if v.startswith("kmod.")]
+    info["runtime_pages_valid"] = runtime_pages(samples[-1])
+    info["bus_publication_complete"] = (samples[-1].get("_armdt_platform_bus_count") == 1 and
+                                        samples[-1].get("_armdt_platform_device_count") ==
+                                        info["declared_bus_devices"] > 0)
     if attached:
         info["outcome"] = disk_outcome(info)
     (args.output/"observed.json").write_text(json.dumps(info, indent=2, sort_keys=True)+"\n", encoding="utf8")
     print("V57AP", info["outcome"], len(info["executed"]), "first entries. APFS pair attached:", attached)
+    if not info["runtime_pages_valid"]:
+        raise SystemExit("No confirmed 16 KiB kernel task. See observed.json.")
+    if not info["bus_publication_complete"]:
+        raise SystemExit("ArmDTPlatform did not publish every declared bus child. See observed.json.")
     if info["outcome"] not in {"waiting_for_root", "no_transport_control", "init_load_attempted",
                                "root_authentication_passed"}:
         raise SystemExit("Observation ended without reaching the expected milestone. See observed.json.")

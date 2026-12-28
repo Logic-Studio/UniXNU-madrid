@@ -1,13 +1,17 @@
 name: Madrid V57AP build
 on:
   push:
-    paths-ignore:
-      - '**.md'
-      - porting.toml
-      - '.github/workflows/porting-record.yml'
-      - '.github/workflows/uefi.yml'
-      - 'tests/qemu/**'
-      - 'tools/verify_efi.py'
+    paths:
+      - '**'
+      - '!**.md'
+      - '!porting.toml'
+      - '!.github/workflows/porting-record.yml'
+      - '!.github/workflows/uefi.yml'
+      - '!evidence/qemu-v57ap-storage.json'
+      - '!tests/qemu/**'
+      - 'tests/qemu/MadridVirtio.cpp'
+      - 'tests/qemu/virtio_link.py'
+      - '!tools/verify_efi.py'
   workflow_dispatch:
 
 permissions:
@@ -80,6 +84,8 @@ jobs:
           path: VirtioMmioBlock
           persist-credentials: false
       - name: Link the separate QEMU-only VirtIO MMIO storage kernel
+        id: storage
+        shell: bash
         timeout-minutes: 12
         run: |
           llvm="$(brew --prefix)/opt/llvm@20/bin"
@@ -88,7 +94,30 @@ jobs:
           fi
           export PATH="$llvm:$PATH"
           llvm-objcopy --version
-          bash UniXNU-madrid/tools/build.sh qemu-storage
+          # Only this open-source compile runs here. No restore media has been fetched.
+          set -o pipefail
+          bash UniXNU-madrid/tools/build.sh qemu-storage 2>&1 | tee "$RUNNER_TEMP/madrid-storage.log"
+      - name: Retain the first storage compile errors while the device build continues
+        if: failure() && steps.storage.outcome == 'failure'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          log = root/"madrid-storage.log"
+          errors = re.compile(r"error:|^\w*(?:Error|Exception):|Undefined symbols|^  [\"']_|^QEMU storage|^Relinking")
+          lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
+          summary = [s[:400] for s in lines if errors.search(s)][:36]
+          (root/"madrid-storage-errors.txt").write_text("\n".join(summary or ["No compiler diagnostics captured."])+"\n")
+          PY
+      - name: Publish the bounded source-only compile summary on failure
+        if: failure() && steps.storage.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-storage-errors
+          path: ${{ runner.temp }}/madrid-storage-errors.txt
+          retention-days: 1
       - name: Keep the source-only QEMU storage link separate from device products
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

@@ -11,6 +11,7 @@ import native
 import media_audit
 import ufs_media
 import v57ap
+import virtio_link
 import volumes
 
 
@@ -26,6 +27,20 @@ class QueueMonitor:
 
 
 class MediaTests(unittest.TestCase):
+    def test_pinned_source(self):
+        blob = b"driver\nsource\n"
+        pin = sha256(blob).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)/"source.cpp"
+            for raw in (blob, b"driver\r\nsource\r\n"):
+                src.write_bytes(raw)
+                self.assertEqual(virtio_link.pinned_source(src, pin), blob)
+                self.assertEqual(src.read_bytes(), raw)
+            for raw in (b"driver\r\nsource\n", b"driver\rsource\n", b"driver\nsource", b"drv\nsource\n"):
+                src.write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    virtio_link.pinned_source(src, pin)
+
     def test_ufs_container(self):
         records = {"v57"+name: {"bytes": size, "sha256": volumes.OS["root"][name+"_image_sha256"]}
                    for name, size in volumes.IMAGES}
@@ -130,6 +145,41 @@ class MediaTests(unittest.TestCase):
         self.assertIsNone(v57ap.root_result(trace.replace("PC=1238", "PC=1234"), 0x1238))
         self.assertIsNone(v57ap.root_result(trace.replace("X00", "X01"), 0x1238))
         self.assertIsNone(v57ap.root_result(trace.replace("Trace ", "Linking "), 0x1238))
+
+    def test_runtime_pages(self):
+        row = dict(_kernel_task=True, _page_size=16384, _page_shift=14, _PAGE_SHIFT_CONST=14)
+        self.assertTrue(v57ap.runtime_pages(row))
+        for name, value in (("_kernel_task", False), ("_kernel_task", 1), ("_page_size", 4096),
+                            ("_page_shift", 12), ("_PAGE_SHIFT_CONST", 12)):
+            self.assertFalse(v57ap.runtime_pages(dict(row, **{name: value})))
+        self.assertFalse(v57ap.runtime_pages({}))
+
+    def test_whole_disk(self):
+        storage, apfs = v57ap.STORAGE, v57ap.boot_extensions.APFS
+        rows = {n: dict(OSBundleRequired="Local-Root", IOKitPersonalities={}) for n in (storage, apfs)}
+        def add(bundle, cls, provider, fields=None, name=None):
+            item = dict(CFBundleIdentifier=bundle, IOPersonalityPublisher=bundle, IOClass=cls,
+                        IOProviderClass=provider, **(fields or {"IOResourceMatch": "IOBSD"}))
+            rows[bundle]["IOKitPersonalities"][name or cls] = item
+            return item
+        transport = add(storage, "IOBlockStorageDriver", "IOBlockStorageDevice",
+                        {"IOPropertyMatch": {"device-type": "Generic"}})
+        add(storage, "IOMediaBSDClient", "IOMedia")
+        scheme = add(apfs, "AppleAPFSContainerScheme", "IOMedia",
+                     {"IOPropertyMatch": [{"Whole": True}]}, "AppleAPFSContainerSchemeWholeDisk")
+        add(apfs, "AppleAPFSMediaBSDClient", "AppleAPFSMedia")
+        client = add(apfs, "AppleAPFSVolumeBSDClient", "AppleAPFSVolume")
+        v57ap.storage_matches(rows)
+        for entry, field, wrong in ((scheme, "IOPropertyMatch", [{"Whole": False}]),
+                                    (scheme, "IOPersonalityPublisher", storage),
+                                    (transport, "IOProviderClass", "IOMedia"),
+                                    (client, "IOResourceMatch", "IOKit"),
+                                    (rows[apfs], "OSBundleRequired", "Console")):
+            with patch.dict(entry, {field: wrong}), self.assertRaises(ValueError):
+                v57ap.storage_matches(rows)
+        del rows[apfs]["IOKitPersonalities"]["AppleAPFSContainerSchemeWholeDisk"]
+        with self.assertRaises(ValueError):
+            v57ap.storage_matches(rows)
 
     def test_map_bounds(self):
         from io import BytesIO

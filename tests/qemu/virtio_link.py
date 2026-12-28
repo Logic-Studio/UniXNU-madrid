@@ -22,7 +22,7 @@ from unixnu.util import tool
 
 VIRTIO = "4e1013eb8c45077b57f8d38d61b389fe899ea1c3"
 BASE = "91391448f3abced8238f71cce6b9f1062bd22e43994243e25c86df3e73ffd848"
-TRANSPORT = "f5fcefba23fa1a1634916431e0f7ab8743e34e12c032228ec8f7c28619256f42"
+TRANSPORT = "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5"
 OBJECTS = ("IOBlockStorageDevice", "NativeVirtioBlock", "MadridVirtio")
 DIAGNOSTICS = ("_madrid_qemu_storage_start", "_madrid_qemu_storage_stage", "_madrid_qemu_storage_nubs",
                "_madrid_qemu_storage_error", "_madrid_qemu_storage_disks", "_native_virtio_ready",
@@ -31,6 +31,15 @@ DIAGNOSTICS = ("_madrid_qemu_storage_start", "_madrid_qemu_storage_stage", "_mad
 
 def digest(path):
     return sha256(path.read_bytes()).hexdigest()
+
+
+def pinned_source(path, expected):
+    """Pin the LF Git blob and permit only a uniform checkout conversion to CRLF."""
+    raw = path.read_bytes()
+    blob = raw.replace(b"\r\n", b"\n")
+    require(b"\r" not in blob and raw in (blob, blob.replace(b"\n", b"\r\n"))
+            and sha256(blob).hexdigest() == expected, "unexpected Git source " + path.name)
+    return blob
 
 
 def source_base(text):
@@ -67,9 +76,14 @@ def compile_objects(ctx, scratch, family, driver):
     checkout(family, hid_target.revision("IOStorageFamily"))
     source = family/"IOBlockStorageDevice.cpp"
     transport = driver/"NativeVirtioBlock.cpp"
-    require(digest(source) == BASE and digest(transport) == TRANSPORT, "storage source hash")
-    sources = (scratch/source.name, transport, Path(__file__).with_name("MadridVirtio.cpp").resolve())
-    sources[0].write_text(source_base(source.read_text("utf8")), encoding="utf8")
+    sources = (scratch/source.name, scratch/transport.name, Path(__file__).with_name("MadridVirtio.cpp").resolve())
+    for path, expected in ((source, BASE), (transport, TRANSPORT)):
+        blob = pinned_source(path, expected)
+        require(subprocess.check_output(["git", "-C", path.parent, "cat-file", "blob", "HEAD:"+path.name]) == blob,
+                "unrelated Git blob " + path.name)
+        if path == source:
+            blob = source_base(blob.decode("utf8")).encode("utf8")
+        (scratch/path.name).write_bytes(blob)
     include = scratch/"include"
     headers = include/"IOKit/storage"
     headers.mkdir(parents=True)

@@ -221,7 +221,7 @@
       }
     },
     "source_guest_sha256": "af7567bec3cb44cc3996faf2cf6a9723624a8c649261a8019a6950bf9fa13705",
-    "transport_sha256": "f5fcefba23fa1a1634916431e0f7ab8743e34e12c032228ec8f7c28619256f42",
+    "transport_sha256": "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5",
     "xnu_executed": false
   },
   "xnu_storage_transport_in_controls": false,
@@ -257,5 +257,104 @@
     "windows": 16,
     "xnu_executed": false,
     "repeated": true
+  },
+  "module_entry_controls": {
+    "revision": "4455cdb40ef2aa89d2db6f02a5dc6832c64d50ec",
+    "kernel_sha256": "ab037a025f334d5581f793b34abb5a56e7dcf5b24711c7e95f3f6139d1614327",
+    "input_transport": false,
+    "ordered_unique_entries": 75,
+    "matching_entry_order": true,
+    "indexed_entries": {
+      "35": "_compression_interface_register",
+      "41": "kmod.com.apple.iokit.IOStorageFamily",
+      "42": "kmod.com.apple.kext.CoreTrust",
+      "43": "_coretrust_interface_register",
+      "44": "kmod.com.apple.security.AppleImage4",
+      "45": "_img4_interface_register",
+      "48": "kmod.com.apple.security.Image4",
+      "49": "_image4_v2_interface_register",
+      "50": "kmod.com.apple.driver.AppleMobileFileIntegrity",
+      "51": "kmod.com.apple.security.AKSAnalytics",
+      "52": "kmod.com.apple.security.sandbox",
+      "53": "_amfi_interface_register",
+      "56": "_load_static_trust_cache",
+      "61": "_bsd_init",
+      "71": "_IOKitBSDInit",
+      "72": "_IOFindBSDRoot",
+      "73": "kmod.com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+      "74": "kmod.com.apple.filesystems.apfs"
+    },
+    "root_data_bindings": {
+      "com.apple.filesystems.apfs": [
+        "_kernel_task",
+        "_PAGE_SHIFT_CONST",
+        "_rootdev",
+        "_rootvp"
+      ],
+      "com.apple.iokit.IOGPUFamily": [
+        "_kernel_task",
+        "_PAGE_SHIFT_CONST"
+      ],
+      "com.apple.iokit.IOHIDFamily": [
+        "_kernel_task",
+        "_PAGE_SHIFT_CONST"
+      ],
+      "com.apple.iokit.IOStorageFamily": [
+        "_kernel_task",
+        "_PAGE_SHIFT_CONST"
+      ],
+      "com.apple.iokit.IOSurface": [
+        "_kernel_task",
+        "_PAGE_SHIFT_CONST"
+      ]
+    },
+    "measurements": [
+      {
+        "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+        "original_disks": true,
+        "outcome": "no_transport_control",
+        "page_size": 16384,
+        "page_shift": 14,
+        "page_shift_const": 14,
+        "kernel_task_present": true,
+        "interface_count": 4,
+        "root_wait_offset": 1512,
+        "fault_counts": {
+          "0x25/0x96000047": 5,
+          "0x25/0x9600004f": 44
+        },
+        "unreturned_faults": 0,
+        "rootvp": false,
+        "rootvnode": false
+      },
+      {
+        "qemu": "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)",
+        "original_disks": false,
+        "outcome": "waiting_for_root",
+        "page_size": 16384,
+        "page_shift": 14,
+        "page_shift_const": 14,
+        "kernel_task_present": true,
+        "interface_count": 4,
+        "root_wait_offset": 1512,
+        "fault_counts": {
+          "0x25/0x96000046": 1,
+          "0x25/0x96000047": 4,
+          "0x25/0x9600004f": 44
+        },
+        "unreturned_faults": 0,
+        "rootvp": false,
+        "rootvnode": false
+      }
+    ],
+    "publication": {
+      "qemu": "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)",
+      "disks": 2,
+      "virtio_windows": 32,
+      "arm_io_declared": 35,
+      "arm_io_published": 35,
+      "transport_driver": false,
+      "root_wait_offset": 1512
+    }
   }
 }

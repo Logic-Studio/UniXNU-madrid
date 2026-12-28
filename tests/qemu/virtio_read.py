@@ -19,8 +19,7 @@ PASS = "V57AP VirtIO read-only PASS"
 
 
 def queue(path):
-    require(sha256(path.read_bytes()).hexdigest() == virtio_link.TRANSPORT, "unexpected VirtioMmioBlock")
-    text = path.read_text("utf8")
+    text = virtio_link.pinned_source(path, virtio_link.TRANSPORT).decode("utf8")
     def excerpt(begin, end):
         first = text.index(begin)
         return text[first:text.index(end, first)]

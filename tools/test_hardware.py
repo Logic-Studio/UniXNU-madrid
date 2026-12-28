@@ -1376,6 +1376,41 @@ class Packaging(unittest.TestCase):
             with self.subTest(fdt=old), self.assertRaises(ValueError):
                 layout(compile_fdt(fdt.replace(old, new)), nodes, 2)
 
+    def test_qemu_timeout_identification(self):
+        from copy import deepcopy
+        decode = runpy.run_path(str(DEVICE / "tests/qemu/guide.py"))["preemption_interval"]
+        site = {"format": "%s %s (start: %llu, end: %llu)%s"}
+        a, b, start, end = 0xfffffff007004000, 0xfffffff007008000, 464059093, 464248025
+
+        def sample(text, prefix=b"preemption disable timeout exceeded:\0"):
+            return {"stack_bytes": struct.pack("<5Q", a, b, start, end, 0).hex(),
+                    "stack_pointer_memory": {"0": {"address":hex(a), "bytes":prefix.hex()},
+                                             "1": {"address":hex(b), "bytes":text.hex()}}}
+
+        # XNU emits 3.22 for 3022 us, not a decimal number of milliseconds.
+        record = sample(b"3.22 ms >= 1.920 ms\0")
+        self.assertEqual(decode(record, site, 62500000),
+                         dict(type="preemption_disabled", start_ticks=start, end_ticks=end,
+                              elapsed_ns=3022912, net_us=3022, threshold_us=1920))
+        other = sample(b"gross 3.22 ms, net 2.2 ms >= 1.920 ms\0")
+        self.assertEqual(decode(other, site, 62500000)["net_us"], 2002)
+        short = sample(b"gross 3022 us, net 984 us >= 900 us\0")
+        self.assertEqual(decode(short, site, 62500000)["threshold_us"], 900)
+        self.assertIsNone(decode(sample(b"3022 us >= 200 us\0", b"MMIO timeout\0"), site, 62500000))
+        wrong = deepcopy(record)
+        wrong["stack_pointer_memory"]["1"]["address"] = hex(a)
+        for invalid in (wrong, dict(record, stack_bytes="00"), dict(record, stack_pointer_memory={}),
+                        sample(b"3.22 ms >= 1.920 ms"), sample(b"3.220 ms >= 1.920 ms\0"),
+                        sample(b"3.22 ms >= 4.0 ms\0"), sample(b"3.22 ms >= 0 us\0"),
+                        sample(b"gross 3022 us, net 3023 us >= 900 us\0"),
+                        dict(record, stack_bytes=struct.pack("<5Q", a, b, end, start, 0).hex())):
+            with self.assertRaises(ValueError):
+                decode(invalid, site, 62500000)
+        with self.assertRaises(ValueError):
+            decode(record, {}, 62500000)
+        with self.assertRaises(ValueError):
+            decode(record, site, 24000000)
+
     def test_qemu_timing_comparison(self):
         from copy import deepcopy
         guide = runpy.run_path(str(DEVICE / "tests/qemu/guide.py"))
@@ -1401,7 +1436,10 @@ class Packaging(unittest.TestCase):
                 check(dict(reg, TCR_EL1=hex(int(reg["TCR_EL1"], 16) ^ (1 << bit))))
         with self.assertRaises(ValueError):
             check(dict(reg, TTBR1_EL1=reg["TTBR0_EL1"]))
-        cases = [dict(smp=n, adt_sha256=str(n)*64, mode=m,
+        interval = dict(type="preemption_disabled", start_ticks=100, end_ticks=125100,
+                        elapsed_ns=2000000, net_us=2000, threshold_us=1920)
+        cases = [dict(smp=n, adt_sha256=str(n)*64, mode=m, registers=reg,
+                      preemption=None if m == "icount" else interval,
                       accelerator="tcg" if m == "upstream" else "tcg,thread=single",
                       icount=guide["CLOCK"] if m == "icount" else None, panic_site={"caller": "source"},
                       outcome="missing_image4" if m == "icount" else "kernel_timeout")
@@ -1409,8 +1447,13 @@ class Packaging(unittest.TestCase):
         baseline = dict(early_execution_passed=False, panic_site={"caller":"source"})
         compare = guide["compare"]
         self.assertEqual(compare(cases, baseline)["control_timeouts"], 4)
-        self.assertEqual(compare([dict(c, outcome="missing_image4") for c in cases])["control_timeouts"], 0)
+        self.assertEqual(compare([dict(c, outcome="missing_image4", preemption=None)
+                                  for c in cases])["control_timeouts"], 0)
         for index, update in ((0, dict(adt_sha256="f"*64)), (0, dict(outcome="observer_timeout")),
+                              (0, dict(preemption=None)), (2, dict(preemption=interval)),
+                              (0, dict(preemption=dict(interval, end_ticks=125101))),
+                              (1, dict(preemption=dict(interval, threshold_us=2001))),
+                              (4, dict(preemption=dict(interval, type="unknown"))),
                               (2, dict(outcome="kernel_timeout")), (5, dict(panic_site={"caller":"other"})),
                               (3, dict(mode="single")), (4, dict(icount=guide["CLOCK"]))):
             bad = deepcopy(cases)

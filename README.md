@@ -145,6 +145,8 @@ python3 tests/qemu/guide.py --standalone ../private/madrid-standalone \
 | 单线程 | `-accel tcg,thread=single` | 两种拓扑仍在同一超时函数中停止 |
 | 单线程加指令计时 | 再加 `-icount shift=1,align=off,sleep=on` | 两种拓扑均到达 `_trust_cache_runtime_init.cold.3+40`，报告 Image4 接口缺失 |
 
+当首次 panic 来自 `_kern_timeout_try_panic` 时，测试按 [XNU 的超时格式](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/kern/timeout.c) 读取 GDB 已经捕获的参数。只有明确报告[禁用抢占超时](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/arm/preemption_disable.c)、起止计数与总时长吻合、净时长达到内核阈值的样本才计为计时对照。`clocks.json` 的 `preemption` 字段保留计数、总纳秒数、净微秒数和阈值，不保存栈内容。其他超时会让对照检查失败。内核阈值和调度检查保持原样。
+
 三组都从按摘要固定的上游 `gdb-stop.py` 生成临时副本。[QEMU 8.2](https://github.com/qemu/qemu/blob/v8.2.2/target/arm/helper.c#L8837) 在 GDB XML 中把 64 位控制寄存器命名为 `SCTLR`，11.2 使用 `SCTLR_EL1`。副本从 XML 读取实际编号和寄存器值，两种名称都缺失或同时出现时停止。报告中的 `sctlr_xml_name` 保留原始名称。上游脚本和子模块保持原样。
 
 对照组沿用上游的 QEMU 参数，另外两组只改变 TCG 线程和计时方式。GDB 与独立跟踪都使用 `shift=1,align=off,sleep=on` 进行指令计时，保留空闲等待，避免无活动计时器时卡住。独立的 `native.py` 不插入断点，使用 1,536 MiB RAM 和 768 MiB 窗口。详见 [QEMU 指令计时说明](https://www.qemu.org/docs/master/system/invocation.html)。这些结果不能用于估算手机性能。

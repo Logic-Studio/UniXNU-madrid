@@ -144,11 +144,13 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
               print("### Timing comparison of source-only XNU panics", file=out)
               print("Each topology used the same ADT for all three clock settings. Boot failed.", file=out)
-              print("| CPUs | TCG mode | First panic caller |", file=out)
-              print("| --- | --- | --- |", file=out)
+              print("| CPUs | TCG mode | First panic caller | Preemption disabled (net / limit, µs) |", file=out)
+              print("| --- | --- | --- | --- |", file=out)
               for case in report["cases"]:
                   site = case["panic_site"]["caller"]
-                  print(f"| {case['smp']} | {case['mode']} | {site['symbol']}+{site['offset']} |", file=out)
+                  interval = case["preemption"]
+                  timing = f"{interval['net_us']} / {interval['threshold_us']}" if interval else "—"
+                  print(f"| {case['smp']} | {case['mode']} | {site['symbol']}+{site['offset']} | {timing} |", file=out)
           PY
       - name: Preserve available XNU observation if a check failed
         if: failure()

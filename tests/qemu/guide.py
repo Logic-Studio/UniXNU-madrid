@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,43 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
+def preemption_interval(record, site, hz):
+    """Identify the XNU scheduler timeout using the first panic's Darwin arm64 varargs."""
+    require(site.get("format") == "%s %s (start: %llu, end: %llu)%s", "unknown timeout ABI")
+    stack = bytes.fromhex(record["stack_bytes"])
+    require(len(stack) >= 40, "missing panic arguments")
+    label, duration, start, end, _ = struct.unpack_from("<5Q", stack)
+
+    def argument(index, address, bound):
+        row = record.get("stack_pointer_memory", {}).get(str(index), {})
+        require(address >= 0xfffffff000000000 and int(row.get("address", "0"), 16) == address,
+                "mismatched panic argument")
+        text, sep, _ = bytes.fromhex(row["bytes"])[:bound].partition(b"\0")
+        require(sep, "unterminated panic argument")
+        return text.decode("ascii")
+
+    if argument(0, label, 64) != "preemption disable timeout exceeded:":
+        return None
+    # osfmk/kern/timeout.c prints the microsecond remainder with %llu, without
+    # zero padding. A string such as "3.22 ms" therefore means 3022 us.
+    def micros(value):
+        if value.endswith(" us"):
+            return int(value[:-3])
+        whole, remainder = value[:-3].split(".")
+        return int(whole) * 1000 + int(remainder)
+
+    value = r"(?:[0-9]+\.[0-9]{1,3} ms|[0-9]+ us)"
+    message = argument(1, duration, 80)
+    match = re.fullmatch(rf"(?:gross ({value}), net )?({value}) >= ({value})", message)
+    require(match and 0 < start < end and hz > 0, "invalid preemption timer report")
+    net, threshold = map(micros, match.group(2, 3))
+    gross = micros(match.group(1)) if match.group(1) else net
+    elapsed = (end - start) * 1_000_000_000 // hz
+    require(elapsed // 1000 == gross and gross >= net >= threshold > 0, "inconsistent preemption timer")
+    return {"type": "preemption_disabled", "start_ticks": start, "end_ticks": end,
+            "elapsed_ns": elapsed, "net_us": net, "threshold_us": threshold}
+
+
 def classify(image, record, points):
     require(record["bounded_timeout_interrupted"] is False and int(record["pc"], 16) == points["_panic"]
             and record["stop"].startswith(("T05", "S05")), "unexpected GDB stop")
@@ -88,16 +126,19 @@ def classify(image, record, points):
     seen = {points[name]: name for name in TRACE}
     visits = [seen[int(t["pc"], 16)] for t in record["trace_events"]]
     require(visits and visits[0] == "_arm_init" and len(visits) == len(set(visits)), "unexpected entry events")
+    raw = record["system_registers"]
+    state = registers(raw)
+    interval = None
     if caller == "_kern_timeout_try_panic" and "_kern_timeout_try_panic" in visits:
-        outcome = "kernel_timeout"
+        interval = preemption_interval(record, site, int(state["CNTFRQ_EL0"], 16))
+        outcome = "kernel_timeout" if interval else "other_panic"
     elif (re.fullmatch(r"_trust_cache_runtime_init\.cold\.\d+", caller) and site.get("format") == MISSING and
           visits == ["_arm_init", "_kernel_bootstrap", "_trust_cache_runtime_init"]):
         outcome = "missing_image4"
     else:
         outcome = "other_panic"
-    raw = record["system_registers"]
     return {"outcome": outcome, "panic_site": site, "executed": visits + ["_panic"],
-            "pc": record["pc"], "registers": registers(raw),
+            "pc": record["pc"], "registers": state, "preemption": interval,
             "sctlr_xml_name": "SCTLR" if "SCTLR" in raw else "SCTLR_EL1"}
 
 
@@ -154,6 +195,17 @@ def compare(cases, baseline=None):
         require(case["icount"] == (CLOCK if case["mode"] == "icount" else None) and
                 case["accelerator"] == ("tcg" if case["mode"] == "upstream" else "tcg,thread=single"),
                 "wrong QEMU clock settings")
+        interval = case.get("preemption")
+        if case["outcome"] == "kernel_timeout":
+            require(isinstance(interval, dict) and interval.get("type") == "preemption_disabled",
+                    "unclassified timer panic")
+            hz = int(registers(case["registers"])["CNTFRQ_EL0"], 16)
+            start, end = interval["start_ticks"], interval["end_ticks"]
+            require(0 < start < end and interval["elapsed_ns"] == (end - start) * 1_000_000_000 // hz
+                    and 0 < interval["threshold_us"] <= interval["net_us"] <= interval["elapsed_ns"] // 1000,
+                    "invalid recorded preemption interval")
+        else:
+            require(interval is None, "preemption interval on unrelated stop")
     for cpus in (1, 2):
         group = [x for x in cases if x["smp"] == cpus]
         require(len({x["adt_sha256"] for x in group}) == 1 and

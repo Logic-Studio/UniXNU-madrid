@@ -64,6 +64,7 @@ jobs:
         run: |
           cargo test --locked --offline --manifest-path UniXNU/drivers/NativeMetal/Cargo.toml \
             -p native-metal-schema -p metal-plan --lib
+          python3 UniXNU-madrid/tools/metal.py
       - name: Compile the read-only Madrid OTA reader
         run: cargo build --locked --manifest-path UniXNU-madrid/tools/erofs/Cargo.toml
       - name: Check hardware, ADT and partition limits

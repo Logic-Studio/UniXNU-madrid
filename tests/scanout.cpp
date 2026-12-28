@@ -43,8 +43,8 @@ uint64_t walk(uint64_t va, size_t pages, const uint64_t *data = tables, uint64_t
 }
 
 #ifndef MADRID_QEMU
-// Full simulated CPU mappings are confined to the host test. The QEMU
-// test uses real GOP memory and a single source row after ExitBootServices.
+// Host-only simulated CPU mappings. The QEMU test uses the real GOP
+// allocation and a guarded texture after ExitBootServices.
 static int test_present() {
     constexpr size_t words = 1280 * 2624;
     static uint32_t input[words], output[words];
@@ -124,7 +124,10 @@ static int test_present() {
 }
 #endif
 
+int madrid_metal_test();
+
 int madrid_scanout_test() {
+    if (int fail = madrid_metal_test()) return 1000+fail;
 #ifndef MADRID_QEMU
     if (int fail = test_present()) return fail;
 #endif

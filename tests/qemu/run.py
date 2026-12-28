@@ -83,7 +83,13 @@ def build(work, dtb):
         require(kind == 1027 and data <= dst <= end-8 and dst % 8 == 0 and dst not in addresses
                 and PAGE <= value < limit, "expected a unique, in-range R_AARCH64_RELATIVE data pointer")
         addresses.add(dst)
-    image = synthetic(code, data, limit)
+    # Extend only the synthetic executable's zero-fill region. Keep the
+    # guest itself under the original one MiB budget. No physical address
+    # or texture data are stored in a board image.
+    reserve = sym["texture_limit"] + PAGE
+    require(sym["texture_start"] == limit + PAGE and reserve-limit == (779+2)*PAGE
+            and reserve < 15*1024*1024, "guest texture allocation")
+    image = synthetic(code, data, reserve)
     print(f"QEMU test guest with {len(objects)} objects, {len(addresses)} data pointers, {len(image)} bytes")
     return image
 

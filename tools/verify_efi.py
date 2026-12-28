@@ -108,6 +108,13 @@ def scanout_pages(width, height):
     return (width * height * 4 + 16383) // 16384
 
 
+def drawable(name):
+    width, height = PANELS[name]
+    stride = (width*4 + 255) & ~255
+    pages = (height*stride + 16383) // 16384
+    return 501 if name == "DSI-1" else 502, stride, pages
+
+
 def translated_scanout(serial, width, height):
     frames = re.findall(r"DARWINBOOT: video base=0x([0-9a-fA-F]+) display=1 row=(\d+) "
                         r"width=(\d+) height=(\d+) depth=32\b", serial)
@@ -168,7 +175,9 @@ def milestones(name):
         expected += ["MADRID-QEMU control without 16KiB translation"]
     if name in PANELS:
         pages = scanout_pages(width, height)
+        value, stride, source = drawable(name)
         expected += [f"MADRID-QEMU {name} {pages} CPU pages and {4*pages} GPU leaves PASS",
+                     f"MADRID-QEMU {name} NativeMetal wait {value} pitch {stride} pages {source} leaves {source*4} retired PASS",
                      f"MADRID-QEMU {name} BGRX scanout PASS"]
     return expected + ["MADRID-QEMU portable drivers PASS"]
 
@@ -222,6 +231,7 @@ def recorded_case(directory, name):
     gop = name not in ("headless", "mmu16k")
     require(serial.count("MADRID-UFS ") == (len(UFS) if name == "ufs" else 0), "unexpected UFS probe")
     require(serial.count(" BGRX scanout PASS") == int(name in PANELS), "unexpected scanout")
+    require(serial.count(" NativeMetal wait ") == int(name in PANELS), "unexpected drawable")
     require(serial.count(" GPU leaves PASS") == int(translated) + int(name in PANELS)
             and serial.count("MADRID-QEMU 16KiB translation start") == int(translated)
             and serial.count("control without 16KiB translation") == int(not translated), "mixed MMU results")
@@ -254,7 +264,10 @@ def recorded_case(directory, name):
         shot = directory / f"qemu-{name.lower()}.png"
         card = directory / f"qemu-{name.lower()}-scanout.png"
         pages = translated_scanout(serial, width, height)
+        value, stride, source = drawable(name)
         case.update(width=width, height=height, row_bytes=width*4,
+                    texture_pitch=stride, texture_cpu_pages=source, texture_inactive_gpu_leaves=4*source,
+                    producer_fence=value, producer="synthetic CPU", gpu_commands_submitted=False,
                     scanout_cpu_pages=pages, scanout_inactive_gpu_leaves=4*pages,
                     screenshot_sha256=screenshot(shot, width, height, reject_rgb=CARDS[name]),
                     visible_pixels=width*height,

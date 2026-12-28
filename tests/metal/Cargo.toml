@@ -1,0 +1,9 @@
+[package]
+name = "madrid-present"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+metal-plan = { path = "../../../UniXNU/drivers/NativeMetal/rust/metal-plan" }
+native-metal-schema = { path = "../../../UniXNU/drivers/NativeMetal/schema/rust" }

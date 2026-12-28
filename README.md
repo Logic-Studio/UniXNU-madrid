@@ -241,6 +241,21 @@ python3 tools/test_drivers.py --hid
 
 ## 双屏扫描输出
 
+### NativeMetal 呈现请求
+
+在上游 NativeMetal 子模块处于固定提交时执行 `python3 tools/metal.py`。它离线编译 [Rust 测试](tests/metal/src/main.rs)，使用 [NativeMetal 规划器](https://github.com/UniXNU/NativeMetal/blob/100be55dc19f8387753a0dee00e3eee9fc9fedf5/rust/metal-plan/src/batch_builder.rs) 的 `present_drawable` 为两块屏各生成一个 384 字节请求。Rust 的严格序列化器、Python 读回程序和内核 C++ 使用同一份 v1.2 数据。上游固定尺寸 GOP 路径保留平板的限制。
+
+[MadridMetal](drivers/MadridMetal.cpp) 只接收一次显式等待和一次线性 BGRA8 呈现。每块屏幕单独绑定 Adreno 850 v2、面板、频率、上下文与地址空间代次。提供方须从可信资源表独立取得批次号、纹理和生产者信号值。校验时先复制固定长度数据，核对表位置、校验和、字段及只读重定位。收到同一时间线的完成通知后才能取得帧，显示端交还匹配的 `NmRetireRecord` 后才能进入下一批。接口不接收渲染指令，也不向 GPU 发包。
+
+QEMU 的 DSI-1 和 DSI-2 测试用独立 CPU 生产者填充按 256 字节对齐的纹理，随后由 `madrid_fb_present` 整帧复制进 GOP。只有合成测试程序保留这块零填充空间。实际映射两端各有一个空页，行尾填充带有检查值。每个纹理的 4 KiB 叶项都与 CPU 的 EL1 地址翻译对照。QMP 逐像素检查原有图卡，测试帧率参数不代表实测刷新率。
+
+| 接口 | 源行跨度 | 源 16 KiB 页 | 源 4 KiB 叶项 | GOP 行跨度 | GOP 16 KiB 页 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DSI-1 | 4864 | 779 | 3116 | 4832 | 774 |
+| DSI-2 | 2560 | 153 | 612 | 2384 | 143 |
+
+### 时序和映射
+
 原厂 OTA 的五组主屏时序和一组背屏时序共含 30 条常规记录。两屏的 24、30、60、90、120 Hz 分别对应索引 4、3、2、1、0。主屏另有五条 120 Hz QSync 记录，索引为 5，不能仅按刷新率选中。设备树为每条链路保留独立的 PHY 参数。主屏是 DSC 1.1，每行两个 604 字节的压缩块。背屏是 DSC 1.2，每行一个 596 字节的压缩块，保留跳过 PPS 更新的要求。
 
 `madrid_dsi_transfer` 接收屏幕坐标中的非空受损矩形，主屏按全宽和 16 行对齐，背屏按整帧处理。参考 [MDSS 区域参数的读取顺序](https://android.googlesource.com/kernel/msm/+/254332cac02452764e4f8a7757dd5d3e64e8d84e/drivers/video/msm/mdss/mdss_dsi_panel.c#1415) 和 [DRM 的 DSC 块长算法](https://github.com/torvalds/linux/blob/v6.18/drivers/gpu/drm/display/drm_dsc_helper.c#L1334-L1340)。返回值只统计压缩像素载荷，未计入包头、指令和链路切换时间。驱动不发出面板命令。

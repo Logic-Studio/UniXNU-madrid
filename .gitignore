@@ -21,3 +21,4 @@ __pycache__/
 *.o
 *.zip
 /tools/erofs/target/
+/tests/metal/target/

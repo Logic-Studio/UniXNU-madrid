@@ -2,9 +2,9 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "MadridPlatform.h"
-#include "chart.h"
 
 extern int madrid_test(void);
+extern int madrid_test_present(const struct MadridFramebuffer *dst);
 extern int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t bytes);
 
 static void uart(const char *s)
@@ -146,16 +146,10 @@ void madrid_qemu_test(const uint8_t *args)
         struct MadridFramebuffer dst = {
             console, (volatile uint32_t *)fb, fb, count, 1, match, MADRID_BGRX8888
         };
-        uint32_t row[1208+2];
-        row[0] = row[width+1] = 0xaabbccddu;
-        struct MadridBlit line = {row+1, pitch, pitch, 0, 0, (uint32_t)width, 1};
-        CHECK(!madrid_fb_blit(&dst, 2, &line));
-        for (line.y = 0; line.y < height; ++line.y) {
-            CHECK(madrid_chart_row(row+1, (unsigned)width, (unsigned)height, line.y));
-            CHECK(row[0] == 0xaabbccddu && row[width+1] == 0xaabbccddu);
-            CHECK(madrid_fb_blit(&dst, 1, &line));
-        }
-        CHECK(!madrid_fb_blit(&dst, 1, &line));
+        int present = madrid_test_present(&dst);
+        if (present) { fail(7000 + (unsigned)present); return; }
+        uart(match == 1 ? "MADRID-QEMU DSI-1 NativeMetal wait 501 pitch 4864 pages 779 leaves 3116 retired PASS\n" :
+                          "MADRID-QEMU DSI-2 NativeMetal wait 502 pitch 2560 pages 153 leaves 612 retired PASS\n");
         __asm__ volatile ("dsb sy" ::: "memory");
         uart(match == 1 ? "MADRID-QEMU DSI-1 BGRX scanout PASS\n" :
                           "MADRID-QEMU DSI-2 BGRX scanout PASS\n");

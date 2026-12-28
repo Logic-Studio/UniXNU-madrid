@@ -19,6 +19,7 @@ import runtime
 import firmware
 import verify_prelink
 import fileset_budget
+import metal
 import hid_target
 import verify_outputs
 import verify_efi
@@ -129,6 +130,18 @@ class Hardware(unittest.TestCase):
                                  "-MT", "old.o", "-MJ", "old.json"]), self.work, dest, hid_target.DIGITIZER.source)
         self.assertIn(str(hid_target.DIGITIZER.source), copied)
         self.assertFalse(set(copied) & {"-MMD", "-MP", "-MF", "old.d", "-MT", "old.o", "-MJ", "old.json"})
+
+    def test_drawable_batches(self):
+        produced = metal.fixture()
+        self.assertEqual(len(produced), 768)
+        for n in (0, 1, 383, 384, 767, 769):
+            with self.assertRaises(ValueError):
+                metal.inspect(produced[:n] if n < 768 else produced+b"x")
+        for at in (0, 48, 104, 112, 176, 240, 320, 352):
+            bad = bytearray(produced)
+            bad[at] ^= 1
+            with self.assertRaises(ValueError):
+                metal.inspect(bad)
 
     def test_hid_objects(self):
         for client in hid_target.CLIENTS:
@@ -1380,6 +1393,10 @@ class Packaging(unittest.TestCase):
             self.assertIn(name, verify_efi.TRANSLATED)
             expected = verify_efi.milestones(name)
             marker = f"MADRID-QEMU {name} {pages} CPU pages and {pages*4} GPU leaves PASS"
+            params = (501, 4864, 779) if name == "DSI-1" else (502, 2560, 153)
+            self.assertEqual(verify_efi.drawable(name), params)
+            self.assertIn(f"MADRID-QEMU {name} NativeMetal wait {params[0]} pitch {params[1]} "
+                          f"pages {params[2]} leaves {4*params[2]} retired PASS", expected)
             self.assertLess(expected.index("MADRID-QEMU 16KiB translation start"), expected.index(marker))
             self.assertLess(expected.index(marker), expected.index(f"MADRID-QEMU {name} BGRX scanout PASS"))
             lines = ("DARWINBOOT: ARM64 va=0xFFFFFFF007004000 pa=0x49004000 args=0x490F8000 "

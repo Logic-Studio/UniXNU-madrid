@@ -47,12 +47,15 @@ def compile_tests(tree, qsh, out, flags):
                     DEVICE / "tests/sensors.cpp", DEVICE / "tests/touch.cpp", DEVICE / "tests/pcm.cpp",
                     DEVICE / "tests/haptic.cpp", DEVICE / "tests/adreno.cpp", DEVICE / "tests/camera.cpp",
                     DEVICE / "tests/video.cpp", DEVICE / "tests/glink.cpp",
-                    DEVICE / "tests/scanout.cpp", DEVICE / "tests/remote.cpp", DEVICE / "tests/storage.cpp",
+                    DEVICE / "tests/scanout.cpp", DEVICE / "tests/metal.cpp",
+                    DEVICE / "tests/remote.cpp", DEVICE / "tests/storage.cpp",
                     no_monitor_source(out)])
     objects = []
     for source in sources:
         obj = out / (source.stem + ".o")
         dialect = ["-std=c++17", "-fno-exceptions", "-fno-rtti"] if source.suffix == ".cpp" else ["-std=c11"]
+        if "-ffreestanding" in flags and source.name in ("MadridMetal.cpp", "metal.cpp"):
+            dialect.append(f"-I{DEVICE / 'drivers/freestanding'}")
         if source.name == "touch.cpp" and "-DMADRID_QEMU=1" not in flags:
             # Isolate the host-only IOHIDDevice double from all target builds.
             scratch = out / "hid-test"

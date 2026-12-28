@@ -18,8 +18,9 @@
 // Linker boundaries are PC-relative symbols. A pointer to the exclusive
 // end must not become a data relocation outside the guest allocation.
 __attribute__((visibility("hidden"))) extern const char _start[], data_start[], memory_end[];
+__attribute__((visibility("hidden"))) extern uint8_t texture_start[], texture_limit[];
 
-// One L2, one L3 for the sub-MiB guest at offset 0x1004000, one for PL011,
+// One L2, one L3 for guest and texture at offset 0x1004000, one for PL011,
 // one for the read-only alias and up to two for an aligned ramfb.
 enum { CPU_TABLES = 6 };
 static _Alignas(PAGE) uint64_t cpu[CPU_TABLES][TABLE_ENTRIES];
@@ -50,6 +51,11 @@ static uint64_t translate(uintptr_t va, bool write)
         __asm__ volatile ("at s1e1r, %1\nisb\nmrs %0, par_el1" : "=r"(par) : "r"(va) : "memory");
     }
     return par & 1 ? UINT64_MAX : (par & PA_MASK) | (va & 4095);
+}
+
+int madrid_test_leaf(uint64_t physical)
+{
+    return translate(physical, true) == physical && translate(physical+4095, false) == physical+4095;
 }
 
 static int compare_gpu_leaves(void)
@@ -127,8 +133,12 @@ static int compare_framebuffer(uint64_t fb, uint64_t bytes)
 int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t bytes)
 {
     const uint64_t rw = (uintptr_t)data_start, end = (uintptr_t)memory_end;
+    const uint64_t surface = (uintptr_t)texture_start;
+    const uint64_t texture_bytes = !fb ? 0 : (bytes == 774*PAGE ? 779u : 153u)*PAGE;
     CHECK(start >= 0x40000000 && end <= 0x80000000 && start + PAGE == (uintptr_t)_start);
     CHECK(start < rw && rw < end && end <= args && end-start < (1u << 20));
+    CHECK(surface == end + PAGE && (uintptr_t)texture_limit == surface + 779u*PAGE);
+    CHECK((uintptr_t)texture_limit + PAGE <= args && (uintptr_t)texture_limit - start < 15u*1024*1024);
     CHECK(!((start | rw | end) & (PAGE-1)));
     uint64_t ctl, mmfr, actual;
     __asm__ volatile ("mrs %0, sctlr_el1" : "=r"(ctl));
@@ -149,17 +159,21 @@ int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t
         CHECK(bytes && bytes <= 16u * 1024 * 1024 && !((fb | bytes) % PAGE));
         CHECK(fb >= 0x40000000 && fb < 0x80000000 && bytes <= 0x80000000 - fb);
         CHECK(fb >= start+0x10000000 || fb+bytes <= start);
+        CHECK(bytes == 774u*PAGE || bytes == 143u*PAGE);
+        for (uint64_t page = surface; page < surface+texture_bytes; page += PAGE)
+            CHECK(map(page, page, (2u << 2) | INNER_SHAREABLE | PXN, &used));
         for (uint64_t page = fb; page < fb+bytes; page += PAGE) CHECK(map(page, page, ram | PXN, &used));
     } else CHECK(!bytes);
 
     // 32-bit TTBR0 range, TG0=16 KiB, non-cacheable walks. TTBR1 disabled.
-    // MAIR 0 = device nGnRnE, 1 = normal non-cacheable. PL011 is the only MMIO.
+    // MAIR 0 = device nGnRnE, 1 = normal non-cacheable, 2 = normal WB
+    // for texture backing. PL011 is the only MMIO. Data caches stay off.
     const uint64_t tcr = 32u | (3u << 12) | (2u << 14) | (32u << 16) | (1u << 23) | (1u << 30);
     __asm__ volatile (
         "dsb sy\nmsr mair_el1, %0\nmsr tcr_el1, %1\nisb\n"
         "msr ttbr0_el1, %2\nisb\ntlbi vmalle1\ndsb sy\nisb\n"
         "msr sctlr_el1, %3\nisb"
-        : : "r"(UINT64_C(0x4400)), "r"(tcr), "r"((uintptr_t)cpu), "r"(ctl | 1) : "memory");
+        : : "r"(UINT64_C(0xff4400)), "r"(tcr), "r"((uintptr_t)cpu), "r"(ctl | 1) : "memory");
     __asm__ volatile ("mrs %0, sctlr_el1" : "=r"(ctl));
     __asm__ volatile ("mrs %0, tcr_el1" : "=r"(actual));
     CHECK((ctl & 1) && actual == tcr);
@@ -167,6 +181,7 @@ int madrid_test_translation(uint64_t start, uint64_t args, uint64_t fb, uint64_t
     CHECK(translate(start + PAGE, true) == UINT64_MAX && translate(rw, true) == rw);
     CHECK(translate(ALIAS-1, false) == UINT64_MAX && translate(ALIAS+PAGE, false) == UINT64_MAX);
     CHECK(translate(args, false) == UINT64_MAX && translate(0, false) == UINT64_MAX);
+    CHECK(translate(surface-1, false) == UINT64_MAX && translate(surface+texture_bytes, false) == UINT64_MAX);
     int rc = compare_gpu_leaves();
     if (rc || !fb) return rc;
     return compare_framebuffer(fb, bytes);

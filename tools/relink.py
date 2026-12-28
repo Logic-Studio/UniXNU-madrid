@@ -32,6 +32,7 @@ def main():
     cli.add_argument("products", type=Path, help="expanded madrid-xnu artifact")
     cli.add_argument("output", type=Path, help="new directory outside the source and inputs")
     cli.add_argument("--upstream", type=Path, default=UPSTREAM)
+    cli.add_argument("--qemu-lun-parent", type=Path, help="original Madrid build for the separate QEMU LUN test")
     args = cli.parse_args()
     products, out = args.products.resolve(strict=True), args.output.resolve()
     upstream, cache = args.upstream.resolve(strict=True), args.kernelcache.resolve(strict=True)
@@ -66,6 +67,8 @@ def main():
     for test in (False, True):
         report, name = ("kernel.map.json", "frameworks") if test else ("kernel.json", "prelink")
         call = [*verifier, out / report, "--upstream", stage]
+        if not test and args.qemu_lun_parent:
+            call.extend(["--qemu-lun-parent", args.qemu_lun_parent.resolve(strict=True)])
         run = subprocess.run(call + (["--libraries"] if test else []), capture_output=True, text=True)
         if run.stderr:
             print(run.stderr, file=sys.stderr)

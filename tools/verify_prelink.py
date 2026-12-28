@@ -92,9 +92,10 @@ def collection_info(source, candidate, roots, closure, dropped):
             "apple_image4_match": startup["image4_match"], "startup": startup}
 
 
-def check(cache, products, report, libraries, *, link_hid=None):
+def check(cache, products, report, libraries, *, link_hid=None, qemu_lun_parent=None):
     from fileset_emit import dependency_closure, emit_images
     from kc_image import Image
+    require(not qemu_lun_parent or (not libraries and not link_hid), "QEMU-only LUN check")
     spec = tomllib.loads((DEVICE / "os-profiles" / PROFILE / "profile.toml").read_text("utf8"))["kernel"]["prelink"]
     data, native = cache.read_bytes(), (products / "madrid.development.macho").read_bytes()
     reference = sha256((products / "madrid.release.noctf").read_bytes()).hexdigest()
@@ -139,7 +140,12 @@ def check(cache, products, report, libraries, *, link_hid=None):
             abi, bindings = hid_abi.inspect(candidate, objects, Image(data))
             hid_abi.verify(abi, clients)
             result["hid_abi"] = abi
-            root = storage_target.audit(products, Image(native))
+            if qemu_lun_parent:
+                sys.path.insert(0, str(DEVICE / "tests/qemu"))
+                from virtio_relink import root_object
+                root = root_object(qemu_lun_parent, products)
+            else:
+                root = storage_target.audit(products, Image(native))
             storage, providers = storage_target.inspect(candidate, root)
             result["storage_abi"] = storage
             if link_hid:
@@ -157,9 +163,11 @@ if __name__ == "__main__":
     parser.add_argument("--libraries", action="store_true", help="run the separate in-memory framework test")
     parser.add_argument("--upstream", type=Path, default=UPSTREAM)
     parser.add_argument("--link-hid", type=Path, metavar="TREE", help="use this XNU build for the ld-classic test")
+    parser.add_argument("--qemu-lun-parent", type=Path, help="verify a QEMU LUN variant against its device parent")
     args = parser.parse_args()
     sys.path.insert(0, str(args.upstream / "kits/XnuPrelink"))
     require(not (args.link_hid and args.libraries), "HID needs a complete fileset")
-    summary = check(args.kernelcache, args.products, args.report, args.libraries, link_hid=args.link_hid)
+    summary = check(args.kernelcache, args.products, args.report, args.libraries, link_hid=args.link_hid,
+                    qemu_lun_parent=args.qemu_lun_parent)
     print(json.dumps(summary, indent=2))
     sys.exit(0 if summary["mapping_complete"] else 1)

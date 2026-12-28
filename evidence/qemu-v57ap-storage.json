@@ -582,5 +582,60 @@
         "wr_operations": 0
       }
     }
+  },
+  "message_buffer_control": {
+    "kernel_sha256": "ab037a025f334d5581f793b34abb5a56e7dcf5b24711c7e95f3f6139d1614327",
+    "revision": "4455cdb40ef2aa89d2db6f02a5dc6832c64d50ec",
+    "qemu": "QEMU emulator version 8.2.0 (v8.2.0-12045-g3d58f9b5c5)",
+    "host_timeout_seconds": 187,
+    "virtio_kernel": false,
+    "publication_requests": {
+      "com.apple.filesystems.apfs": {
+        "block_requests": 0,
+        "calls": {
+          "_bdevsw_add": 1,
+          "_vfs_fsadd": 1
+        },
+        "char_requests": 0,
+        "paired_requests": 0
+      },
+      "com.apple.iokit.IOStorageFamily": {
+        "block_requests": 0,
+        "calls": {
+          "_bdevsw_add": 1
+        },
+        "char_requests": 0,
+        "paired_requests": 0
+      }
+    },
+    "outcome": "no_transport_control",
+    "volumes_rechecked": true,
+    "rootauth_errno": null,
+    "boot_markers": {
+      "amfi": 4,
+      "apfs": 4,
+      "apple_image4": 19,
+      "io_media": 1,
+      "waiting_match": 1
+    },
+    "root_returns": {
+      "findroot": [],
+      "mountroot": [],
+      "rootauth": []
+    },
+    "after_boot": {
+      "v57os": {
+        "rd_bytes": 17408,
+        "rd_operations": 22,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      },
+      "v57systemos": {
+        "rd_bytes": 17408,
+        "rd_operations": 22,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      }
+    }
   }
 }

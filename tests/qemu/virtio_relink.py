@@ -38,6 +38,20 @@ def verify(xnu, extra, linked):
     return primary
 
 
+def root_object(parent, inputs):
+    """Audit the uninstalled object against the device build before checking the LUN fileset."""
+    proof, reference = identity(parent, inputs)
+    require("root_object_sha256" in proof and reference["sha256"] ==
+            sha256((inputs/"madrid.release.noctf").read_bytes()).hexdigest(), "wrong virtual LUN parent")
+    # identity replays audit_link, including the independent ABI audit of this
+    # exact object against the parent where the client is still out of line.
+    for name in ("MadridRootDevice.o", "root-device.json"):
+        require((parent/name).read_bytes() == (inputs/name).read_bytes(), "mixed root client " + name)
+    raw = (inputs/"MadridRootDevice.o").read_bytes()
+    require(sha256(raw).hexdigest() == proof["root_object_sha256"], "virtual LUN root object")
+    return raw
+
+
 def link(xnu, extra, donor, destination):
     proof, reference = identity(xnu, extra)
     require(not destination.exists() and all(not destination.is_relative_to(path)
@@ -54,8 +68,12 @@ def link(xnu, extra, donor, destination):
         shutil.copyfile(extra/name, inputs/name)
         (inputs/"kernels.json").write_text(json.dumps(dict(development=proof["development"], release=reference)),
                                           encoding="utf8")
+        options = []
+        if "root_object_sha256" in proof:
+            shutil.copyfile(extra/"virtio.json", inputs/"virtio.json")
+            options = ["--qemu-lun-parent", xnu]
         for out in (destination, check):
-            subprocess.run([sys.executable, DEVICE/"tools/relink.py", donor, inputs, out, "--upstream", UPSTREAM],
+            subprocess.run([sys.executable, DEVICE/"tools/relink.py", donor, inputs, out, "--upstream", UPSTREAM, *options],
                            check=True)
         for key in ("prelink", "frameworks"):
             require(report(check, key) == report(destination, key), "variant binding changed between runs")

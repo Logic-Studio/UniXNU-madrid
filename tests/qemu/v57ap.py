@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 import native
+import boot_events
 import volumes
 import boot_collection
 import boot_extensions
@@ -455,6 +456,9 @@ def run(args):
         returns = root_returns(image)
         require(not set(returns.values()) & watch.keys(), "duplicate root checkpoints")
         watch.update({pc: "bsd_init."+name+"_return" for name, pc in returns.items()})
+        log_pointer, = (pc for pc, group in image.symbols().items() if "_msgbufp" in group)
+        require(image.section(log_pointer)["name"] == "__data" and
+                image.section(log_pointer+7) == image.section(log_pointer), "unexpected log pointer")
     require(set(PATH + (WAIT, "_panic", "_halt_all_cpus")) <= set(watch.values()), "required XNU checkpoints")
     locate = native.symbolizer(image)
     args.output.mkdir(parents=True, exist_ok=False)
@@ -472,6 +476,9 @@ def run(args):
         if attached:
             samples[-1]["disks"] = volumes.statistics(monitor, capacities if luns else records)
         return position.get("symbol") in HALTS
+
+    def stopped(monitor):
+        info["boot_markers"] = boot_events.collect(monitor, log_pointer)
 
     with tempfile.TemporaryDirectory(prefix="madrid-isolated-") as tmp:
         work = Path(tmp)
@@ -514,7 +521,7 @@ def run(args):
         else:
             info["virtual_layout"] = native.probe(work, 1, native.RAM, args.firmware, args.qemu)
         try:
-            callbacks = dict(progress=progress, initial=initial if attached else None)
+            callbacks = dict(progress=progress, initial=initial if attached else None, sample=stopped if attached else None)
             if embedded:
                 serial, trace, pc, reason = native.observe(work, args.qemu, boot, watch, args.timeout, **callbacks)
             else:

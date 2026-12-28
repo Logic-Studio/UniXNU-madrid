@@ -173,6 +173,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-virtio" \
 
 要通过 Madrid 存储客户端验证整盘路径，单独解压同次构建的 `madrid-qemu-luns` 至 `$p/luns`，并使用上面相同的 `os` 和 `systemos` 路径。命令只适用于 ArmVirt 固件模式。虚拟 LUN 的原始 GPT 不会作为启动介质发布。
 
+整盘测试使用正式构建检查独立的 `MadridRootDevice.o`，再核对测试内核、原始对象、头文件记录、绑定源码和 RELEASE 参考内核的摘要。两次预链接都在测试集合里检查原厂 IOStorageFamily 的 190 个虚函数槽。没有整盘选项时，正式内核仍须通过客户端尚未装入的检查。
+
 ```sh
 python3 tests/qemu/virtio_relink.py --bundle "$p/verified" --virtio-kernel "$p/luns" \
   --kernelcache "$p/kernelcache.decompressed" --output "$p/linked-luns"
@@ -185,6 +187,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
 整盘内核在识别两条只读队列后，使用与设备构建一起编译的 `MadridRootDevice.o`。检查两套 GPT、校验头部 SHA-256 并核对两个镜像的预期摘要后，才请求发布 OS 和 SystemOS。阶段计数 `_madrid_qemu_lun_stage` 到达 5 表示两个客户端已请求发布。检查 `publication_requests` 区分驱动和文件系统注册、块设备与字符设备节点请求。查看 `root_returns` 中的 `findroot`、`mountroot` 和 `rootauth` 判断各次返回值。空列表表示未观测到返回，`null` 表示缺少有效的寄存器记录。测试盘使用合成 GPT，不能用于填写真机的 `[userdata]`。
 
 读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
+
+`boot_markers` 在客户机暂停后统计内核消息缓冲区最后至多 32 KiB 内的固定文本，输出只有事件名和次数。`null` 表示无法验证缓冲区。QEMU 8.2 挂载两份原始镜像的无驱动对照出现了 `waiting_match`，IOStorageFamily 与 APFS 均未请求创建设备节点。`apfs` 和 `apple_image4` 的文本计数只能辅助定位，根卷认证以调用返回值为准。
 
 ### 通用固件场景
 

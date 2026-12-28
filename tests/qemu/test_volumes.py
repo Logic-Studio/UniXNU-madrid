@@ -8,11 +8,13 @@ from unittest.mock import patch
 import uuid
 
 import native
+import boot_events
 import fvboot
 import media_audit
 import ufs_media
 import v57ap
 import virtio_link
+import virtio_relink
 import virtio_read
 import volumes
 
@@ -29,6 +31,62 @@ class QueueMonitor:
 
 
 class MediaTests(unittest.TestCase):
+    def test_lun_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent, variant = Path(tmp)/"device", Path(tmp)/"virtual"
+            for folder in (parent, variant):
+                folder.mkdir()
+                (folder/"MadridRootDevice.o").write_bytes(b"root")
+                (folder/"root-device.json").write_bytes(b"report")
+                (folder/"madrid.release.noctf").write_bytes(b"reference")
+            proof = {"root_object_sha256": sha256(b"root").hexdigest()}
+            reference = {"sha256": sha256(b"reference").hexdigest()}
+            with patch.object(virtio_relink, "identity", return_value=(proof, reference)) as identity:
+                self.assertEqual(virtio_relink.root_object(parent, variant), b"root")
+                identity.assert_called_once_with(parent, variant)
+                for path in variant.iterdir():
+                    content = path.read_bytes()
+                    path.write_bytes(b"other")
+                    with self.assertRaises(ValueError):
+                        virtio_relink.root_object(parent, variant)
+                    path.write_bytes(content)
+                for wrong in ({}, {"root_object_sha256": "0"*64}):
+                    identity.return_value = wrong, reference
+                    with self.assertRaises(ValueError):
+                        virtio_relink.root_object(parent, variant)
+
+    def test_boot_markers(self):
+        address = 0xfffffff000000000
+        memory = bytearray(4096)
+
+        class Monitor:
+            def command(self, name, **options):
+                _, size, base = options["command-line"].split()
+                count = int(size[1:-2])
+                start = int(base, 16)-address
+                if name != "human-monitor-command" or not 0 < count <= 128 or start < 0:
+                    raise AssertionError("unexpected access")
+                return "\n".join(f"{address+i:x}: 0x{int.from_bytes(memory[i:i+8], 'little'):016x}"
+                                 for i in range(start, start+count*8, 8))
+
+        struct.pack_into("<Q", memory, 0, address+32)
+        struct.pack_into("<IIIIQ", memory, 32, boot_events.MAGIC, 2048, 50, 0, address+2048)
+        memory[-5:] = b"Got b"
+        data = b"oot device = private-name\nBSD root: private-name\n"
+        memory[2048:2048+len(data)] = data
+        collect = boot_events.collect
+        self.assertEqual(collect(Monitor(), address), {"boot_device": 1, "bsd_root": 1})
+        for field, value in ((32, 0), (36, 1 << 24), (40, 2048), (44, 2048)):
+            old = memory[field:field+4]
+            struct.pack_into("<I", memory, field, value)
+            self.assertIsNone(collect(Monitor(), address))
+            memory[field:field+4] = old
+        self.assertIsNone(collect(Monitor(), 0))
+        with patch.object(Monitor, "command", return_value="bad record"):
+            self.assertIsNone(collect(Monitor(), address))
+        self.assertIsNone(boot_events.window(Monitor(), address, boot_events.LIMIT+8))
+        self.assertIsNone(boot_events.window(Monitor(), (1 << 64)-8, 16))
+
     def test_whole_lun_transport(self):
         text = "  native_virtio_read_checkpoint(this);\n  registerService();\n  return true;"
         result = virtio_link.whole_lun_transport(text)

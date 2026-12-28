@@ -6,9 +6,15 @@
 
 ## V57AP 内核启动进度
 
+**QEMU 已挂载 OS，根认证返回 `EAUTH`，尚未进入 `launchd`。** [启动记录](evidence/qemu-v57ap-storage.json)的 `direct_xnu` 来自 `8c38659` 的独立 VirtIO 内核和 AAVMF。XNU 读 OS 199 次、SystemOS 82 次，两块盘均可写，系统未发起写入。IOStorageFamily 请求了六对块设备和字符设备节点。`IOFindBSDRoot` 和 `vfs_mountroot` 都返回 0，根 vnode 已设置。随后 `FSIOC_KERNEL_ROOTAUTH` 返回 80，内核在创建首个用户进程前停止。该次 CI 的独立整盘客户端编译失败，直接挂盘使用同一提交已成功链接的单独产物。
+
+离线检查中，`/sbin/launchd` 的 150 页和 `/usr/lib/dyld` 的 347 页均与原文件的签名页哈希匹配，两个 CDHash 都在配套静态信任缓存中。`launchd` 的 10 个直接依赖均出现在 SystemOS 的 arm64e 共享缓存索引中。这些结果只说明文件和索引可用，尚未验证进程执行或动态链接。
+
+原始恢复包中 OS 卷未设置封印标志且没有快照。SystemOS 是另一份卷，其封印与配套的 `cssy` 摘要一致。恢复清单列出的 `isys`、`msys` 和 `cssy` 都需要个性化。当前测试没有个性化的签名清单。已观察到的认证错误不能单独确定缺少哪项输入。参见 Apple 的[签名系统卷](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)和[系统软件授权](https://support.apple.com/en-gb/guide/security/secf683e0b36/web)说明。
+
 本地严格预链接的 24A446 集合加载了原厂 CoreTrust、Image4、Image4 V2 和 AMFI。四个接口均已注册，静态信任缓存也已加载。CI 的开源内核对照缺少原厂扩展，仍会在信任缓存初始化时报 Image4 接口缺失。两组测试使用不同的输入。
 
-对 `4455cdb` 的两次完整集合跟踪中，QEMU 8.2 无盘与 QEMU 11.2 双盘的 75 个首次执行点顺序一致。按 `kmod_info_t` 的入口记录，IOStorageFamily 和六个安全扩展先后执行，IOBSD 发布后还进入了压缩扩展和 APFS。APFS 与四个 I/O 框架均已绑定 `_kernel_task` 和 `_PAGE_SHIFT_CONST`，运行时任务存在，`page_size` 为 16384，两个页移位值都是 14。检查依据是[同版 fuxi 的挂载记录](https://github.com/bangprovn/ios-fuxi/blob/main/docs-lanes/ios27.md)中提及的导入符号。这里保留原始根认证路径，未观测到认证返回。
+对 `4455cdb` 的两次完整集合跟踪中，QEMU 8.2 无盘与 QEMU 11.2 双盘的 75 个首次执行点顺序一致。按 `kmod_info_t` 的入口记录，IOStorageFamily 和六个安全扩展先后执行，IOBSD 发布后还进入了压缩扩展和 APFS。APFS 与四个 I/O 框架均已绑定 `_kernel_task` 和 `_PAGE_SHIFT_CONST`，运行时任务存在，`page_size` 为 16384，两个页移位值都是 14。检查依据是[同版 fuxi 的挂载记录](https://github.com/bangprovn/ios-fuxi/blob/main/docs-lanes/ios27.md)中提及的导入符号。该对照没有存储驱动，尚未进入根认证。
 
 [只读根盘对照记录](evidence/qemu-v57ap-storage.json)显示，不含虚拟块驱动的内核在有盘和无盘时都会进入 `IOFindBSDRoot` 的服务等待。给 QEMU 加盘后，两个虚拟设备各收到 22 次读取，此后计数不再增加。单独运行锁定版 VirtIO 队列时，QEMU 8.2 和 11.2 都读回了两份原始卷的全部有效超级块及首尾窗口，写入均为零。磁盘读取、XNU 挂载、根认证和启动用户空间分别记录。
 
@@ -152,6 +158,10 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
 整盘内核在识别两条队列后使用单独编译的 `MadridOverlayClient.o`，对应的源文件与设备构建共用。只有 QEMU 测试版启用 `MADRID_QEMU_OVERLAY`，允许在两份系统卷各自的窗口内写入差分层。检查两套 GPT、校验头部 SHA-256 并核对两个镜像的预期摘要后，才请求发布 OS 和 SystemOS。阶段计数 `_madrid_qemu_lun_stage` 到达 5 表示两个客户端已请求发布。检查 `publication_requests` 区分驱动和文件系统注册、块设备与字符设备节点请求。查看 `root_returns` 中的 `findroot`、`mountroot` 和 `rootauth` 判断各次返回值。空列表表示未观测到返回，`null` 表示缺少有效的寄存器记录。测试盘使用合成 GPT，不能用于填写真机的 `[userdata]`。
 
 读取 `observed.json` 时，先看四个接口、驱动阶段和读请求数，再看 `_vfs_mountroot`、`_rootvnode` 及 `rootauth_errno`。`null` 表示没有观测到认证返回，只有明确的零返回才表示该次认证成功。调用 `_load_init_program` 只能证明尝试装载初始进程。无驱动对照省略两个磁盘参数即可复测无盘等待。对照命令在捕获预期等待时返回零，实际启动结果另看 `boot_passed`。
+
+`init_program` 记录内核通过 `proc_find(1)` 找到的进程是否与加载器参数相同，按调用点区分内部开发版和 `/sbin/launchd` 的返回值。成功的 exec 可能替换进程对象，所以在 exec 之前比对。只有正式路径返回 0 且加载器回到 `bsdinit_task` 才标记 `release_exec`。进入 EL0 之后的 SVC 能证明有用户态指令执行，不能单独证明已运行到 `launchd` 的 `LC_MAIN`。没有原始进程指针、用户参数或文件内容写入报告。
+
+需要排查用户空间输入时，可在上述 `v57ap.py` 命令末尾加 `--init-archiver 7z`。它仅在客户机停止后把两份原始卷中的 `/sbin/launchd`、`/usr/lib/dyld` 和 arm64e 缓存目录读入内存，生成单独的 `init-files.json`。其中包括原始 CodeDirectory 的签名页、OS 静态信任缓存命中情况和直接依赖的索引结果。原始文件的 4 KiB 散列单元与 16 KiB 的 CPU 页分开记录。离线结果不代表已经装入共享缓存、完成动态绑定或通过根认证。
 
 `boot_markers` 在客户机暂停后统计内核消息缓冲区最后至多 32 KiB 内的固定文本，输出只有事件名和次数。`null` 表示无法验证缓冲区。QEMU 8.2 挂载两份原始镜像的无驱动对照出现了 `waiting_match`，IOStorageFamily 与 APFS 均未请求创建设备节点。`apfs` 和 `apple_image4` 的文本计数只能辅助定位，根卷认证以调用返回值为准。
 

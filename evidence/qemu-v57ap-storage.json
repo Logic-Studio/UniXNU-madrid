@@ -225,7 +225,7 @@
     "xnu_executed": false
   },
   "xnu_storage_transport_in_controls": false,
-  "root_mount_observed": false,
+  "root_mount_observed": true,
   "root_authenticated": false,
   "init_attempt_observed": false,
   "hardware_tested": false,
@@ -872,5 +872,275 @@
       }
     ],
     "writes": 0
+  },
+  "direct_xnu": {
+    "revision": "8c386592201b373bdcd9bbf542e6031747da166f",
+    "kernel_sha256": "aa2fde1e99922818bdcb2239cddf60d197adb727f7a74bae9b04a53b759e0fe6",
+    "trust_sha256": "1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b",
+    "profile": "ios-27.0.1-24A446-v57ap",
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "firmware": {
+      "AAVMF_CODE.fd": "545e2eda871a00dba51c0df48a34829fe3b0de6ec10ea760c75f1fc1c6a29dc5",
+      "AAVMF_VARS.fd": "b3b855c5a80310168051164986855692d1bdb06e67619856177965cd87c6774f"
+    },
+    "components": 40,
+    "module_entries": [
+      "com.apple.iokit.IOStorageFamily",
+      "com.apple.kext.CoreTrust",
+      "com.apple.security.AppleImage4",
+      "com.apple.security.Image4",
+      "com.apple.driver.AppleMobileFileIntegrity",
+      "com.apple.security.AKSAnalytics",
+      "com.apple.security.sandbox",
+      "com.apple.filesystems.apfs",
+      "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib"
+    ],
+    "writable_disks": true,
+    "volumes_rechecked": true,
+    "runtime_pages_valid": true,
+    "after_boot": {
+      "v57os": {
+        "rd_bytes": 812032,
+        "rd_operations": 221,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      },
+      "v57systemos": {
+        "rd_bytes": 332800,
+        "rd_operations": 104,
+        "wr_bytes": 0,
+        "wr_operations": 0
+      }
+    },
+    "block_reads": {
+      "guest_apfs": {
+        "v57os": {
+          "container_superblock": true,
+          "requests": 199,
+          "volume_superblocks": 1
+        },
+        "v57systemos": {
+          "container_superblock": true,
+          "requests": 82,
+          "volume_superblocks": 1
+        }
+      },
+      "queues": {
+        "v57os": {
+          "firmware": {
+            "bytes": 17408,
+            "requests": 22
+          },
+          "guest": {
+            "bytes": 794624,
+            "requests": 199
+          }
+        },
+        "v57systemos": {
+          "firmware": {
+            "bytes": 17408,
+            "requests": 22
+          },
+          "guest": {
+            "bytes": 315392,
+            "requests": 82
+          }
+        }
+      }
+    },
+    "publication_requests": {
+      "com.apple.filesystems.apfs": {
+        "block_requests": 0,
+        "calls": {
+          "_bdevsw_add": 1,
+          "_vfs_fsadd": 1
+        },
+        "char_requests": 0,
+        "paired_requests": 0
+      },
+      "com.apple.iokit.IOStorageFamily": {
+        "block_requests": 6,
+        "calls": {
+          "_bdevsw_add": 1,
+          "_devfs_make_node": 12
+        },
+        "char_requests": 6,
+        "paired_requests": 6
+      }
+    },
+    "root_returns": {
+      "findroot": [
+        0
+      ],
+      "mountroot": [
+        0
+      ],
+      "rootauth": [
+        80
+      ]
+    },
+    "boot_markers": {
+      "amfi": 4,
+      "apfs": 13,
+      "apfs_nx_mount": 9,
+      "apple_image4": 19,
+      "boot_device": 1,
+      "bsd_root": 1,
+      "io_media": 1,
+      "waiting_match": 1
+    },
+    "init_program": {
+      "attempts": [],
+      "el0_svc": false,
+      "entered_el0": false,
+      "initproc_present": false,
+      "loader_returned": false,
+      "release_exec": false
+    },
+    "outcome": "root_authentication_rejected",
+    "hardware_tested": false,
+    "boot_passed": false,
+    "artifact_origin": {
+      "kernel_job": 161755825912,
+      "driver": 18055131643,
+      "xnu": 18056736541,
+      "efi": 18053009235,
+      "collection": "Local, same-revision components. Direct transport linked. The separate LUN compile failed in that job."
+    },
+    "observer_sha256": "3453f0026ad82c1e8fb66946c23df20dcd4494e165fce2c2f2c0011b68d47a96",
+    "storage_mode": "VirtIO OS and SystemOS under AAVMF",
+    "panic": {
+      "symbol": "_bsd_init.cold.4",
+      "offset": 40,
+      "format": "rootvp not authenticated after mounting @%s:%d"
+    },
+    "last": {
+      "__image4_v2_interface": true,
+      "_amfi": true,
+      "_coretrust": true,
+      "_img4if": true,
+      "_madrid_qemu_storage_disks": 2,
+      "_madrid_qemu_storage_error": 0,
+      "_madrid_qemu_storage_nubs": 32,
+      "_madrid_qemu_storage_stage": 7,
+      "_madrid_qemu_write_failures": 0,
+      "_madrid_qemu_write_requests": 0,
+      "_native_virtio_read_failures": 0,
+      "_native_virtio_read_requests": 281,
+      "_native_virtio_ready": 1,
+      "_page_size": 16384,
+      "_rootvnode": true,
+      "_rootvp": true
+    },
+    "observed_order": [
+      "_madrid_qemu_storage_start",
+      "_IOFindBSDRoot",
+      "bsd_init.findroot_return",
+      "_vfs_mountroot",
+      "bsd_init.mountroot_return",
+      "bsd_init.rootauth_return",
+      "_panic",
+      "_DebuggerTrapWithState",
+      "_halt_all_cpus"
+    ],
+    "overlays": {
+      "v57os": {
+        "writable": true,
+        "cache": "writethrough",
+        "check_passed": true,
+        "format": "qcow2"
+      },
+      "v57systemos": {
+        "writable": true,
+        "cache": "writethrough",
+        "check_passed": true,
+        "format": "qcow2"
+      }
+    }
+  },
+  "init_files": {
+    "launchd": {
+      "bytes": 639376,
+      "sha256": "c640246d38aaeb2d2372aff1e5aa0de59dec267f53c0dfc155f7837e717af68b",
+      "interpreter": "/usr/lib/dyld",
+      "uuid": "CA54230D-4005-3131-8DC3-CCB7E7EF18E6",
+      "main_file_offset": 99416,
+      "code": {
+        "identifier": "com.apple.xpc.launchd",
+        "cdhash": "3d2ccf3da81ca5ac44d8f073b9bcb81147ecf8e2",
+        "static_trust": true,
+        "hash_page_bytes": 4096,
+        "signed_bytes": 612096,
+        "pages": 150,
+        "pages_matched": 150
+      }
+    },
+    "dyld": {
+      "bytes": 1447088,
+      "sha256": "ab9887ed96c9c08ad68d4c6a5c27e8289fb0c9e55ec3e134547292a1ec579608",
+      "uuid": "D3F59B02-EE07-371B-B091-3F150A078ED8",
+      "code": {
+        "identifier": "com.apple.darwin.ignition",
+        "cdhash": "aa7847c769647402eab56e9a03ea4a746918a2ca",
+        "static_trust": true,
+        "hash_page_bytes": 4096,
+        "signed_bytes": 1417744,
+        "pages": 347,
+        "pages_matched": 347
+      }
+    },
+    "systemos_cache": {
+      "uuid": "EC92ED3B-CA48-34D0-ACB6-FB620906F150",
+      "images": 4696,
+      "dependencies": {
+        "/usr/lib/libSystem.B.dylib": {
+          "link": "required",
+          "indexed": true
+        },
+        "/usr/lib/libc++.1.dylib": {
+          "link": "required",
+          "indexed": true
+        },
+        "/usr/lib/libobjc.A.dylib": {
+          "link": "required",
+          "indexed": true
+        },
+        "/usr/lib/libsandbox.1.dylib": {
+          "link": "weak",
+          "indexed": true
+        },
+        "/usr/lib/swift/libswiftCore.dylib": {
+          "link": "required",
+          "indexed": true
+        },
+        "/usr/lib/swift/libswiftDarwin.dylib": {
+          "link": "required",
+          "indexed": true
+        },
+        "/usr/lib/swift/libswiftDispatch.dylib": {
+          "link": "required",
+          "indexed": true
+        },
+        "/usr/lib/swift/libswiftObjectiveC.dylib": {
+          "link": "weak",
+          "indexed": true
+        },
+        "/usr/lib/swift/libswift_Builtin_float.dylib": {
+          "link": "weak",
+          "indexed": true
+        },
+        "/usr/lib/swift/libswift_DarwinFoundation1.dylib": {
+          "link": "required",
+          "indexed": true
+        }
+      }
+    },
+    "scope": "offline inputs only",
+    "source": "24A446 V57AP restore_media",
+    "trust_sha256": "1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b",
+    "original_volume_snapshots": {
+      "OS": 0,
+      "SystemOS": 0
+    }
   }
 }

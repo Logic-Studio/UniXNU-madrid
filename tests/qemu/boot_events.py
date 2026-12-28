@@ -29,6 +29,28 @@ EVENTS = {
     "amfi": b"AMFI:",
 }
 
+# Classify APFS diagnostics separately from the bsd_init panic. Only count
+# literal labels, without exporting the log line, disk name or manifest.
+APFS_LABELS = {
+    "apfs_unsealed": (b"not sealed", b"unsealed"),
+    "apfs_snapshot": (b"snapshot",),
+    "apfs_root_hash": (b"root hash", b"root_hash"),
+    "apfs_manifest": (b"manifest",),
+    "apfs_integrity": (b"integrity",),
+    "apfs_authentication": (b"authentication", b"rootauth", b"eauth"),
+}
+
+
+def labels(data):
+    events = {name: data.count(label) for name, label in EVENTS.items() if label in data}
+    for line in data.lower().splitlines():
+        if not any(tag in line for tag in (b"apfs", b"nx_mount", b"nx_auth")):
+            continue
+        for name, words in APFS_LABELS.items():
+            if any(word in line for word in words):
+                events[name] = events.get(name, 0) + 1
+    return events
+
 
 def window(monitor, first, length):
     """Read at most one aligned KiB per QMP request. Accept only exact contiguous words."""
@@ -85,4 +107,4 @@ def collect(monitor, pointer):
             data += piece[max(0, low-chunk):min(length, high-chunk)]
     if len(data) != count:
         return None
-    return {name: data.count(label) for name, label in EVENTS.items() if label in data}
+    return labels(data)

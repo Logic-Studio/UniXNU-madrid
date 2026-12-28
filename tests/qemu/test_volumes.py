@@ -12,6 +12,7 @@ import boot_events
 import block_events
 import cow_media
 import fvboot
+import init_trace
 import media_audit
 import ufs_media
 import v57ap
@@ -122,6 +123,39 @@ class MediaTests(unittest.TestCase):
         self.assertFalse(report["guest_apfs"]["v57systemos"]["container_superblock"])
         self.assertEqual(report["guest_apfs"]["v57systemos"]["volume_superblocks"], 1)
 
+    def test_init_trace(self):
+        # The DEVELOPMENT path may report ENOENT before the release path succeeds.
+        class Text:
+            def section(self, pc):
+                if 0x2000 <= pc < 0x2100:
+                    return dict(segment="__TEXT", name="__cstring", va=0x2000, size=0x100)
+
+            def read(self, pc, count):
+                return (init_trace.PATHS[pc == 0x2040].encode("ascii") + b"\0")[:count]
+
+        watch = {4: "init.lookup_return", 8: "_load_init_program", 12: init_trace.CALL,
+                 16: "init.path_return", 20: "init.path_return", 24: "init.loader_return"}
+
+        def call(pc, x0, x2=0, lr=0):
+            return f"Trace 0: a [0/{pc:x}/0/0]\nPC={pc:x} X00={x0:x} X02={x2:x} X30={lr:x}\n"
+
+        prefix = call(4, 7) + call(8, 7) + call(12, 7, 0x2040, 16) + call(16, 2)
+        entry = call(12, 7, 0x2000, 20)
+        tail = call(20, 0) + call(24, 0) + "Exception return from AArch64 EL1 to AArch64 EL0 PC 0x12\n"
+        svc = "Taking exception 2 [SVC] on CPU 0\n...from EL0 to EL1\n...with ESR 0x15/0x56000080\n"
+        # exec can replace the original process. The saved PID 1 result must match the caller.
+        def read(fragment):
+            return init_trace.observe(Text(), fragment, watch, 99)
+
+        result = read(prefix + entry + tail + svc)
+        self.assertTrue(result["release_exec"] and result["entered_el0"] and result["el0_svc"])
+        self.assertEqual([row["errno"] for row in result["attempts"]], [2, 0])
+        self.assertFalse(read(svc + prefix + entry + tail)["el0_svc"])
+        self.assertFalse(read(prefix + call(12, 6, 0x2000, 20) + tail)["release_exec"])
+        self.assertFalse(read(prefix + call(12, 7, 0x2000, 16) + tail)["release_exec"])
+        self.assertFalse(read(prefix + call(12, 7, 0, 20) + tail)["release_exec"])
+        self.assertFalse(read(prefix + entry + call(20, 80) + tail)["release_exec"])
+
     def test_storage_link_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()/"inputs"
@@ -202,6 +236,8 @@ class MediaTests(unittest.TestCase):
         memory[2048:2048+len(data)] = data
         collect = boot_events.collect
         self.assertEqual(collect(Monitor(), address), {"boot_device": 1, "bsd_root": 1, "apfs_nx_mount": 1})
+        self.assertEqual(boot_events.labels(b"unsealed unrelated\nAppleAPFS: snapshot private, not sealed\n"),
+                         {"apfs_snapshot": 1, "apfs_unsealed": 1})
         for field, value in ((32, 0), (36, 1 << 24), (40, 2048), (44, 2048)):
             old = memory[field:field+4]
             struct.pack_into("<I", memory, field, value)

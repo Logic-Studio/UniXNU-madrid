@@ -14,6 +14,7 @@ import native
 import boot_events
 import block_events
 import cow_media
+import init_trace
 import volumes
 import boot_collection
 import boot_extensions
@@ -370,6 +371,9 @@ def disk_outcome(info):
         return "root_mounted"
     if errno is None:
         return "root_vnode_set"
+    init = info.get("init_program", {})
+    if init.get("release_exec"):
+        return "launchd_el0_svc" if init["el0_svc"] else "launchd_exec_succeeded"
     if "_load_init_program" in entries:
         return "init_load_attempted"
     return "root_authentication_passed"
@@ -436,6 +440,7 @@ def run(args):
     luns = getattr(args, "virtual_luns", False)
     require(not luns or (attached and embedded), "whole LUNs require both originals and the ESP-free firmware")
     require(not args.virtio_kernel or attached, "storage variant requires both original volumes")
+    require(not args.init_archiver or attached, "init inspection requires the APFS pair")
     info["virtio_kernel"] = bool(args.virtio_kernel)
     info["synthetic_gpt"] = luns
     writable = attached and not args.read_only
@@ -447,7 +452,7 @@ def run(args):
         files_pair = args.os_image, args.systemos_image
     fields = snapshot_fields(image, virtio=info["virtio_kernel"], luns=luns)
     clients = LUN_PATH if luns and info["virtio_kernel"] else ()
-    watch = native.checkpoints(image, EXTRA + (PUBLICATION if attached else ()) + clients)
+    watch = native.checkpoints(image, EXTRA + (PUBLICATION + init_trace.EXTRA if attached else ()) + clients)
     require(set(clients) <= set(watch.values()), "missing Madrid LUN checkpoints")
     require(not modules.keys() & watch.keys(), "extension and kernel entries overlap")
     watch.update(modules)
@@ -455,6 +460,12 @@ def run(args):
             "mismatched QEMU storage link")
     if attached:
         returns = root_returns(image)
+        init_returns = init_trace.sites(image)
+        require(not set(init_returns) & watch.keys(), "overlapping init checkpoints")
+        watch.update(init_returns)
+        init_slot, = (pc for pc, group in image.symbols().items() if "_initproc" in group)
+        require(image.section(init_slot)["segment"] == "__DATA" and
+                image.section(init_slot+7) == image.section(init_slot), "unexpected initproc slot")
         require(not set(returns.values()) & watch.keys(), "duplicate root checkpoints")
         watch.update({pc: "bsd_init."+name+"_return" for name, pc in returns.items()})
         log_pointer, = (pc for pc, group in image.symbols().items() if "_msgbufp" in group)
@@ -496,7 +507,11 @@ def run(args):
             samples[-1]["disks"] = volumes.statistics(monitor, capacities if luns else records, writable=writable)
         return position.get("symbol") in HALTS
 
+    initproc = None
+
     def stopped(monitor):
+        nonlocal initproc
+        initproc = read_scalar(monitor, init_slot, 8)
         info["boot_markers"] = boot_events.collect(monitor, log_pointer)
         if views:
             require(samples[-1]["disks"] == views.inspect(monitor, firmware=args.firmware,
@@ -560,6 +575,7 @@ def run(args):
                                                    capacities=capacities if luns else None, esp=not embedded)
         events = {name: root_results(trace, pc) for name, pc in returns.items()}
         info["root_returns"] = events
+        info["init_program"] = init_trace.observe(image, trace, watch, initproc)
         info["findroot_return"] = events["findroot"][-1] if events["findroot"] else None
         info["mountroot_errno"] = events["mountroot"][-1] if events["mountroot"] else None
         info["rootauth_errno"] = events["rootauth"][0] if len(events["rootauth"]) == 1 else None
@@ -581,12 +597,17 @@ def run(args):
         info["outcome"] = disk_outcome(info)
     (args.output/"observed.json").write_text(json.dumps(info, indent=2, sort_keys=True)+"\n", encoding="utf8")
     print("V57AP", info["outcome"], len(info["executed"]), "first entries. APFS pair attached:", attached)
+    if args.init_archiver:
+        import launch_media
+        inputs = launch_media.inspect(args.init_archiver, files_pair, trust)
+        inputs.update(volumes=records, trust_sha256=info["trust_sha256"])
+        (args.output/"init-files.json").write_text(json.dumps(inputs, indent=2, sort_keys=True)+"\n", encoding="utf8")
     if not info["runtime_pages_valid"]:
         raise SystemExit("No confirmed 16 KiB kernel task. See observed.json.")
     if not info["bus_publication_complete"]:
         raise SystemExit("ArmDTPlatform did not publish every declared bus child. See observed.json.")
     if info["outcome"] not in {"waiting_for_root", "no_transport_control", "init_load_attempted",
-                               "root_authentication_passed"}:
+                               "root_authentication_passed", "launchd_exec_succeeded", "launchd_el0_svc"}:
         raise SystemExit("Observation ended without reaching the expected milestone. See observed.json.")
 
 
@@ -605,5 +626,6 @@ if __name__ == "__main__":
     parser.add_argument("--read-only", action="store_true", help="Run a read-only control instead of new writable overlays")
     parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")
     parser.add_argument("--systemos-image", type=Path, help="Unmodified 24A446 SystemOS APFS container")
+    parser.add_argument("--init-archiver", help="Optional 7z executable for an offline init and dyld report")
     parser.add_argument("--timeout", type=int, default=120, help="Observation deadline in host seconds")
     run(parser.parse_args())

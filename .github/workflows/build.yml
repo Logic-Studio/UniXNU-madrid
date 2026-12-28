@@ -183,20 +183,46 @@ jobs:
           name: madrid-qemu-luns
           path: |
             UniXNU-madrid/out/virtio-luns/madrid.development.macho
-              UniXNU-madrid/out/virtio-luns/MadridOverlayClient.o
+            UniXNU-madrid/out/virtio-luns/MadridOverlayClient.o
             UniXNU-madrid/out/virtio-luns/virtio.json
           if-no-files-found: error
           retention-days: 7
       - name: Compile RELEASE LTO reference
         id: reference
-        if: always() && steps.native.outcome == 'success'
+        if: always() && !cancelled() && steps.native.outcome == 'success'
+        timeout-minutes: 60
         run: bash UniXNU-madrid/tools/build.sh reference
+      - name: Summarize a stalled or failed reference before fetching the IPSW
+        if: failure() && !cancelled() && steps.reference.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          folder = Path("UniXNU/out/madrid/ios-27.0.1-24A446-v57ap/madrid/tree/build/xnu/fileset-reference")
+          logs = sorted(folder.glob("lto-*/lto-build.log"), key=lambda f: f.stat().st_mtime)
+          summary = ["No RELEASE compiler log was created."]
+          if logs:
+              log = logs[-1]
+              with log.open("rb") as stream:
+                  stream.seek(max(0, log.stat().st_size - 65536))
+                  lines = stream.read().decode(errors="replace").splitlines()
+              summary = [f"RELEASE compiler log bytes {log.stat().st_size}"]
+              summary.extend(line[:300] for line in lines[-30:])
+          (Path(os.environ["RUNNER_TEMP"])/"madrid-reference.txt").write_text("\n".join(summary)+"\n")
+          PY
+      - name: Retain only the bounded RELEASE log tail
+        if: failure() && !cancelled() && steps.reference.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-reference-errors
+          path: ${{ runner.temp }}/madrid-reference.txt
+          retention-days: 1
       - name: Verify 16 KiB CodeDirectory
-        if: always() && !cancelled()
+        if: always() && !cancelled() && steps.reference.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh signing
       - name: Verify pinned IPSW members
         id: inputs
-        if: always() && !cancelled()
+        if: always() && !cancelled() && steps.reference.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh inputs
       - name: Match IOAudio2 bindings to the actual donor
         if: always() && steps.native.outcome == 'success' && steps.inputs.outcome == 'success'
@@ -209,13 +235,13 @@ jobs:
           bash UniXNU-madrid/tools/build.sh volume
       - name: Strict V57AP prelink
         id: prelink
-        if: always() && steps.reference.outcome == 'success' && steps.inputs.outcome == 'success'
+        if: always() && !cancelled() && steps.reference.outcome == 'success' && steps.inputs.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh prelink
       - name: Round-trip the complete linked fileset and immutable V57AP trust bundle
         if: always() && !cancelled() && steps.volume.outcome == 'success' && steps.prelink.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh fileset-volume
       - name: Independently link the storage, IOAudio2 and IOSurface frameworks in memory
-        if: always() && !cancelled() && steps.prelink.outcome != 'skipped'
+        if: always() && !cancelled() && steps.prelink.outcome == 'success'
         run: bash UniXNU-madrid/tools/build.sh frameworks
       - name: Retain only source-built products and reports
         id: products

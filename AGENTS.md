@@ -25,3 +25,20 @@ and packaging for `ios-27.0.1-24A446-v57ap`.
    - Use `-Oz` for board kernel archives if needed to fit the V57AP `__TEXT_EXEC` gap. Avoid large static arrays in `__DATA`.
    - Guard hot-path board XNU diagnostics with `#if DEVELOPMENT || DEBUG` so the `RELEASE` LTO reference kernel keeps leaf instruction counts within XnuPrelink tolerance.
 6. **Pre-push gate**. Run `python3 tools/test_hardware.py -v` and `python3 ../UniXNU/scripts/porting-record.py check --device . --base origin/main`. Keep `porting.toml` updated for every changed subsystem area.
+
+## iOS 27 inputs
+
+```sh
+./unixnu ipsw fetch KernelCache DeviceTree StaticTrustCache \
+  'Cryptex1,SystemTrustCache' 'Cryptex1,AppTrustCache' OS 'Cryptex1,SystemOS'
+```
+
+The upstream extractor uses range requests and writes only the selected inputs
+under ignored `build/unixnu/ipsw/24A446/`. The profile pins the decompressed
+kernelcache and the raw OS and SystemOS disks. All three matched their profile
+SHA-256 pins. The OS and SystemOS containers were decrypted on Linux with
+`ipsw fw aea`, then read as raw disks with UniXNU's UDIF reader. The original
+IMG4 kernelcache, DeviceTree and three trust caches matched the SHA-384
+digests in the Customer Erase Install BuildManifest. The local verification
+record also lists the extracted container SHA-256 values.
+[ipsw v3.1.758](https://github.com/blacktop/ipsw/releases/tag/v3.1.758)

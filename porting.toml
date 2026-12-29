@@ -56,6 +56,13 @@ limits = ["PSCI secondary entry and power states have no measured handoff."]
 next_action = ["Capture timer and GIC state from the exact board before enabling another CPU."]
 
 [[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-peripherals.md"
+revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
+command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
+result = "With a 100 us QEMU timer and default XNU lock budgets all seven secondary CPUs reported running and received SGI 0. Timer interrupts were observed on cores 0 to 3 before root authentication stopped this run."
+
+[[area.evidence]]
 kind = "source"
 reference = "patches/xnu/madrid-armcpu.patch"
 result = "The ArmCpu weak providers need storage at link time. A board patch defines them without initiating an idle transition."
@@ -155,6 +162,13 @@ limits = ["The current default has no physical write window or active storage co
 next_action = ["Capture layout metadata from a verified Madrid unit of this capacity."]
 
 [[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-peripherals.md"
+revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
+command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
+result = "The c4679f6 24A446 XNU peripheral kernel on virtual LUNs 0 and 4 completed 290 reads without error. OS root lookup and mount returned zero. Root authentication returned 80 and there was no PID 1."
+
+[[area.evidence]]
 kind = "source"
 reference = "package/layout.toml"
 result = "The reference inclusive bounds give 252954611 sectors. Both CRCs and complete partition arrays must agree."
@@ -192,6 +206,13 @@ findings = ["The optional ArmVirt fixture adds 1208x2624 and 596x976 to the thre
 completion = ["Confirm mode transitions and concurrent scanout on both panels."]
 limits = ["The nonsecure checker restricts IOVAs to 32 bits. No SMMU installation, regulator requests, DSI power sequence or panel initialization was performed."]
 next_action = ["Verify handoff panel revision, regulator sequencing and actual link stability."]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-peripherals.md"
+revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
+command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
+result = "DarwinBoot delivered 800x600x32 GOP and XNU submitted two independent VirtIO 2D scanouts. RGB matched each native panel test pattern byte for byte."
 
 [[area.evidence]]
 kind = "source"
@@ -233,6 +254,13 @@ limits = ["The transport and descriptors have no validated V57AP IOHIDDevice sin
 next_action = ["Compare real contact reports with the guarded transforms."]
 
 [[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-peripherals.md"
+revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
+command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
+result = "The development kernel observed SYN reports for QMP-driven events on both tablet queues and on the keyboard queue. USB HID coverage is from the independent EL1 guest."
+
+[[area.evidence]]
 kind = "source"
 reference = "drivers/Madrid.c"
 result = "The rear controller reports 976 by 596. The same orientation as the front panel would misroute touches."
@@ -263,6 +291,13 @@ findings = ["The guest uses the board ArmSmmu4K path to map its own real memory 
 completion = ["Validate GPU identity, context ownership, submission, fences and scanout on Art v2."]
 limits = ["There is no active 850 context or accelerated Metal runtime."]
 next_action = ["Qualify a native Adreno 850 provider with the measured stream mapping."]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-peripherals.md"
+revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
+command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
+result = "VirtIO GPU 2D accepted both XNU backing lists and flushed 1208x2624 and 596x976 surfaces. This does not exercise Adreno or NativeMetal."
 
 [[area.evidence]]
 kind = "source"
@@ -304,6 +339,13 @@ limits = ["Only routing and metadata checks are implemented. No active PCIe, WLA
 next_action = ["Verify the installed silicon, providers, power and board identity on the actual device."]
 
 [[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-peripherals.md"
+revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
+command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
+result = "An isolated VirtIO network exchanged a local ARP request and response with the restricted QEMU gateway from XNU. No external connectivity was tested."
+
+[[area.evidence]]
 kind = "source"
 reference = "dts/madrid-reserved.dtsi"
 result = "The allocation request does not specify a working WLAN transport."
@@ -330,6 +372,13 @@ findings = ["The XML reader selects video MIME entries only. Existing NativeIOA2
 completion = ["Validate all binding slots, PCM streaming and motor cancellation."]
 limits = ["Hardware DSP, routing and actuator providers are not running."]
 next_action = ["Qualify PCM clocks, reset ordering and Awinic calibration on the board."]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-peripherals.md"
+revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
+command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
+result = "The XNU PCM_INFO request succeeded for 48 kHz stereo. Audio sample readback is an independent EL1 test. The whole-LUN run used the null audio backend."
 
 [[area.evidence]]
 kind = "source"
@@ -394,6 +443,13 @@ findings = ["The AArch64 test guest is linked separately from XNU. Validate the 
 completion = ["Produce a verified EFI driver, native and reference kernels, strict prelink and an in-budget image."]
 limits = ["No accepted physical DRAM map, final boot image or device execution is asserted."]
 next_action = ["Check each build stage and retain only source-built products and hashes."]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-peripherals.md"
+revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
+command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
+result = "The portable runtime with the c4679f6 whole-LUN kernel, matching ArmVirt and unmodified 24A446 trust input reached root authentication. Only source and measurements are published."
 
 [[area.evidence]]
 kind = "source"
@@ -461,6 +517,13 @@ findings = ["The QEMU report now distinguishes address alignment from a live 16 
 completion = ["Pass the pre-push hardware suite and coverage checker."]
 limits = ["The host callbacks never access a real controller."]
 next_action = ["Add captured hardware traces only after confirming the device identity."]
+
+[[area.evidence]]
+kind = "host"
+reference = "evidence/qemu-peripherals.md"
+revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
+command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
+result = "The 597848d observer confirmed all seven c4679f6 development endpoints, two matching scanouts and all three input paths with zero failed endpoint bits. Root authentication still stopped the boot."
 
 [[area.evidence]]
 kind = "source"

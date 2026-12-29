@@ -34,9 +34,26 @@ static int transfer(uintptr_t base, unsigned type, uint64_t offset) {
     queue.desc[2].address = (uintptr_t)&status;
     queue.desc[2].length = 1;
     queue.desc[2].flags = DEVICE_WRITES;
+    uint16_t previous = queue.avail.index;
     vq_post(base, 0, &queue, 0);
+    // A host flush can exceed the common queue's one-second polling budget.
+    // Keep exactly one request outstanding and never retry a failed flush.
+    if (type == FLUSH) {
+        uint64_t deadline = vq_ticks() + 10 * vq_hz();
+        while (queue.used.index == previous) {
+            if (vq_ticks() >= deadline) {
+                print("FLUSH timed out\n");
+                return 0;
+            }
+        }
+    }
     unsigned expected = type == READ ? PAGE + 1 : 1;
-    return vq_complete(&queue, expected, expected) && status == 0;
+    if (!vq_complete(&queue, expected, expected)) {
+        print("Invalid or missing block completion\n");
+        return 0;
+    }
+    if (status != 0) print(status == 2 ? "Unsupported request\n" : "Block I/O error\n");
+    return status == 0;
 }
 
 static int verify(uintptr_t base, uint64_t offset, const uint8_t *expected) {

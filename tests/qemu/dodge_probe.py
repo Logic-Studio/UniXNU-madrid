@@ -87,6 +87,9 @@ def run(work, qemu, elf, seed):
     store, session, restored = work / "data.store", work / "session.apfs", work / "restored.apfs"
     initial = dodge_store.prepare(seed, store, session)
     require(initial["generation"] == initial["saved_pages"] == 0, "Expected a new SHNGDATA store")
+    # Drain all 512 MiB of host-side seeding before timing the guest page flush.
+    with session.open("r+b") as stream:
+        os.fsync(stream.fileno())
     offset, expected = locate(session, initial["seed_sha256"])
     first = _boot(work, qemu, elf, initial, offset, cold=False)
     with session.open("rb") as stream:

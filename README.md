@@ -202,6 +202,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/direct-linked" \
 
 单独运行 `python3 tests/qemu/dodge_probe.py --seed "$p/dodge/data-seed.apfs" --output "$p/dodge-probe-01"` 可在隔离副本上做写入和冷启动读回。测试只修改 `db/madrid-qemu-test.bin` 的一个数据页。第二次独立启动以只读方式复核它。该测试不运行 XNU，不使用启动用差分文件。
 
+在 Windows 上仅调整文件打开标志和检查函数后，Dodge 的读取器用相同的种子和差分盘重建出了相同的 512 MiB 镜像，SHA-256 为 `2a9e1b3726414cafa9286e936176369f1362286ac62417510e4b0c9a64882303`。用该差分盘的副本执行第二次 XNU 启动时，启动前后均为第 1 代、1 个已保存页，三块盘都有内核读取。
+
 本机 QEMU 11.2 首次三盘启动中，XNU 对 OS、SystemOS、Data 分别发起 199、82、30 次读请求，三卷均读到 APFS 容器和卷超级块。311 次读取无失败，三盘无写入。根盘查找和挂载各返回 0，`FSIOC_KERNEL_ROOTAUTH` 返回 80。尚未确认 Data 挂载到 `/private/var`，未观察到 PID 1 或 `launchd`。可在 `observed.json` 的 `block_reads.queues` 区分固件与 XNU 的读取，查看 `dodge_data` 比较会话前后的差分状态。
 
 ### 用原始系统卷启动 Madrid 整盘测试

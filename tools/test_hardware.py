@@ -19,6 +19,7 @@ import runtime
 import firmware
 import verify_prelink
 import boot_extensions
+import verify_ipsw
 import boot_collection
 import storage_target
 import darwin_loader
@@ -106,7 +107,12 @@ class Hardware(unittest.TestCase):
         spec = self.board["ipsw"]
         self.assertEqual([spec[k] for k in ("product", "device_class", "version", "build", "chip_id", "board_id")],
                          ["iPhone18,3", "v57ap", "27.0.1", "24A446", 0x8150, 8])
-        self.assertEqual(len(spec["sha256"]), 6)
+        self.assertEqual(spec["fetch"], ["KernelCache", "DeviceTree", "StaticTrustCache",
+                                          "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache", "OS",
+                                          "Cryptex1,SystemOS"])
+        self.assertEqual(len(spec["sha256"]), 7)
+        self.assertEqual(spec["sha256"]["043-69297-793.dmg.trustcache"],
+                         "821af680e62806b57e777f65a97c88a696eb0ce6f87d9aebf91570380de527d7")
         self.assertEqual(self.board["payload"]["trust_cache_sha256"],
                          ["1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b"])
         for digest in [spec["archive_sha256"], *spec["sha256"].values()]:
@@ -119,6 +125,49 @@ class Hardware(unittest.TestCase):
         self.assertEqual(prelink["extra_args"], ["--fileset-reference",
                          "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"])
         self.assertEqual(self.board["root"]["os_volume_uuid"], self.board["payload"]["adt"]["root_match_volume_uuid"])
+
+    def test_ipsw_member_representations(self):
+        import hashlib
+        import plistlib
+        import zipfile
+        from unittest.mock import patch
+
+        spec = dict(self.board["ipsw"], sha256={})
+        parts, blobs = {}, {}
+        for i, key in enumerate(spec["fetch"]):
+            disk = key in ("OS", "Cryptex1,SystemOS")
+            name = f"test-{i}" + (".dmg.aea" if disk else ".im4p")
+            raw = f"component {i}".encode()
+            blobs[name] = b"wrapped" + raw if disk else raw
+            spec["sha256"][name] = sha256(blobs[name]).hexdigest()
+            parts[key] = dict(Digest=hashlib.sha384(raw).digest(), Info=dict(Path=name, Personalize=not disk))
+        identities = [dict(ApChipID="0x8150", ApBoardID="0x08",
+                           Info=dict(DeviceClass="v57ap", Variant=f"Customer {op} Install (IPSW)",
+                                     RestoreBehavior=action), Manifest=parts)
+                      for op, action in (("Erase", "Erase"), ("Upgrade", "Update"))]
+        manifest = dict(SupportedProductTypes=[spec["product"]], ProductBuildVersion=spec["build"],
+                        ProductVersion=spec["version"], BuildIdentities=identities)
+
+        def inspect():
+            archive = BytesIO()
+            with zipfile.ZipFile(archive, "w") as f:
+                f.writestr("BuildManifest.plist", plistlib.dumps(manifest))
+                for name, blob in blobs.items():
+                    f.writestr(name, blob)
+            with zipfile.ZipFile(archive) as f:
+                return verify_ipsw.inspect_manifest(f, spec)
+
+        self.assertEqual(list(inspect().values()), spec["fetch"])
+        app = parts["Cryptex1,AppTrustCache"]
+        with patch.dict(app, Digest=bytes(48)), self.assertRaisesRegex(ValueError, "SHA-384"):
+            inspect()
+        with patch.dict(blobs, {"test-5.dmg.aea": b"wrong"}), self.assertRaisesRegex(ValueError, "dmg.aea"):
+            inspect()
+        upgrade = dict(parts, OS=dict(parts["OS"], Digest=bytes(48)))
+        with patch.dict(identities[1], Manifest=upgrade), self.assertRaisesRegex(ValueError, "identities"):
+            inspect()
+        with patch.dict(spec, fetch=spec["fetch"][:-1]), self.assertRaisesRegex(ValueError, "seven"):
+            inspect()
 
     def test_iokit_compilation(self):
         source, dest = "IOPlatformExpert.cpp", self.work / "MadridBoard.o"

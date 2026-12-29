@@ -175,6 +175,17 @@ python3 tools/platform_rpc.py ../private/v57ap.decompressed ../private/mac17j.de
 
 Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU 对无监控器平台的错误处理](https://github.com/UniXNU/UniXNU/blob/1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch)。四个接口只会返回参数错误或监控器失败。配置未知或启用了监控器时会阻止编译。主机测试核对来源和实际返回值。即使全部符号完成绑定，产物仍仅供离线检查，不代表策略装载成功、系统通过认证或能在手机上运行。
 
+### 24A446 的七项输入
+
+在锁定的 UniXNU 目录内可直接用本地 IPSW 填充 Madrid 私有缓存。省略 `--ipsw` 时由上游从配置中的地址按范围读取。
+
+```sh
+./unixnu ipsw fetch -D ../UniXNU-madrid --out ../UniXNU-madrid/build/unixnu \
+  --ipsw ../private/iPhone18,3_27.0.1_24A446_Restore.ipsw
+```
+
+默认项目与 [AGENTS.md](AGENTS.md) 同序。内核构建单独提取 KernelCache、DeviceTree 和三份原始信任缓存，避免把两份大型系统盘下载到内核构建机。AppTrustCache 独立核验。给当前 OS 和 SystemOS 的启动包只装入两份对应的信任缓存，保持已固定的 95004 字节输入。恢复档案校验和、APFS 封印、启动时的根认证分别报告。
+
 ## QEMU 交接测试
 
 ### 按 Dodge 的方式分开处理系统盘和 Data
@@ -674,7 +685,7 @@ QEMU 8.2.0 的 [逻辑单元](https://github.com/qemu/qemu/blob/v8.2.0/hw/ufs/lu
 
 - [固件清单](firmware.toml) 对应 OS4.0.31.0.XEOCNXM。使用 `python3 tools/stock.py OTA.zip ../stock-new` 写入全新目录，将输出与 [参考摘要](evidence/stock.json) 比对。用 `python3 tools/compare_stock.py out/madrid.dtb ../stock-new` 重做 overlay 并比对 35 条显示时序、硬件端点和保留区。也可单独运行 `python3 tools/reservations.py ../stock-new/merged-0.dtb --check`。
 - `python3 tools/power.py ../stock-new` 重新推导 33 个用电端到 64 个电源资源的 126 条直接连接。加 `--emit` 可更新供电设备树。GPU、相机和视频时钟的独立投票节点保留上级供电关系。ARC 使用性能等级，触控的三个 GPIO 电源无电压信息，无线校准使用 PBS 资源。生成器不发起电源请求。
-- `python3 tools/verify_ipsw.py --ipsw RESTORE.ipsw --kernelcache kernelcache.decompressed` 检查整包、两种安装身份、六个成员和原厂 fileset。加密 AEA 成员的摘要与解包后的卷摘要相互独立。
+- `python3 tools/verify_ipsw.py --ipsw RESTORE.ipsw --kernelcache kernelcache.decompressed` 检查整包、两种安装身份、七个成员和原厂 fileset。五个 IM4P 文件直接对照两种安装身份中的 SHA-384。两个 AEA 成员用独立的 SHA-256 核对，清单中的卷摘要则在解包后的原始 APFS 上核对。
 - 主屏 1208×2624，背屏 596×976，均校验 24、30、60、90、120 Hz。背屏 Goodix 原始坐标为 976×596，旋转方向须经真机校准。三路闪光灯共享一个物理 LED，驱动仅仲裁占用。VIDC 校验非安全缓冲区，基带和 ADSP 分开解析 SMP2P 事件。功放、触觉、摄像头和传感器均未验证硬件启动。
 - CPU 使用 16 KiB 页，GPU 使用 4 KiB 三级页表。板级接口校验 Adreno 850 v2 的芯片 ID、NativeMetal 线性 BGRA8 描述符、地址空间代次和双屏扫描尺寸。上游硬件后端依赖 Adreno 740，当前未启动该运行时或挂接 GPU 上下文。
 - 仅 16 GB + 1 TB 型号使用 [参考布局](package/layout.toml)。离线执行 `python3 package/check.py --variant madrid-16gb-1tb --gpt DIR`。每个 LUN 提供 `lun0-primary.bin`、`lun0-backup.bin` 和对应的 `lun4-*.bin`。主副本从 LBA 1 开始，含头和紧随的分区表。备份含分区表和最后一扇区的头。检查只读文件，不自动写回板级配置。

@@ -19,7 +19,10 @@ build = "24A446"
 device_class = "v57ap"
 chip_id = 33104
 board_id = 8
-fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+fetch = [
+  "KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache",
+  "Cryptex1,AppTrustCache", "OS", "Cryptex1,SystemOS",
+]
 
 [ipsw.sha256]
 "043-70219-666.dmg.aea" = "5caa7305978412a52824324eebdf8e9fdd2e44f171a1493eebe095c926b34035"
@@ -28,6 +31,7 @@ fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustC
 "DeviceTree.v57ap.im4p" = "f529f7521bd67e05a49020840cd725e2eac00af83db60bdf2dacc86f6ba58007"
 "043-70219-666.dmg.aea.trustcache" = "92f465a48f4d4a6988bc984ffeb44f55c9f8233cb4292230ded002787fb7b88b"
 "043-69319-711.dmg.aea.trustcache" = "1bb552ef361fb5f0613da65a9a069cfbd19b61edd59b26a18f2a6d6c3897e0e4"
+"043-69297-793.dmg.trustcache" = "821af680e62806b57e777f65a97c88a696eb0ce6f87d9aebf91570380de527d7"
 
 [kernel.prelink]
 # Private copy of the pinned emitter with the board's verified export identities.

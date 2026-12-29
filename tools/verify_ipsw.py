@@ -19,39 +19,67 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def inspect_manifest(archive, spec):
-    manifest = plistlib.loads(archive.read("BuildManifest.plist"))
+# The restore archive contains IM4P members and two AEA-wrapped filesystems.
+# Only the IM4P bytes are compared with the SHA-384 values here. The filesystem
+# digests in BuildManifest describe the raw APFS media, checked by media_audit.
+IMAGE_KEYS = ("OS", "Cryptex1,SystemOS")
+IM4P_KEYS = ("KernelCache", "DeviceTree", "StaticTrustCache",
+             "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache")
+
+
+def customer_manifests(manifest, spec):
     require(manifest["SupportedProductTypes"] == [spec["product"]]
             and manifest["ProductBuildVersion"] == spec["build"]
             and manifest["ProductVersion"] == spec["version"], "restore product")
     identities = []
-    for operation in ("Erase", "Upgrade"):
+    for operation, behavior in (("Erase", "Erase"), ("Upgrade", "Update")):
         variant = f"Customer {operation} Install (IPSW)"
         rows = [item for item in manifest["BuildIdentities"]
                 if item["Info"]["DeviceClass"] == spec["device_class"] and item["Info"]["Variant"] == variant]
         require(len(rows) == 1, variant)
         row = rows[0]
-        require(int(row["ApChipID"], 0) == spec["chip_id"] and int(row["ApBoardID"], 0) == spec["board_id"],
-                "restore platform")
+        require(row["Info"]["RestoreBehavior"] == behavior and int(row["ApChipID"], 0) == spec["chip_id"]
+                and int(row["ApBoardID"], 0) == spec["board_id"], "restore platform")
         identities.append(row["Manifest"])
-    paths = {}
-    for key in [*spec["fetch"], "OS", "Cryptex1,SystemOS"]:
-        a, b = [identity[key] for identity in identities]
-        name = a["Info"]["Path"]
-        require(name == b["Info"]["Path"] and archive.namelist().count(name) == 1 and name not in paths, key)
-        paths[name] = key
+    return identities
+
+
+def paired(archive, identities, key):
+    a, b = (identity[key] for identity in identities)
+    name, digest, personal = a["Info"]["Path"], a["Digest"], a["Info"].get("Personalize")
+    require(name == b["Info"]["Path"] and archive.namelist().count(name) == 1 and
+            type(personal) is bool and personal is b["Info"].get("Personalize") and
+            isinstance(digest, bytes) and len(digest) == 48 and digest == b["Digest"],
+            "inconsistent restore identities for " + key)
+    return name, digest, personal
+
+
+def selected(archive, spec, identities):
+    require(tuple(spec["fetch"]) == IM4P_KEYS + IMAGE_KEYS, "expected seven V57AP inputs")
+    items = {key: paired(archive, identities, key) for key in spec["fetch"]}
+    names = [Path(part[0]).name for part in items.values()]
+    require(len(set(names)) == len(items) and set(names) == spec["sha256"].keys(), "restore member pins")
+    for key, (name, _, personal) in items.items():
+        require(name.endswith(".dmg.aea") == (key in IMAGE_KEYS) and personal == (key in IM4P_KEYS),
+                "wrong restore member class " + key)
+    return items
+
+
+def inspect_manifest(archive, spec):
+    manifest = plistlib.loads(archive.read("BuildManifest.plist"))
+    items = selected(archive, spec, customer_manifests(manifest, spec))
+    for key, (name, expected, _) in items.items():
         digest = hashlib.sha256()
-        apple = hashlib.sha384()
+        apple = hashlib.sha384() if key in IM4P_KEYS else None
         with archive.open(name) as member:
             for chunk in iter(lambda: member.read(4 << 20), b""):
                 digest.update(chunk)
-                if key in spec["fetch"]:
+                if apple is not None:
                     apple.update(chunk)
         require(digest.hexdigest() == spec["sha256"][Path(name).name], name)
-        # AEA volume hashes in the manifest refer to a different representation.
-        if key in spec["fetch"]:
-            require(apple.digest() == a["Digest"] == b["Digest"], key + " SHA-384")
-    return paths
+        if apple is not None:
+            require(apple.digest() == expected, key + " SHA-384")
+    return {part[0]: key for key, part in items.items()}
 
 
 def fileset(path, prelink, upstream):

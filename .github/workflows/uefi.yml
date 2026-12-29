@@ -11,6 +11,56 @@ permissions:
   contents: read
 
 jobs:
+  data-seed:
+    name: Fresh Madrid APFS Data seed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: madrid
+          persist-credentials: false
+      # Mirror of the exact Dodge go-apfs-v2 writer revision.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: luomor/go-apfs-v2
+          ref: 2bd8a20b6bd2a4b6db2857d3f1d3412ca82ce036
+          path: writer
+          sparse-checkout: |
+            pkg
+            internal
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: linux-apfs/apfsprogs
+          ref: 1bd1c1c2140d13d1b6d2e03379316572bee70aa3
+          path: apfsprogs
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/DarwinBoot
+          ref: e27fa7b0708023282b7bc9850e2b913efe96b51c
+          path: DarwinBoot
+          sparse-checkout: Test
+          persist-credentials: false
+      - name: Build a synthetic Data filesystem without mounting disks
+        env:
+          GOTOOLCHAIN: go1.27.2
+        run: |
+          mkdir result
+          (cd writer && go run -mod=readonly ../madrid/tests/qemu/dodge_seed.go ../seed.apfs)
+          make -C apfsprogs/apfsck -j4 GIT_COMMIT=1bd1c1c
+          apfsprogs/apfsck/apfsck -cuw seed.apfs > check.log 2>&1 || { cat check.log; exit 1; }
+          if test -s check.log; then cat check.log; exit 1; fi
+          python3 DarwinBoot/Test/packed_ramdisk.py seed.apfs result/scratch-data.img > result/data-seed.json
+          cat result/data-seed.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: madrid-dodge-data
+          path: result
+          if-no-files-found: error
+          retention-days: 14
+
   ufs:
     name: Bare EL1 read-only UFS queue
     runs-on: ubuntu-24.04

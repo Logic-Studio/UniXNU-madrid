@@ -48,6 +48,35 @@ class QueueMonitor:
 
 
 class MediaTests(unittest.TestCase):
+    def test_direct_and_lun_io_fields(self):
+        class Kernel:
+            def __init__(self, whole):
+                names = [*v57ap.INTERFACES, *v57ap.COUNTERS, *v57ap.DRIVER, *sorted(virtio_link.IO_SYMBOLS)]
+                if whole:
+                    names.extend((v57ap.LUN_STAGE, v57ap.SYSTEMOS_STAGE))
+                self.slots = {i*8: [name] for i, name in enumerate(names, start=1)}
+
+            def symbols(self):
+                return self.slots
+
+            def section(self, pc):
+                name, = self.slots[pc & ~7]
+                if name in (*v57ap.INTERFACES, "_kernel_task", "_PAGE_SHIFT_CONST"):
+                    return dict(segment="__DATA_CONST", name="__const")
+                return dict(segment="__DATA", name="__common")
+
+        for whole in (False, True):
+            image = Kernel(whole)
+            fields = v57ap.snapshot_fields(image, virtio=True, luns=whole)
+            self.assertEqual({k for k in fields if k.startswith("_madrid_qemu_io_")}, virtio_link.IO_SYMBOLS)
+            self.assertEqual(v57ap.LUN_STAGE in fields, whole)
+            self.assertEqual(v57ap.SYSTEMOS_STAGE in fields, whole)
+            with self.assertRaises(ValueError):
+                v57ap.snapshot_fields(image, virtio=True, luns=not whole)
+            del image.slots[fields["_madrid_qemu_io_received"][0]]
+            with self.assertRaisesRegex(ValueError, "peripheral counters"):
+                v57ap.snapshot_fields(image, virtio=True, luns=whole)
+
     def test_dodge_modes(self):
         from types import SimpleNamespace
         flags = dict(armvirt=True, virtio_kernel=True, os_image=True, systemos_image=True,

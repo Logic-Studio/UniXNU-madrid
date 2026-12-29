@@ -22,12 +22,15 @@ from unixnu import cli, feeds, kernel
 from unixnu.config import Context
 from unixnu.util import tool
 import virtio_rw
+from peripherals import COUNTERS as IO_COUNTERS
 
 VIRTIO = "4e1013eb8c45077b57f8d38d61b389fe899ea1c3"
 BASE = "91391448f3abced8238f71cce6b9f1062bd22e43994243e25c86df3e73ffd848"
 TRANSPORT = "bfd6eac739590583f3154c248a153f02e84b0ce888185a0bfe73a697e4a842c5"
 LATE_CLASSES = ("IOBlockStorageDevice", "NativeVirtioBlock", "MadridRootDevice")
 QEMU_ROOT = "MadridOverlayClient.o"
+IO_SYMBOLS = {"_madrid_qemu_io_" + n for n in IO_COUNTERS}
+IO_SOURCES = ("virtio_link.py", "MadridVirtioIO.h", "MadridVirtioServices.h", "virtio_mmio.h")
 LUN_SYMBOLS = {"_madrid_qemu_lun_stage", "_madrid_qemu_capture", "_madrid_qemu_publish", "_madrid_roots_open",
                "_madrid_roots_close", "__ZTV16MadridRootDevice", "_madrid_qemu_root_write",
                "_madrid_qemu_root_writable", "_madrid_qemu_wait_systemos", "_madrid_qemu_systemos_stage"}
@@ -137,9 +140,11 @@ def compile_objects(ctx, scratch, family, driver, *, luns=False):
         cmd = build_drivers.service_command(record, ctx.tree, obj, path)
         cmd[1:1] = ["-I", str(include), "-idirafter", str(sdk/"System/Library/Frameworks/Kernel.framework/Versions/A/Headers")]
         cmd += ["-mgeneral-regs-only", "-Wno-deprecated-volatile", "-Wno-deprecated-declarations"]
+        if luns or path == sources[2]:
+            cmd.append("-DMADRID_KERNEL=1")
         if luns:
             system_uuid = str(UUID(ctx.board["root"]["systemos_volume_uuid"])).upper()
-            cmd += ["-DMADRID_WHOLE_LUNS=1", "-DMADRID_KERNEL=1", "-DMADRID_QEMU_OVERLAY=1",
+            cmd += ["-DMADRID_WHOLE_LUNS=1", "-DMADRID_QEMU_OVERLAY=1",
                     f'-DMADRID_SYSTEMOS_UUID="{system_uuid}"',
                     "-iquote", str(sources[2].parent),
                     "-iquote", str(DEVICE/"drivers")]
@@ -220,14 +225,14 @@ def audit_link(path, production):
     symbols = {n for names in Image(qemu).symbols().values() for n in names}
     whole = bool(LUN_SYMBOLS & symbols)
     require(not whole or LUN_SYMBOLS <= symbols, "incomplete Madrid virtual LUNs")
+    require(IO_SYMBOLS <= symbols, "incomplete QEMU peripheral transport")
     require(set(DIAGNOSTICS) <= symbols and "_OSKextLoadKextWithIdentifier" in symbols and
-            not (LUN_SYMBOLS | set(DIAGNOSTICS)) & {n for group in Image(native).symbols().values() for n in group}
+            not (LUN_SYMBOLS | IO_SYMBOLS | set(DIAGNOSTICS)) & {n for group in Image(native).symbols().values() for n in group}
             and "__ZTV20IOBlockStorageDevice" not in symbols and "_MadridQemu__ZTV20IOBlockStorageDevice" in symbols,
             "incomplete storage link or collision with original storage class")
     inputs = {"overlay_source_sha256": digest(Path(virtio_rw.__file__))}
+    binding = IO_SOURCES
     if whole:
-        require({"_madrid_qemu_io_" + n for n in ("ready", "seen", "inputs", "received", "frames", "failed")}
-                <= symbols, "incomplete QEMU peripheral transport")
         device = storage_target.audit(production.parent, Image(native))
         overlay = (path.parent/QEMU_ROOT).read_bytes()
         build_drivers.check_object_data(QEMU_ROOT, overlay)
@@ -236,9 +241,8 @@ def audit_link(path, production):
                 storage_target.dispatch(overlay) == storage_target.dispatch(device), "overlay root dispatch")
         inputs["overlay_object_sha256"] = sha256(overlay).hexdigest()
         inputs["root_object_sha256"] = sha256(device).hexdigest()
-        inputs["binding_sha256"] = {n: digest(Path(__file__).with_name(n)) for n in (
-            "MadridLunBinding.cpp", "MadridLunBinding.h", "MadridVirtualLuns.h", "virtio_link.py",
-            "MadridVirtioIO.h", "MadridVirtioServices.h", "virtio_mmio.h")}
+        binding += ("MadridLunBinding.cpp", "MadridLunBinding.h", "MadridVirtualLuns.h")
+    inputs["binding_sha256"] = {n: digest(Path(__file__).with_name(n)) for n in binding}
     return dict(development=audit(path), parent_sha256=sha256(native).hexdigest(), transport_revision=VIRTIO,
                 transport_sha256=TRANSPORT, family_sha256=BASE, family_revision=hid_target.revision("IOStorageFamily"),
                 observer_sha256=digest(Path(__file__).with_name("MadridVirtio.cpp")), page_size=16384,

@@ -223,6 +223,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/direct-linked" \
   --output "$p/dodge-run-01"
 ```
 
+需要在三盘模式同时使用虚拟硬件时，给上面的启动命令加 `--peripherals`。直连和双 LUN 的 DEVELOPMENT 测试内核共用非存储设备驱动，启动器从 XNU 读取双屏、两路触控、键盘、声音和随机数设备的队列结果。不要混用不同提交的驱动源码、链接报告和内核。三盘模式仍直接发布三个块设备，不使用 Madrid 的双 LUN 分区窗口。
+
 重复启动时仅更换 `--output`，保留种子和 `overlay.img`。直连模式与 `--virtual-luns` 和 `--read-only` 互斥。Dodge 在客体中用 RamBlock 应用差分，Madrid 在主机上将 DBRDISK1 种子与 SHNGDATA v1 中的有效页重建成一份私有 raw 工作盘，再通过 VirtIO 提供给 XNU。QEMU 关闭且原始卷复核通过后，主机按 4 KiB 比较并原子更新差分文件。没有改动时保留原代次。中断运行不会实时提交工作盘，恢复时保留对应运行目录的 `disks/data.apfs`。差分文件的逻辑容量为 536891392 字节，v1 的头部 CRC 不覆盖已保存的数据页。
 
 单独运行 `python3 tests/qemu/dodge_probe.py --seed "$p/dodge/data-seed.apfs" --output "$p/dodge-probe-01"` 可在隔离副本上做写入和冷启动读回。测试只修改 `db/madrid-qemu-test.bin` 的一个数据页。第二次独立启动以只读方式复核它。该测试不运行 XNU，不使用启动用差分文件。

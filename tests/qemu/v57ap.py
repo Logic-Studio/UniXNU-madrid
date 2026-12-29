@@ -180,9 +180,11 @@ def snapshot_fields(image, *, virtio=False, luns=False):
     addresses = {name: pc for pc, names in image.symbols().items() for name in names}
     require((LUN_STAGE in addresses) == (virtio and luns), "wrong kernel for selected disk layout")
     extra = dict(DRIVER) if virtio else {}
+    if virtio:
+        io = {f"_madrid_qemu_io_{k}": 4 for k in peripherals.COUNTERS}
+        require(io.keys() <= addresses.keys(), "missing QEMU peripheral counters")
+        extra.update(io)
     if luns and virtio:
-        if "_madrid_qemu_io_seen" in addresses:
-            extra.update({f"_madrid_qemu_io_{k}": 4 for k in peripherals.COUNTERS})
         extra[LUN_STAGE] = 4
         extra[SYSTEMOS_STAGE] = 4
     fields = {}
@@ -552,8 +554,6 @@ def run(args):
         info["peripherals"]["input_injected"] = True
         return True
 
-    io_enabled = panel and "_madrid_qemu_io_seen" in fields
-
     def progress(monitor, pc):
         position = locate(pc)
         count = monitor.command("query-replay")["icount"]
@@ -573,8 +573,7 @@ def run(args):
             hardware = info["peripherals"]
             hardware["queues"] = peripherals.queue_status(monitor)
             hardware["screen"] = peripherals.capture(monitor, args.output/"firmware.ppm")
-            if io_enabled:
-                hardware["guest_io"] = peripherals.guest_io(monitor, samples[-1], network, args.output)
+            hardware["guest_io"] = peripherals.guest_io(monitor, samples[-1], network, args.output)
         initproc = read_scalar(monitor, init_slot, 8)
         info["boot_markers"] = boot_events.collect(monitor, log_pointer)
         info["live_handoff"] = boot_events.live_handoff(monitor, image, adt["/device-tree/chosen"]["root-matching"])
@@ -628,7 +627,7 @@ def run(args):
             (boot if embedded else disks).extend(peripherals.scheduling_clock())
             info["tcg_virtual_timer_us"] = peripherals.SLICE_US
         try:
-            callbacks = dict(cpus=cpus, tick=tick, display=display, progress=progress, pump=pump if io_enabled else None,
+            callbacks = dict(cpus=cpus, tick=tick, display=display, progress=progress, pump=pump if panel else None,
                              initial=initial if attached else None, sample=stopped if attached else None)
             if embedded:
                 serial, trace, pc, reason = native.observe(work, args.qemu, boot, watch, args.timeout, **callbacks)
@@ -708,7 +707,7 @@ def run(args):
         inputs = launch_media.inspect(args.init_archiver, files_pair, trust, libraries=libraries)
         inputs.update(volumes=records, trust_sha256=info["trust_sha256"])
         (args.output/"init-files.json").write_text(json.dumps(inputs, indent=2, sort_keys=True)+"\n", encoding="utf8")
-    if io_enabled and not info["peripherals"]["guest_io"]["complete"]:
+    if panel and not info["peripherals"]["guest_io"]["complete"]:
         raise SystemExit("Incomplete XNU peripheral I/O. See observed.json.")
     if cpus > 1 and not info["secondary_cpus_ready"]:
         raise SystemExit("ArmCpu did not confirm every secondary. See observed.json.")

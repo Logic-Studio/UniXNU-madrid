@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Bounded I/O on non-storage devices of the QEMU-only whole-LUN kernel.
+// Bounded non-storage I/O for both QEMU kernel layouts.
 // Nothing in this file is compiled into the Madrid phone archives.
 #pragma once
 #include "virtio_mmio.h"

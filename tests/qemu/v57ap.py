@@ -463,6 +463,8 @@ def run(args):
     require(not args.virtio_kernel or attached, "storage variant requires both original volumes")
     restore = getattr(args, "restore_ipsw", None)
     require(not (args.init_archiver or restore) or attached, "restore inspection requires the APFS pair")
+    libraries = getattr(args, "init_libraries", False)
+    require(not libraries or args.init_archiver, "--init-libraries needs --init-archiver")
     info["virtio_kernel"] = bool(args.virtio_kernel)
     info["synthetic_gpt"] = luns
     writable = attached and not args.read_only
@@ -703,7 +705,7 @@ def run(args):
                 print("APFS", name)
     if args.init_archiver:
         import launch_media
-        inputs = launch_media.inspect(args.init_archiver, files_pair, trust)
+        inputs = launch_media.inspect(args.init_archiver, files_pair, trust, libraries=libraries)
         inputs.update(volumes=records, trust_sha256=info["trust_sha256"])
         (args.output/"init-files.json").write_text(json.dumps(inputs, indent=2, sort_keys=True)+"\n", encoding="utf8")
     if io_enabled and not info["peripherals"]["guest_io"]["complete"]:
@@ -744,6 +746,7 @@ if __name__ == "__main__":
     parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")
     parser.add_argument("--systemos-image", type=Path, help="Unmodified 24A446 SystemOS APFS container")
     parser.add_argument("--restore-ipsw", type=Path, help="Optional local 24A446 IPSW for APFS and BuildManifest comparison")
+    parser.add_argument("--init-libraries", action="store_true", help="Follow launchd library commands in SystemOS after boot")
     parser.add_argument("--init-archiver", help="Optional 7z executable for an offline init and dyld report")
     parser.add_argument("--timeout", type=int, default=120, help="Observation deadline in host seconds")
     run(parser.parse_args())

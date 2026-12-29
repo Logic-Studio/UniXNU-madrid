@@ -263,6 +263,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
 
 需要排查用户空间输入时，可在上述 `v57ap.py` 命令末尾加 `--init-archiver 7z`。它仅在客户机停止后把两份原始卷中的 `/sbin/launchd`、`/usr/lib/dyld` 和 arm64e 缓存目录读入内存，生成单独的 `init-files.json`。其中包括原始 CodeDirectory 的签名页、OS 静态信任缓存命中情况和直接依赖的索引结果。原始文件的 4 KiB 散列单元与 16 KiB 的 CPU 页分开记录。离线结果不代表已经装入共享缓存、完成动态绑定或通过根认证。
 
+需要追踪二级及后续依赖时，在 `--init-archiver 7z` 后加 `--init-libraries`。它按 [dyld 的缓存格式](https://github.com/apple-oss-distributions/dyld/blob/main/include/mach-o/dyld_cache_format.h) 查找各子缓存的 UUID、可执行区段、安装名和依赖命令。24A446 的实测结果是 13 份子缓存中的 56 个 arm64e 库，364 条普通依赖、40 条重导出、57 条向上引用和 12 条弱引用。唯一没有索引项的是 `libobjc.A.dylib` 弱引用的 `libobjc-env.dylib`。[Mach-O 定义](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h#L271-L275)允许这类库缺失。这项离线检查按需运行，不推断运行时绑定结果。
+
 给 `v57ap.py` 同时传入 `--restore-ipsw FILE --init-archiver 7z` 后，可在装有 Python `lzfse` 的主机做一次离线对照。`--run` 指向同一次启动的 `observed.json` 与 `init-files.json` 所在目录。
 
 ```sh

@@ -16,6 +16,7 @@ import dodge_media
 import fvboot
 import init_trace
 import ipsw_media
+import launch_media
 import media_audit
 import root_review
 import ufs_media
@@ -243,6 +244,55 @@ class MediaTests(unittest.TestCase):
         self.assertIsNone(block_events.collect(trace, dict(records, v57data=records["v57os"]), counts,
                                                entry=None, capacities=capacity))
 
+    def test_launch_libraries(self):
+        # One executable mapping with aliases, a cycle and an unindexed weak import.
+        header = bytearray(1024)
+        header[:16] = b"dyld_v1  arm64e\0"
+        struct.pack_into("<II", header, 16, 0x230, 1)
+        struct.pack_into("<Q", header, 0x230, 0x1000)
+        struct.pack_into("<II", header, 0x188, 0x300, 1)
+        struct.pack_into("<16sQ32s", header, 0x300, b"A"*16, 0x1000, b".01")
+        code = bytearray(4096)
+        code[:16], code[88:104] = header[:16], b"A"*16
+        struct.pack_into("<II", code, 16, 0x230, 1)
+        struct.pack_into("<QQQII", code, 0x230, 0x2000, len(code), 0, 5, 5)
+        index = {"/A": 0x2400, "/B": 0x2800, "/alias": 0x2800}
+
+        def library(name, links):
+            va = index[name]
+            start = va-0x2000
+            commands = struct.pack("<II16sQQQQ16x", 0x19, 72, b"__TEXT", va, 512, start, 512)
+            commands += struct.pack("<II16s", 0x1b, 24, name.encode())
+            for op, path in [(0xd, name), *links]:
+                commands += struct.pack("<III12x8s", op, 32, 24, path.encode())
+            struct.pack_into("<6I", code, start, 0xfeedfacf, 0x100000c, 0x80000002, 6, 3+len(links), len(commands))
+            code[start+32:start+32+len(commands)] = commands
+
+        library("/A", [(0xc, "/alias"), (0x80000018, "/weak")])
+        library("/B", [(0x8000001f, "/A")])
+        opened = []
+
+        def read(path):
+            opened.append(path)
+            return bytes(code)
+
+        def walk():
+            return launch_media.library_graph(bytes(header), index, {"/A": "required"}, read)
+
+        report = walk()
+        self.assertEqual(opened, [launch_media.CACHE+".01"])
+        self.assertEqual(set(report["images"]), {"/A", "/B"})
+        self.assertEqual(report["commands"], dict(required=2, weak=1, reexport=1))
+        self.assertEqual(report["unindexed"], [dict(parent="/A", name="/weak", link="weak")])
+        for offset in (88, 0x230+28, 0x400, 0x800+32+40):
+            code[offset] ^= 4
+            with self.assertRaises(ValueError):
+                walk()
+            code[offset] ^= 4
+        header[0x300+24] = ord("/")
+        with self.assertRaises(ValueError):
+            walk()
+
     def test_init_trace(self):
         # The DEVELOPMENT path may report ENOENT before the release path succeeds.
         class Text:
@@ -442,6 +492,12 @@ class MediaTests(unittest.TestCase):
         result = root_review.review(boot, files, {})
         self.assertIsNone(result["disks"]["v57os"]["guest"])
         self.assertEqual(result["guest"]["root_returns"]["rootauth"], [])
+        self.assertIsNone(result["guest"]["init_program"])
+        self.assertIsNone(result["offline_libraries"])
+        libraries = dict(images={"lib": {}}, subcaches={".01": "example"}, commands={"required": 1}, unindexed=[])
+        files["systemos_cache"] = dict(libraries=libraries)
+        result = root_review.review(boot, files, {})
+        self.assertEqual(result["offline_libraries"]["images"], 1)
         self.assertIsNone(result["guest"]["init_program"])
         for bad in (dict(files, trust_sha256=""), dict(files, volumes={})):
             with self.assertRaises(ValueError):

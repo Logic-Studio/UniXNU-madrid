@@ -3,7 +3,10 @@
 This offline check never starts an executable. The cache index lists install names,
 not the result of runtime binding. No signature or trust entry is changed.
 """
+from bisect import bisect_right
+from collections import Counter
 from hashlib import sha256
+import re
 import struct
 import subprocess
 import uuid
@@ -14,11 +17,11 @@ CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e"
 LIBRARY = {0xC: "required", 0x80000018: "weak", 0x8000001F: "reexport", 0x80000023: "upward"}
 
 
-def read_item(archiver, image, name):
+def read_item(archiver, image, name, limit=2 << 20):
     # Only called for fixed paths after the runner has verified both raw images.
     data = subprocess.run([archiver, "x", "-tapfs", "-so", image, name],
                           stdout=subprocess.PIPE, check=True, timeout=90).stdout
-    require(0 < len(data) < 2 << 20, "unexpected init file size")
+    require(0 < len(data) < limit, "unexpected init file size")
     return data
 
 
@@ -91,21 +94,126 @@ def executable(raw, trust, expected_type):
     return info, libs
 
 
-def shared_cache(raw, libs):
+def cached_library(cache, address, index, base):
+    """Read the install name and dependency commands of a dylib in a 24A446 text subcache."""
+    start, count = struct.unpack_from("<II", cache, 16)
+    require(count == 1 and start + 32 <= len(cache), "text subcache mapping")
+    vm, size, offset, _, prot = struct.unpack_from("<QQQII", cache, start)
+    require(vm == base and vm <= address and address + 32 <= vm + size and offset + size <= len(cache)
+            and prot & 5 == 5, "cached library is outside its executable mapping")
+    at = address - vm + offset
+    magic, cpu, sub, kind, ncmds, length = struct.unpack_from("<6I", cache, at)
+    p, end = at+32, at+32+length
+    require((magic, cpu, sub & 0xffffff, kind) == (0xfeedfacf, 0x100000c, 2, 6)
+            and 0 < ncmds*8 <= length and end <= offset+size, "arm64e cached library header")
+    identity = identifier = None
+    covered = False
+    links = []
+    for _ in range(ncmds):
+        require(p+8 <= end, "short cached command")
+        op, n = struct.unpack_from("<II", cache, p)
+        require(n >= 8 and n % 8 == 0 and p+n <= end, "cached load command")
+        cmd = cache[p:p+n]
+        if op in LIBRARY or op == 0xd:
+            require(n >= 24, "short dylib command")
+            name_offset, = struct.unpack_from("<I", cmd, 8)
+            require(24 <= name_offset < n, "dylib name offset")
+            path = cstr(cmd, name_offset)
+            if op == 0xd:
+                require(identity is None and index.get(path) == address, "cached dylib install name")
+                identity = path
+            else:
+                links.append((path, LIBRARY[op]))
+        elif op == 0x19 and cmd[8:24].rstrip(b"\0") == b"__TEXT":
+            require(n >= 72 and not covered, "cached text command")
+            va, vmsize, fileoff, length = struct.unpack_from("<4Q", cmd, 24)
+            require(va == address and fileoff == at and end-at <= length <= vmsize and at+length <= offset+size,
+                    "cached text extent")
+            covered = True
+        elif op == 0x1b:
+            require(n == 24 and identifier is None and any(cmd[8:24]), "cached dylib UUID")
+            identifier = str(uuid.UUID(bytes=cmd[8:24])).upper()
+        p += n
+    require(p == end and covered and identity and identifier, "incomplete cached library")
+    return identity, identifier, links
+
+
+def library_graph(raw, index, libs, read):
+    """Walk launchd's dependencies using the dyld_subcache_entry array, following aliases once.
+
+    See apple-oss-distributions/dyld, include/mach-o/dyld_cache_format.h.
+    No LINKEDIT decoding, binding or execution is inferred from a load command.
+    """
+    main, = struct.unpack_from("<I", raw, 16)
+    require(main + 32 <= len(raw), "main cache mapping offset")
+    base, = struct.unpack_from("<Q", raw, main)
+    start, count = struct.unpack_from("<II", raw, 0x188)
+    require(0 < count < 256 and start + 56*count <= len(raw), "arm64e subcache table")
+    addresses, parts = [], {}
+    for i in range(count):
+        uid, delta, name = struct.unpack_from("<16sQ32s", raw, start + 56*i)
+        suffix = name.rstrip(b"\0").decode("ascii")
+        require(any(uid) and suffix not in parts and delta and (not addresses or base+delta > addresses[-1]),
+                "duplicate or unordered subcache")
+        addresses.append(base+delta)
+        parts[suffix] = (uid, base+delta)
+    suffixes = list(parts)
+    pending, seen, missing, commands = {}, set(), [], Counter()
+
+    def queue(parent, links):
+        for path, how in links:
+            commands[how] += 1
+            addr = index.get(path)
+            if addr is None:
+                missing.append(dict(name=path, parent=parent, link=how))
+            elif addr not in seen:
+                slot = bisect_right(addresses, addr)-1
+                require(slot >= 0 and re.fullmatch(r"\.[0-9]{2}", suffixes[slot]), "expected code subcache")
+                pending.setdefault(suffixes[slot], []).append(addr)
+                seen.add(addr)
+
+    queue("/sbin/launchd", libs.items())
+    images, opened = {}, {}
+    while pending:
+        suffix = max(pending, key=lambda s: len(pending[s]))
+        uid, start = parts[suffix]
+        cache = read(CACHE+suffix)
+        require(cache[:16] == raw[:16] and cache[88:104] == uid, "wrong code subcache")
+        opened[suffix] = str(uuid.UUID(bytes=uid)).upper()
+        # Consume new references to this same file while it is in memory.
+        while pending[suffix]:
+            address = pending[suffix].pop()
+            name, uuid_text, dependencies = cached_library(cache, address, index, start)
+            images[name] = dict(uuid=uuid_text, subcache=suffix)
+            queue(name, dependencies)
+        del pending[suffix], cache
+    return dict(images=images, subcaches=opened, commands=dict(commands), unindexed=missing)
+
+
+def shared_cache(raw, libs, read=None):
     # dyld_cache_header and dyld_cache_image_info in Apple's dyld_cache_format.h.
     require(raw[:16] == b"dyld_v1  arm64e\0" and struct.unpack_from("<I", raw, 16)[0] >= 0x1cc,
             "24A446 arm64e shared cache")
     offset, count = struct.unpack_from("<II", raw, 0x1c0)
     require(count and offset+32*count <= len(raw), "shared cache image table")
-    names = {cstr(raw, struct.unpack_from("<I", raw, offset+32*i+24)[0]) for i in range(count)}
-    return dict(uuid=str(uuid.UUID(bytes=raw[88:104])).upper(), images=count,
-                dependencies={key: dict(link=kind, indexed=key in names) for key, kind in sorted(libs.items())})
+    names = {}
+    for i in range(count):
+        address, _, _, name = struct.unpack_from("<QQQI", raw, offset+32*i)
+        path = cstr(raw, name)
+        require(names.setdefault(path, address) == address, "ambiguous shared cache path")
+    result = dict(uuid=str(uuid.UUID(bytes=raw[88:104])).upper(), images=count,
+                  dependencies={key: dict(link=kind, indexed=key in names) for key, kind in sorted(libs.items())})
+    if read:
+        result["libraries"] = library_graph(raw, names, libs, read)
+    return result
 
 
-def inspect(archiver, images, trust):
+def inspect(archiver, images, trust, *, libraries=False):
     os_image, system_image = images
     init, libs = executable(read_item(archiver, os_image, "sbin/launchd"), trust, 2)
     require(init.get("interpreter") == "/usr/lib/dyld" and "main_file_offset" in init, "init loader")
     dyld, _ = executable(read_item(archiver, os_image, "usr/lib/dyld"), trust, 7)
-    index = shared_cache(read_item(archiver, system_image, CACHE), libs)
+    def read(name):
+        return read_item(archiver, system_image, name, 160 << 20)
+    index = shared_cache(read_item(archiver, system_image, CACHE), libs, read if libraries else None)
     return dict(launchd=init, dyld=dyld, systemos_cache=index, scope="offline inputs only")

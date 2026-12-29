@@ -81,8 +81,14 @@ def review(boot, files, tree):
     observation = {k: boot[k] for k in ("revision", "kernel_sha256", "qemu", "synthetic_gpt", "live_handoff",
                                        "root_returns", "root_io", "boot_markers", "panic_observed", "init_program")}
     programs = {k: {field: files[k][field] for field in ("uuid", "bytes", "sha256")} for k in ("launchd", "dyld")}
+    libraries = files.get("systemos_cache", {}).get("libraries")
+    dependencies = None
+    if libraries is not None:
+        dependencies = dict(images=len(libraries["images"]), subcaches=len(libraries["subcaches"]),
+                            commands=libraries["commands"], unindexed=libraries["unindexed"])
     return dict(profile=PROFILE, archive_sha256=boot["restore_archive_sha256"], trust_sha256=boot["trust_sha256"],
-                restore_device_tree=tree, disks=records, guest=observation, offline_executables=programs)
+                restore_device_tree=tree, disks=records, guest=observation, offline_executables=programs,
+                offline_libraries=dependencies)
 
 
 def main():

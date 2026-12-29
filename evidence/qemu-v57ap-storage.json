@@ -1,5 +1,5 @@
 {
-  "scope": "Isolated QEMU TCG and host-only media checks. No network or physical device. All writes use private qcow2 overlays.",
+  "scope": "Isolated QEMU TCG and host-only media checks. No physical device or guest network. In the three-disk runs, OS and SystemOS are read-only and Data is the sole writable guest disk. Earlier two-disk controls used private qcow2 overlays.",
   "controls_kernel": {
     "revision": "5f9350eb8bd3f7b6991cf925f071f2bb5d3a02b4",
     "profile": "ios-27.0.1-24A446-v57ap",
@@ -1606,5 +1606,245 @@
         "format": "qcow2"
       }
     }
+  },
+  "linux_24a446_three_disk": {
+    "revision": "f04e2e189323a0c11a6ddf7d59e889cdb60a71a8",
+    "host_observer": "01c5112926a19198ba2fa2f3701ea4004cd974db",
+    "workflows": {
+      "efi": "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52446956303",
+      "hardware": "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52446956160",
+      "xnu": "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52446956254"
+    },
+    "qemu": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "firmware_sha256": "ba3576de7d0f5a087db774d482047bc5efdc4ae61d4f5dd22a2a7934075ee79f",
+    "kernel_sha256": "4ae3b6f6843790ef8c8756318289a91182b22b6314ac107d6ea36017f3e334c3",
+    "trust_sha256": "1a987e8ac16ba31c017b0a0b9fdf26cf355a27c7b8780471b7dd94fb79b6e96b",
+    "input_receipt": {
+      "profile": "ios-27.0.1-24A446-v57ap",
+      "linux_decoder": "ipsw v3.1.758 arm64",
+      "reader": "UniXNU unixnu.udif.Image",
+      "fetched": [
+        "KernelCache",
+        "DeviceTree",
+        "StaticTrustCache",
+        "Cryptex1,SystemTrustCache",
+        "Cryptex1,AppTrustCache",
+        "OS",
+        "Cryptex1,SystemOS"
+      ],
+      "decompressed_kernelcache_sha256": "349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3",
+      "aea_sha256": {
+        "Cryptex1,SystemOS": "91d4360e7709382d6e44cf9cf0b51a8348b98161f9e7704c88f67c2a81a47a34",
+        "OS": "5caa7305978412a52824324eebdf8e9fdd2e44f171a1493eebe095c926b34035"
+      },
+      "raw_disk_sha256": {
+        "Cryptex1,SystemOS": "fc8357f0a5f9a93bca173712e803fcc915216196a61464059cf0f8c8f2beadb0",
+        "OS": "5f4750d97cb86cd21ab8b0243948edc7ce350bb95b01992c87b3ca0e0b2130c1"
+      },
+      "build_manifest_sha384_matches": {
+        "im4p": 5,
+        "raw_disks": 2
+      }
+    },
+    "disk_access": {
+      "v57data": "writable",
+      "v57os": "read-only",
+      "v57systemos": "read-only"
+    },
+    "data_overlay": {
+      "format": "SHNGDATA v1",
+      "page_bytes": 4096,
+      "initial_snapshot_sha256": "9ef85bd7c6cdcff6302741a169df754640c9803bba04ddc1adb7f79ce3d8bdf7",
+      "retained_across_boots": true
+    },
+    "independent_data_cold_read": {
+      "dodge_passed": true,
+      "page_bytes": 4096,
+      "saved_pages": 1,
+      "generation": 1,
+      "seed_sha256": "9ef85bd7c6cdcff6302741a169df754640c9803bba04ddc1adb7f79ce3d8bdf7",
+      "snapshot_sha256": "2a9e1b3726414cafa9286e936176369f1362286ac62417510e4b0c9a64882303",
+      "xnu_executed": false,
+      "apfs_mounted": false
+    },
+    "root_return_order": [
+      "findroot",
+      "mountroot",
+      "rootauth"
+    ],
+    "runs": [
+      {
+        "mode": "dodge",
+        "vcpus": 1,
+        "guest_reads": 311,
+        "guest_writes": 0,
+        "failed_reads": 0,
+        "failed_writes": 0,
+        "three_disk_reads": {
+          "v57os": 199,
+          "v57systemos": 82,
+          "v57data": 30
+        },
+        "data_generation": 0,
+        "data_mount_confirmed": false,
+        "peripherals": {
+          "seen": 6,
+          "frames": 2,
+          "received": 7,
+          "complete": true
+        },
+        "root_returns": [
+          0,
+          0,
+          80
+        ],
+        "pid1_found": false,
+        "launchd_exec": false
+      },
+      {
+        "mode": "dodge",
+        "vcpus": 8,
+        "guest_reads": 311,
+        "guest_writes": 0,
+        "failed_reads": 0,
+        "failed_writes": 0,
+        "three_disk_reads": {
+          "v57os": 199,
+          "v57systemos": 82,
+          "v57data": 30
+        },
+        "data_generation": 0,
+        "data_mount_confirmed": false,
+        "secondary_cpus_ready": true,
+        "peripherals": {
+          "seen": 6,
+          "frames": 2,
+          "received": 7,
+          "complete": true
+        },
+        "interrupts_seen_on_secondary_cpus": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "timer_irqs_seen_on_cpus": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "root_returns": [
+          0,
+          0,
+          80
+        ],
+        "pid1_found": false,
+        "launchd_exec": false
+      }
+    ],
+    "observed_in_all": {
+      "last": {
+        "_page_size": 16384,
+        "_rootvp": true,
+        "_rootvnode": true,
+        "_coretrust": true,
+        "_img4if": true,
+        "__image4_v2_interface": true,
+        "_amfi": true
+      },
+      "live_handoff": {
+        "boot_manifest_hash": "absent",
+        "boot_manifest_hash_bytes": 0,
+        "boot_object_properties": 0,
+        "os_root_match": true,
+        "snapshot_key": false,
+        "trust_cache_mapped": true
+      },
+      "os_apfs": {
+        "container_xid": 499,
+        "checkpoint_block": 19547,
+        "checkpoint_map_block": 19546,
+        "active_volume_block": 65536,
+        "snapshot_tree_block": 82326,
+        "snapshot_tree_keys": 0,
+        "snapshots": 0,
+        "root_to_xid": 0,
+        "sealed_volume_flag": false
+      },
+      "os_metadata_read": {
+        "active_volume": true,
+        "checkpoint": true,
+        "checkpoint_map": true,
+        "snapshot_tree": true
+      },
+      "apfs_messages": [
+        "root_hash_manifest_not_found",
+        "snapshot_name_dt_failed",
+        "default_snapshot_not_found",
+        "named_snapshot_failed",
+        "root_hash_auth_required"
+      ],
+      "rootauth_io": {
+        "read": 0,
+        "write": 0
+      },
+      "after_mount": [
+        "bsd_init.rootauth_return",
+        "_panic",
+        "_panic_trap_to_debugger",
+        "_DebuggerTrapWithState",
+        "1 [Undefined Instruction] on CPU 0",
+        "_halt_all_cpus"
+      ],
+      "panic": "_bsd_init.cold.4",
+      "init": {
+        "attempts": [],
+        "el0_svc": false,
+        "entered_el0": false,
+        "initproc_present": false,
+        "loader_returned": false,
+        "pid1_found": false,
+        "release_exec": false
+      }
+    },
+    "offline_only": {
+      "executables": [
+        "/sbin/launchd",
+        "/usr/lib/dyld"
+      ],
+      "mode": "0755",
+      "uid": 0,
+      "gid": 0,
+      "compression": "ZLIB-rsrc",
+      "reference": "https://github.com/lihenggui/UniXNU_dodge_SM8750/blob/cbb24e273a8fd119cf9f171ab132ca59b5ddc88f/reports/public/ipados27-qemu-storage-userspace.json",
+      "reference_product": "iPad17,3",
+      "executable_digests_match": true,
+      "system_disk_digests_match": false,
+      "launchd_dependencies": {
+        "commands": {
+          "reexport": 40,
+          "required": 364,
+          "upward": 57,
+          "weak": 12
+        },
+        "images": 56,
+        "subcaches": 13,
+        "unindexed": [
+          {
+            "link": "weak",
+            "name": "/usr/lib/libobjc-env.dylib",
+            "parent": "/usr/lib/libobjc.A.dylib"
+          }
+        ]
+      }
+    },
+    "hardware_tested": false,
+    "boot_passed": false
   }
 }

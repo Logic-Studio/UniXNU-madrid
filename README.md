@@ -6,19 +6,36 @@
 
 ## V57AP 内核启动进度
 
-**QEMU 已识别两份 APFS 卷并挂载 OS，根卷认证返回 `EAUTH`（80）。** XNU 设置根 vnode 后，在 `bsd_init` 里触发 `rootvp not authenticated after mounting`。内核没有创建 PID 1，也没有调用 `/sbin/launchd`。以下三组测试使用 QEMU 11.2 和独立可写差分盘，均未发起写入。[启动记录](evidence/qemu-v57ap-storage.json)分别列出对应的构建、固件与结果。
+**QEMU 已识别两份 APFS 卷并挂载 OS，根卷认证返回 `EAUTH`（80）。** XNU 设置根 vnode 后，在 `bsd_init` 里触发 `rootvp not authenticated after mounting`。内核没有创建 PID 1，也没有调用 `/sbin/launchd`。以下五组测试使用 QEMU 11.2，XNU 均未发起写入。前两组为当前三盘配置，后三组为较早的存储对照。[启动记录](evidence/qemu-v57ap-storage.json)分别列出对应的构建、固件与结果。
 
 | 启动方式 | XNU 读请求 | 读失败 | 找根 | 挂载 | 根认证 |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| [`f04e2e1`](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52446956254) · 直连三盘，单核 | 311 | 0 | 0 | 0 | 80 |
+| [`f04e2e1`](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52446956254) · 直连三盘，八核 | 311 | 0 | 0 | 0 | 80 |
 | [`f1f6506`](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52332464800) · ArmVirt 与 Madrid 虚拟 LUN，先发布 SystemOS | 290 | 0 | 0 | 0 | 80 |
 | [`d459ea9`](https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52317592098) · ArmVirt 与 Madrid 虚拟 LUN 0 和 4 | 220 | 0 | 0 | 0 | 80 |
 | `8c38659` · AAVMF 与两份直接挂载的 VirtIO 介质 | 281 | 0 | 0 | 0 | 80 |
 
-`systemos_first_xnu` 记录了 `f1f6506` 的实际启动。XNU 在匹配 OS 前确认 SystemOS 的 UUID 和父设备，`_madrid_qemu_systemos_stage` 达到 4。SystemOS 的读取从 11 次增至 81 次，读到了卷超级块，IOStorageFamily 请求的块设备和字符设备从 4 对增至 6 对。这证明第二个卷已经发布，尚未证明 SystemOS 已挂载或 dyld 已加载缓存。
+### 当前三盘结果
+
+`linux_24a446_three_disk` 记录了使用 [`01c5112`](https://github.com/Logic-Studio/UniXNU-madrid/commit/01c5112926a19198ba2fa2f3701ea4004cd974db) 主机程序的两次启动。按[七项输入方法](#24a446-的七项输入)在 Linux 上使用 ipsw v3.1.758 处理两份容器，UniXNU 读出的两块原盘和解压内核都与配置摘要匹配。两次启动共用同一份 Data Overlay。
+
+| OS.dmg | SystemOS.dmg | Data Overlay |
+| --- | --- | --- |
+| Read Only | Read Only | Writable |
+| XNU 读取 199 次 | XNU 读取 82 次 | XNU 读取 30 次 |
+
+两轮读取数相同。两块原盘均为只读 raw 设备。Data 保持第 0 代，未确认挂载。在单独的 ARM64 测试中，向 Data 副本写入一个 4 KiB 测试页并刷盘后，冷启动读回成功。该测试没有运行 XNU。
+
+两轮 XNU 都向主屏和背屏送出了测试图，收到了两路触控和键盘事件。主机逐像素核对了 1208×2624 和 596×976 两幅画面。八核时七个副核均上线并收到中断。两轮都在挂载期间读盘 100 次，根认证期间没有新增读写。返回 80 后进入 `panic`，随后才出现调试器的未定义指令异常。没有观察到 PID 1、`launchd` 或 EL0。
+
+### 其他对照
+
+`systemos_first_xnu` 记录了 `f1f6506` 的实际启动。XNU 在匹配 OS 前确认 SystemOS 的 UUID 和父设备，`_madrid_qemu_systemos_stage` 达到 4。SystemOS 的读取从 11 次增至 81 次，读到了卷超级块，IOStorageFamily 请求的块设备和字符设备从 4 对增至 6 对。第二个卷已经发布，尚未确认 SystemOS 挂载或 dyld 加载缓存。
 
 这一版在 `vfs_mountroot` 期间提交 100 次读请求，在根认证期间没有提交新的块请求。APFS 报告找不到根哈希清单、无法从设备树取得根快照名称、找不到默认根快照，并要求根哈希认证。调整卷发布顺序后，认证仍然返回 80。
 
-离线检查中，`/sbin/launchd` 的 150 页和 `/usr/lib/dyld` 的 347 页均与原文件的签名页哈希匹配，两个 CDHash 都在配套静态信任缓存中。`launchd` 的 10 个直接依赖均出现在 SystemOS 的 arm64e 共享缓存索引中。这些结果只说明文件和索引可用，尚未验证进程执行或动态链接。
+离线检查中，`/sbin/launchd` 的 150 页和 `/usr/lib/dyld` 的 347 页均与原文件的签名页哈希匹配，两个 CDHash 都在配套静态信任缓存中。`launchd` 的 10 个直接依赖均出现在 SystemOS 的 arm64e 共享缓存索引中。递归追踪覆盖 13 份子缓存中的 56 个库，461 条非弱引用均有索引。12 条弱引用中只有 `libobjc-env.dylib` 未找到索引。两份程序的文件权限为 0755。这些离线结果尚未验证进程执行或动态链接。
 
 在 `c4679f6` 集合的两次 QEMU 启动中，Dodge 三盘和 Madrid 双 LUN 都读取了 OS 事务 499 的检查点、映射、活动卷头和空快照树。两次找根与挂载均返回 0，根认证均返回 80。原厂 `launchd` 和 `dyld` 的大小、UUID 与 SHA-256 都与 [Dodge 的 24A446 运行报告](https://github.com/lihenggui/UniXNU_dodge_SM8750/blob/cbb24e273a8fd119cf9f171ab132ca59b5ddc88f/reports/public/ipados27-qemu-storage-userspace.json) 一致。Dodge 使用 iPad17,3，两个系统盘及根卷信任策略不同。该对照只确认这两个用户态程序的版本。
 

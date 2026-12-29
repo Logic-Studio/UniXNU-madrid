@@ -204,7 +204,7 @@ python3 tests/qemu/ipsw_media.py --cache "$cache" --output "$cache/linux-media"
 
 ### 按 Dodge 的方式分开处理系统盘和 Data
 
-参考 [Dodge 的 24A446 QEMU 启动脚本](https://github.com/lihenggui/UniXNU_dodge_SM8750/blob/cbb24e273a8fd119cf9f171ab132ca59b5ddc88f/scripts/check_qemu_ipados27_storage_userspace.py) 和 [SHNGDATA 读取器](https://github.com/lihenggui/UniXNU_dodge_SM8750/blob/cbb24e273a8fd119cf9f171ab132ca59b5ddc88f/scripts/qemu_store_image.py)。Madrid 沿用 iPhone18,3 原厂 OS、SystemOS、信任缓存和根卷认证。两个系统卷都以独立只读 raw 盘接入。第三块盘是 Madrid 自建的 512 MiB 区分大小写的 APFS 开发卷 `Data`，块大小 4096 字节，角色为 0。它没有真机数据，也没有从参考项目导入 iPad 身份。
+参考 [Dodge 的 24A446 QEMU 启动脚本](https://github.com/lihenggui/UniXNU_dodge_SM8750/blob/cbb24e273a8fd119cf9f171ab132ca59b5ddc88f/scripts/check_qemu_ipados27_storage_userspace.py) 和 [SHNGDATA 读取器](https://github.com/lihenggui/UniXNU_dodge_SM8750/blob/cbb24e273a8fd119cf9f171ab132ca59b5ddc88f/scripts/qemu_store_image.py)。Madrid 沿用 iPhone18,3 原厂 OS、SystemOS、信任缓存和根卷认证。默认将两个系统卷作为独立只读 raw 盘接入。第三块盘是 Madrid 自建的 512 MiB 区分大小写的 APFS 开发卷 `Data`，块大小 4096 字节，角色为 0。它没有真机数据，也没有从参考项目导入 iPad 身份。
 
 沿用下方整盘测试的 `p`、`os`、`systemos`、`verified` 和 `armvirt`。把 `madrid-qemu-storage` 直连内核解压到 `$p/direct`，把 `madrid-dodge-data` 的 `scratch-data.img` 和 `data-seed.json` 放到 `$p/dodge`。首次展开和预链接都只需做一次。
 
@@ -224,6 +224,8 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/direct-linked" \
 ```
 
 需要在三盘模式同时使用虚拟硬件时，给上面的启动命令加 `--peripherals`。直连和双 LUN 的 DEVELOPMENT 测试内核共用非存储设备驱动，启动器从 XNU 读取双屏、两路触控、键盘、声音和随机数设备的队列结果。不要混用不同提交的驱动源码、链接报告和内核。三盘模式仍直接发布三个块设备，不使用 Madrid 的双 LUN 分区窗口。
+
+为单独测试写保护对启动的影响，可加 `--dodge-system-overlays`。此时客体能写三块盘。OS 和 SystemOS 各自使用本次输出目录下的 `disks/system/*.qcow2`，不改原始镜像。每次启动都会重新创建这两份差分盘，只有 Data 沿用上一轮的改动。可在 `observed.json` 中查看 `dodge_data.system_views_writable` 和 `overlays`。对照时保持内核、固件、CPU 数和初始 Data 内容相同。
 
 重复启动时仅更换 `--output`，保留种子和 `overlay.img`。直连模式与 `--virtual-luns` 和 `--read-only` 互斥。Dodge 在客体中用 RamBlock 应用差分，Madrid 在主机上将 DBRDISK1 种子与 SHNGDATA v1 中的有效页重建成一份私有 raw 工作盘，再通过 VirtIO 提供给 XNU。QEMU 关闭且原始卷复核通过后，主机按 4 KiB 比较并原子更新差分文件。没有改动时保留原代次。中断运行不会实时提交工作盘，恢复时保留对应运行目录的 `disks/data.apfs`。差分文件的逻辑容量为 536891392 字节，v1 的头部 CRC 不覆盖已保存的数据页。
 

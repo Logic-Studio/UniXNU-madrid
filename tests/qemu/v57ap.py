@@ -516,7 +516,9 @@ def run(args):
     locate = native.symbolizer(image)
     args.output.mkdir(parents=True, exist_ok=False)
     if dodge:
-        views = dodge_media.Disks(args.output/"disks", files_pair, records, args.dodge_seed, args.dodge_store)
+        overlays = getattr(args, "dodge_system_overlays", False)
+        views = dodge_media.Disks(args.output/"disks", files_pair, records, args.dodge_seed, args.dodge_store,
+                                  overlay_qemu=args.qemu if overlays else None)
         disks = views.drives()
     elif writable:
         views = cow_media.Disks(args.output/"disks", args.qemu, files_pair, records, luns=luns)
@@ -637,8 +639,9 @@ def run(args):
             if attached:
                 require(volumes.verify_pair(args.os_image, args.systemos_image) == records, "guest changed original media")
                 info["volumes_rechecked"] = True
-                if views and not dodge:
-                    info["overlays"] = views.check()
+                system_views = views.system if dodge else views
+                if system_views is not None:
+                    info["overlays"] = system_views.check()
     if dodge:
         info["dodge_data"] = views.finish()
     if attached:
@@ -740,6 +743,8 @@ if __name__ == "__main__":
     parser.add_argument("--virtio-kernel", type=Path, help="Separate madrid-qemu-storage artifact for this build")
     parser.add_argument("--dodge-seed", type=Path, help="Raw 512 MiB Madrid Data seed from dodge_media.py")
     parser.add_argument("--dodge-store", type=Path, help="Persistent SHNGDATA v1 Data page store")
+    parser.add_argument("--dodge-system-overlays", action="store_true",
+                        help="Present fresh writable OS and SystemOS views alongside persistent Dodge Data")
     parser.add_argument("--virtual-luns", action="store_true", help="Use the synthetic GPT and SHNGROOT mapping with ArmVirt")
     parser.add_argument("--read-only", action="store_true", help="Run a read-only control instead of new writable overlays")
     parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")

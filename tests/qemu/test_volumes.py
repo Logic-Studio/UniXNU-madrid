@@ -83,6 +83,9 @@ class MediaTests(unittest.TestCase):
                      dodge_seed=True, dodge_store=True, virtual_luns=False, read_only=False)
         self.assertTrue(dodge_media.selected(SimpleNamespace(**flags)))
         self.assertFalse(dodge_media.selected(SimpleNamespace()))
+        self.assertTrue(dodge_media.selected(SimpleNamespace(**flags, dodge_system_overlays=True)))
+        with self.assertRaisesRegex(ValueError, "Data pair"):
+            dodge_media.selected(SimpleNamespace(dodge_system_overlays=True))
         for key, value in flags.items():
             with self.subTest(flag=key), self.assertRaises(ValueError):
                 dodge_media.selected(SimpleNamespace(**{**flags, key: not value}))
@@ -91,6 +94,7 @@ class MediaTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, monitor = Path(tmp), QueueMonitor()
             devices = object.__new__(dodge_media.Disks)
+            devices.system = None
             devices.files = [root/"os", root/"systemos"]
             devices.work, firmware = root/"data", root/"firmware"
             devices.originals = {"v57os": {}, "v57systemos": {}}
@@ -124,28 +128,68 @@ class MediaTests(unittest.TestCase):
                     inspect()
                 target[field] = old
 
+    @staticmethod
+    def writable_pair(folder, monitor):
+        disks = object.__new__(cow_media.Disks)
+        disks.sizes = {"v57os": 4096, "v57systemos": 8192}
+        disks.files = [folder/(key+".dmg") for key in disks.sizes]
+        disks.top = {key: folder/(key+".qcow2") for key in disks.sizes}
+        disks.sources = {k: ("raw", f) for k, f in zip(disks.sizes, disks.files, strict=True)}
+        nodes = []
+        for row in monitor.rows:
+            key = row["device"]
+            src, top = disks.sources[key][1], disks.top[key]
+            src.touch()
+            top.touch()
+            nodes.extend([dict(file=str(src), drv="file", ro=True), dict(file=str(top), drv="file", ro=False)])
+            disk = row["inserted"]
+            disk.update(file=str(top), backing_file=str(src), drv="qcow2", ro=False,
+                        cache={"writeback": False, "no-flush": False})
+            disk["image"]["backing-image"] = {"format": "raw", "virtual-size": disks.sizes[key]}
+        call = monitor.command
+        monitor.command = lambda n: nodes if n == "query-named-block-nodes" else call(n)
+        monitor.stats[0]["stats"].update(wr_bytes=512, wr_operations=1)
+        return disks, nodes
+
+    def test_dodge_writable_pair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, monitor = Path(tmp), QueueMonitor()
+            devices = object.__new__(dodge_media.Disks)
+            devices.system, nodes = self.writable_pair(root, monitor)
+            devices.files, devices.originals = devices.system.files, devices.system.sizes
+            devices.work, firmware = root/"data.apfs", root/"firmware"
+            devices.records = dict(devices.originals, v57data=4096)
+            for key, path in (("v57data", devices.work), ("pflash0", firmware)):
+                path.write_bytes(bytes(4096))
+                node = dict(file=str(path), drv="file", ro=key == "pflash0")
+                nodes.append(node)
+                medium = dict(node, drv="raw", image={"virtual-size": 4096},
+                              cache={"writeback": False, "no-flush": False})
+                monitor.rows.append(dict(device=key, inserted=medium))
+            monitor.stats.append(dict(device="v57data", stats=dict(rd_bytes=0, rd_operations=0,
+                                                                  wr_bytes=4096, wr_operations=1)))
+            def inspect():
+                return devices.inspect(monitor, firmware=firmware, variables=None)
+
+            self.assertEqual(sum("readonly=off" in arg for arg in devices.drives()), 3)
+            self.assertEqual(sum("format=qcow2" in arg for arg in devices.drives()), 2)
+            rows = inspect()
+            self.assertEqual(rows["v57os"]["wr_bytes"], 512)
+            self.assertEqual(rows["v57data"]["wr_bytes"], 4096)
+            os_view, data = monitor.rows[0]["inserted"], monitor.rows[-2]["inserted"]
+            for target, field, bad in ((nodes[0], "ro", False), (nodes[-1], "ro", False),
+                                       (os_view, "backing_file", str(devices.work)),
+                                       (os_view["cache"], "no-flush", True), (data, "file", str(devices.files[0]))):
+                old = target[field]
+                target[field] = bad
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    inspect()
+                target[field] = old
+
     def test_writable_graph(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder, monitor = Path(tmp), QueueMonitor()
-            disks = object.__new__(cow_media.Disks)
-            disks.sizes = {"v57os": 4096, "v57systemos": 8192}
-            disks.files = [folder/(key+".dmg") for key in disks.sizes]
-            disks.top = {key: folder/(key+".qcow2") for key in disks.sizes}
-            disks.sources = {k: ("raw", f) for k, f in zip(disks.sizes, disks.files, strict=True)}
-            nodes = []
-            for row in monitor.rows:
-                key = row["device"]
-                src, top = disks.sources[key][1], disks.top[key]
-                src.touch()
-                top.touch()
-                nodes.extend([dict(file=str(src), drv="file", ro=True), dict(file=str(top), drv="file", ro=False)])
-                disk = row["inserted"]
-                disk.update(file=str(top), backing_file=str(src), drv="qcow2", ro=False,
-                            cache={"writeback": False, "no-flush": False})
-                disk["image"]["backing-image"] = {"format": "raw", "virtual-size": disks.sizes[key]}
-            call = monitor.command
-            monitor.command = lambda n: nodes if n == "query-named-block-nodes" else call(n)
-            monitor.stats[0]["stats"].update(wr_bytes=512, wr_operations=1)
+            disks, nodes = self.writable_pair(folder, monitor)
             self.assertEqual(disks.inspect(monitor)["v57os"]["wr_bytes"], 512)
             with self.assertRaises(ValueError):
                 volumes.statistics(monitor, disks.sizes)

@@ -39,16 +39,17 @@
 在主仓库中运行以下命令。编译需要 Clang、LLD、QEMU AArch64 和与本仓库并列的锁定版 UniXNU、QcomQshSensors。每次使用新的输出目录。
 
 ```sh
-python3 tests/qemu/hardware_suite.py --output out/peripherals --sdl
-python3 tests/qemu/hardware_suite.py --prebuilt out/peripherals/guests --output out/replay
+python3 tests/qemu/hardware_suite.py --output out/peripherals --sdl --ufs
+python3 tests/qemu/hardware_suite.py --prebuilt out/peripherals/guests --output out/replay --sdl --ufs
 python3 tests/qemu/input_live.py --elf out/peripherals/guests/input.elf --output out/live
 ```
 
-前两条命令分别编译并运行测试、复用同一批 ELF。可选的 `--sdl` 通过虚拟视频后端测试窗口程序。第三条命令打开两块交互屏幕，按住鼠标左键移动可画点。实时模式只保存事件计数。完整结果见每轮输出的 `hardware.json`，触控前后的实测画面见 `touch/*.png` 和 `tablet/*.png`。
+前两条命令分别编译并运行测试、复用同一批 ELF。可选的 `--sdl` 通过虚拟视频后端测试窗口程序。`--ufs` 使用生成的两块虚拟盘，QEMU 11.2 检查 16 次传输及损坏的备份 GPT，8.2 仅检查错误的响应长度能否被拒绝。第三条命令打开两块交互屏幕，按住鼠标左键移动可画点。实时模式只保存事件计数。完成后可打开每轮的 `index.html` 查看双屏实测画面、试听音频并查阅分项结果。完整数据见 `hardware.json`，触控前后的实测画面见 `touch/*.png` 和 `tablet/*.png`。
 
 | 独立 ARM64 客体 | 检查内容 |
 | --- | --- |
 | 多核、时钟、随机数 | 1、2、4、8 核 PSCI、GICv3 SGI 与 PPI、PL031 闹钟、VirtIO RNG 队列 |
+| 电源与 USB | 副核关停、重新上线及两次 WFI 唤醒。xHCI 枚举键盘和平板，分别核对 6 份中断报告、输入事件及 USB 抓包 |
 | 双屏和触控 | 两路 VirtIO GPU 2D 输出同时显示，逐像素校验 1208×2624 与 596×976 两屏，分别测试鼠标和每屏 10 指、键盘 |
 | 音频与触觉 | 三声道混音、48 kHz 双声道 WAV 回读、触觉脉冲和停止时序 |
 | 网卡与基带 | 受限网络内的 ARP 收发和抓包、合成 SMP2P、GLINK 和 QRTR 服务重连 |
@@ -59,7 +60,9 @@ python3 tests/qemu/input_live.py --elf out/peripherals/guests/input.elf --output
 
 在下文整盘启动命令中加 `--peripherals` 可接入 RAM framebuffer、USB 键盘和平板、双输出显卡、两块绝对坐标输入设备、VirtIO 键盘、静音声卡和随机数设备。加 `--display sdl` 显示固件画面。网卡仅由 `--isolated-net` 开启，使用 QEMU 的受限用户网络，不做端口转发。设备实例、队列状态、GOP 交接及内核 I/O 分别记录在 `observed.json` 的 `peripherals` 中。只有编入端点驱动的整盘 DEVELOPMENT 内核才会记录 `guest_io`，独立 EL1 测试不能代替这项结果。该驱动只做启动期有界 I/O，不提供 iOS 图形加速、网络协议栈或用户空间 HID 服务。
 
-完整 XNU 默认仍为单核。实验选项 `--cpus 2`、`--cpus 4` 和 `--cpus 8` 会同时更新 QEMU、FDT 和 ADT，并在虚拟 GIC 上使用 SGI 0。可用 `--tick 0` 对照默认的 `--tick 1`。双核测试中曾观察到副核上线后发生锁超时，不能据此认定 XNU 的多核调度稳定。
+完整 XNU 默认仍为单核。实验选项 `--cpus 2`、`--cpus 4` 和 `--cpus 8` 会同时更新 QEMU、FDT 和 ADT，并在虚拟 GIC 上使用 SGI 0。可用 `--tick 0` 对照默认的 `--tick 1`。单线程 TCG 的每核轮转预算取决于下一个[虚拟计时事件](https://github.com/qemu/qemu/blob/master/accel/tcg/tcg-accel-ops-icount.c)。多核启动使用[周期定时器](https://github.com/qemu/qemu/blob/master/net/filter-buffer.c)每 100 微秒提供一次虚拟时间截止点。定时器所在的独立端口没有连接网卡或网络后端，因此预期会看到 `rrclock has no peer`。
+
+在 `f1f6506` 对照内核中，双核原先在提交 12 次读请求后触发锁超时。保持原有 XNU 中断和抢占时限，缩短 QEMU 轮转间隔后，双核、四核和八核均成功读盘 290 次并挂载根卷，随后认证返回 80。副核初始化后驱动的启动线程可能晚写阶段 3。遇到这种交错时，观察器还要求核号匹配、PSCI 成功、全部副核已报告运行，且每个相关副核都实际处理过核间中断。定时器中断独立统计。八核对照中每个副核均有核间中断，认证停止前只有 CPU0–3 收到过定时器中断。
 
 ## 离线构建包
 

@@ -472,6 +472,11 @@ def run(args):
     clients = LUN_PATH if luns and info["virtio_kernel"] else ()
     watch = native.checkpoints(image, EXTRA + (PUBLICATION + init_trace.EXTRA + ("_VNOP_IOCTL",) if attached else ())
                                + clients)
+    if cpus > 1:
+        for address, names in image.symbols().items():
+            for name in ("_lck_ticket_timeout_panic", "_hw_spin_timeout_panic"):
+                if name in names:
+                    watch.setdefault(address, name)
     require(set(clients) <= set(watch.values()), "missing Madrid LUN checkpoints")
     require(not modules.keys() & watch.keys(), "extension and kernel entries overlap")
     watch.update(modules)
@@ -535,6 +540,8 @@ def run(args):
         position = locate(pc)
         count = monitor.command("query-replay")["icount"]
         samples.append(dict(instructions=count, position=position, **snapshot(monitor, fields)))
+        if cpus > 1:
+            samples[-1]["cores"] = peripherals.cpu_positions(monitor, cpus, locate)
         if attached:
             samples[-1]["disks"] = volumes.statistics(monitor, capacities if luns else records, writable=writable)
         return position.get("symbol") in HALTS
@@ -596,6 +603,11 @@ def run(args):
                 info["virtual_layout"].update(volumes.check_tree(blob, adt))
         else:
             info["virtual_layout"] = native.probe(work, cpus, native.RAM, args.firmware, args.qemu)
+        if cpus > 1:
+            # No guest-facing device or topology change. Only the running
+            # VM needs this timer, not the two dumpdtb invocations.
+            (boot if embedded else disks).extend(peripherals.scheduling_clock())
+            info["tcg_virtual_timer_us"] = peripherals.SLICE_US
         try:
             callbacks = dict(cpus=cpus, tick=tick, display=display, progress=progress, pump=pump if io_enabled else None,
                              initial=initial if attached else None, sample=stopped if attached else None)
@@ -627,8 +639,16 @@ def run(args):
         hardware["video"] = peripherals.video(serial, hardware["screen"])
         print("DarwinBoot GOP", hardware["video"])
     if cpus > 1:
+        info["cpu_timeout"] = peripherals.timeout_site(trace, watch, locate)
         info["secondary_cpus_ready"] = peripherals.secondary_ready(samples[-1], cpus)
-        print("ArmCpu secondaries online", samples[-1].get("_armcpu_smp_running"), "/", cpus - 1)
+        info["secondary_irqs_seen"] = [
+            core for core in range(1, cpus)
+            if any(samples[-1].get(f"_armcpu_core_{kind}_{core}", 0) for kind in ("timer", "sgi"))]
+        # A secondary that took an SGI may have no timer work before mountroot.
+        info["core_timer_irqs_seen"] = [
+            core for core in range(cpus) if samples[-1].get(f"_armcpu_core_timer_{core}", 0) > 0]
+        print("ArmCpu running", samples[-1].get("_armcpu_smp_running"), "/", cpus - 1,
+              "secondary CPUs with IRQs", info["secondary_irqs_seen"])
     raw = serial.encode("utf8")
     (args.output/"serial.log").write_bytes(raw)
     info.update(summarize(image, trace, pc, watch, samples), end=reason, serial_sha256=sha256(raw).hexdigest(),

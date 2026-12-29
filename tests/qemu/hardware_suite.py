@@ -1,4 +1,4 @@
-"""Run the diskless Madrid peripheral guests. Each test owns a separate QEMU instance."""
+"""Run the Madrid peripheral guests without host disks or restore media. Each test owns a separate QEMU instance."""
 import argparse
 from hashlib import sha256
 import json
@@ -12,6 +12,8 @@ HERE = Path(__file__).resolve().parent
 CASES = (
     ("endpoint", "endpoint_probe", "endpoint", "endpoint_el1.elf", False, ()),
     ("smp", "smp_probe", "smp", "smp_probe.elf", False, ()),
+    ("power", "power_probe", "power", "power_el1.elf", False, ()),
+    ("usb", "usb_probe", "usb", "usb_el1.elf", False, ()),
     ("clock_rng", "clock_rng_probe", "clock_rng", "clock_rng.elf", False, ()),
     ("touch", "scanout", "scanout", "input.elf", True, ("--multitouch",)),
     ("tablet", "scanout", "scanout", "input.elf", True, ()),
@@ -22,6 +24,7 @@ CASES = (
     ("camera", "camera_probe", "camera", "camera_el1.elf", True, ()),
     ("sensor", "sensor_probe", "sensor", "sensor_el1.elf", True, ()),
 )
+UFS = ("ufs", "ufs_probe", "ufs_probe", "ufs.elf", False, ())
 SDL = ("sdl", "input_live", "live", "input.elf", False, ("--smoke",))
 
 
@@ -31,7 +34,7 @@ def run(args):
     images = args.prebuilt.resolve(strict=True) if args.prebuilt else root/"guests"
     if not args.prebuilt:
         images.mkdir()
-    cases = CASES + ((SDL,) if args.sdl else ())
+    cases = CASES + ((UFS,) if args.ufs else ()) + ((SDL,) if args.sdl else ())
     version = subprocess.check_output([args.qemu, "--version"], timeout=10, text=True).splitlines()[0]
     result = dict(qemu=version, hardware_tested=False, boot_passed=False, xnu_executed=False,
                   passed=False, guests={}, cases={})
@@ -55,6 +58,8 @@ def run(args):
         result["cases"][label] = data
         result["passed"] = len(result["cases"]) == len(cases)
         (root/"hardware.json").write_text(json.dumps(result, indent=2, sort_keys=True)+"\n", encoding="utf8")
+    import hardware_report
+    hardware_report.write(root, result, cases)
     print(f"{len(cases)} Madrid virtual hardware tests passed in separate ARM64 guests. No iOS boot attempted.")
 
 
@@ -65,6 +70,7 @@ if __name__ == "__main__":
     parser.add_argument("--tree", type=Path, default=HERE.parents[2]/"UniXNU")
     parser.add_argument("--qsh", type=Path, default=HERE.parents[2]/"QcomQshSensors")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
+    parser.add_argument("--ufs", action="store_true", help="Add synthetic UFS read and GPT checks (8.2 only tests rejection)")
     parser.add_argument("--sdl", action="store_true", help="Also run the interactive SDL path with a dummy driver")
     options = parser.parse_args()
     found = shutil.which(options.qemu)

@@ -94,13 +94,16 @@ jobs:
       - name: Exercise Madrid virtual peripherals on AArch64
         run: |
           export PATH="/usr/lib/llvm-18/bin:$PATH"
-          python3 UniXNU-madrid/tests/qemu/hardware_suite.py --output "$RUNNER_TEMP/madrid-peripherals"
+          python3 UniXNU-madrid/tests/qemu/hardware_suite.py --output "$RUNNER_TEMP/madrid-peripherals" --ufs
       - name: Keep peripheral results and dual display readback
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: madrid-qemu-peripherals
           path: |
             ${{ runner.temp }}/madrid-peripherals/hardware.json
+            ${{ runner.temp }}/madrid-peripherals/index.html
+            ${{ runner.temp }}/madrid-peripherals/*/*.json
+            ${{ runner.temp }}/madrid-peripherals/sound/sound.wav
             ${{ runner.temp }}/madrid-peripherals/touch/*.png
             ${{ runner.temp }}/madrid-peripherals/tablet/*.png
           if-no-files-found: error

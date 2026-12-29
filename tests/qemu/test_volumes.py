@@ -8,6 +8,7 @@ from unittest.mock import patch
 import uuid
 
 import native
+import peripherals
 import boot_events
 import block_events
 import cow_media
@@ -467,6 +468,46 @@ class MediaTests(unittest.TestCase):
                 self.assertEqual(struct.unpack_from("<Q", data, 12)[0]*512, sizes[i])
                 self.assertLessEqual(len(data), 131072)
                 self.assertFalse(any(data[512:]))
+
+    def test_smp_autostart(self):
+        profile = " ".join(peripherals.scheduling_clock())
+        self.assertIn("interval=100", profile)
+        self.assertIn("hubport,id=rrclock", profile)
+        self.assertNotRegex(profile, r"tap|user|socket|forward|virtio-net|hostfwd")
+        state = dict(_armcpu_smp_requested=1, _armcpu_smp_running=1, _armcpu_smp_conduit=2,
+                     _armcpu_smp_step_1=3, _armcpu_smp_psci_rc_1=0, _armcpu_smp_fail_1=0,
+                     _armcpu_smp_seen_mpidr_1=0x80000001, _armcpu_core_sgi_1=29)
+        self.assertTrue(peripherals.secondary_ready(dict(state, _armcpu_core_timer_1=0), 2))
+        self.assertFalse(peripherals.secondary_ready(dict(state, _armcpu_core_sgi_1=0), 2))
+        self.assertTrue(peripherals.secondary_ready(state, 2))
+        for key in state:
+            self.assertFalse(peripherals.secondary_ready({k:v for k,v in state.items() if k != key}, 2))
+        for key, value in (("seen_mpidr", 2), ("step", 5), ("fail", 1), ("psci_rc", 1)):
+            self.assertFalse(peripherals.secondary_ready({**state, "_armcpu_smp_"+key+"_1": value}, 2))
+
+    def test_smp_timeout_origin(self):
+        def locate(pc):
+            if pc == 0x300:
+                return dict(symbol="_caller", pc=hex(pc), offset=8)
+            return dict(pc=hex(pc))
+
+        class CPUs:
+            def command(self, name, **params):
+                return "PC=00000300 X30=304" if params["cpu-index"] == 0 else "PC=777 X30=678"
+
+        caller = dict(symbol="_caller", offset=8)
+        self.assertEqual(peripherals.cpu_positions(CPUs(), 2, locate),
+                         [dict(position=caller, caller=caller), {}])
+        trace = ("Trace 1: 0x108 [0/100/4/0]\n PC=00000100 X00=1 X01=111 X04=1d4c0 X30=304\n"
+                 "Trace 0: 0x109 [0/200/4/0]\n PC=00000200 X00=2 X04=7000 X30=660\n")
+        watch = {0x100: "_kern_timeout_try_panic"}
+        result = peripherals.timeout_site(trace, watch, locate)
+        self.assertEqual(result, dict(cpu=1, function=watch[0x100], kind="preemption",
+                                      threshold_ticks=120000, caller=caller))
+        self.assertIsNone(peripherals.timeout_site(trace.replace("PC=00000100", "PC=101"), watch, locate))
+        self.assertIsNone(peripherals.timeout_site(trace, {}, locate))
+        unknown = peripherals.timeout_site(trace.replace("X00=1", "X00=fa"), watch, locate)
+        self.assertNotIn("threshold_ticks", unknown)
 
     def test_monitor(self):
         records = {"v57os": dict(bytes=4096), "v57systemos": dict(bytes=8192)}

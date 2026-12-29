@@ -6,6 +6,7 @@ from qmp import require
 
 COUNTERS = ("seen", "ready", "failed", "inputs", "received", "frames")
 CPU_COUNTS = (1, 2, 4, 8)
+SLICE_US = 100
 PLATFORM = {
     "madridfb": "ramfb",
     "xhci": "qemu-xhci",
@@ -18,6 +19,15 @@ PLATFORM = {
     "snd": "virtio-sound-device",
     "rng": "virtio-rng-device",
 }
+
+
+def scheduling_clock():
+    # Single-thread icount divides a budget ending at the next virtual timer
+    # between vCPUs. A silent, unattached hub provides a periodic timer even
+    # while XNU is waiting on a spinlock. Never attach a NIC or backend to it.
+    # QEMU reports the intentionally unpaired hub as "has no peer".
+    return ["-netdev", "hubport,id=rrclock,hubid=97",
+            "-object", f"filter-buffer,id=rrtick,netdev=rrclock,interval={SLICE_US}"]
 
 
 def devices(network=False):
@@ -64,10 +74,18 @@ def cpu_fields(image, count):
     """Only read typed ArmCpu diagnostics, including one entry per declared secondary."""
     symbols = {name: pc for pc, names in image.symbols().items() for name in names}
     fields = {}
-    for suffix in ("requested", "running", "conduit", "step", "fail", "psci_rc"):
+    for name, size in (("_interrupt_masked_timeout", 8), ("_interrupt_masked_debug_mode", 4),
+                       ("_sched_preemption_disable_threshold_mt", 8), ("_TLockTimeOut", 8), ("_LockTimeOut", 8)):
+        if name in symbols:
+            address = symbols[name]
+            section = image.section(address)
+            if (section and section["segment"] in ("__DATA", "__DATA_CONST") and address % size == 0 and
+                    section == image.section(address + size - 1)):
+                fields[name] = (address, size)
+    for suffix in ("requested", "running", "conduit", "step", "fail", "psci_rc", "seen_mpidr"):
         name = "_armcpu_smp_" + suffix
         address = symbols[name]
-        array = suffix in ("step", "fail", "psci_rc")
+        array = suffix in ("step", "fail", "psci_rc", "seen_mpidr")
         section = image.section(address)
         require(address % 4 == 0 and section and section["segment"] == "__DATA" and
                 section == image.section(address + (count if array else 1)*4 - 1), "ArmCpu field " + name)
@@ -86,10 +104,64 @@ def cpu_fields(image, count):
     return fields
 
 
+def cpu_positions(monitor, count, locate):
+    """Keep only symbol names and offsets from the paused guest's PCs and return sites."""
+    rows = []
+    for index in range(count):
+        registers = monitor.command("human-monitor-command",
+                                    **{"command-line": "info registers", "cpu-index": index})
+        fields = dict(re.findall(r"\b(PC|X30)\s*=\s*([\da-fA-F]+)", registers))
+        require("PC" in fields, "missing vCPU PC")
+        row = {}
+        for name, label in (("PC", "position"), ("X30", "caller")):
+            if name not in fields:
+                continue
+            point = locate(int(fields[name], 16) - (4 if name == "X30" else 0))
+            if point.get("symbol"):
+                row[label] = {key: point[key] for key in ("symbol", "offset")}
+        rows.append(row)
+    return rows
+
+
+def timeout_site(trace, watch, locate):
+    """Decode the public kern_timeout_type_t and timeout budget, never the payload."""
+    kind = {1: "preemption", 2: "interrupt", 3: "mmio", 4: "lock"}
+    for event in re.finditer(r"^Trace (\d+): [^\[]+\[[\da-fA-F]+/([\da-fA-F]+)/", trace, re.M):
+        address = int(event[2], 16)
+        name = watch.get(address)
+        if name not in ("_kern_timeout_try_panic", "_lck_ticket_timeout_panic", "_hw_spin_timeout_panic"):
+            continue
+        fragment = trace[event.start():event.start()+1500].split("\nTrace ", 1)[0]
+        values = {k: int(v, 16) for k, v in re.findall(r"\b(PC|X00|X04|X30)\s*=\s*([\da-fA-F]+)", fragment)}
+        if values.get("PC") != address:
+            continue
+        row = dict(cpu=int(event[1]), function=name)
+        if name == "_kern_timeout_try_panic" and values.get("X00") in kind:
+            row["kind"] = kind[values["X00"]]
+            if 0 < values.get("X04", 0) < 1 << 40:
+                row["threshold_ticks"] = values["X04"]
+        if values.get("X30", 0) >= 4:
+            caller = locate(values["X30"] - 4)
+            if caller.get("symbol"):
+                row["caller"] = {k: caller[k] for k in ("symbol", "offset")}
+        return row
+    return None
+
+
 def secondary_ready(sample, count):
+    def online(core):
+        step = sample.get(f"_armcpu_smp_step_{core}")
+        # With automatic processor_boot, startThread can write step 3 after
+        # initCPU recorded 7. Require direct proof of execution on that CPU.
+        if step == 3:
+            affinity = sample.get(f"_armcpu_smp_seen_mpidr_{core}")
+            return (affinity is not None and affinity & 0xffffff == core and
+                    sample.get(f"_armcpu_core_sgi_{core}", 0) > 0)
+        return step == 7
+
     return (count > 1 and sample.get("_armcpu_smp_requested") == 1 and
             sample.get("_armcpu_smp_running") == count - 1 and sample.get("_armcpu_smp_conduit") == 2 and
-            all(sample.get(f"_armcpu_smp_step_{i}") == 7 and sample.get(f"_armcpu_smp_fail_{i}") == 0 and
+            all(online(i) and sample.get(f"_armcpu_smp_fail_{i}") == 0 and
                 sample.get(f"_armcpu_smp_psci_rc_{i}") == 0 for i in range(1, count)))
 
 

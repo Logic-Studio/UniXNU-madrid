@@ -67,10 +67,82 @@ def lookup(handle, size, omap, key, xid, kind):
     raise ValueError("APFS tree deeper than the selected V57AP profile")
 
 
-def active(path, record, seal):
+def checkpoint(handle, size):
+    """Resolve the last checkpoint of a pinned, clean 24A446 restore container.
+
+    Apple File System Reference, Container Superblock and Checkpoints. Block
+    zero describes the ring. The valid NXSB with the largest xid identifies
+    the checkpoint. These two images have contiguous rings and one map each.
+    Reject damaged or ambiguous inputs. Leave both containers unchanged.
+    """
+    block = volumes.BLOCK
+    first = physical(handle, size, 0, 0x80000001)
+    require(first[32:36] == b"NXSB" and value(first, 8) == 1 and
+            struct.unpack_from("<IQ", first, 36) == (block, size // block), "APFS checkpoint geometry")
+    slots, data_slots, start, data_base = struct.unpack_from("<IIQQ", first, 104)
+    require(2 <= slots <= 1024 and data_slots > 0 and
+            0 < start <= size // block - slots and 0 < data_base <= size // block - data_slots and
+            (start + slots <= data_base or data_base + data_slots <= start), "APFS checkpoint ring")
+    candidates = {}
+    for slot in range(slots):
+        handle.seek((start + slot) * block)
+        obj = handle.read(block)
+        require(len(obj) == block, "short checkpoint descriptor")
+        if obj[32:36] != b"NXSB":
+            continue
+        xid = value(obj, 16)
+        require(volumes.checksum(obj) and struct.unpack_from("<II", obj, 24) == (0x80000001, 0) and
+                value(obj, 8) == 1 and obj[36:88] == first[36:88] and obj[104:128] == first[104:128] and
+                xid and xid not in candidates, "invalid or duplicate checkpoint superblock")
+        candidates[xid] = slot, obj
+    require(candidates and max(candidates) >= value(first, 16), "missing current APFS checkpoint")
+    xid = max(candidates)
+    slot, nx = candidates[xid]
+    next_desc, next_data, index, length, data_index, data_len = struct.unpack_from("<6I", nx, 128)
+    require(index < slots and length == 2 and (index + 1) % slots == slot and
+            (index + length) % slots == next_desc and data_index < data_slots and 0 < data_len <= data_slots and
+            (data_index + data_len) % data_slots == next_data, "invalid active checkpoint range")
+    mapping = physical(handle, size, start + index, 0x4000000c)
+    flags, count = struct.unpack_from("<II", mapping, 32)
+    require(value(mapping, 8) == start + index and value(mapping, 16) == xid and flags == 1 and
+            0 < count == data_len <= (block - 40) // 40, "incomplete checkpoint map")
+    seen = set()
+    for i in range(count):
+        kind, subtype, length, _, fs, oid, addr = struct.unpack_from("<IIIIQQQ", mapping, 40 + 40*i)
+        require(kind >> 30 == 2 and length == block and fs == 0 and addr not in seen and
+                0 <= addr - data_base < data_slots and (addr - data_base - data_index) % data_slots < data_len,
+                "checkpoint object outside the active ring")
+        obj = physical(handle, size, addr, kind)
+        require(struct.unpack_from("<QQII", obj, 8) == (oid, xid, kind, subtype), "wrong checkpoint object")
+        seen.add(addr)
+    return nx, dict(checkpoint_block=start + slot, checkpoint_map_block=start + index,
+                    checkpoint_objects=count, checkpoint_count=len(candidates), block_zero_xid=value(first, 16))
+
+
+def snapshots(handle, size, vol):
+    """Cross-check the snapshot count against the physical B-tree on the two stock volumes."""
+    root = value(vol, 152)
+    require(struct.unpack_from("<I", vol, 124)[0] == 0x40000002 and root, "snapshot metadata root type")
+    node = physical(handle, size, root, 0x40000002)
+    flags, level, entries = struct.unpack_from("<HHI", node, 32)
+    keys, nodes = struct.unpack_from("<QQ", node, volumes.BLOCK - 16)
+    require(value(node, 8) == root and 0 < value(node, 16) <= value(vol, 16) and
+            struct.unpack_from("<I", node, 28)[0] == 16 and flags & 1 and
+            struct.unpack_from("<I", node, volumes.BLOCK - 36)[0] == volumes.BLOCK and nodes > 0,
+            "invalid snapshot metadata tree")
+    if not level:
+        require(flags & 2 and nodes == 1 and entries == keys, "inconsistent snapshot leaf")
+    else:
+        require(not flags & 2 and entries and keys and nodes > 1, "invalid snapshot index")
+    count, selected = value(vol, 216), value(vol, 968)
+    require(bool(keys) == bool(count) and (not selected or count), "inconsistent root snapshot selection")
+    return dict(snapshots=count, root_to_xid=selected, snapshot_tree_block=root, snapshot_tree_keys=keys)
+
+
+def active(path, record, seal=None):
     size = record["bytes"]
     with path.open("rb") as f:
-        container = physical(f, size, 0, 0x80000001)
+        container, summary = checkpoint(f, size)
         xid = value(container, 16)
         count, = struct.unpack_from("<I", container, 180)
         require(container[32:36] == b"NXSB" and 0 < count <= 100 and
@@ -82,43 +154,47 @@ def active(path, record, seal):
         require(sealed == bool(meta), "inconsistent APFS integrity metadata")
         # apfs_superblock_t fields in the active object, not the first APSB on disk.
         result = dict(container_xid=xid, volume_xid=value(vol, 16), active_volume_block=index,
-                      role=struct.unpack_from("<H", vol, 964)[0], snapshots=value(vol, 216),
+                      role=struct.unpack_from("<H", vol, 964)[0], **summary, **snapshots(f, size, vol),
                       sealed_volume_flag=sealed, seal_compared=False)
         if sealed:
             data, location = lookup(f, size, value(vol, 128), meta, value(vol, 16), 30)
             version, flags, algorithm, start, broken = struct.unpack_from("<4IQ", data, 32)
-            require((version, flags, algorithm, broken) == (2, 0, 1, 0) and 128 <= start <= volumes.BLOCK-32 and
-                    data[start:start+32] == seal, "APFS seal differs from the paired IM4P root hash")
-            result.update(integrity_block=location, seal_compared=True)
+            require((version, flags, algorithm, broken) == (2, 0, 1, 0) and 128 <= start <= volumes.BLOCK-32,
+                    "unsupported APFS integrity metadata")
+            result["integrity_block"] = location
+            if seal is not None:
+                require(data[start:start+32] == seal, "APFS seal differs from the paired IM4P root hash")
+                result["seal_compared"] = True
         return result
 
 
+def trace_inputs(records, layout):
+    """Pass only byte offsets to the queue matcher. Keep verified input records unchanged."""
+    result = dict(records)
+    for role, record in layout.items():
+        offsets = {field.removesuffix("_block"): index * volumes.BLOCK
+                   for field, index in record.items() if field.endswith("_block")}
+        result[role] = dict(records[role], metadata_offsets=offsets)
+    return result
+
+
 def manifest(archive, files):
+    import verify_ipsw
     inputs = OS["ipsw"]
     with archive.open("rb") as fp:
         require(file_digest(fp, "sha256").hexdigest() == inputs["archive_sha256"], "unexpected restore archive")
     with zipfile.ZipFile(archive) as z:
         data = plistlib.loads(z.read("BuildManifest.plist"))
-        require(data["ProductBuildVersion"] == inputs["build"] and data["ProductVersion"] == inputs["version"]
-                and data["SupportedProductTypes"] == [inputs["product"]], "restore identity")
-        pairs = []
-        for action in ("Erase", "Upgrade"):
-            row, = [r for r in data["BuildIdentities"] if r["Info"]["DeviceClass"] == inputs["device_class"]
-                    and r["Info"]["Variant"] == f"Customer {action} Install (IPSW)"]
-            require(int(row["ApChipID"], 0) == inputs["chip_id"] and int(row["ApBoardID"], 0) == inputs["board_id"],
-                    "wrong restore target")
-            pairs.append(row["Manifest"])
-
-        def paired(key):
-            part, other = (m[key] for m in pairs)
-            name = part["Info"]["Path"]
-            require(other["Info"]["Path"] == name and z.namelist().count(name) == 1 and
-                    part["Info"].get("Personalize") is other["Info"].get("Personalize") and
-                    part["Digest"] == other["Digest"] and len(part["Digest"]) == 48, "mixed restore inputs")
-            return name, part["Digest"], part["Info"].get("Personalize")
+        pairs = verify_ipsw.customer_manifests(data, inputs)
+        members = verify_ipsw.selected(z, inputs, pairs)
+        for key in verify_ipsw.IM4P_KEYS:
+            path, expected, _ = members[key]
+            blob = z.read(path)
+            require(sha384(blob).digest() == expected and
+                    sha256(blob).hexdigest() == inputs["sha256"][Path(path).name], key + " restore digest")
 
         def payload(key, name, tag, length):
-            path, expected, personalized = paired(key)
+            path, expected, personalized = verify_ipsw.paired(z, pairs, key)
             require(path == name and personalized is True and z.getinfo(path).file_size == length,
                     "unexpected restore component")
             raw = z.read(path)
@@ -128,7 +204,7 @@ def manifest(archive, files):
 
         targets = (("v57os", "OS", "SystemVolume", b"isys"),
                    ("v57systemos", "Cryptex1,SystemOS", "Cryptex1,SystemVolume", b"cssy"))
-        originals = {role: paired(key) for role, key, _, _ in targets}
+        originals = {role: members[key] for role, key, _, _ in targets}
         # Compare both release digests while scanning each 24A446 volume once.
         records = volumes.verify_pair(*files, apple_digests={k: row[1] for k, row in originals.items()})
         report = {}

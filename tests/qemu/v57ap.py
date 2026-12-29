@@ -17,6 +17,7 @@ import block_events
 import cow_media
 import dodge_media
 import init_trace
+import media_audit
 import volumes
 import boot_collection
 import boot_extensions
@@ -460,16 +461,24 @@ def run(args):
     luns = getattr(args, "virtual_luns", False)
     require(not luns or (attached and embedded), "whole LUNs require both originals and the ESP-free firmware")
     require(not args.virtio_kernel or attached, "storage variant requires both original volumes")
-    require(not args.init_archiver or attached, "init inspection requires the APFS pair")
+    restore = getattr(args, "restore_ipsw", None)
+    require(not (args.init_archiver or restore) or attached, "restore inspection requires the APFS pair")
     info["virtio_kernel"] = bool(args.virtio_kernel)
     info["synthetic_gpt"] = luns
     writable = attached and not args.read_only
     records, disks, views = {}, [], None
     info["writable_disks"] = writable
     if attached:
-        records = volumes.verify_pair(args.os_image, args.systemos_image)
-        info["volumes"] = records
         files_pair = args.os_image, args.systemos_image
+        if restore:
+            records, layout = media_audit.manifest(restore, files_pair)
+            info["restore_archive_sha256"] = OS["ipsw"]["archive_sha256"]
+        else:
+            records = volumes.verify_pair(*files_pair)
+            layout = {key: media_audit.active(path, records[key])
+                      for key, path in zip(block_events.ROOTS, files_pair, strict=True)}
+        info["volumes"] = records
+        info["apfs_layout"] = layout
     fields = snapshot_fields(image, virtio=info["virtio_kernel"], luns=luns)
     if cpus > 1:
         fields.update(peripherals.cpu_fields(image, cpus))
@@ -634,7 +643,7 @@ def run(args):
     if attached:
         info["after_boot"] = samples[-1]["disks"]
         entry, = (pc for pc, label in watch.items() if label == "_arm_init")
-        trace_records = views.records if dodge else records
+        trace_records = media_audit.trace_inputs(views.records if dodge else records, layout)
         info["block_reads"] = block_events.collect(trace, trace_records, info["after_boot"], entry=entry,
                                                    capacities=capacities if luns else None, esp=not embedded)
         if dodge:
@@ -734,6 +743,7 @@ if __name__ == "__main__":
     parser.add_argument("--read-only", action="store_true", help="Run a read-only control instead of new writable overlays")
     parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")
     parser.add_argument("--systemos-image", type=Path, help="Unmodified 24A446 SystemOS APFS container")
+    parser.add_argument("--restore-ipsw", type=Path, help="Optional local 24A446 IPSW for APFS and BuildManifest comparison")
     parser.add_argument("--init-archiver", help="Optional 7z executable for an offline init and dyld report")
     parser.add_argument("--timeout", type=int, default=120, help="Observation deadline in host seconds")
     run(parser.parse_args())

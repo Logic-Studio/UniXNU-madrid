@@ -20,6 +20,8 @@
 
 离线检查中，`/sbin/launchd` 的 150 页和 `/usr/lib/dyld` 的 347 页均与原文件的签名页哈希匹配，两个 CDHash 都在配套静态信任缓存中。`launchd` 的 10 个直接依赖均出现在 SystemOS 的 arm64e 共享缓存索引中。这些结果只说明文件和索引可用，尚未验证进程执行或动态链接。
 
+在 `c4679f6` 集合的两次 QEMU 启动中，Dodge 三盘和 Madrid 双 LUN 都读取了 OS 事务 499 的检查点、映射、活动卷头和空快照树。两次找根与挂载均返回 0，根认证均返回 80。原厂 `launchd` 和 `dyld` 的大小、UUID 与 SHA-256 都与 [Dodge 的 24A446 运行报告](https://github.com/lihenggui/UniXNU_dodge_SM8750/blob/cbb24e273a8fd119cf9f171ab132ca59b5ddc88f/reports/public/ipados27-qemu-storage-userspace.json) 一致。Dodge 使用 iPad17,3，两个系统盘及根卷信任策略不同。该对照只确认这两个用户态程序的版本。
+
 原始 OS 卷没有封印标志或快照。另一份 SystemOS 卷的封印与配套的 `cssy` 摘要一致。恢复清单列出的 `isys`、`msys` 和 `cssy` 都需要个性化。原厂 `DeviceTree.v57ap.im4p` 解包后，`boot-manifest-hash` 是 48 个零字节，启动对象清单节点也没有有效条目。QEMU 里实际交给 XNU 的设备树匹配 OS，且已映射信任缓存，但缺少启动清单摘要、启动对象条目和快照字段。当前没有配套的个性化签名清单。尚未证明补齐任一单项就能通过认证。参见 Apple 的[签名系统卷](https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web)和[系统软件授权](https://support.apple.com/en-gb/guide/security/secf683e0b36/web)说明。
 
 [fuxi 的 V57AP 配置](https://github.com/UniXNU/UniXNU-fuxi/blob/d08cae9ddeb20d9f0df73639fa47c41fe0998d79/os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)与 Madrid 的两份卷摘要和 UUID 一致。[fuxi](https://github.com/UniXNU/UniXNU-fuxi/blob/main/porting.toml#L82-L92) 和 [sheng](https://github.com/UniXNU/UniXNU-sheng/blob/main/porting.toml#L349-L359) 记录了平台自己的签名根卷策略和 Data 卷。它们的启动结果不能用来推断这里的原厂 `FSIOC_KERNEL_ROOTAUTH` 已返回 0。后续先核对安装后的系统卷、根快照和匹配的有效启动清单，再跟踪 PID 1。
@@ -177,12 +179,24 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 ### 24A446 的七项输入
 
-在锁定的 UniXNU 目录内可直接用本地 IPSW 填充 Madrid 私有缓存。省略 `--ipsw` 时由上游从配置中的地址按范围读取。
+在锁定的 UniXNU 目录内，使用已缓存的 SM8975 feed。上游按范围读取 Apple 恢复包，只提取所选成员。已有完整恢复包时，将 `UNIXNU_IPSW` 设为该文件的绝对路径。使用本地 SoC 仓库时，在 `ipsw` 和 `fetch` 之间加 `--local-module soc:sm8975=../UniXNU-sm8975-common`。
 
 ```sh
-./unixnu ipsw fetch -D ../UniXNU-madrid --out ../UniXNU-madrid/build/unixnu \
-  --ipsw ../private/iPhone18,3_27.0.1_24A446_Restore.ipsw
+export UNIXNU_DEVICE="$(cd ../UniXNU-madrid && pwd)"
+export UNIXNU_OUT="$UNIXNU_DEVICE/build/unixnu"
+./unixnu ipsw fetch KernelCache DeviceTree StaticTrustCache \
+  'Cryptex1,SystemTrustCache' 'Cryptex1,AppTrustCache' OS 'Cryptex1,SystemOS'
 ```
+
+在 Linux 上将 [ipsw v3.1.758](https://github.com/blacktop/ipsw/releases/tag/v3.1.758) 加入 PATH。从 Madrid 仓库运行下列命令，脚本按顺序调用两次 `ipsw fw aea`，通过上游 `unixnu.udif.Image` 读取原始扇区。已在 Linux 解出的两份同名 `.dmg` 可用 `--decoded DIR` 指定，跳过重复解包。脚本只需读取恢复包目录及 BuildManifest，传入 `--ipsw FILE` 可以离线使用。
+
+```sh
+cd "$UNIXNU_DEVICE"
+cache="$UNIXNU_OUT/ipsw/24A446"
+python3 tests/qemu/ipsw_media.py --cache "$cache" --output "$cache/linux-media"
+```
+
+`linux-media/inputs.json` 分别记录七个成员的 SHA-256、五个 IM4P 和两个原始盘的 SHA-384，以及解压后内核和两盘的配置摘要。两个 24A446 盘经读取均为 UDRW，直接使用原文件。只有带块表的 UDIF 才另存为 `.raw`。脚本保留现有输出，材料均在 Git 忽略的路径中。
 
 默认项目与 [AGENTS.md](AGENTS.md) 同序。内核构建单独提取 KernelCache、DeviceTree 和三份原始信任缓存，避免把两份大型系统盘下载到内核构建机。AppTrustCache 独立核验。给当前 OS 和 SystemOS 的启动包只装入两份对应的信任缓存，保持已固定的 95004 字节输入。恢复档案校验和、APFS 封印、启动时的根认证分别报告。
 
@@ -248,6 +262,15 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
 `init_program` 记录内核通过 `proc_find(1)` 找到的进程是否与加载器参数相同，按调用点区分内部开发版和 `/sbin/launchd` 的返回值。成功的 exec 可能替换进程对象，所以在 exec 之前比对。只有正式路径返回 0 且加载器回到 `bsdinit_task` 才标记 `release_exec`。进入 EL0 之后的 SVC 能证明有用户态指令执行，不能单独证明已运行到 `launchd` 的 `LC_MAIN`。没有原始进程指针、用户参数或文件内容写入报告。
 
 需要排查用户空间输入时，可在上述 `v57ap.py` 命令末尾加 `--init-archiver 7z`。它仅在客户机停止后把两份原始卷中的 `/sbin/launchd`、`/usr/lib/dyld` 和 arm64e 缓存目录读入内存，生成单独的 `init-files.json`。其中包括原始 CodeDirectory 的签名页、OS 静态信任缓存命中情况和直接依赖的索引结果。原始文件的 4 KiB 散列单元与 16 KiB 的 CPU 页分开记录。离线结果不代表已经装入共享缓存、完成动态绑定或通过根认证。
+
+给 `v57ap.py` 同时传入 `--restore-ipsw FILE --init-archiver 7z` 后，可在装有 Python `lzfse` 的主机做一次离线对照。`--run` 指向同一次启动的 `observed.json` 与 `init-files.json` 所在目录。
+
+```sh
+python3 tests/qemu/root_review.py --run "$run" \
+  --device-tree "$cache/DeviceTree.v57ap.im4p" --output "$run/root-review.json"
+```
+
+`restore_device_tree` 表示原厂 IM4P 的字段状态，`guest.live_handoff` 表示本次 XNU 实际收到的字段状态。`disks` 将 APFS 最新检查点和活动卷对象与 `_arm_init` 之后的块请求对应起来。`original_metadata_reads` 仅统计由单次完整读取覆盖的原始块。写入与该块重叠时记为 `null`，避免把差分层内容归给原盘。
 
 `root_io` 按时间段统计各队列的 VirtIO 请求。它记录 `vfs_mountroot` 调用期间、挂载返回到根认证开始之间，以及 `FSIOC_KERNEL_ROOTAUTH` 调用期间的读写次数。最后一段要求命令号和返回地址都与 `bsd_init` 中的调用相符。跟踪不完整或发生多次挂载时返回 `null`。次数为 0 只表示没有提交新的块请求，内核仍可能读取缓存。
 

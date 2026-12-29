@@ -108,6 +108,15 @@ def summarize(mapping, records, luns):
 
         volumes[label] = dict(requests=len(spans), container_superblock=covers(0),
                               volume_superblocks=sum(covers(at) for at in set(volume["superblocks"])))
+        if "metadata_offsets" in volume:
+            # Full blocks read after _arm_init. A write invalidates attribution
+            # to the original object, including a firmware or partial write.
+            objects = {}
+            for name, at in volume["metadata_offsets"].items():
+                changed = any(op == "write" and a < offset+at+4096 and b > offset+at
+                              for a, b, _, op in requests)
+                objects[name] = None if changed else covers(at)
+            volumes[label]["original_metadata_reads"] = objects
         writes = [b-a for a, b, running, op in requests
                   if running and op == "write" and offset <= a < b <= offset+size]
         if writes:

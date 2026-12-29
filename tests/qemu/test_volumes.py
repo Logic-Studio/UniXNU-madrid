@@ -15,13 +15,24 @@ import cow_media
 import dodge_media
 import fvboot
 import init_trace
+import ipsw_media
 import media_audit
+import root_review
 import ufs_media
 import v57ap
 import virtio_link
 import virtio_relink
 import virtio_read
 import volumes
+
+
+def checksummed(raw):
+    mod = (1 << 32)-1
+    data = struct.unpack_from("<1022I", raw, 8)
+    a = sum(data) % mod
+    b = sum((len(data)-i)*v for i, v in enumerate(data)) % mod
+    struct.pack_into("<II", raw, 0, mod-(a+b)%mod, b or mod)
+    return raw
 
 
 class QueueMonitor:
@@ -222,7 +233,10 @@ class MediaTests(unittest.TestCase):
                   "d4": dict(rd_operations=1, rd_bytes=4096, wr_bytes=0, wr_operations=0)}
         trace = "".join(f"virtio_blk_handle_read vdev {unit} req abcd sector {offset//512} nsectors 8\n"
                         for unit, offset in ((2, 0), (1, base), (1, base+65536+8192)))
-        report = block_events.collect(trace, records, counts, entry=None, capacities=capacity)
+        tracked = media_audit.trace_inputs(records, {name: dict(checkpoint_block=2) for name in records})
+        report = block_events.collect(trace, tracked, counts, entry=None, capacities=capacity)
+        self.assertFalse(report["guest_apfs"]["v57os"]["original_metadata_reads"]["checkpoint"])
+        self.assertTrue(report["guest_apfs"]["v57systemos"]["original_metadata_reads"]["checkpoint"])
         self.assertTrue(report["guest_apfs"]["v57os"]["container_superblock"])
         self.assertFalse(report["guest_apfs"]["v57systemos"]["container_superblock"])
         self.assertEqual(report["guest_apfs"]["v57systemos"]["volume_superblocks"], 1)
@@ -365,6 +379,73 @@ class MediaTests(unittest.TestCase):
             self.assertIsNone(collect(Monitor(), address))
         self.assertIsNone(boot_events.window(Monitor(), address, boot_events.LIMIT+8))
         self.assertIsNone(boot_events.window(Monitor(), (1 << 64)-8, 16))
+
+    def test_ipsw_media(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"source.dmg"
+            original = b"original"*1024
+            path.write_bytes(original)
+            digest, manifest = sha256(original).hexdigest(), sha384(original).digest()
+            image = SimpleNamespace(chunks=None, path=path, size=len(original),
+                                    blocks=lambda: iter((original[:512], original[512:])))
+            def check(apple=manifest):
+                return ipsw_media.read_disk(image, path.parent, len(original), digest, apple)
+            self.assertEqual(check()["name"], "source.dmg")
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            image.chunks = [1, 2]
+            path.write_bytes(b"encoded")
+            with self.assertRaises(ValueError):
+                check(bytes(48))
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            raw = path.parent/check()["name"]
+            self.assertEqual(raw.read_bytes(), original)
+            self.assertEqual(path.read_bytes(), b"encoded")
+            with self.assertRaises(FileExistsError):
+                check()
+            raw.write_bytes(b"unrelated")
+            image.blocks = lambda: iter((original[:512],))
+            with self.assertRaises(ValueError):
+                check()
+            self.assertEqual(raw.read_bytes(), b"unrelated")
+
+    def test_restore_handoff(self):
+        def node(name, *children, extra=b""):
+            props = struct.pack("<32sI", b"name", len(name)) + name + bytes(-len(name) % 4)
+            return struct.pack("<II", 1+bool(extra), len(children)) + props + extra + b"".join(children)
+
+        entry = struct.pack("<32sI", b"boot-manifest-hash", 0x80000030) + bytes(48)
+        chosen = node(b"chosen", extra=entry)
+        tree = node(b"device-tree", chosen)
+        status = root_review.restore_handoff(tree)
+        self.assertEqual((status["boot_manifest_hash"], status["boot_manifest_hash_bytes"]), ("empty", 48))
+        self.assertNotIn("os_root_match", status)
+        # The live tree parser must not start accepting flagged or truncated lengths.
+        with self.assertRaises(ValueError):
+            native.adt_nodes(tree)
+        for invalid in (tree[:-1], tree+b"\0", node(b"device-tree", chosen, chosen)):
+            with self.assertRaises(ValueError):
+                root_review.restore_handoff(invalid)
+
+    def test_root_review(self):
+        os = root_review.OS
+        inputs = {"v57"+key: dict(sha256=os["root"][key+"_image_sha256"], uuid=os["root"][key+"_volume_uuid"])
+                  for key in ("os", "systemos")}
+        trust = os["payload"]["trust_cache_sha256"][0]
+        program = dict(bytes=3, uuid="offline", sha256=sha256(b"abc").hexdigest())
+        files = dict(volumes=inputs, trust_sha256=trust, launchd=program, dyld=program)
+        boot = dict(profile=root_review.PROFILE, restore_archive_sha256=os["ipsw"]["archive_sha256"],
+                    volumes_rechecked=True, volumes=inputs, trust_sha256=trust, apfs_layout=dict.fromkeys(inputs),
+                    revision="test", kernel_sha256="test", qemu="test", synthetic_gpt=False, live_handoff=None,
+                    root_returns=dict(findroot=[0], mountroot=[0], rootauth=[]), root_io=None, boot_markers=None,
+                    panic_observed=False, init_program=None)
+        result = root_review.review(boot, files, {})
+        self.assertIsNone(result["disks"]["v57os"]["guest"])
+        self.assertEqual(result["guest"]["root_returns"]["rootauth"], [])
+        self.assertIsNone(result["guest"]["init_program"])
+        for bad in (dict(files, trust_sha256=""), dict(files, volumes={})):
+            with self.assertRaises(ValueError):
+                root_review.review(boot, bad, {})
 
     def test_live_handoff(self):
         def node(props, children=()):
@@ -611,6 +692,86 @@ class MediaTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 volumes.inspect(q, records)
 
+    def test_apfs_checkpoint_ring(self):
+        from io import BytesIO
+
+        def container(xid, slot):
+            block = bytearray(4096)
+            struct.pack_into("<QQII4sIQ", block, 8, 1, xid, 0x80000001, 0, b"NXSB", 4096, 8)
+            struct.pack_into("<IIQQ6I", block, 104, 4, 2, 1, 5, (slot+1) % 4, 1, (slot-1) % 4, 2, 0, 1)
+            return block
+
+        def disk():
+            # Block zero has an older transaction. The newest descriptor
+            # follows its map around the end of the four-block ring.
+            blocks = [container(4, 2), container(5, 0), bytearray(4096), container(4, 2),
+                      bytearray(4096), bytearray(4096), bytearray(4096), bytearray(4096)]
+            struct.pack_into("<QQIIII", blocks[4], 8, 4, 5, 0x4000000c, 0, 1, 1)
+            struct.pack_into("<IIIIQQQ", blocks[4], 40, 0x80000011, 0, 4096, 0, 0, 33, 5)
+            struct.pack_into("<QQII", blocks[5], 8, 33, 5, 0x80000011, 0)
+            return blocks
+
+        def inspect(blocks):
+            raw = b"".join(checksummed(b) if any(b) else b for b in blocks)
+            return media_audit.checkpoint(BytesIO(raw), len(raw))
+
+        current, details = inspect(disk())
+        self.assertEqual(media_audit.value(current, 16), 5)
+        self.assertEqual((details["block_zero_xid"], details["checkpoint_block"], details["checkpoint_map_block"]),
+                         (4, 1, 4))
+        for index, at, fmt, bad in ((1, 16, "<Q", 4), (0, 104, "<I", 0x80000004),
+                                    (1, 136, "<I", 2), (4, 32, "<I", 0), (4, 72, "<Q", 6),
+                                    (5, 16, "<Q", 4), (1, 72, "<Q", 3)):
+            blocks = disk()
+            struct.pack_into(fmt, blocks[index], at, bad)
+            with self.subTest(index=index, at=at), self.assertRaises(ValueError):
+                inspect(blocks)
+
+    def test_apfs_snapshot_leaf(self):
+        from io import BytesIO
+        vol, node = bytearray(4096), bytearray(4096)
+        struct.pack_into("<Q", vol, 16, 25)
+        struct.pack_into("<I", vol, 124, 0x40000002)
+        struct.pack_into("<Q", vol, 152, 1)
+        struct.pack_into("<QQIIHHI", node, 8, 1, 23, 0x40000002, 16, 3, 0, 0)
+        struct.pack_into("<I", node, 4096-36, 4096)
+        struct.pack_into("<Q", node, 4096-8, 1)
+
+        def check():
+            return media_audit.snapshots(BytesIO(bytes(4096)+checksummed(node)), 8192, vol)
+
+        self.assertEqual(check()["snapshot_tree_keys"], 0)
+        struct.pack_into("<Q", vol, 968, 19)
+        with self.assertRaises(ValueError):
+            check()
+        struct.pack_into("<Q", vol, 216, 1)
+        with self.assertRaises(ValueError):
+            check()
+        struct.pack_into("<I", node, 36, 2)
+        struct.pack_into("<Q", node, 4096-16, 2)
+        self.assertEqual(check()["snapshots"], 1)
+        struct.pack_into("<I", node, 28, 11)
+        with self.assertRaises(ValueError):
+            check()
+
+    def test_active_metadata_reads(self):
+        records = {key: dict(bytes=65536, superblocks=[4096, 8192]) for key in block_events.ROOTS}
+        layout = dict(v57os=dict(checkpoint_block=4, active_volume_block=2, snapshot_tree_block=3))
+        tracked = media_audit.trace_inputs(records, layout)
+        self.assertNotIn("metadata_offsets", records["v57os"])
+        io = [(4096, 8192, True, "read"), (8192, 12288, False, "read"), (12288, 12800, True, "read"),
+              (16384, 20480, True, "read")]
+
+        def report():
+            seen = block_events.summarize(dict(v57os=io, v57systemos=[]), tracked, False)
+            return seen["guest_apfs"]["v57os"]["original_metadata_reads"]
+
+        self.assertEqual(report(), dict(checkpoint=True, active_volume=False, snapshot_tree=False))
+        io.append((8192, 12288, True, "read"))
+        self.assertTrue(report()["active_volume"])
+        io.append((9728, 10240, False, "write"))
+        self.assertIsNone(report()["active_volume"])
+
     def test_superblock_identity(self):
         # This two-block fixture is never accepted as a profile volume or attached to a VM.
         def block(magic):
@@ -619,12 +780,7 @@ class MediaTests(unittest.TestCase):
             struct.pack_into("<IQ", raw, 36, 4096, 2)
             if magic == b"APSB":
                 raw[240:256] = uuid.UUID(int=42).bytes
-            mod = (1 << 32)-1
-            data = struct.unpack_from("<1022I", raw, 8)
-            a = sum(data) % mod
-            b = sum((len(data)-i)*v for i, v in enumerate(data)) % mod
-            struct.pack_into("<II", raw, 0, mod-(a+b)%mod, b or mod)
-            return raw
+            return checksummed(raw)
         raw = block(b"NXSB") + block(b"APSB")
         pin = sha256(raw).hexdigest()
         volume = str(uuid.UUID(int=42)).upper()

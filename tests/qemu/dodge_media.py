@@ -68,8 +68,6 @@ def unpack(packed, output, packer):
 def selected(args):
     seed, store = getattr(args, "dodge_seed", None), getattr(args, "dodge_store", None)
     require(bool(seed) == bool(store), "Pass both --dodge-seed and --dodge-store")
-    require(seed or not getattr(args, "dodge_system_overlays", False),
-            "--dodge-system-overlays requires a Dodge Data pair")
     if seed:
         require(args.armvirt and args.virtio_kernel and args.os_image and args.systemos_image and
                 not args.virtual_luns and not args.read_only,
@@ -78,9 +76,10 @@ def selected(args):
 
 
 class Disks:
-    """Two original system disks or fresh qcow2 views, plus a private raw Data copy."""
+    """Three raw VirtIO devices. Only Data is writable, on a private working copy."""
 
-    def __init__(self, folder, files, records, seed, store, *, overlay_qemu=None):
+    def __init__(self, folder, files, records, seed, store):
+        self.access = {}
         self.files = files
         self.originals = records
         self.seed, self.store = seed, store
@@ -91,23 +90,18 @@ class Disks:
         # Trace APFS objects at their actual offsets in the pre-boot snapshot.
         data = check_data(self.work, self.before["snapshot_sha256"])
         self.records = dict(records, v57data=data)
-        self.system = None
-        if overlay_qemu is not None:
-            import cow_media
-            self.system = cow_media.Disks(folder/"system", overlay_qemu, files, records)
 
     def drives(self):
-        pair = self.system.drives() if self.system else volumes.drives(*self.files)
-        return pair + [
+        return volumes.drives(*self.files) + [
             "-drive", "if=none,id=v57data,format=raw,readonly=off,cache=writethrough,file=" + str(self.work),
             "-device", "virtio-blk-device,drive=v57data,logical_block_size=512,serial=MADRID-DODGE-DATA-1"]
 
     def statistics(self, monitor):
-        # These are top-level device statistics. Validate the backing nodes separately.
+        # Read one QMP sample while the VM is paused. A permitted Data write
+        # must never relax the counters for either original.
         rows = volumes.statistics(monitor, self.records, writable=True)
-        if not self.system:
-            for name in self.originals:
-                require(rows[name]["wr_operations"] == rows[name]["wr_bytes"] == 0, "Write to an original")
+        for name in self.originals:
+            require(rows[name]["wr_operations"] == rows[name]["wr_bytes"] == 0, "Write to an original")
         return rows
 
     def inspect(self, monitor, *, firmware, variables):
@@ -116,29 +110,26 @@ class Disks:
         rows = [r for r in monitor.command("query-block") if r.get("inserted") is not None]
         devices = {r["device"]: r["inserted"] for r in rows}
         require(len(rows) == len(sources) and devices.keys() == sources.keys(), "Unexpected Dodge drives")
-        nodes = monitor.command("query-named-block-nodes")
-        permitted = [self.work]
-        if self.system:
-            self.system.validate_views(devices, nodes)
-            permitted.extend(self.system.top.values())
         for name, path in sources.items():
-            if self.system and name in self.originals:
-                continue
             disk = devices[name]
             require(disk["ro"] is (name != "v57data") and disk["drv"] == "raw" and
                     Path(disk["file"]).samefile(path) and not disk.get("backing_file") and
                     disk["image"]["virtual-size"] == path.stat().st_size, "Unexpected Dodge disk " + name)
         cache = devices["v57data"]["cache"]
         require(cache["writeback"] is False and cache["no-flush"] is False, "Data flush disabled")
-        for node in nodes:
+        for node in monitor.command("query-named-block-nodes"):
             if not node["ro"]:
-                path = Path(node["file"])
-                require(path.is_absolute() and any(path.samefile(item) for item in permitted),
-                        "Writable backend outside the private disk set")
-        return self.statistics(monitor)
+                require(Path(node["file"]).is_absolute() and Path(node["file"]).samefile(self.work),
+                        "Writable backend outside the private Data disk")
+        counts = self.statistics(monitor)
+        # Record what the guest sees. The host store itself is never a QEMU disk.
+        self.access = {name: "read-only" if devices[name]["ro"] else "writable" for name in self.records}
+        return counts
 
     def finish(self):
         """Publish a complete session only after QEMU closes its raw file."""
+        require(self.access == {"v57os": "read-only", "v57systemos": "read-only", "v57data": "writable"},
+                "Expected two read-only system disks and writable Data")
         check_container(self.work)
         after = dodge_store.commit(self.seed, self.store, self.work, self.before)
         self.work.unlink()
@@ -146,9 +137,8 @@ class Disks:
         def public(state):
             return {key: value for key, value in state.items() if key != "working_id"}
 
-        return dict(format="SHNGDATA v1", page_bytes=BLOCK, originals_read_only=True,
-                    system_views_writable=self.system is not None, data_writable=True,
-                    data_volume_uuid=str(VOLUME), before=public(self.before),
+        return dict(format="SHNGDATA v1", page_bytes=BLOCK, access=self.access, originals_read_only=True,
+                    data_writable=True, data_volume_uuid=str(VOLUME), before=public(self.before),
                     after=public(after), data_mount_confirmed=False)
 
 

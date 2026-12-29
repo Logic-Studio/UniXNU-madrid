@@ -2022,6 +2022,36 @@ class Packaging(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "closed during stop"):
             sample(replies[:5])
 
+    def test_qemu_peripherals(self):
+        qemu = DEVICE/"tests/qemu"
+        native = runpy.run_path(str(qemu/"native.py"))
+        import peripherals
+        args = peripherals.devices()
+        self.assertNotIn("-netdev", args)
+        self.assertNotIn("-drive", args)
+        self.assertNotIn("-blockdev", args)
+        self.assertIn("none,id=audio", args)
+        network = peripherals.devices(True)
+        self.assertEqual(network[network.index("-netdev")+1], "user,id=mn0,restrict=on,ipv6=off")
+        self.assertTrue(all("hostfwd" not in argument for argument in network))
+        self.assertEqual(native["kernel_command"](), "-v serial=3")
+        self.assertIn("armcpu-spi-ipi=0", native["kernel_command"](True))
+        self.assertNotIn("armcpu-spi-ipi", native["kernel_config"]().decode())
+        sample = dict(_armcpu_smp_requested=1, _armcpu_smp_running=1, _armcpu_smp_conduit=2,
+                      _armcpu_smp_step_1=7, _armcpu_smp_psci_rc_1=0, _armcpu_smp_fail_1=0)
+        self.assertTrue(peripherals.secondary_ready(sample, 2))
+        for key in sample:
+            self.assertFalse(peripherals.secondary_ready({k: v for k, v in sample.items() if k != key}, 2))
+        self.assertFalse(peripherals.secondary_ready(sample, 4))
+        self.assertFalse(peripherals.secondary_ready(dict(sample, _armcpu_smp_fail_1=1), 2))
+        line = "DARWINBOOT: video base=0x90000000 display=1 row=3200 width=800 height=600 depth=32"
+        frame = dict(width=800, height=600, non_uniform=True)
+        self.assertTrue(peripherals.video(line, frame)["handoff"])
+        for bad in ("", line.replace("90000000", "0"), line.replace("3200", "3199"),
+                    line.replace("32", "24"), line.replace("800", "808")):
+            self.assertFalse(peripherals.video(bad, frame)["handoff"])
+        self.assertFalse(peripherals.video(line, dict(frame, non_uniform=False))["handoff"])
+
     def test_xnu_trace_checkpoints(self):
         import runpy
         native = runpy.run_path(str(DEVICE / "tests/qemu/native.py"))

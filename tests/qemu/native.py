@@ -4,14 +4,12 @@ from bisect import bisect_right
 from hashlib import sha256
 import json
 from pathlib import Path
-from queue import Empty, Queue
 import re
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
-from threading import Thread
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,6 +19,7 @@ from check_board import UPSTREAM
 from standalone import verified_input
 from verify_efi import inspect
 import virtual_window
+from qmp import Monitor
 from wiring import require
 
 WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_init_platform",
@@ -56,7 +55,8 @@ WATCH = ("_start_cpu", "_start_first_cpu", "_arm_init", "_static_if_init", "_PE_
 RAM, OWNED, FV_OWNED = 1536, 768, 256
 MACHINE = "virt,virtualization=off,secure=off,gic-version=3"
 COMMAND = "-v serial=3"
-ICOUNT = "shift=1,align=off,sleep=on"
+CLOCKS = {i: f"shift={i},align=off,sleep=on" for i in (0, 1)}
+ICOUNT = CLOCKS[1]
 
 
 def verify_virt(adt, cpus, ram, owned, *, trust=False, volumes=None):
@@ -67,7 +67,7 @@ def verify_virt(adt, cpus, ram, owned, *, trust=False, volumes=None):
     memory_map = {"name": b"memory-map\0"}
     if trust:
         memory_map["TrustCache"] = bytes(16)
-    require(cpus in (1, 2) and ram in (1024, 1536, 2048) and owned in (FV_OWNED, 512, 768) and owned < ram and
+    require(cpus in (1, 2, 4, 8) and ram in (1024, 1536, 2048) and owned in (FV_OWNED, 512, 768) and owned < ram and
             adt["/device-tree"]["model"] == b"qemu-entry-fixture\0" and
             adt["/device-tree"]["compatible"] == b"linux,dummy-virt\0" and
             adt["/device-tree/defaults"]["vmm-present"] == struct.pack("<I", 1) and
@@ -123,13 +123,13 @@ def virtual_layout(blob, adt, cpus):
     require(len(cpu) == cpus and all(n.strings("compatible") == ["arm,cortex-a710"] for n in cpu)
             and sorted(ranges(n) for n in cpu) ==
             [[(cells(f"cpus/cpu{i}", "reg", "I")[0], 0)] for i in range(cpus)], "FDT CPU affinity")
-    if cpus == 2:
+    if cpus > 1:
         require(device("arm,psci-1.0").properties["method"] == adt["/device-tree/psci"]["method"] and
                 all(n.strings("enable-method") == ["psci"] for n in cpu), "FDT PSCI")
     interrupts = device("arm,armv8-timer").cells("interrupts")
     require(len(interrupts) >= 12 and interrupts[6:8] == [1, 11] and
             ranges(device("arm,pl011")) == [(0x9000000, 0x1000)], "virtual timer PPI or PL011")
-    return {"smp": cpus, "memory": memory, "gicv3": gic, "psci": "hvc" if cpus == 2 else None,
+    return {"smp": cpus, "memory": memory, "gicv3": gic, "psci": "hvc" if cpus > 1 else None,
             "virtual_timer_ppi": 27, "pl011": "0x9000000", "dtb_sha256": sha256(blob).hexdigest()}
 
 
@@ -173,7 +173,7 @@ def armvirt_tree(tree, cpus=1, ram=RAM, owned=OWNED, *, trust=False, volumes=Non
     return raw
 
 
-def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False, trust=False, volumes=None):
+def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False, trust=False, volumes=None, sgi=False):
     boot = temp / "esp/EFI/BOOT"
     boot.mkdir(parents=True)
     base = temp / "esp/EFI/UniXNU"
@@ -191,12 +191,17 @@ def prepare(temp, efi, image, *, cpus=1, ram=RAM, owned=OWNED, span=False, trust
         require((cpus, ram, owned) == (1, RAM, OWNED), "unexpected virtual span topology")
         raw = virtual_window.qemu_span(raw, owned)
         tree.write_bytes(raw)
-    (base / "unixnu.toml").write_bytes(kernel_config())
+    (base / "unixnu.toml").write_bytes(kernel_config(sgi=sgi))
     return {"adt_sha256": sha256(raw).hexdigest(), "adt_config_sha256": configuration_hash(raw),
             "efi_sha256": {n: hashes[n] for n in ("UniXNU.efi", "DarwinBoot.efi")}}
 
 
-def kernel_config(*, embedded=False):
+def kernel_command(sgi=False):
+    # The phone's SPI IPI route uses INTID 1004+, outside QEMU virt's GICD.
+    return COMMAND + (" armcpu-spi-ipi=0" if sgi else "")
+
+
+def kernel_config(*, embedded=False, sgi=False):
     driver = '' if embedded else '[[driver]]\npath = "Payloads/DarwinBoot.efi"\n'
     return f"""version = 1
 [boot]
@@ -209,57 +214,8 @@ id = "kernel"
 type = "xnu"
 title = "Madrid XNU test"
 path = "Payloads/kernel.macho"
-args = "{COMMAND}"
+args = "{kernel_command(sgi)}"
 """.encode("utf8")
-
-
-class Monitor:
-    """QMP on private pipes. Drain events while the CPU runs, with a deadline per reply."""
-
-    def __init__(self, vm):
-        self.input = vm.stdin
-        self.messages = Queue()
-
-        def read():
-            try:
-                for line in iter(vm.stdout.readline, b""):
-                    self.messages.put(line)
-            finally:
-                self.messages.put(None)
-
-        Thread(target=read, name="qemu-qmp", daemon=True).start()
-        require("QMP" in self.receive("greeting", time.monotonic()+15), "QMP greeting")
-        self.command("qmp_capabilities")
-
-    def receive(self, name, deadline):
-        try:
-            raw = self.messages.get(timeout=max(0, deadline-time.monotonic()))
-        except Empty:
-            raise RuntimeError(f"QMP timed out during {name}") from None
-        if raw is None:
-            raise RuntimeError(f"QMP closed during {name}")
-        return json.loads(raw)
-
-    def command(self, name, **args):
-        packet = {"execute": name, "id": name, "arguments": args}
-        self.input.write(json.dumps(packet).encode("ascii")+b"\n")
-        self.input.flush()
-        deadline = time.monotonic()+10
-        while True:
-            reply = self.receive(name, deadline)
-            if "event" in reply:
-                continue
-            require(reply.get("id") == name and "return" in reply, f"QMP rejected {name}")
-            return reply["return"]
-
-    def stop_pc(self):
-        self.command("stop")
-        status = self.command("query-status")
-        require(status["running"] is False and status["status"] == "paused", "guest still running")
-        registers = self.command("human-monitor-command", **{"command-line": "info registers"})
-        pc = re.search(r"\bPC=\s*([0-9a-f]+)", registers, re.I)
-        require(pc is not None, "missing paused PC")
-        return int(pc[1], 16)
 
 
 def excluded_pages(monitor, image):
@@ -273,21 +229,23 @@ def excluded_pages(monitor, image):
     return int(row[2], 16)
 
 
-def run_vm(temp, args, symbols, sample=None, *, progress=None, initial=None, disks=()):
+def run_vm(temp, args, symbols, sample=None, *, progress=None, initial=None, disks=(), cpus=1, display="none", tick=1, pump=None):
     boot = ["-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}"]
     if args.variables:
         shutil.copyfile(args.variables, temp / "variables.fd")
         boot += ["-drive", "if=pflash,format=raw,file=variables.fd"]
     boot += ["-drive", "if=none,id=esp,format=raw,readonly=on,file=fat:esp",
              "-device", "virtio-blk-pci,drive=esp"]
-    return observe(temp, args.qemu, [*boot, *disks], symbols, args.timeout, sample, progress=progress, initial=initial)
+    return observe(temp, args.qemu, [*boot, *disks], symbols, args.timeout, sample, progress=progress, initial=initial,
+                   cpus=cpus, display=display, tick=tick, pump=pump)
 
 
-def observe(temp, qemu, boot, symbols, timeout, sample=None, *, progress=None, initial=None):
+def observe(temp, qemu, boot, symbols, timeout, sample=None, *, progress=None, initial=None, cpus=1, display="none", tick=1, pump=None):
+    require(cpus in (1, 2, 4, 8) and display in ("none", "sdl"), "unsupported QEMU configuration")
     log, trace = temp / "serial.log", temp / "tcg.log"
     filters = ",".join(hex(a) + "+4" for a in symbols)
-    cmd = [qemu, "-M", MACHINE, "-accel", "tcg,thread=single", "-icount", ICOUNT, "-cpu", "cortex-a710",
-           "-m", str(RAM), "-smp", "1", "-display", "none", "-nic", "none", "-no-reboot",
+    cmd = [qemu, "-M", MACHINE, "-accel", "tcg,thread=single", "-icount", CLOCKS[tick], "-cpu", "cortex-a710",
+           "-m", str(RAM), "-smp", str(cpus), "-display", display, "-nic", "none", "-no-reboot",
            *boot, "-serial", "file:serial.log", "-S", "-monitor", "none", "-qmp", "stdio",
            "-d", "exec,int,cpu,nochain", "-dfilter", filters, "-D", "tcg.log"]
     with tempfile.TemporaryFile() as errors, subprocess.Popen(
@@ -306,6 +264,8 @@ def observe(temp, qemu, boot, symbols, timeout, sample=None, *, progress=None, i
                 if (trace.is_file() and trace.stat().st_size > 16 << 20) or (
                         log.is_file() and log.stat().st_size > 2 << 20):
                     raise RuntimeError("QEMU log limit reached")
+                if pump is not None and pump(monitor):
+                    pump = None
                 if progress is not None and time.monotonic() >= checkpoint:
                     pc = monitor.stop_pc()
                     if progress(monitor, pc):
@@ -343,7 +303,7 @@ def checkpoints(image, extra=()):
     return watched
 
 
-def handoff(image, serial, *, ram=RAM, owned_mib=OWNED, span=False, firmware_option=False):
+def handoff(image, serial, *, ram=RAM, owned_mib=OWNED, span=False, firmware_option=False, sgi=False):
     entry, = [struct.unpack_from("<Q", image.data, offset + 272)[0]
               for cmd, offset, length in image.commands if cmd == 5 and length == 288]
     pattern = r"DARWINBOOT: ARM64 va=0x(\w+) pa=0x(\w+) args=0x(\w+) entry=0x(\w+) owned=0x(\w+)"
@@ -359,7 +319,7 @@ def handoff(image, serial, *, ram=RAM, owned_mib=OWNED, span=False, firmware_opt
         option, tags = firmware_start(serial, "kernel")
     else:
         tags = ["DARWINBOOT: loader v2 installed EL1", "UNIXNU: xnu: handing off 0 staged kext(s) to loader"]
-    tags += ["DARWINBOOT: command line: " + COMMAND + "\n", "DARWINBOOT: inputs validated; exiting boot services",
+    tags += ["DARWINBOOT: command line: " + kernel_command(sgi) + "\n", "DARWINBOOT: inputs validated; exiting boot services",
             "DARWINBOOT: hand-off to the kernel", "entry words " + " ".join(f"{w:08X}" for w in words),
             "CurrentEL 1  SCTLR_EL1 ", "TGran16 1 [supported]"]
     pos = 0
@@ -368,7 +328,7 @@ def handoff(image, serial, *, ram=RAM, owned_mib=OWNED, span=False, firmware_opt
         require(at >= pos and serial.count(tag) == 1, "XNU handoff: " + tag.strip())
         pos = at + len(tag)
     result = {"base": hex(va), "entry": hex(entry), "physical_entry": hex(physical_entry),
-              "command": COMMAND, "owned_bytes": owned}
+              "command": kernel_command(sgi), "owned_bytes": owned}
     if firmware_option:
         result["boot_option"] = option
     if span:
@@ -453,7 +413,7 @@ def analyze(image, trace, pc, *, watch=None, max_faults=8, exception_returns=Fal
             block = trace[event.end():end]
             fields = dict(re.findall(r"\.\.\.with (ELR|FAR|ESR) (0x[\da-fA-F]+(?:/0x[\da-fA-F]+)?)", block))
             if exception_returns:
-                # The observer runs with one CPU. Never match an unrelated, later exception return.
+                # The next exception, even on a different vCPU, ends this observation window.
                 ret = re.search(r"^Exception return from AArch64 EL1 to AArch64 EL1 PC (0x[0-9a-fA-F]+)\s*$",
                                 block, re.M)
                 fields["retried"] = bool(ret and "ELR" in fields and int(ret[1], 16) == int(fields["ELR"], 16))

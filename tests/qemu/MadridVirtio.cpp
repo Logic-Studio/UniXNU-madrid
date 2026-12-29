@@ -19,6 +19,9 @@ extern "C" void initQemuBase(void) __asm__("__GLOBAL__sub_I_IOBlockStorageDevice
 extern "C" void initQemuDriver(void) __asm__("__GLOBAL__sub_I_NativeVirtioBlock.cpp");
 #ifdef MADRID_WHOLE_LUNS
 #include "MadridLunBinding.h"
+#if DEVELOPMENT || DEBUG
+#include "MadridVirtioServices.h"
+#endif
 extern "C" void initQemuRoots(void) __asm__("__GLOBAL__sub_I_MadridRootDevice.cpp");
 #endif
 
@@ -142,9 +145,15 @@ extern "C" void madrid_qemu_storage_start(void)
             !nub->getProperty("dma-coherent")) continue;
         madrid_qemu_storage_nubs = madrid_qemu_storage_nubs + 1;
         if (startTransport(nub)) madrid_qemu_storage_disks = madrid_qemu_storage_disks + 1;
+#if defined(MADRID_WHOLE_LUNS) && (DEVELOPMENT || DEBUG)
+        else MadridIO::probe(nub);
+#endif
     }
     iter->release();
 #ifdef MADRID_WHOLE_LUNS
+#if DEVELOPMENT || DEBUG
+    MadridIO::observeInput();
+#endif
     if (!madrid_qemu_publish(madrid_qemu_storage_nubs, madrid_qemu_storage_disks)) return;
 #endif
     madrid_qemu_storage_stage = 7;

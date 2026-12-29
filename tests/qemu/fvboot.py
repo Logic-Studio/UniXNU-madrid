@@ -110,7 +110,7 @@ def data_disk(work, esp, names):
     return work/"disk"
 
 
-def source_disk(work, args, inputs, *, fileset=False):
+def source_disk(work, args, inputs, *, fileset=False, sgi=False):
     """Package a measured kernel and ADT, adding the verified trust cache for a local fileset only."""
     directory = args.firmware.resolve().parent
     require(args.firmware.name == "QEMU_BOOT.fd", "unexpected boot option ROM")
@@ -132,7 +132,7 @@ def source_disk(work, args, inputs, *, fileset=False):
     payload, crc, files = packed(work, data, args.compressor_dir, mib=192 if fileset else 64)
     if fileset:
         from native import kernel_config
-        require(files == {"efi/unixnu/unixnu.toml": sha256(kernel_config(embedded=True)).hexdigest(),
+        require(files == {"efi/unixnu/unixnu.toml": sha256(kernel_config(embedded=True, sgi=sgi)).hexdigest(),
                           "efi/unixnu/payloads/kernel.macho": inputs["kernel_sha256"],
                           "efi/unixnu/payloads/kernel.macho.adt": inputs["adt_sha256"],
                           "efi/unixnu/payloads/kernel.macho.trustcache": inputs["trust_sha256"]},

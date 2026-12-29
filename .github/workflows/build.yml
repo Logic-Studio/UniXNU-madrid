@@ -10,6 +10,8 @@ on:
       - '!evidence/qemu-v57ap-storage.json'
       - '!tests/qemu/**'
       - 'tests/qemu/MadridVirtio.cpp'
+      - 'tests/qemu/MadridVirtio*.h'
+      - 'tests/qemu/virtio_mmio.h'
       - 'tests/qemu/MadridLunBinding.*'
       - 'tests/qemu/MadridVirtualLuns.h'
       - 'tests/qemu/virtio_link.py'

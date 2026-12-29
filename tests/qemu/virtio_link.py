@@ -226,6 +226,8 @@ def audit_link(path, production):
             "incomplete storage link or collision with original storage class")
     inputs = {"overlay_source_sha256": digest(Path(virtio_rw.__file__))}
     if whole:
+        require({"_madrid_qemu_io_" + n for n in ("ready", "seen", "inputs", "received", "frames", "failed")}
+                <= symbols, "incomplete QEMU peripheral transport")
         device = storage_target.audit(production.parent, Image(native))
         overlay = (path.parent/QEMU_ROOT).read_bytes()
         build_drivers.check_object_data(QEMU_ROOT, overlay)
@@ -235,7 +237,8 @@ def audit_link(path, production):
         inputs["overlay_object_sha256"] = sha256(overlay).hexdigest()
         inputs["root_object_sha256"] = sha256(device).hexdigest()
         inputs["binding_sha256"] = {n: digest(Path(__file__).with_name(n)) for n in (
-            "MadridLunBinding.cpp", "MadridLunBinding.h", "MadridVirtualLuns.h", "virtio_link.py")}
+            "MadridLunBinding.cpp", "MadridLunBinding.h", "MadridVirtualLuns.h", "virtio_link.py",
+            "MadridVirtioIO.h", "MadridVirtioServices.h", "virtio_mmio.h")}
     return dict(development=audit(path), parent_sha256=sha256(native).hexdigest(), transport_revision=VIRTIO,
                 transport_sha256=TRANSPORT, family_sha256=BASE, family_revision=hid_target.revision("IOStorageFamily"),
                 observer_sha256=digest(Path(__file__).with_name("MadridVirtio.cpp")), page_size=16384,

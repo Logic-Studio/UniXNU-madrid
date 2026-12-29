@@ -1,4 +1,4 @@
-"""Local V57AP boot with private writable views of the APFS pair, no network or passthrough."""
+"""Local V57AP boot with private writable views of the APFS pair, optional isolated networking, no passthrough."""
 import argparse
 from collections import Counter
 from hashlib import sha256
@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 import native
+import peripherals
 import boot_events
 import block_events
 import cow_media
@@ -60,7 +61,7 @@ PATH = ("_arm_init", "_PE_set_kc_header", "_kernel_bootstrap", "_kernel_bootstra
         "_amfi_interface_register", "_trust_cache_runtime_init", "_load_static_trust_cache",
         "_StartIOKitMatching", "_bsd_init", "_sdt_init", "_ml_unsafe_kernel_text",
         "_fbt_init", "_IOKitBSDInit", ROOT)
-HALTS = {"_panic", "_halt_all_cpus", "_DebuggerTrapWithState", "_panic_spin_forever",
+HALTS = {"_panic", "_halt_all_cpus", "_DebuggerTrapWithState", "_panic_spin_forever", "_DebuggerXCall",
          "_panic_with_thread_kernel_state", "_panic_trap_to_debugger"}
 
 
@@ -178,6 +179,8 @@ def snapshot_fields(image, *, virtio=False, luns=False):
     require((LUN_STAGE in addresses) == (virtio and luns), "wrong kernel for selected disk layout")
     extra = dict(DRIVER) if virtio else {}
     if luns and virtio:
+        if "_madrid_qemu_io_seen" in addresses:
+            extra.update({f"_madrid_qemu_io_{k}": 4 for k in peripherals.COUNTERS})
         extra[LUN_STAGE] = 4
         extra[SYSTEMOS_STAGE] = 4
     fields = {}
@@ -420,6 +423,15 @@ def compare_firmware(bundled, companion):
 
 
 def run(args):
+    cpus = getattr(args, "cpus", 1)
+    tick = getattr(args, "tick", 1)
+    panel = getattr(args, "peripherals", False)
+    network = getattr(args, "isolated_net", False)
+    display = getattr(args, "display", "none")
+    require(cpus in peripherals.CPU_COUNTS and (panel or (display == "none" and not network)),
+            "use --peripherals for SDL or an isolated network")
+    require(not panel or (args.armvirt and args.virtio_kernel and args.os_image and args.systemos_image),
+            "peripherals require the complete ArmVirt storage configuration")
     args.efi = args.bundle/"efi"
     embedded = args.armvirt is not None
     require(embedded == bool(args.compressor_dir), "the firmware boot option requires its compressor directory")
@@ -455,6 +467,8 @@ def run(args):
         info["volumes"] = records
         files_pair = args.os_image, args.systemos_image
     fields = snapshot_fields(image, virtio=info["virtio_kernel"], luns=luns)
+    if cpus > 1:
+        fields.update(peripherals.cpu_fields(image, cpus))
     clients = LUN_PATH if luns and info["virtio_kernel"] else ()
     watch = native.checkpoints(image, EXTRA + (PUBLICATION + init_trace.EXTRA + ("_VNOP_IOCTL",) if attached else ())
                                + clients)
@@ -493,9 +507,13 @@ def run(args):
         disks = volumes.drives(*files_pair)
     if attached:
         disks.extend(block_events.OPTIONS)
+    if panel:
+        disks.extend(peripherals.devices(network))
     samples = []
 
     def initial(monitor):
+        if panel:
+            info["peripherals"] = peripherals.inventory(monitor, cpus, network)
         if views:
             info["before_boot"] = views.inspect(monitor, firmware=args.firmware,
                                                 variables=None if embedded else work/"variables.fd")
@@ -503,6 +521,15 @@ def run(args):
             info["before_boot"] = (ufs_media.inspect(monitor, files_pair, capacities, firmware=args.firmware)
                                    if luns else volumes.inspect(monitor, records))
         require(not any(any(row.values()) for row in info["before_boot"].values()), "I/O before guest start")
+
+    def pump(monitor):
+        if not peripherals.input_ready(monitor):
+            return False
+        peripherals.exercise_input(monitor)
+        info["peripherals"]["input_injected"] = True
+        return True
+
+    io_enabled = panel and "_madrid_qemu_io_seen" in fields
 
     def progress(monitor, pc):
         position = locate(pc)
@@ -516,6 +543,12 @@ def run(args):
 
     def stopped(monitor):
         nonlocal initproc
+        if panel:
+            hardware = info["peripherals"]
+            hardware["queues"] = peripherals.queue_status(monitor)
+            hardware["screen"] = peripherals.capture(monitor, args.output/"firmware.ppm")
+            if io_enabled:
+                hardware["guest_io"] = peripherals.guest_io(monitor, samples[-1], network, args.output)
         initproc = read_scalar(monitor, init_slot, 8)
         info["boot_markers"] = boot_events.collect(monitor, log_pointer)
         info["live_handoff"] = boot_events.live_handoff(monitor, image, adt["/device-tree/chosen"]["root-matching"])
@@ -531,8 +564,9 @@ def run(args):
             info["virtual_luns"] = dict(bytes=capacities, header_sha256=sha256(header).hexdigest())
         if attached:
             boot = ["-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware.resolve()}", *disks]
-            blob = native.dump_virt(work, 1, native.RAM, args.firmware, args.qemu, boot)
-        info.update(native.prepare(work, args.efi, payload, owned=owned, trust=True, volumes=OS if attached else None))
+            blob = native.dump_virt(work, cpus, native.RAM, args.firmware, args.qemu, boot)
+        info.update(native.prepare(work, args.efi, payload, cpus=cpus, owned=owned, trust=True,
+                                   sgi=cpus > 1, volumes=OS if attached else None))
         esp = work/"esp"
         base = esp/"EFI/UniXNU/Payloads"
         (base/"kernel.macho.trustcache").write_bytes(trust)
@@ -543,27 +577,28 @@ def run(args):
         require(files == expected and info["efi_sha256"] == APPLICATIONS and
                 digest(base/"kernel.macho") == info["kernel_sha256"] and
                 digest(base/"kernel.macho.trustcache") == info["trust_sha256"] and
-                (esp/"EFI/UniXNU/unixnu.toml").read_bytes() == native.kernel_config(), "unexpected ESP inputs")
+                (esp/"EFI/UniXNU/unixnu.toml").read_bytes() == native.kernel_config(sgi=cpus > 1), "unexpected ESP inputs")
         adt = native.adt_nodes((base/"kernel.macho.adt").read_bytes())
         bus = "/device-tree/arm-io"
         require(adt[bus].get("device_type") == b"qemu-virt\0", "QEMU transport parent")
         info["declared_bus_devices"] = sum(key.startswith(bus+"/") and key.count("/") == 3 for key in adt)
         if embedded:
             import fvboot
-            boot, crc = fvboot.source_disk(work, args, info, fileset=True)
+            boot, crc = fvboot.source_disk(work, args, info, fileset=True, sgi=cpus > 1)
             boot.extend(disks)
-            native.dump_virt(work, 1, native.RAM, args.firmware, args.qemu, boot)
+            native.dump_virt(work, cpus, native.RAM, args.firmware, args.qemu, boot)
             fvboot.source_tree(work, args.firmware_dtb, crc)
             blob = (work/"virt.dtb").read_bytes()
             boot += ["-dtb", "virt.dtb"]
         if attached or embedded:
-            info["virtual_layout"] = native.virtual_layout(blob, adt, 1)
+            info["virtual_layout"] = native.virtual_layout(blob, adt, cpus)
             if attached:
                 info["virtual_layout"].update(volumes.check_tree(blob, adt))
         else:
-            info["virtual_layout"] = native.probe(work, 1, native.RAM, args.firmware, args.qemu)
+            info["virtual_layout"] = native.probe(work, cpus, native.RAM, args.firmware, args.qemu)
         try:
-            callbacks = dict(progress=progress, initial=initial if attached else None, sample=stopped if attached else None)
+            callbacks = dict(cpus=cpus, tick=tick, display=display, progress=progress, pump=pump if io_enabled else None,
+                             initial=initial if attached else None, sample=stopped if attached else None)
             if embedded:
                 serial, trace, pc, reason = native.observe(work, args.qemu, boot, watch, args.timeout, **callbacks)
             else:
@@ -587,13 +622,20 @@ def run(args):
         info["mountroot_errno"] = events["mountroot"][-1] if events["mountroot"] else None
         info["rootauth_errno"] = events["rootauth"][0] if len(events["rootauth"]) == 1 else None
         info["publication_requests"] = publication_calls(trace, watch, storage_sections(payload))
+    if panel:
+        hardware = info["peripherals"]
+        hardware["video"] = peripherals.video(serial, hardware["screen"])
+        print("DarwinBoot GOP", hardware["video"])
+    if cpus > 1:
+        info["secondary_cpus_ready"] = peripherals.secondary_ready(samples[-1], cpus)
+        print("ArmCpu secondaries online", samples[-1].get("_armcpu_smp_running"), "/", cpus - 1)
     raw = serial.encode("utf8")
     (args.output/"serial.log").write_bytes(raw)
     info.update(summarize(image, trace, pc, watch, samples), end=reason, serial_sha256=sha256(raw).hexdigest(),
-                handoff=native.handoff(payload, serial, owned_mib=owned, firmware_option=embedded),
+                handoff=native.handoff(payload, serial, owned_mib=owned, firmware_option=embedded, sgi=cpus > 1),
                 qemu=subprocess.check_output(
                     [args.qemu, "--version"], text=True).splitlines()[0],
-                machine=native.MACHINE, icount=native.ICOUNT, host_timeout_seconds=args.timeout,
+                machine=native.MACHINE, icount=native.CLOCKS[tick], host_timeout_seconds=args.timeout,
                 hardware_tested=False, root_volume_supplied=attached, runtime_qualified=False, boot_passed=False)
     info["module_entries"] = [v.removeprefix("kmod.") for v in info["executed"] if v.startswith("kmod.")]
     info["runtime_pages_valid"] = runtime_pages(samples[-1])
@@ -617,6 +659,12 @@ def run(args):
         inputs = launch_media.inspect(args.init_archiver, files_pair, trust)
         inputs.update(volumes=records, trust_sha256=info["trust_sha256"])
         (args.output/"init-files.json").write_text(json.dumps(inputs, indent=2, sort_keys=True)+"\n", encoding="utf8")
+    if io_enabled and not info["peripherals"]["guest_io"]["complete"]:
+        raise SystemExit("Incomplete XNU peripheral I/O. See observed.json.")
+    if cpus > 1 and not info["secondary_cpus_ready"]:
+        raise SystemExit("ArmCpu did not confirm every secondary. See observed.json.")
+    if panel and not info["peripherals"]["video"]["handoff"]:
+        raise SystemExit("GOP handoff unconfirmed. See observed.json.")
     if not info["runtime_pages_valid"]:
         raise SystemExit("No confirmed 16 KiB kernel task. See observed.json.")
     if not info["bus_publication_complete"]:
@@ -635,6 +683,11 @@ if __name__ == "__main__":
     firmware.add_argument("--armvirt", type=Path, help="Matched madrid-qemu-armvirt directory for FV boot")
     parser.add_argument("--compressor-dir", type=Path, help="Directory containing TianoCompress for --armvirt")
     parser.add_argument("--armvirt-efi", type=Path, help="Matched EFI and fv/ EL1 witness for a firmware-only comparison")
+    parser.add_argument("--tick", type=int, choices=(0, 1), default=1, help="TCG icount shift, 0 for a 1 ns instruction")
+    parser.add_argument("--cpus", type=int, choices=peripherals.CPU_COUNTS, default=1)
+    parser.add_argument("--peripherals", action="store_true", help="GOP, USB, dual VirtIO display/input, sound and RNG")
+    parser.add_argument("--display", choices=("none", "sdl"), default="none", help="Show the firmware console with SDL")
+    parser.add_argument("--isolated-net", action="store_true", help="VirtIO NIC on a restricted user network")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--virtio-kernel", type=Path, help="Separate madrid-qemu-storage artifact for this build")
     parser.add_argument("--virtual-luns", action="store_true", help="Use the synthetic GPT and SHNGROOT mapping with ArmVirt")

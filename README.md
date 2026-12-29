@@ -34,6 +34,33 @@
 
 [XNU 的初始化代码](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/arm64/machine_routines.c#L3377-L3399) 要求 `/chosen/kernel-ctrr-to-be-enabled` 明确描述 Apple CTRR 硬件能力。参考 [同一 V57AP 版本的对照记录](https://github.com/hanzi123-bilp/unixnu-fuxi/blob/7ad2052a5ee8883a4abd0f97b46b203f241f6213/evidence/v57ap-24A446-ctrr.json)，SM8975 和 QEMU virt 将这一项表示为 4 字节零。缺项时完整集合在 `ml_unsafe_kernel_text` 触发 0xbffc 断言。补齐后同一内核经过 `sdt_init` 和 `fbt_init` 进入 `IOKitBSDInit`。该项只描述平台能力，不改动内核断言、证书、签名验证或信任缓存。
 
+## QEMU 虚拟硬件
+
+在主仓库中运行以下命令。编译需要 Clang、LLD、QEMU AArch64 和与本仓库并列的锁定版 UniXNU、QcomQshSensors。每次使用新的输出目录。
+
+```sh
+python3 tests/qemu/hardware_suite.py --output out/peripherals --sdl
+python3 tests/qemu/hardware_suite.py --prebuilt out/peripherals/guests --output out/replay
+python3 tests/qemu/input_live.py --elf out/peripherals/guests/input.elf --output out/live
+```
+
+前两条命令分别编译并运行测试、复用同一批 ELF。可选的 `--sdl` 通过虚拟视频后端测试窗口程序。第三条命令打开两块交互屏幕，按住鼠标左键移动可画点。实时模式只保存事件计数。完整结果见每轮输出的 `hardware.json`，触控前后的实测画面见 `touch/*.png` 和 `tablet/*.png`。
+
+| 独立 ARM64 客体 | 检查内容 |
+| --- | --- |
+| 多核、时钟、随机数 | 1、2、4、8 核 PSCI、GICv3 SGI 与 PPI、PL031 闹钟、VirtIO RNG 队列 |
+| 双屏和触控 | 两路 VirtIO GPU 2D 输出同时显示，逐像素校验 1208×2624 与 596×976 两屏，分别测试鼠标和每屏 10 指、键盘 |
+| 音频与触觉 | 三声道混音、48 kHz 双声道 WAV 回读、触觉脉冲和停止时序 |
+| 网卡与基带 | 受限网络内的 ARP 收发和抓包、合成 SMP2P、GLINK 和 QRTR 服务重连 |
+| 传感器与相机 | 五类合成 SSC 输入到 HID，四路合成 NV12 输入、软件页表读取和预览回传 |
+| 同时接入 | 七个现代 VirtIO 设备共存，使用与 QEMU 内核相同的 C++ 传输代码，逐项检查设备响应 |
+
+独立测试不加载 iOS。测试用的 GPU 只提供 2D 输出，摄像头、基带、触觉和传感器使用合成输入或输出。它们不操作手机、宿主摄像头、物理网卡、麦克风或振动器。
+
+在下文整盘启动命令中加 `--peripherals` 可接入 RAM framebuffer、USB 键盘和平板、双输出显卡、两块绝对坐标输入设备、VirtIO 键盘、静音声卡和随机数设备。加 `--display sdl` 显示固件画面。网卡仅由 `--isolated-net` 开启，使用 QEMU 的受限用户网络，不做端口转发。设备实例、队列状态、GOP 交接及内核 I/O 分别记录在 `observed.json` 的 `peripherals` 中。只有编入端点驱动的整盘 DEVELOPMENT 内核才会记录 `guest_io`，独立 EL1 测试不能代替这项结果。该驱动只做启动期有界 I/O，不提供 iOS 图形加速、网络协议栈或用户空间 HID 服务。
+
+完整 XNU 默认仍为单核。实验选项 `--cpus 2`、`--cpus 4` 和 `--cpus 8` 会同时更新 QEMU、FDT 和 ADT，并在虚拟 GIC 上使用 SGI 0。可用 `--tick 0` 对照默认的 `--tick 1`。双核测试中曾观察到副核上线后发生锁超时，不能据此认定 XNU 的多核调度稳定。
+
 ## 离线构建包
 
 完整构建成功后，可从 [Madrid V57AP build](https://github.com/Logic-Studio/UniXNU-madrid/actions/workflows/build.yml) 的 Artifacts 下载 `madrid-v57ap-offline`。打包任务只接收同仓库、同一提交的双架构主机产物、EFI、XNU 和独立内核。解压后执行 `sha256sum -c SHA256SUMS`，查看 `build.json` 和 `verification.json`。归档含源码、设备树、静态库、EFI、独立内核、两个预链接输入及测试报告，不包含可刷写的镜像。

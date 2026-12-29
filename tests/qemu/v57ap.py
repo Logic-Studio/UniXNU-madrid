@@ -1,4 +1,4 @@
-"""Local V57AP boot with private writable views of the APFS pair, optional isolated networking, no passthrough."""
+"""Local V57AP boot with private disk views or a persistent Data volume, no passthrough."""
 import argparse
 from collections import Counter
 from hashlib import sha256
@@ -15,6 +15,7 @@ import peripherals
 import boot_events
 import block_events
 import cow_media
+import dodge_media
 import init_trace
 import volumes
 import boot_collection
@@ -360,8 +361,10 @@ def disk_outcome(info):
             "_madrid_qemu_storage_start" not in entries or final.get("_madrid_qemu_storage_stage") != 7 or
             final.get("_madrid_qemu_storage_error") != 0):
         return "storage_setup_incomplete"
-    if (final.get("_madrid_qemu_storage_nubs") != 32 or final.get("_madrid_qemu_storage_disks") != 2 or
-            final.get("_native_virtio_ready") != 1 or final.get("_native_virtio_read_requests", 0) < 2 or
+    expected = 3 if "dodge_data" in info else 2
+    if (final.get("_madrid_qemu_storage_nubs") != 32 or final.get("_madrid_qemu_storage_disks") != expected or
+            len(info["after_boot"]) != expected or
+            final.get("_native_virtio_ready") != 1 or final.get("_native_virtio_read_requests", 0) < expected or
             final.get("_native_virtio_read_failures") != 0 or final.get("_madrid_qemu_write_failures", 0) != 0 or
             "_native_virtio_read_checkpoint" not in entries or
             not all(r["rd_bytes"] > 0 for r in info["after_boot"].values())):
@@ -423,6 +426,7 @@ def compare_firmware(bundled, companion):
 
 
 def run(args):
+    dodge = dodge_media.selected(args)
     cpus = getattr(args, "cpus", 1)
     tick = getattr(args, "tick", 1)
     panel = getattr(args, "peripherals", False)
@@ -498,7 +502,10 @@ def run(args):
     require(set(PATH + (WAIT, "_panic", "_halt_all_cpus")) <= set(watch.values()), "required XNU checkpoints")
     locate = native.symbolizer(image)
     args.output.mkdir(parents=True, exist_ok=False)
-    if writable:
+    if dodge:
+        views = dodge_media.Disks(args.output/"disks", files_pair, records, args.dodge_seed, args.dodge_store)
+        disks = views.drives()
+    elif writable:
         views = cow_media.Disks(args.output/"disks", args.qemu, files_pair, records, luns=luns)
         disks = views.drives()
         if luns:
@@ -543,7 +550,8 @@ def run(args):
         if cpus > 1:
             samples[-1]["cores"] = peripherals.cpu_positions(monitor, cpus, locate)
         if attached:
-            samples[-1]["disks"] = volumes.statistics(monitor, capacities if luns else records, writable=writable)
+            samples[-1]["disks"] = (views.statistics(monitor) if dodge else
+                                    volumes.statistics(monitor, capacities if luns else records, writable=writable))
         return position.get("symbol") in HALTS
 
     initproc = None
@@ -619,13 +627,23 @@ def run(args):
             if attached:
                 require(volumes.verify_pair(args.os_image, args.systemos_image) == records, "guest changed original media")
                 info["volumes_rechecked"] = True
-                if views:
+                if views and not dodge:
                     info["overlays"] = views.check()
+    if dodge:
+        info["dodge_data"] = views.finish()
     if attached:
         info["after_boot"] = samples[-1]["disks"]
         entry, = (pc for pc, label in watch.items() if label == "_arm_init")
-        info["block_reads"] = block_events.collect(trace, records, info["after_boot"], entry=entry,
+        trace_records = views.records if dodge else records
+        info["block_reads"] = block_events.collect(trace, trace_records, info["after_boot"], entry=entry,
                                                    capacities=capacities if luns else None, esp=not embedded)
+        if dodge:
+            reads = info["block_reads"]
+            last = samples[-1]
+            info["dodge_data"]["guest_read_all_three"] = bool(
+                reads and last.get("_madrid_qemu_storage_disks") == 3 and
+                last.get("_madrid_qemu_storage_error") == last.get("_native_virtio_read_failures") == 0 and
+                all(reads["queues"][name]["guest"]["requests"] > 0 for name in trace_records))
         info["root_io"] = block_events.root_io(trace, watch, info["block_reads"])
         events = {name: root_results(trace, pc) for name, pc in returns.items()}
         info["root_returns"] = events
@@ -710,6 +728,8 @@ if __name__ == "__main__":
     parser.add_argument("--isolated-net", action="store_true", help="VirtIO NIC on a restricted user network")
     parser.add_argument("--qemu", default="qemu-system-aarch64")
     parser.add_argument("--virtio-kernel", type=Path, help="Separate madrid-qemu-storage artifact for this build")
+    parser.add_argument("--dodge-seed", type=Path, help="Raw 512 MiB Madrid Data seed from dodge_media.py")
+    parser.add_argument("--dodge-store", type=Path, help="Persistent SHNGDATA v1 Data page store")
     parser.add_argument("--virtual-luns", action="store_true", help="Use the synthetic GPT and SHNGROOT mapping with ArmVirt")
     parser.add_argument("--read-only", action="store_true", help="Run a read-only control instead of new writable overlays")
     parser.add_argument("--os-image", type=Path, help="Unmodified 24A446 OS APFS container")

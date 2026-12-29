@@ -12,6 +12,7 @@ import peripherals
 import boot_events
 import block_events
 import cow_media
+import dodge_media
 import fvboot
 import init_trace
 import media_audit
@@ -35,6 +36,53 @@ class QueueMonitor:
 
 
 class MediaTests(unittest.TestCase):
+    def test_dodge_modes(self):
+        from types import SimpleNamespace
+        flags = dict(armvirt=True, virtio_kernel=True, os_image=True, systemos_image=True,
+                     dodge_seed=True, dodge_store=True, virtual_luns=False, read_only=False)
+        self.assertTrue(dodge_media.selected(SimpleNamespace(**flags)))
+        self.assertFalse(dodge_media.selected(SimpleNamespace()))
+        for key, value in flags.items():
+            with self.subTest(flag=key), self.assertRaises(ValueError):
+                dodge_media.selected(SimpleNamespace(**{**flags, key: not value}))
+
+    def test_data_disk_graph(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, monitor = Path(tmp), QueueMonitor()
+            devices = object.__new__(dodge_media.Disks)
+            devices.files = [root/"os", root/"systemos"]
+            devices.work, firmware = root/"data", root/"firmware"
+            devices.originals = {"v57os": {}, "v57systemos": {}}
+            devices.records = dict(devices.originals, v57data={})
+            monitor.rows.clear()
+            nodes = []
+            for name, path in zip(("v57os", "v57systemos", "pflash0", "v57data"),
+                                  (*devices.files, firmware, devices.work), strict=True):
+                path.write_bytes(bytes(4096))
+                node = dict(file=str(path), ro=name != "v57data")
+                nodes.append(node)
+                monitor.rows.append(dict(device=name, inserted=dict(node, drv="raw", image={"virtual-size": 4096},
+                                         cache={"writeback": False, "no-flush": False})))
+            monitor.stats.append(dict(device="v57data", stats=dict(rd_bytes=512, rd_operations=1,
+                                                                  wr_bytes=4096, wr_operations=1)))
+            call = monitor.command
+            monitor.command = lambda n: nodes if n == "query-named-block-nodes" else call(n)
+            def inspect():
+                return devices.inspect(monitor, firmware=firmware, variables=None)
+
+            self.assertEqual(inspect()["v57data"]["wr_bytes"], 4096)
+            self.assertEqual(sum("readonly=off" in value for value in devices.drives()), 1)
+            data = monitor.rows[-1]["inserted"]
+            for target, field, bad in ((data, "ro", True), (data["cache"], "no-flush", True),
+                                       (data, "file", str(firmware)), (nodes[0], "ro", False),
+                                       (monitor.stats[1]["stats"], "wr_operations", 1),
+                                       (monitor.rows[0]["inserted"], "ro", False)):
+                old = target[field]
+                target[field] = bad
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    inspect()
+                target[field] = old
+
     def test_writable_graph(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder, monitor = Path(tmp), QueueMonitor()
@@ -111,6 +159,42 @@ class MediaTests(unittest.TestCase):
         self.assertNotIn("write_bytes", result["guest_apfs"]["v57systemos"])
         self.assertIsNone(collect(trace+writes, records, counts, entry=0xffff0000, esp=True))
 
+    def test_data_disk_io(self):
+        records = {k: {"bytes": 65536, "superblocks": [8192]} for k in ("v57os", "v57systemos", "v57data")}
+        single = dict(rd_operations=1, rd_bytes=4096, wr_operations=0, wr_bytes=0)
+        counts = {"v57os": single, "v57systemos": dict(single, rd_operations=2, rd_bytes=8192),
+                  "v57data": dict(single, wr_operations=2, wr_bytes=8192)}
+
+        def event(unit, sector, op="read"):
+            return f"virtio_blk_handle_{op} vdev 0x{unit} req abcd sector {sector} nsectors 8\n"
+
+        entry = "Trace 0: 0xd00d [100/00000000ffff0000/00/00]\n"
+        reads = event(3, 16) + event(2, 0) + event(1, 0) + event(2, 16)
+        trace = event(3, 8, "write") + entry + reads + event(3, 24, "write")
+        collect = block_events.collect
+        result = collect(trace, records, counts, entry=0xffff0000)
+        self.assertEqual(result["queues"]["v57data"]["firmware"],
+                         dict(requests=0, bytes=0, write_requests=1, write_bytes=4096))
+        self.assertEqual(result["queues"]["v57data"]["guest"],
+                         dict(requests=1, bytes=4096, write_requests=1, write_bytes=4096))
+        self.assertEqual(result["guest_apfs"]["v57data"],
+                         dict(requests=1, container_superblock=False, volume_superblocks=1,
+                              write_requests=1, write_bytes=4096))
+        self.assertTrue(result["guest_apfs"]["v57os"]["container_superblock"])
+        self.assertNotIn("write_bytes", result["guest_apfs"]["v57os"])
+        self.assertNotIn("write_bytes", result["guest_apfs"]["v57systemos"])
+        # With equal read totals and no writes, OS and Data cannot be distinguished.
+        self.assertIsNone(collect(reads, records, dict(counts, v57data=single), entry=None))
+        for bad in (trace.replace("sector 24", "sector 127"), trace.replace(event(3, 24, "write"), ""),
+                    trace + event(4, 0)):
+            self.assertIsNone(collect(bad, records, counts, entry=0xffff0000))
+        self.assertIsNone(collect(trace, records, counts, entry=0xffff0000, esp=True))
+        self.assertIsNone(collect(trace, records, counts, entry=0xffff0000,
+                                   capacities={k: v["bytes"] for k, v in records.items()}))
+        records["unknown"] = records.pop("v57data")
+        counts["unknown"] = counts.pop("v57data")
+        self.assertIsNone(collect(trace, records, counts, entry=0xffff0000))
+
     def test_root_io(self):
         points = {4: "_vfs_mountroot", 8: "bsd_init.mountroot_return",
                   12: "_VNOP_IOCTL", 16: "bsd_init.rootauth_return"}
@@ -142,6 +226,8 @@ class MediaTests(unittest.TestCase):
         self.assertTrue(report["guest_apfs"]["v57os"]["container_superblock"])
         self.assertFalse(report["guest_apfs"]["v57systemos"]["container_superblock"])
         self.assertEqual(report["guest_apfs"]["v57systemos"]["volume_superblocks"], 1)
+        self.assertIsNone(block_events.collect(trace, dict(records, v57data=records["v57os"]), counts,
+                                               entry=None, capacities=capacity))
 
     def test_init_trace(self):
         # The DEVELOPMENT path may report ENOENT before the release path succeeds.
@@ -416,7 +502,7 @@ class MediaTests(unittest.TestCase):
                     virtio_link.pinned_source(src, pin)
 
     def test_ufs_container(self):
-        records = {"v57"+name: {"bytes": size, "sha256": volumes.OS["root"][name+"_image_sha256"]}
+        records = {"v57"+name: {"bytes": size, "sha256": v57ap.OS["root"][name+"_image_sha256"]}
                    for name, size in volumes.IMAGES}
         page, size = ufs_media.root_header(records)
         self.assertEqual((len(page), size), (4096, 16503537664))
@@ -660,6 +746,10 @@ class MediaTests(unittest.TestCase):
                     unreturned_faults=0, unclassified_faults=False, panic_observed=False, root_wait=True,
                     after_boot={"v57os": {"rd_bytes": 512}, "v57systemos": {"rd_bytes": 512}}, rootauth_errno=None)
         check = v57ap.disk_outcome
+        third = dict(info, dodge_data={}, after_boot=dict(info["after_boot"], v57data={"rd_bytes": 512}))
+        self.assertEqual(check(third), "transport_incomplete")
+        third["samples"] = [dict(sample, _madrid_qemu_storage_disks=3, _native_virtio_read_requests=3)]
+        self.assertEqual(check(third), "transport_ready_waiting_for_root")
         self.assertEqual(check(dict(info, virtio_kernel=False)), "no_transport_control")
         self.assertEqual(check(info), "transport_ready_waiting_for_root")
         luns = dict(info, synthetic_gpt=True, executed=[*entries, *v57ap.LUN_PATH])

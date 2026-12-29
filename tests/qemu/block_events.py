@@ -5,6 +5,7 @@ import re
 # QEMU hw/block/trace-events. The pointer fields are local opaque identifiers only.
 EVENT = "virtio_blk_handle_"
 OPTIONS = ["-trace", "enable="+EVENT+"read", "-trace", "enable="+EVENT+"write"]
+ROOTS = ("v57os", "v57systemos")
 PTR = r"(?:0[xX])?[0-9a-fA-F]{1,16}"
 IO = re.compile(EVENT + rf"(read|write) vdev ({PTR}) req {PTR} sector (\d{{1,20}}) nsectors (\d{{1,20}})")
 
@@ -26,13 +27,13 @@ def groups(trace, entry):
         if not unit or not count or start+count > 1 << 64:
             return None
         result.setdefault(unit, []).append((start, start+count, row.start() >= first, match[1]))
-        if len(result) > 3:  # at most two media plus AAVMF's ESP
+        if len(result) > 3:  # OS and SystemOS plus either Data or AAVMF's ESP
             return None
     return tuple(result.values())
 
 
 def assign(rows, stats, capacity):
-    """Match only complete queues. Never assume the order of the two devices."""
+    """Match only complete queues. Never assume device order."""
     if any(end > capacity for _, end, _, _ in rows):
         return False
     for mode, name in (("read", "rd"), ("write", "wr")):
@@ -95,7 +96,7 @@ def summarize(mapping, records, luns):
         import ufs_media
         offset = ufs_media.FIRST * ufs_media.SECTOR + ufs_media.MIB
     volumes = {}
-    for label in ("v57os", "v57systemos"):
+    for label in ROOTS if luns else records:
         volume = records[label]
         size = volume["bytes"]
         requests = mapping["d0" if luns else label]
@@ -117,14 +118,19 @@ def summarize(mapping, records, luns):
 
 
 def collect(trace, records, stats, *, entry, capacities=None, esp=False):
-    """Return only aggregate evidence. Missing events or ambiguous assignments are inconclusive."""
+    """Return aggregates only when every matching queue assignment gives the same evidence."""
+    if records.keys() != set(ROOTS):
+        if capacities is not None or esp or records.keys() != {*ROOTS, "v57data"}:
+            return None
+    if capacities is not None and capacities.keys() != {"d0", "d4"}:
+        return None
     rows = groups(trace, entry)
     limits = capacities if capacities is not None else {k: v["bytes"] for k, v in records.items()}
-    if not rows or len(rows) != 2+int(esp) or len(limits) != 2 or limits.keys() != stats.keys():
+    if not rows or len(rows) != len(limits)+int(esp) or limits.keys() != stats.keys():
         return None
     result = None
-    for pair in permutations(rows, 2):
-        mapping = dict(zip(limits, pair, strict=True))
+    for queues in permutations(rows, len(limits)):
+        mapping = dict(zip(limits, queues, strict=True))
         if not all(assign(seq, stats[k], limits[k]) for k, seq in mapping.items()):
             continue
         candidate = summarize(mapping, records, capacities is not None)

@@ -177,6 +177,33 @@ Madrid 当前的 XNU 配置没有代码签名监控器。这里沿用 [UniXNU �
 
 ## QEMU 交接测试
 
+### 按 Dodge 的方式分开处理系统盘和 Data
+
+参考 [Dodge 的 24A446 QEMU 启动脚本](https://github.com/lihenggui/UniXNU_dodge_SM8750/blob/cbb24e273a8fd119cf9f171ab132ca59b5ddc88f/scripts/check_qemu_ipados27_storage_userspace.py) 和 [SHNGDATA 读取器](https://github.com/lihenggui/UniXNU_dodge_SM8750/blob/cbb24e273a8fd119cf9f171ab132ca59b5ddc88f/scripts/qemu_store_image.py)。Madrid 沿用 iPhone18,3 原厂 OS、SystemOS、信任缓存和根卷认证。两个系统卷都以独立只读 raw 盘接入。第三块盘是 Madrid 自建的 512 MiB 区分大小写的 APFS 开发卷 `Data`，块大小 4096 字节，角色为 0。它没有真机数据，也没有从参考项目导入 iPad 身份。
+
+沿用下方整盘测试的 `p`、`os`、`systemos`、`verified` 和 `armvirt`。把 `madrid-qemu-storage` 直连内核解压到 `$p/direct`，把 `madrid-dodge-data` 的 `scratch-data.img` 和 `data-seed.json` 放到 `$p/dodge`。首次展开和预链接都只需做一次。
+
+```sh
+p=../private
+os="$p/043-70219-666.dmg"
+systemos="$p/043-69319-711.dmg"
+python3 tests/qemu/dodge_media.py --packed "$p/dodge/scratch-data.img" --output "$p/dodge/data-seed.apfs"
+python3 tests/qemu/virtio_relink.py --bundle "$p/verified" --virtio-kernel "$p/direct" \
+  --kernelcache "$p/kernelcache.decompressed" --output "$p/direct-linked"
+python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/direct-linked" \
+  --virtio-kernel "$p/direct" --trust-cache "$p/trust.bundle" \
+  --armvirt "$p/armvirt" --compressor-dir "$p/edk2-tools" --timeout 320 \
+  --os-image "$os" --systemos-image "$systemos" \
+  --dodge-seed "$p/dodge/data-seed.apfs" --dodge-store "$p/dodge/overlay.img" \
+  --output "$p/dodge-run-01"
+```
+
+重复启动时仅更换 `--output`，保留种子和 `overlay.img`。直连模式与 `--virtual-luns` 和 `--read-only` 互斥。Dodge 在客体中用 RamBlock 应用差分，Madrid 在主机上将 DBRDISK1 种子与 SHNGDATA v1 中的有效页重建成一份私有 raw 工作盘，再通过 VirtIO 提供给 XNU。QEMU 关闭且原始卷复核通过后，主机按 4 KiB 比较并原子更新差分文件。没有改动时保留原代次。中断运行不会实时提交工作盘，恢复时保留对应运行目录的 `disks/data.apfs`。差分文件的逻辑容量为 536891392 字节，v1 的头部 CRC 不覆盖已保存的数据页。
+
+单独运行 `python3 tests/qemu/dodge_probe.py --seed "$p/dodge/data-seed.apfs" --output "$p/dodge-probe-01"` 可在隔离副本上做写入和冷启动读回。测试只修改 `db/madrid-qemu-test.bin` 的一个数据页。第二次独立启动以只读方式复核它。该测试不运行 XNU，不使用启动用差分文件。
+
+本机 QEMU 11.2 首次三盘启动中，XNU 对 OS、SystemOS、Data 分别发起 199、82、30 次读请求，三卷均读到 APFS 容器和卷超级块。311 次读取无失败，三盘无写入。根盘查找和挂载各返回 0，`FSIOC_KERNEL_ROOTAUTH` 返回 80。尚未确认 Data 挂载到 `/private/var`，未观察到 PID 1 或 `launchd`。可在 `observed.json` 的 `block_reads.queues` 区分固件与 XNU 的读取，查看 `dodge_data` 比较会话前后的差分状态。
+
 ### 用原始系统卷启动 Madrid 整盘测试
 
 日常排查启动时只需下方两条 Python 命令。将同一提交的 `madrid-v57ap-offline`、`madrid-qemu-luns`、`madrid-qemu-armvirt` 分别解压到 `../private/verified`、`../private/luns`、`../private/armvirt`。在 `../private/edk2-tools` 准备 `TianoCompress`。虚拟 LUN 的原始 GPT 不会作为启动介质发布。
@@ -209,7 +236,7 @@ python3 tests/qemu/v57ap.py --bundle "$p/verified" --linked "$p/linked-luns" \
 
 需要排查用户空间输入时，可在上述 `v57ap.py` 命令末尾加 `--init-archiver 7z`。它仅在客户机停止后把两份原始卷中的 `/sbin/launchd`、`/usr/lib/dyld` 和 arm64e 缓存目录读入内存，生成单独的 `init-files.json`。其中包括原始 CodeDirectory 的签名页、OS 静态信任缓存命中情况和直接依赖的索引结果。原始文件的 4 KiB 散列单元与 16 KiB 的 CPU 页分开记录。离线结果不代表已经装入共享缓存、完成动态绑定或通过根认证。
 
-`root_io` 按时间段统计两条队列的 VirtIO 请求。它记录 `vfs_mountroot` 调用期间、挂载返回到根认证开始之间，以及 `FSIOC_KERNEL_ROOTAUTH` 调用期间的读写次数。最后一段要求命令号和返回地址都与 `bsd_init` 中的调用相符。跟踪不完整或发生多次挂载时返回 `null`。次数为 0 只表示没有提交新的块请求，内核仍可能读取缓存。
+`root_io` 按时间段统计各队列的 VirtIO 请求。它记录 `vfs_mountroot` 调用期间、挂载返回到根认证开始之间，以及 `FSIOC_KERNEL_ROOTAUTH` 调用期间的读写次数。最后一段要求命令号和返回地址都与 `bsd_init` 中的调用相符。跟踪不完整或发生多次挂载时返回 `null`。次数为 0 只表示没有提交新的块请求，内核仍可能读取缓存。
 
 `live_handoff` 使用 XNU [SecureDTInit](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/pexpert/gen/device_tree.c) 记录的起点、长度与终点读取客户机在固件交接后的设备树。只报告根匹配、信任缓存映射、清单摘要是否已填充、启动对象属性个数和快照字段是否存在。不能解析时返回 `null`，不导出内存、指针或属性内容。
 

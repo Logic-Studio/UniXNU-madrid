@@ -7,7 +7,6 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"tools"))
 from adt import check_root
-from verify_outputs import OS
 from wiring import require
 
 # Physical container bytes, not the compressed lengths of the .aea ZIP entries.
@@ -67,6 +66,7 @@ def verify(path, size, expected, volume, *, apple_digest=None):
 
 
 def verify_pair(os_image, systemos_image, *, apple_digests=None):
+    from verify_outputs import OS
     spec = OS["root"]
     require(os_image and systemos_image and not os_image.samefile(systemos_image), "two different original images required")
     return {"v57"+name: verify(path, size, spec[name+"_image_sha256"], spec[name+"_volume_uuid"],
@@ -111,8 +111,11 @@ def statistics(monitor, records, *, writable=False):
     return counts
 
 
-def check_tree(blob, adt, spec=OS):
+def check_tree(blob, adt, spec=None):
     from unixnu.devicetree import read_fdt, registers
+    if spec is None:
+        from verify_outputs import OS
+        spec = OS
     volume = check_root(adt, spec)
     ranges = []
     for node in read_fdt(blob).walk():

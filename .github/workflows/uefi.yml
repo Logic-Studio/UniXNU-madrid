@@ -54,6 +54,17 @@ jobs:
           if test -s check.log; then cat check.log; exit 1; fi
           python3 DarwinBoot/Test/packed_ramdisk.py seed.apfs result/scratch-data.img > result/data-seed.json
           cat result/data-seed.json
+      - name: Save one Data page and read it back in a second ARM64 guest
+        run: |
+          python3 madrid/tests/qemu/test_dodge_store.py -v
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends clang lld qemu-system-arm
+          python3 madrid/tests/qemu/dodge_media.py --packed result/scratch-data.img --packer DarwinBoot/Test --output data-seed.apfs
+          cmp seed.apfs data-seed.apfs
+          python3 madrid/tests/qemu/dodge_probe.py --seed data-seed.apfs --output persistence
+          apfsprogs/apfsck/apfsck -cuw persistence/restored.apfs > cold.log 2>&1 || { cat cold.log; exit 1; }
+          if test -s cold.log; then cat cold.log; exit 1; fi
+          cp persistence/dodge.json result/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: madrid-dodge-data

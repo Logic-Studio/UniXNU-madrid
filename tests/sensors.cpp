@@ -149,7 +149,8 @@ void receive_sample(void *ctx, const SnsSample *value) {
 }
 void put16(uint8_t *p, unsigned n) { p[0] = n & 255; p[1] = n >> 8; }
 void put32(uint8_t *p, uint32_t n) { put16(p, n & 65535); put16(p+2, n >> 16); }
-bool datagram(MadridSensors &hub, unsigned slot, const uint8_t *bytes, unsigned n, bool compact) {
+bool datagram(MadridSensors &hub, unsigned slot, const uint8_t *bytes, unsigned n, bool compact,
+              uint32_t *confirm = nullptr) {
     auto &peer = *static_cast<Peer *>(hub.ops.context);
     uint8_t packet[545]{};
     uint8_t *b = packet+1;
@@ -176,6 +177,7 @@ bool datagram(MadridSensors &hub, unsigned slot, const uint8_t *bytes, unsigned 
         }
         if (madrid_qsh_datagram(&hub, &peer.route, 2, b, total, &ack) || ack) return false;
     }
+    if (confirm) return madrid_qsh_datagram(&hub, &peer.route, 3, b, total, confirm);
     return madrid_qsh_datagram(&hub, &peer.route, 3, b, total, &ack) && ack == (compact ? 0x4100+slot : 0);
 }
 bool answer(MadridSensors &hub, unsigned slot, unsigned txn) {
@@ -189,6 +191,17 @@ void put_id(SpbOut *out, unsigned field, SscSuid suid) {
     spb_put_fixed64(out, 2, suid.high);
     spb_close(out, mark);
 }
+uint32_t finish_report(uint8_t (&pkt)[512], SpbOut &out) {
+    const auto count = spb_done(&out);
+    pkt[0] = SSC_QMI_INDICATION;
+    put16(pkt+1, 0);
+    put16(pkt+3, SSC_QMI_REPORT);
+    put16(pkt+5, count+5);
+    pkt[7] = 2;
+    put16(pkt+8, count+2);
+    put16(pkt+10, count);
+    return count+12;
+}
 uint32_t report(uint8_t (&pkt)[512], SscSuid suid, uint32_t msg, uint64_t ticks,
                 const uint8_t *payload, unsigned n, bool repeated = false) {
     SpbOut out{};
@@ -201,15 +214,7 @@ uint32_t report(uint8_t (&pkt)[512], SscSuid suid, uint32_t msg, uint64_t ticks,
         spb_put_bytes(&out, 3, payload, n);
         spb_close(&out, mark);
     }
-    const auto count = spb_done(&out);
-    pkt[0] = SSC_QMI_INDICATION;
-    put16(pkt+1, 0);
-    put16(pkt+3, SSC_QMI_REPORT);
-    put16(pkt+5, count+5);
-    pkt[7] = 2;
-    put16(pkt+8, count+2);
-    put16(pkt+10, count);
-    return count+12;
+    return finish_report(pkt, out);
 }
 unsigned discover(uint8_t (&pkt)[512], SscSuid id, bool multiple, const char *type = "proximity") {
     uint8_t blob[128];
@@ -238,11 +243,67 @@ unsigned attributes(uint8_t (&pkt)[512], SscSuid id, int stream) {
     if (stream == SSC_STREAM_STREAMING) put(SSC_ATTR_HW_ID, 0);
     return report(pkt, id, SSC_MSG_ATTR_EVENT, 11, blob, spb_done(&out));
 }
+
+int suid_batch_test(MadridSensors &hub) {
+    const char *types[] = {"accel", "gyro", "mag", "ambient_light", "proximity"};
+    // Some valid SUIDs share a high or low half.
+    const SscSuid ids[] = {{1,0}, {1,2}, {2,0}, {2,2}, {0,1}};
+    for (unsigned reverse = 0; reverse < 2; ++reverse) {
+        Peer p{};
+        p.hub = &hub;
+        p.route = {madrid_ipcrtr(2, 3, 0), 1, 7, {0x4100,0x4101,0x4102,0x4103,0x4104,0x4105}};
+        SnsOps ops{};
+        ops.context = &p;
+        ops.now_ms = clock_ms;
+        ops.send = send_packet;
+        ops.found = discovered;
+        EXPECT(madrid_sensors_init(&hub, &ops, nullptr));
+        EXPECT(madrid_sensors_server(&hub, SSC_QMI_SERVICE, true, 7, 19, 1, 3));
+        for (unsigned i = 0; i < 5; ++i) EXPECT(answer(hub, 0, p.tx[0]));
+        uint32_t ack;
+        auto batch = [&](unsigned from = 0, unsigned to = 5) {
+            uint8_t packet[512]{};
+            SpbOut out{};
+            spb_out(&out, packet+12, sizeof(packet)-12);
+            put_id(&out, 1, ssc_suid_lookup);
+            for (unsigned i = 0; i < 5; ++i) {
+                unsigned k = reverse ? 4-i : i;
+                auto event = spb_open(&out, 2);
+                spb_put_fixed32(&out, 1, SSC_MSG_SUID_EVENT);
+                spb_put_fixed64(&out, 2, 10+i);
+                auto payload = spb_open(&out, 3);
+                spb_put_string(&out, 1, types[k]);
+                put_id(&out, 2, ids[k == to ? from : k]);
+                spb_close(&out, payload);
+                spb_close(&out, event);
+            }
+            ack = UINT32_MAX;
+            return datagram(hub, 0, packet, finish_report(packet, out), true, &ack);
+        };
+        // A collision anywhere must reject even the valid prefix before
+        // discovery callbacks, attribute requests or QRTR confirmation.
+        for (unsigned a = 0; a < 5; ++a) {
+            for (unsigned b = a+1; b < 5; ++b) {
+                EXPECT(!batch(a, b) && !ack);
+                EXPECT(!p.found && p.sent == 5);
+                for (unsigned k = 0; k < 5; ++k)
+                    EXPECT(!hub.core.sensor[k].found && !hub.core.conn[1+k].pending);
+            }
+        }
+        EXPECT(batch() && ack == 0x4100 && p.found == 31 && p.sent == 10);
+        for (unsigned k = 0; k < 5; ++k) {
+            EXPECT(ssc_suid_equal(&hub.core.sensor[k].suid, &ids[k]));
+            EXPECT(hub.core.conn[1+k].pending_msg == SSC_MSG_ATTR_REQ);
+        }
+    }
+    return 0;
+}
 }
 
 int madrid_sensors_test() {
     if (int rc = feature_test()) return rc;
     static MadridSensors hub{};
+    if (int rc = suid_batch_test(hub)) return rc;
     static MadridSensorQueue streams[5]{};
     __builtin_memset(streams, 0, sizeof(streams));
     SfxAxes axes[3]{};
@@ -329,6 +390,7 @@ int madrid_sensors_test() {
     EXPECT(!input(0, size+5) && !p.found);
     put16(pkt+5, size-SSC_QMI_HEADER);
     EXPECT(input(0, size) && p.found == (1u << kind));
+    EXPECT(!input(0, discover(pkt, proximity, false, "accel")) && p.found == (1u << kind));
     MadridSensorHid hid{};
     const MadridSscSource front{5, 0, 0x39, 0, 11}, rear{3, 0, 0x39, 0, 224};
     EXPECT(!madrid_sensor_hid_bind(&hid, &hub, 3, kind, &proximity, &front));

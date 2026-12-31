@@ -67,7 +67,13 @@ bool madrid_sensors_demand(struct MadridSensors *hub, unsigned kind, uint32_t in
     return true;
 }
 
-static bool lookup(const SnsCore *core, const SscEvent *event, unsigned *seen)
+// The core records discoveries only after the entire report passes validation.
+struct LookupBatch {
+    unsigned seen;
+    SscSuid ids[TYPE_COUNT];
+};
+
+static bool lookup(const SnsCore *core, const SscEvent *event, struct LookupBatch *batch)
 {
     if (event->msg_id == SSC_MSG_SUID_DONE_EVENT || event->msg_id == SSC_MSG_ERROR_EVENT) return true;
     SscSuidEvent found;
@@ -78,14 +84,18 @@ static bool lookup(const SnsCore *core, const SscEvent *event, unsigned *seen)
         unsigned j = 0;
         while (types[i][j] && types[i][j] == found.data_type[j]) ++j;
         if (types[i][j] || found.data_type[j]) continue;
-        if (*seen & (1u << i)) return false;
-        *seen |= 1u << i;
+        if (batch->seen & (1u << i)) return false;
+        batch->seen |= 1u << i;
         if (!found.count) return !core->sensor[i].found;
         const SscSuid *id = &found.suid[0];
-        for (unsigned k = 0; k < TYPE_COUNT; ++k)
-            if (k != i && core->sensor[k].found && ssc_suid_equal(&core->sensor[k].suid, id)) return false;
-        return (id->low || id->high) && !ssc_suid_equal(id, &ssc_suid_lookup) &&
-               (!core->sensor[i].found || ssc_suid_equal(id, &core->sensor[i].suid));
+        if ((!id->low && !id->high) || ssc_suid_equal(id, &ssc_suid_lookup) ||
+            (core->sensor[i].found && !ssc_suid_equal(id, &core->sensor[i].suid))) return false;
+        for (unsigned k = 0; k < TYPE_COUNT; ++k) {
+            const SscSuid *other = core->sensor[k].found ? &core->sensor[k].suid : &batch->ids[k];
+            if (k != i && ssc_suid_equal(other, id)) return false;
+        }
+        batch->ids[i] = *id;
+        return true;
     }
     return false;
 }
@@ -120,12 +130,13 @@ static bool report(const SnsCore *core, unsigned conn, const SscQmi *packet)
         !ssc_suid_equal(&events.suid, sensor ? &sensor->suid : &ssc_suid_lookup)) return false;
     struct MadridSample last = { .ticks = sensor ? sensor->last.timestamp : 0 };
     SscEvent event;
-    unsigned count = 0, seen = 0;
+    struct LookupBatch batch = {0};
+    unsigned count = 0;
     int more;
     while ((more = ssc_events_next(&events, &event)) > 0) {
         ++count;
         if (!sensor) {
-            if (!lookup(core, &event, &seen)) return false;
+            if (!lookup(core, &event, &batch)) return false;
         } else if (event.msg_id == SSC_MSG_ATTR_EVENT) {
             SscAttrs attrs;
             ssc_attrs_clear(&attrs);

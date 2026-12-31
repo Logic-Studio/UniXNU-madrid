@@ -532,6 +532,13 @@ result = "Invalid phandles, mismatched capacities, malformed payloads and unsupp
 
 [[area.evidence]]
 kind = "host"
+reference = "tests/sensors.cpp"
+revision = "4359c03cd0c8996b89e5dc3d53ec611348200c26"
+command = "python tools/test_drivers.py --hid"
+result = "On Windows x64 the synthetic QRTR peer saw no discovery callback, attribute request or confirmation port for any of 20 conflicting reports. Each valid five-type report produced five attribute requests and confirmed port 0x4100. All nine existing HID reports matched."
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/Logic-Studio/UniXNU-madrid/actions/runs/52132877822/job/161203617312"
 revision = "9b49663af41c8f8493102e0c341c5ac82538ae8a"
 command = "bash tools/build.sh frameworks"
@@ -642,6 +649,20 @@ next_action = ["Check the Art ADSP router handoff and the default live SUIDs bef
 kind = "source"
 reference = "drivers/Madrid.c"
 result = "Proximity and vector events require service identity in addition to the message number."
+
+[[area.evidence]]
+kind = "host"
+reference = "tests/sensors.cpp"
+revision = "4359c03cd0c8996b89e5dc3d53ec611348200c26"
+command = "python tools/test_drivers.py --hid"
+result = "The Windows x64 fixture rejected a shared SUID for all ten pairs of Madrid sensor types in both event orders. Two valid batches with distinct SUIDs sharing a high or low half passed. Reusing the proximity SUID for accel in a later report also failed as expected. No live ADSP was involved."
+
+[[area.evidence]]
+kind = "host"
+reference = "drivers/MadridSensors.c"
+revision = "4359c03cd0c8996b89e5dc3d53ec611348200c26"
+command = "python tools/build_drivers.py --standalone --tree ../UniXNU --qsh ../QcomQshSensors --out out"
+result = "Clang 19.1.5 on Windows x64 cross-compiled the portable archive with 32 arm64e objects including MadridSensors.o."
 
 [[area.evidence]]
 kind = "host"

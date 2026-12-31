@@ -51,6 +51,7 @@ def compile_library(tree, out):
                         "-fno-inline", *flags, "-c", source, "-o", obj], check=True)
         subprocess.run(["ld.lld.exe", "-flavor", "link", "/dll", "/noentry", "/nodefaultlib",
                         "/export:madrid_parse_kernel", "/export:madrid_parse_volume", "/export:madrid_span",
+                        "/export:madrid_parse_tree",
                         f"/out:{dll}", obj], check=True)
     else:
         dll = out / "loader.so"
@@ -71,6 +72,8 @@ def parser(tree=UPSTREAM):
             lib.madrid_span.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
                                         ctypes.POINTER(ctypes.c_uint64), ctypes.c_void_p]
             lib.madrid_span.restype = ctypes.c_int
+            lib.madrid_parse_tree.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+            lib.madrid_parse_tree.restype = ctypes.c_int
             yield lib
         finally:
             if sys.platform == "win32":

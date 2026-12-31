@@ -1640,6 +1640,59 @@ class Hardware(unittest.TestCase):
         self.assertEqual({p.split("/")[-1] for p in nodes if p.startswith("/device-tree/arm-io/")}, {"timer", "intc"})
         self.assertEqual([p for p in nodes if p.startswith("/device-tree/cpus/")], ["/device-tree/cpus/cpu0"])
 
+    def test_root_file_handoff(self):
+        source, dtb = self.work / "file.dts", self.work / "file.dtb"
+        source.write_text('/include/ "madrid.dts"\n/ { memory@1000000000 { device_type = "memory"; '
+                          'reg = <0x10 0 0 0x12000000>; }; };\n', encoding="ascii")
+        compile_tree(source, SOC, dtb)
+        # XNU looks the property up by this name. No Madrid default may contain it.
+        self.assertIn(f'#define MADRID_FILE_PROPERTY "{extents.PROPERTY}"\n',
+                      (DEVICE / "drivers/MadridStorage.h").read_text("utf8"))
+        self.assertIn(f"MADRID_FILE_EXTENTS = {extents.LIMIT} ", (DEVICE / "drivers/MadridStorage.h").read_text("utf8"))
+
+        chosen = "/device-tree/chosen"
+
+        def tree(board):
+            raw = generate(dtb, board, unique_chip_id="1", trust=True)
+            return raw.replace(adt_nodes(raw)[chosen]["random-seed"], b"s"*256)
+        plain = tree(self.board)
+        self.assertNotIn(extents.PROPERTY, adt_nodes(plain)[chosen])
+        self.assertNotIn("DeviceTree", adt_nodes(plain)[chosen+"/memory-map"])  # XNU would free the tree.
+        largest = [(i, 2+2*i, 1) for i in range(extents.LIMIT)]
+        with darwin_loader.parser() as loader:
+            for blocks, rows in ((7, [(0, 900, 1), (1, 512, 5), (6, 2, 1)]), (extents.LIMIT, largest)):
+                table = extents.pack(blocks, rows)
+                result = extents.publish(plain, table)
+                nodes = adt_nodes(result)
+                self.assertEqual(nodes[chosen].pop(extents.PROPERTY), table)
+                self.assertEqual(nodes, adt_nodes(plain))
+                # The [adt.chosen.bytes] table of UniXNU's own generator gives the same tree.
+                adt = self.board["adt"]
+                same = {**adt, "chosen": {**adt["chosen"], "bytes": {extents.PROPERTY: table.hex()}}}
+                self.assertEqual(tree({**self.board, "adt": same}), result)
+                self.assertTrue(loader.madrid_parse_tree(result, len(result)))
+                self.assertFalse(loader.madrid_parse_tree(result, len(result)-4))
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    extents.publish(result, table)
+        for bad in (table[:-1], table[:32], b"", table[:40] + b"\xff" + table[41:]):
+            with self.assertRaises(ValueError):
+                extents.publish(plain, bad)
+        for bad in (plain[:-1], plain + bytes(4), b""):
+            with self.assertRaises((ValueError, struct.error)):
+                extents.publish(bad, table)
+
+        listing, original, output = (self.work / n for n in ("file.json", "file.adt", "file-new.adt"))
+        listing.write_text(json.dumps({"size": 8192, "extents": [[0, 40960, 4096, 0], [4096, 8192, 4096, 1]]}), "utf8")
+        original.write_bytes(plain)
+        command = [sys.executable, DEVICE / "tools/extents.py", listing, "--adt", original]
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        subprocess.run([*command, "--output", output], check=True, stdout=subprocess.PIPE)
+        self.assertEqual(output.read_bytes(), extents.publish(plain, extents.pack(2, [(0, 10, 1), (1, 2, 1)])))
+        for path in (original, output):
+            before = path.read_bytes()
+            self.assertNotEqual(subprocess.run([*command, "--output", path], capture_output=True).returncode, 0)
+            self.assertEqual(path.read_bytes(), before)
+
 
 class Packaging(unittest.TestCase):
     def test_bundle_scope(self):

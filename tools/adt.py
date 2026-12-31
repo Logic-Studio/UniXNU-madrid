@@ -57,6 +57,31 @@ def check_platform(nodes):
             raise ValueError("expected empty volatile NVRAM bank")
 
 
+def add_chosen(raw, additions):
+    """Append properties to /chosen of a generated ADT and leave everything else unchanged."""
+    # Locate the parent by its full property list, then round-trip the modified tree.
+    nodes = adt_nodes(raw)
+    chosen = nodes["/device-tree/chosen"]
+    if set(additions).intersection(chosen):
+        raise ValueError("duplicate ADT chosen property")
+
+    def property_bytes(items):
+        return b"".join(struct.pack("<32sI", key.encode("ascii"), len(val))
+                        + val + bytes(-len(val) & 3) for key, val in items.items())
+
+    block = property_bytes(chosen)
+    off = raw.find(block)
+    if raw.count(block) != 1 or off < 8 or struct.unpack_from("<I", raw, off-8)[0] != len(chosen):
+        raise ValueError("ambiguous ADT chosen node")
+    end = off + len(block)
+    result = (raw[:off-8] + struct.pack("<I", len(chosen)+len(additions)) + raw[off-4:end]
+              + property_bytes(additions) + raw[end:])
+    chosen.update(additions)
+    if adt_nodes(result) != nodes:
+        raise ValueError("unrelated ADT change")
+    return result
+
+
 def adt_nodes(blob):
     nodes = {}
     def parse(at, parent):

@@ -77,8 +77,9 @@ struct MadridRootMap {
 
 // Extent table of one pinned file inside Android's userdata, written by
 // tools/extents.py. Rows hold {file block, userdata block, blocks} as 32-bit
-// little-endian counts of 4 KiB, in file order.
-enum { MADRID_FILE_HEADER = 32, MADRID_FILE_ROW = 12, MADRID_FILE_EXTENTS = 16384 };
+// little-endian counts of 4 KiB, in file order. One 16 KiB page can index them all.
+enum { MADRID_FILE_HEADER = 32, MADRID_FILE_ROW = 12, MADRID_FILE_EXTENTS = 8192 };
+#define MADRID_FILE_PROPERTY "madrid-root-extents"
 
 struct MadridFileMap {
     const uint8_t *rows;
@@ -114,6 +115,9 @@ bool madrid_scsi_close(struct MadridScsiVolume *volume, uint64_t generation);
 // expected images. It does not authenticate any returned disk contents.
 #ifdef MADRID_KERNEL
 // The kernel takes pins from the profile and hashes the header using corecrypto.
+// If the loader put an extent table in /chosen, it first maps that file. Without
+// the property the root starts at userdata. An unusable table fails the open and
+// never falls back to userdata, which then belongs to Android.
 bool madrid_root_open(struct MadridScsiVolume *volume, uint64_t generation, void *page, size_t bytes);
 #else
 // Portable fixture reader. Pass a separately computed SHA-256 of bytes 0..4063

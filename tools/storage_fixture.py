@@ -3,9 +3,10 @@ from hashlib import sha256
 from pathlib import Path
 import struct
 import sys
+import tomllib
 import zlib
 
-from check_board import DEVICE
+from check_board import DEVICE, PROFILE
 from wiring import require
 
 sys.path.insert(0, str(DEVICE))
@@ -34,10 +35,18 @@ def root_fixture(objects=()):
 def root_oracle():
     """Compile expected bytes only into tests, independently of the QEMU block device."""
     header, disks = root_fixture()
+    # The kernel accepts only the identities of the selected OS profile.
+    root = tomllib.loads((DEVICE/"os-profiles"/PROFILE/"profile.toml").read_text("utf8"))["root"]
+    kernel = bytearray(header)
+    for i, name in enumerate(("os", "systemos")):
+        kernel[24+i*128+56:24+i*128+88] = bytes.fromhex(root[name+"_image_sha256"])
+    kernel[4064:] = sha256(kernel[:4064]).digest()
     def numbers(data):
         return "{" + ",".join(str(x) for x in data) + "}"
-    return ("static const uint8_t TestHeader[4096] = {\n" +
-            ",\n".join(",".join(str(x) for x in header[i:i+32]) for i in range(0, SECTOR, 32)) + "};\n" +
+    def page(name, data):
+        return (f"static const uint8_t {name}[4096] = {{\n" +
+                ",\n".join(",".join(str(x) for x in data[i:i+32]) for i in range(0, SECTOR, 32)) + "};\n")
+    return (page("TestHeader", header) + page("TestKernelHeader", kernel) +
             "static const uint8_t TestPins[2][32] = {" +
             ",".join(numbers(sha256(d).digest()) for d in disks) + "};\n")
 

@@ -6,6 +6,7 @@ enum { CAPTURE_LIMIT = 4u << 20, HEADER = 92 };
 _Static_assert(CAPTURE_LIMIT / 128 <= UINT16_MAX, "GPT index width");
 _Static_assert(MADRID_STORAGE_PAGE == 4 * MADRID_UFS_LBA, "hybrid sector ratio");
 _Static_assert(MADRID_FILE_EXTENTS <= UINT16_MAX && MADRID_REFERENCE_LAST_LBA < UINT32_MAX, "file extent width");
+_Static_assert(MADRID_FILE_EXTENTS * sizeof(uint16_t) <= MADRID_STORAGE_PAGE, "file extent index");
 
 static uint32_t get32(const uint8_t *p)
 {
@@ -526,6 +527,24 @@ static bool root_fits(const struct MadridScsiVolume *v)
 }
 
 #ifdef MADRID_KERNEL
+// XNU pexpert/device_tree.h. XNU frees the loader's tree only if /chosen/memory-map
+// has a DeviceTree entry, which UniXNU never emits. The table can stay in place.
+struct OpaqueDTEntry;
+enum { DT_SUCCESS = 1 };
+extern int SecureDTLookupEntry(const struct OpaqueDTEntry *, const char *, const struct OpaqueDTEntry **);
+extern int SecureDTGetProperty(const struct OpaqueDTEntry *, const char *, const void **, unsigned int *);
+
+static bool file_handoff(struct MadridScsiVolume *v, uint64_t generation, uint16_t *scratch, size_t entries)
+{
+    const struct OpaqueDTEntry *chosen = NULL;
+    const void *table = NULL;
+    unsigned int bytes = 0;
+    // A freed or unreadable tree cannot show that no table was supplied.
+    if (SecureDTLookupEntry(NULL, "/chosen", &chosen) != DT_SUCCESS) return false;
+    if (SecureDTGetProperty(chosen, MADRID_FILE_PROPERTY, &table, &bytes) != DT_SUCCESS) return true;
+    return madrid_file_open(v, generation, table, bytes, scratch, entries);
+}
+
 bool madrid_root_open(struct MadridScsiVolume *v, uint64_t generation, void *page, size_t bytes)
 {
     static const uint8_t pins[2][32] = MADRID_ROOT_HASHES;
@@ -533,7 +552,12 @@ bool madrid_root_open(struct MadridScsiVolume *v, uint64_t generation, void *pag
         generation != v->port.generation || bytes != MADRID_STORAGE_PAGE ||
         !separate(v, page, bytes)) return false;
     const struct ccdigest_info *algorithm = ccsha256_di();
-    if (!algorithm || !madrid_scsi_read(v, generation, 0, page, bytes)) return false;
+    if (!algorithm) return false;
+    if (!v->file.count && !file_handoff(v, generation, page, bytes / sizeof(uint16_t))) {
+        clear_bytes(page, bytes);
+        return false;
+    }
+    if (!madrid_scsi_read(v, generation, 0, page, bytes)) return false;
     uint8_t digest[32];
     ccdigest(algorithm, ROOT_HASHED, page, digest);
     bool ok = madrid_root_decode(&v->layout, generation, page, MADRID_UFS_LBA, digest, pins, &v->root) &&

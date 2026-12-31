@@ -135,6 +135,10 @@ bool MadridRootPair::prepare(IOService *provider, MadridScsiVolume *volume, uint
 {
     uint64_t count[] = {madrid_root_blocks(volume, epoch, 0), madrid_root_blocks(volume, epoch, 1)};
     if (!count[0] || !count[1] || !init()) return false;
+#ifdef MADRID_QEMU_OVERLAY
+    // The overlay writer assumes a root at the start of userdata, not a mapped file.
+    if (volume->file.count && madrid_qemu_root_writable()) return false;
+#endif
     generation = epoch;
     mutex = IOLockAlloc();
     if (!mutex) return false;

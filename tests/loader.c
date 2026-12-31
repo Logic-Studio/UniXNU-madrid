@@ -119,6 +119,16 @@ int madrid_parse_kernel(const UINT8 *image, UINTN size, UINT64 *fields) {
     return 0;
 }
 
+// Walk one ADT exactly as DarwinBoot does before it copies the tree for XNU.
+int madrid_parse_tree(const UINT8 *tree, UINTN size) {
+    UINTN offset = 0, found[4] = {MAX_UINTN, MAX_UINTN, MAX_UINTN, MAX_UINTN};
+    UINTN excluded = MAX_UINTN, capacity = 0, inputs = MAX_UINTN;
+    UINT64 window = 0, floor = 0;
+    BOOLEAN packed = FALSE;
+    return tree && AdtNode(tree, size, &offset, 0, 3, found, found+1, found+2, found+3, &window, &floor,
+                           &packed, &excluded, &capacity, &inputs) && offset == size;
+}
+
 // Exact Madrid transport fixture: no data seed, addon, policy file or memory floor.
 int madrid_parse_volume(const UINT8 *image, UINTN size, const UINT8 *tree, UINTN treeSize,
                         const UINT8 *bundle, UINTN bundleSize, UINT64 *fields) {

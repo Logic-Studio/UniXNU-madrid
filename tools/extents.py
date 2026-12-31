@@ -1,5 +1,6 @@
 """Convert a saved FIEMAP listing of one pinned Android file to the extent table read by MadridStorage.c.
 
+With --adt it writes a copy of a generated ADT that hands the table to the kernel.
 Works on saved files only. Never opens a phone or a block device."""
 import argparse
 from itertools import pairwise
@@ -9,6 +10,7 @@ import struct
 import sys
 import zlib
 
+from adt import add_chosen, adt_nodes
 from wiring import DEVICE, require
 
 sys.path.insert(0, str(DEVICE))
@@ -16,7 +18,8 @@ from package import check
 
 BLOCK = 4096
 HEADER, ROW = struct.Struct("<8s6I"), struct.Struct("<3I")
-MAGIC, VERSION, LIMIT = b"MDRDFILE", 1, 16384
+MAGIC, VERSION, LIMIT = b"MDRDFILE", 1, 8192
+PROPERTY = "madrid-root-extents"  # In /chosen. Without it the kernel uses all of userdata.
 FIRST = 2  # The F2FS superblocks occupy userdata blocks 0 and 1.
 # include/uapi/linux/fiemap.h. Encrypted extents are reported as encoded too.
 LAST, ENCODED, ENCRYPTED, MERGED = 0x1, 0x8, 0x80, 0x1000
@@ -79,17 +82,29 @@ def unpack(raw):
     return blocks, verify(blocks, list(ROW.iter_unpack(raw[HEADER.size:])))
 
 
+def publish(tree, table):
+    """Return a copy of an ADT whose kernel reads the root image through this table."""
+    unpack(table)
+    result = add_chosen(tree, {PROPERTY: table})
+    require(adt_nodes(result)["/device-tree/chosen"][PROPERTY] == table, "extent table in the ADT")
+    return result
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("listing", type=Path, help="JSON saved from FIEMAP, with byte offsets inside userdata")
-    cli.add_argument("--output", type=Path, help="new file for the binary table")
+    cli.add_argument("--adt", type=Path, help="generated kernel.macho.adt to copy, never changed in place")
+    cli.add_argument("--output", type=Path, help="new file for the binary table, or for the ADT with --adt")
     args = cli.parse_args()
+    if args.adt and not args.output:
+        cli.error("--adt needs --output")
     blocks, rows = listing(json.loads(args.listing.read_text("utf8")))
     table = pack(blocks, rows)
     require(unpack(table) == (blocks, rows), "extent table round trip")
+    result = publish(args.adt.read_bytes(), table) if args.adt else table
     if args.output:
         with args.output.open("xb") as stream:
-            stream.write(table)
+            stream.write(result)
     print(f"{blocks * BLOCK} bytes in {len(rows)} extents of {min(r[2] for r in rows)} to "
           f"{max(r[2] for r in rows)} blocks. Table: {len(table)} bytes.")
 

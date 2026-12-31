@@ -2,6 +2,8 @@
 #include "MadridStorage.h"
 #include "MadridRootTest.inc"
 #include "RootFixture.h"
+#include "handoff.h"
+unsigned madrid_overlay_test(MadridScsiVolume *volume, uint64_t generation);
 #define CHECK(x) do { if (!(x)) return __LINE__; } while (0)
 
 namespace {
@@ -376,6 +378,17 @@ bool scattered(void *ctx, uint64_t epoch, unsigned lun, const uint8_t *cmd, void
     return s.calls != s.fault;
 }
 
+unsigned file_table(uint8_t *out, const uint32_t (*rows)[3], unsigned count, uint32_t blocks)
+{
+    const uint32_t words[] = {1, count, 0, blocks, uint32_t(last-first+1), 0};
+    const unsigned used = 32 + 12*count;
+    for (unsigned i = 0; i < 8; ++i) out[i] = "MDRDFILE"[i];
+    for (unsigned i = 0; i < 6; ++i) integer(out+8+4*i, words[i], 4);
+    for (unsigned i = 0; i < 3*count; ++i) integer(out+32+4*i, rows[i/3][i%3], 4);
+    integer(out+16, checksum(out, used), 4);
+    return used;
+}
+
 int mapped()
 {
     static uint8_t work[4*capture];
@@ -384,14 +397,7 @@ int mapped()
     // Six blocks in three pieces. The last piece ends at the last userdata LBA.
     constexpr uint32_t span = uint32_t(last-first+1);
     const uint32_t rows[3][3] = {{0, 9000, 1}, {1, 700, 2}, {3, span-3, 3}};
-    auto seal = [&]() {
-        for (unsigned i = 0; i < 8; ++i) table[i] = "MDRDFILE"[i];
-        const uint32_t words[] = {1, 3, 0, 6, span, 0};
-        for (unsigned i = 0; i < 6; ++i) integer(table+8+4*i, words[i], 4);
-        for (unsigned i = 0; i < 9; ++i) integer(table+32+4*i, rows[i/3][i%3], 4);
-        integer(table+16, checksum(table, used), 4);
-    };
-    seal();
+    CHECK(file_table(table, rows, 3, 6) == used);
     MadridScsiVolume v{};
     Scattered source{{&v, 0, 0, 0}, {}, 0, 0};
     MadridScsiPort port{generation, scattered, &source};
@@ -438,6 +444,135 @@ int mapped()
     CHECK(madrid_scsi_close(&v, generation));
     return 0;
 }
+
+// A small root image that Android scattered over userdata.
+struct RootFile {
+    Target discovery;
+    const uint32_t (*rows)[3];
+    unsigned count, calls;
+    bool blank;
+};
+
+bool root_file(void *ctx, uint64_t epoch, unsigned lun, const uint8_t *cmd, void *dst,
+               uint32_t bytes, MadridScsiResult *r)
+{
+    auto &f = *static_cast<RootFile *>(ctx);
+    if (f.discovery.step < 10) return scsi(&f.discovery, epoch, lun, cmd, dst, bytes, r);
+    ++f.calls;
+    uint64_t lba = 0;
+    for (int i = 2; i < 10; ++i) lba = (lba << 8) + cmd[i];
+    if (epoch != generation || lun || cmd[0] != 0x88 || lba < first || bytes != unsigned(cmd[13]) * sector) return false;
+    for (unsigned n = 0; n < cmd[13]; ++n) {
+        uint32_t block = UINT32_MAX;
+        for (unsigned i = 0; i < f.count; ++i)
+            if (lba-first+n >= f.rows[i][1] && lba-first+n < uint64_t(f.rows[i][1])+f.rows[i][2])
+                block = f.rows[i][0] + uint32_t(lba-first+n-f.rows[i][1]);
+        if (block == UINT32_MAX) return false; // Android owns every other block.
+        for (unsigned i = 0; i < sector; ++i) {
+            // 1 MiB each for the header, 33 sectors of OS and 35 of SystemOS.
+            const unsigned at = (block%256)*8 + i/512, window = block/256;
+            uint8_t value = 0;
+            if (!block && !f.blank) value = TestKernelHeader[i];
+            else if (window && at < (window == 1 ? 33u : 35u)) value = uint8_t((window == 1 ? 0x20 : 0x80) + at);
+            static_cast<uint8_t *>(dst)[n*sector+i] = value;
+        }
+    }
+    *r = MadridScsiResult{generation, bytes, 0, 0, 0, 0};
+    return true;
+}
+
+// From the loader's /chosen property to 512-byte reads of both published media.
+int handed_off()
+{
+    static uint8_t work[4*capture];
+    alignas(2) static uint8_t table[32 + 5*12], page[16384];
+    // The header page, the OS and the SystemOS each cross at least one boundary.
+    const uint32_t rows[5][3] = {{0, 9000, 1}, {1, 700, 256}, {257, 252954611-3, 3}, {260, 40000, 253}, {513, 2, 255}};
+    const uint32_t whole[1][3] = {{0, 0, 768}};
+    const unsigned used = file_table(table, rows, 5, 768);
+    MadridScsiVolume v{};
+    RootFile file{{&v, 0, 0, 0}, rows, 5, 0, false};
+    MadridScsiPort port{generation, root_file, &file};
+    auto open = [&]() {
+        v = {};
+        file.discovery.step = file.calls = 0;
+        return madrid_scsi_open(&v, 16, 1, &port, work, sizeof(work), scratch, 128);
+    };
+    auto root = [&]() { return kernel_root_open(&v, generation, page, sizeof(page)); };
+    auto cleared = [&]() {
+        for (auto b : page) if (b) return false;
+        return !v.root.generation;
+    };
+    auto &tree = madrid_test_tree;
+
+    // Default: no property, so the root image starts at the first userdata LBA.
+    tree = {nullptr, 0, TestKernelHeader, true, false};
+    file.rows = whole;
+    file.count = 1;
+    CHECK(open() && root() && !v.file.count && file.calls == 1 && madrid_root_blocks(&v, generation, 0) == 33);
+    CHECK(madrid_overlay_test(&v, generation) == 3 && madrid_scsi_close(&v, generation));
+
+    file.rows = rows;
+    file.count = 5;
+    tree = {table, used, TestKernelHeader, true, true};
+    CHECK(open() && root() && v.file.count == 5 && v.file.rows == table+32 && !root());
+    CHECK(file.calls == 2 && madrid_overlay_test(&v, generation) == 1);
+    {
+        using namespace rootfixture;
+        IOService provider;
+        auto *owner = madrid_roots_open(&provider, &v, generation);
+        CHECK(owner && published == 2 && file.calls == 2);
+        Result event{};
+        IOStorageCompletion done{&event, complete, io};
+        for (unsigned i = 0; i < 2; ++i) {
+            for (unsigned at = 0; at < 33+2*i; ++at) {
+                IOMemoryDescriptor buffer{output, 512, kIODirectionIn, false};
+                CHECK(!clients[i]->doAsyncReadWrite(&buffer, at, 1, nullptr, &done) && !event.status);
+                for (unsigned j = 0; j < 512; ++j) CHECK(output[j] == uint8_t((i ? 0x80 : 0x20)+at));
+            }
+            IOMemoryDescriptor buffer{output, 512, kIODirectionOut, false};
+            bool locked_media = false;
+            CHECK(clients[i]->doAsyncReadWrite(&buffer, 0, 1, nullptr, &done) == kIOReturnNotWritable);
+            CHECK(!clients[i]->reportWriteProtection(&locked_media) && locked_media);
+        }
+        CHECK(event.calls == 33+35 && madrid_roots_close(&owner, generation) && idle());
+        published = 0;
+    }
+    CHECK(madrid_scsi_close(&v, generation) && !v.file.count);
+
+    // A table that cannot be used must stop the boot without touching userdata.
+    auto refused = [&]() { return open() && !root() && !file.calls && !v.file.count && cleared(); };
+    for (unsigned at = 0; at < used; ++at) {
+        table[at] ^= 1;
+        CHECK(refused());
+        table[at] ^= 1;
+    }
+    const unsigned lengths[] = {0, 1, 32, used-12, used-1, used+12, 32 + 12*(MADRID_FILE_EXTENTS+1u)};
+    for (unsigned bytes : lengths) {
+        tree.bytes = bytes;
+        CHECK(refused());
+    }
+    tree.bytes = used;
+    tree.table = nullptr;
+    CHECK(refused());
+    tree.table = table;
+    tree.chosen = false;
+    CHECK(refused());
+    // The page is also the sort index, so a table inside it cannot be used.
+    tree.chosen = true;
+    for (unsigned i = 0; i < used; ++i) page[i] = table[i];
+    tree.table = page;
+    CHECK(refused());
+    tree.table = table;
+    // A valid table for the wrong file never falls back to the start of userdata.
+    file.blank = true;
+    CHECK(open() && !root() && file.calls == 2 && v.file.count == 5 && cleared());
+    CHECK(!root() && file.calls == 4 && v.file.count == 5);
+    file.blank = false;
+    CHECK(open() && root() && madrid_scsi_close(&v, generation));
+    tree = {};
+    return 0;
+}
 } // namespace
 
 extern "C" const uint8_t *madrid_test_root_trace(unsigned index)
@@ -454,6 +589,7 @@ int madrid_storage_test()
     prepare();
     if (int failed = transport()) return failed;
     if (int failed = mapped()) return failed;
+    if (int failed = handed_off()) return failed;
     CHECK(qualify(&layout));
     CHECK(layout.first_lba == first && layout.last_lba == last && layout.generation == generation);
     CHECK(layout.sector_bytes == sector && layout.partition_index == 36);

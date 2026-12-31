@@ -51,6 +51,7 @@ def compile_tests(tree, qsh, out, flags):
                     DEVICE / "tests/video.cpp", DEVICE / "tests/glink.cpp",
                     DEVICE / "tests/scanout.cpp", DEVICE / "tests/metal.cpp",
                     DEVICE / "tests/remote.cpp", DEVICE / "tests/storage.cpp", DEVICE / "tests/ufs.cpp",
+                    DEVICE / "tests/handoff.c", DEVICE / "tests/overlay.cpp",
                     no_monitor_source(out)])
     objects = []
     for source in sources:
@@ -58,7 +59,7 @@ def compile_tests(tree, qsh, out, flags):
         dialect = ["-std=c++17", "-fno-exceptions", "-fno-rtti"] if source.suffix == ".cpp" else ["-std=c11"]
         if "-ffreestanding" in flags and source.name in ("MadridMetal.cpp", "metal.cpp"):
             dialect.append(f"-I{DEVICE / 'drivers/freestanding'}")
-        if source.name == "storage.cpp":
+        if source.name in ("storage.cpp", "overlay.cpp"):
             stubs = out / "storage-test"
             for name in ("storage/IOBlockStorageDevice.h", "IOLocks.h", "IOLib.h", "IOKitKeys.h"):
                 header = stubs / "IOKit" / name

@@ -260,6 +260,13 @@ result = "Only native-orientation controller samples with compatible axis counts
 
 [[area.evidence]]
 kind = "host"
+reference = "tests/test_touch_replay.py"
+revision = "77be339e5802a054ad0b5421790b7a22d526cec0"
+command = "python tests/test_touch_replay.py -v"
+result = "All 12 tests passed on Windows with Python 3.13.5. The synthetic front and both rear five-point sets selected 0, 90 and 270 degrees respectively with zero maximum pixel error. The opposite rear rotation missed by up to 1000.87 pixels in each set."
+
+[[area.evidence]]
+kind = "host"
 reference = "evidence/qemu-peripherals.md"
 revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
 command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""
@@ -527,6 +534,13 @@ next_action = ["Add captured hardware traces only after confirming the device id
 kind = "source"
 reference = "tests/test_touch_replay.py"
 result = "The mandatory host suite includes standalone Type B replay tests. A sequence gap invalidates only the affected screen and its previous calibration pairs. Recovery requires a snapshot of all ten slots."
+
+[[area.evidence]]
+kind = "host"
+reference = "tools/test_hardware.py"
+revision = "77be339e5802a054ad0b5421790b7a22d526cec0"
+command = "python tools/test_hardware.py -v"
+result = "All 115 checks passed on Windows with Python 3.13.5, including 12 synthetic touch tests. Repeated CLI runs produced identical output. Incomplete snapshots failed and only post-recovery targets counted after a dropped frame."
 
 [[area.evidence]]
 kind = "host"

@@ -58,6 +58,11 @@ from unixnu.devicetree import compile_hardware, generate
 from unixnu.util import Error
 
 
+def load_tests(loader, suite, pattern):
+    suite.addTests(loader.discover(str(DEVICE / "tests"), pattern="test_touch_replay.py"))
+    return suite
+
+
 class Hardware(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

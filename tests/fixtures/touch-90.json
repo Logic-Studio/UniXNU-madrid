@@ -1,0 +1,34 @@
+{
+  "screens": {
+    "front": {"source": "controller", "orientation": 0, "x": [0, 2415], "y": [0, 5247]},
+    "rear": {"source": "controller", "orientation": 0, "x": [0, 975], "y": [0, 595]}
+  },
+  "frames": [
+    {"screen": "front", "seq": 0, "updates": [{"slot": 0, "id": 0, "x": 192, "y": 321}],
+     "target": {"slot": 0, "id": 0, "x": 96, "y": 160}},
+    {"screen": "rear", "seq": 0, "updates": [{"slot": 0, "id": 0, "x": 59, "y": 556}],
+     "target": {"slot": 0, "id": 0, "x": 39, "y": 59}},
+    {"screen": "front", "seq": 1, "updates": [{"slot": 0, "x": 2223}],
+     "target": {"slot": 0, "id": 0, "x": 1111, "y": 160}},
+    {"screen": "rear", "seq": 1, "updates": [{"slot": 0, "id": -1}]},
+    {"screen": "rear", "seq": 2, "updates": [{"slot": 0, "id": 1, "x": 59, "y": 39}],
+     "target": {"slot": 0, "id": 1, "x": 556, "y": 59}},
+    {"screen": "front", "seq": 2, "updates": [{"slot": 0, "y": 4926}],
+     "target": {"slot": 0, "id": 0, "x": 1111, "y": 2463}},
+    {"screen": "rear", "seq": 3, "updates": [{"slot": 0, "id": -1}]},
+    {"screen": "rear", "seq": 4, "updates": [{"slot": 0, "id": 2, "x": 916, "y": 556}],
+     "target": {"slot": 0, "id": 2, "x": 39, "y": 916}},
+    {"screen": "front", "seq": 3, "updates": [{"slot": 0, "x": 192}],
+     "target": {"slot": 0, "id": 0, "x": 96, "y": 2463}},
+    {"screen": "rear", "seq": 5, "updates": [{"slot": 0, "id": -1}]},
+    {"screen": "rear", "seq": 6, "updates": [{"slot": 0, "id": 3, "x": 916, "y": 39}],
+     "target": {"slot": 0, "id": 3, "x": 556, "y": 916}},
+    {"screen": "front", "seq": 4, "updates": [{"slot": 0, "x": 1208, "y": 2624}],
+     "target": {"slot": 0, "id": 0, "x": 604, "y": 1312}},
+    {"screen": "rear", "seq": 7, "updates": [{"slot": 0, "id": -1}]},
+    {"screen": "rear", "seq": 8, "updates": [{"slot": 0, "id": 4, "x": 488, "y": 297}],
+     "target": {"slot": 0, "id": 4, "x": 298, "y": 488}},
+    {"screen": "front", "seq": 5, "updates": [{"slot": 0, "id": -1}]},
+    {"screen": "rear", "seq": 9, "updates": [{"slot": 0, "id": -1}]}
+  ]
+}

@@ -487,6 +487,28 @@ Windows QEMU 11.2 随附的固件在进入 UniXNU 前会记录部分设备探测
 
 ## 双屏触控
 
+### 离线回放与方向判定
+
+[回放工具](tools/touch_replay.py)只需要 Python 3.11 及以上版本的标准库。以下两份合成样本都包含四个偏角目标和中心点。第一份交错回放双屏，预期主屏 0°、背屏 90°，第二份预期背屏 270°。各自匹配方向的最大误差均为 0 像素。工具不访问设备，也不修改驱动配置。
+
+```sh
+python3 tests/test_touch_replay.py -v
+python3 tools/touch_replay.py tests/fixtures/touch-90.json --frames
+python3 tools/touch_replay.py tests/fixtures/touch-270.json
+```
+
+输入为 UTF-8 JSON，格式见[双屏样本](tests/fixtures/touch-90.json)。每个 `frames` 元素对应 [Linux 多点触控协议 B](https://docs.kernel.org/input/multi-touch-protocol.html) 的一次 `SYN_REPORT`，已把当前槽号写入每条更新。
+
+- `screens` 按 `front` 和 `rear` 声明坐标来源 `source`、显示旋转角 `orientation` 和两轴闭区间 `x`、`y`。仅 `controller` 且显示为原生方向 0° 时判向。`android` 可能已经过驱动旋转，`pixels` 已是屏幕像素，`unknown` 表示来源不明。这三种来源、其他方向和未知方向（`null`）都只回放。
+- 每屏的 `seq` 从 0 独立递增。`updates` 中的 `slot` 为 0 至 9，`id` 是跟踪 ID。新触点或更换 ID 必须在本帧给出双轴，移动时可只更新变化的轴，`id=-1` 表示抬手。可选的 `target` 用同一帧的 `slot` 和 `id` 配对，坐标始终为原生显示像素。
+- 序号跳跃或用 `"dropped": true` 代替 `updates` 表示丢帧。该屏清空配对并暂停判定。恢复前只检查更新和目标的格式与范围，不使用这些目标。恢复时用 `snapshot` 代替 `updates` 完整列出十个槽，空槽写 `id=-1`。加 `--frames` 可查看逐帧活动触点，`null` 表示状态未知，`[]` 表示全部抬起。
+
+工具按各轴 `(坐标 − 最小值) × 网格长度 // 区间点数` 换算。轴点数须能用 16 位无符号数表示，宽高比须匹配板级输入网格。主屏 GT9926 对照 1208×2624，背屏 GT9615 将 976×596 转为 596×976，比较 [madrid_touch](drivers/Madrid.c) 的两种变换。
+
+报告列出每个候选的有效点数、逐点欧氏距离和最大误差。合成测试以 12 像素为容差。最佳候选的最大误差须不超过该值，背屏两候选的最大误差须相差超过该值，且目标至少一轴的跨度须大于 24 像素。否则结果为 `undetermined`（无法判定），`rotation` 为 `null`，原因见 `reason`。格式错误、越界或配对错误会使程序非零退出。容差和样本只用于离线测试，实机方向仍待验证。
+
+### 触控驱动与报告交付
+
 [MadridDigitizer](drivers/MadridDigitizer.cpp) 使用锁定版本的 [IOHIDDevice 接口](https://github.com/apple-oss-distributions/IOHIDFamily/blob/e31e90a24c27ad6cbe981650d12a1a4124065b03/IOHIDFamily/IOHIDDevice.h)。每屏一个实例，位置由 SPI 控制器区分。探测成功后固定该屏的描述符和最大触点报告。中断入口只记录首个有效的 `mach_absolute_time()` 时间戳，工作队列再读取触点，通过 `handleReportWithTime` 交付 62 字节输入。拒收时保留原时间戳。正常关闭先发送抬手，终止请求被拒绝时再次关闭不会重复发送。提供方已移除时释放本地引用，停止提交。主机和隔离的 EL1 测试客体模拟 IOKit 生命周期。[帧检查](tools/hid_trace.py)逐字节比对双屏与五个传感器的九帧报告。测试替身不进入 XNU。
 
 macOS 上，`digitizer` 复用 XNU 生成的编译参数，并使用锁定的 IOHIDFamily 头文件和 SDK 的 HIDDriverKit 声明。[检查程序](tools/hid_target.py)核对目标版本、头文件来源、虚表、六个入口和十个已进入内核的板级接口，输出 `MadridDigitizer.o` 及 `digitizer.json`。缺少的符号列在 `missing_in_development`。这里统计的是 DEVELOPMENT 内核本身，不含预链接的系统组件。

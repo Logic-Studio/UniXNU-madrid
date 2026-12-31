@@ -1,0 +1,18 @@
+{
+  "screens": {
+    "rear": {"source": "controller", "orientation": 0, "x": [0, 975], "y": [0, 595]}
+  },
+  "frames": [
+    {"screen": "rear", "seq": 0, "updates": [{"slot": 7, "id": 10, "x": 916, "y": 39}],
+     "target": {"slot": 7, "id": 10, "x": 39, "y": 59}},
+    {"screen": "rear", "seq": 1, "updates": [{"slot": 7, "y": 556}],
+     "target": {"slot": 7, "id": 10, "x": 556, "y": 59}},
+    {"screen": "rear", "seq": 2, "updates": [{"slot": 7, "x": 59, "y": 39}],
+     "target": {"slot": 7, "id": 10, "x": 39, "y": 916}},
+    {"screen": "rear", "seq": 3, "updates": [{"slot": 7, "y": 556}],
+     "target": {"slot": 7, "id": 10, "x": 556, "y": 916}},
+    {"screen": "rear", "seq": 4, "updates": [{"slot": 7, "x": 487, "y": 298}],
+     "target": {"slot": 7, "id": 10, "x": 298, "y": 488}},
+    {"screen": "rear", "seq": 5, "updates": [{"slot": 7, "id": -1}]}
+  ]
+}

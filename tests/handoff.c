@@ -8,6 +8,7 @@
 #define madrid_scsi_read kernel_scsi_read
 #define madrid_scsi_close kernel_scsi_close
 #define madrid_file_open kernel_file_open
+#define madrid_data_owned kernel_data_owned
 #define madrid_root_open kernel_root_open
 #define madrid_root_blocks kernel_root_blocks
 #define madrid_root_read kernel_root_read

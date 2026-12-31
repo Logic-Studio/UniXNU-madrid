@@ -342,12 +342,11 @@ static void clear_bytes(void *buffer, size_t size)
 // F2FS keeps its two superblocks in blocks 0 and 1, so no file can own them.
 enum { FILE_VERSION = 1, FILE_FIRST = 2 };
 
-bool madrid_file_open(struct MadridScsiVolume *v, uint64_t generation, const void *table, size_t bytes,
-                      uint16_t *scratch, size_t entries)
+// On success scratch lists the rows in order of their userdata block.
+static bool file_map(const struct MadridScsiVolume *v, const void *table, size_t bytes,
+                     uint16_t *scratch, size_t entries, struct MadridFileMap *out)
 {
-    if (!v || v->busy || v->failed || !generation || generation != v->port.generation ||
-        generation != v->layout.generation || v->file.count || v->root.generation ||
-        bytes < MADRID_FILE_HEADER + MADRID_FILE_ROW || (bytes - MADRID_FILE_HEADER) % MADRID_FILE_ROW ||
+    if (bytes < MADRID_FILE_HEADER + MADRID_FILE_ROW || (bytes - MADRID_FILE_HEADER) % MADRID_FILE_ROW ||
         (uintptr_t)scratch % sizeof(*scratch)) return false;
     size_t count = (bytes - MADRID_FILE_HEADER) / MADRID_FILE_ROW;
     if (count > MADRID_FILE_EXTENTS || count > entries ||
@@ -371,8 +370,21 @@ bool madrid_file_open(struct MadridScsiVolume *v, uint64_t generation, const voi
         scratch[i] = (uint16_t)i;
     }
     if (cursor != blocks || !unique(&rows, scratch, count, FILE_START)) return false;
-    v->file = (struct MadridFileMap){rows.base, (uint32_t)count, blocks};
+    *out = (struct MadridFileMap){rows.base, (uint32_t)count, blocks};
     return true;
+}
+
+static bool ready(const struct MadridScsiVolume *v, uint64_t generation)
+{
+    return v && !v->busy && !v->failed && generation && generation == v->port.generation &&
+           generation == v->layout.generation;
+}
+
+bool madrid_file_open(struct MadridScsiVolume *v, uint64_t generation, const void *table, size_t bytes,
+                      uint16_t *scratch, size_t entries)
+{
+    return ready(v, generation) && !v->file.count && !v->root.generation &&
+           file_map(v, table, bytes, scratch, entries, &v->file);
 }
 
 // The disk block and its run length come from the same verified row, so one
@@ -393,20 +405,18 @@ static uint32_t file_run(const struct MadridFileMap *file, uint32_t block, uint3
     return n - skip < wanted ? n - skip : wanted;
 }
 
-static bool volume_read(struct MadridScsiVolume *v, uint64_t generation, uint64_t page,
-                        void *destination, size_t bytes)
+static bool file_page(struct MadridScsiVolume *v, uint64_t generation, const struct MadridFileMap *file,
+                      uint64_t page, void *destination, size_t bytes)
 {
-    if (!v->file.count)
-        return madrid_userdata_read(&v->layout, generation, page, page_in, v, destination, bytes);
     const uint32_t ratio = MADRID_STORAGE_PAGE / MADRID_UFS_LBA;
     struct MadridPageRead start;
     clear_bytes(destination, bytes);
     if (bytes != MADRID_STORAGE_PAGE || !madrid_userdata_page(&v->layout, generation, 0, &start) ||
-        page > (v->file.blocks - 1) / ratio) return false;
-    uint32_t block = (uint32_t)page * ratio, left = v->file.blocks - block;
+        page > (file->blocks - 1) / ratio) return false;
+    uint32_t block = (uint32_t)page * ratio, left = file->blocks - block;
     if (left > ratio) left = ratio;
     for (uint8_t *p = destination; left;) {
-        uint32_t at = 0, n = file_run(&v->file, block, left, &at);
+        uint32_t at = 0, n = file_run(file, block, left, &at);
         if (!n || !page_in(v, generation, 0, start.lba + at, n, p, n * MADRID_UFS_LBA)) {
             clear_bytes(destination, bytes);
             return false;
@@ -416,6 +426,13 @@ static bool volume_read(struct MadridScsiVolume *v, uint64_t generation, uint64_
         left -= n;
     }
     return true;
+}
+
+static bool volume_read(struct MadridScsiVolume *v, uint64_t generation, uint64_t page,
+                        void *destination, size_t bytes)
+{
+    return v->file.count ? file_page(v, generation, &v->file, page, destination, bytes) :
+           madrid_userdata_read(&v->layout, generation, page, page_in, v, destination, bytes);
 }
 
 static bool separate(const struct MadridScsiVolume *v, const void *buffer, size_t bytes)
@@ -430,6 +447,77 @@ bool madrid_scsi_read(struct MadridScsiVolume *v, uint64_t generation, uint64_t 
     if (!v || v->busy || bytes != MADRID_STORAGE_PAGE || !separate(v, destination, bytes)) return false;
     v->busy = true;
     bool ok = volume_read(v, generation, page, destination, bytes);
+    v->busy = false;
+    return ok;
+}
+
+// F2FS (Linux v6.18) returns a used segment to its free map only inside
+// f2fs_write_checkpoint, which blocks allocation until that checkpoint is complete.
+// It fills holes only where the previous checkpoint had no valid block. Each
+// checkpoint first rewrites block 0 of one of its two packs with a new version. While both still match the seal, every block
+// that the sealed checkpoint gave to the file is still the file's. This also holds
+// for the ciphertext below dm-default-key, which the kernel cannot decrypt.
+enum { SEAL_VERSION = 1, SEAL_HEADER = 32, SEAL_BLOCKS = 4, F2FS_PACK = 512 };
+
+static bool file_above(const struct MadridFileMap *file, uint64_t limit)
+{
+    const struct Array rows = {file->rows, MADRID_FILE_ROW};
+    for (uint32_t i = 0; i < file->count; ++i)
+        if (get32(row(&rows, i)+4) < limit) return false;
+    return true;
+}
+
+static bool files_apart(const struct MadridFileMap *a, const uint16_t *sorted, const struct MadridFileMap *b)
+{
+    const struct Array left = {a->rows, MADRID_FILE_ROW}, right = {b->rows, MADRID_FILE_ROW};
+    for (uint32_t i = 0; i < b->count; ++i) {
+        const uint8_t *r = row(&right, i);
+        uint32_t start = get32(r+4), end = start + get32(r+8), low = 0, high = a->count;
+        // Extents of one file never overlap, so only the last one before end can reach start.
+        while (low < high) {
+            uint32_t middle = low + (high - low) / 2;
+            if (get32(row(&left, sorted[middle])+4) < end) low = middle + 1;
+            else high = middle;
+        }
+        if (low) {
+            r = row(&left, sorted[low-1]);
+            if (get32(r+4) + get32(r+8) > start) return false;
+        }
+    }
+    return true;
+}
+
+static bool seal_matches(const struct MadridScsiVolume *v, const struct MadridFileMap *file,
+                         const uint8_t *table, const uint8_t *seal)
+{
+    const uint8_t *packs = seal + MADRID_UFS_LBA, *tail = packs + 2*MADRID_UFS_LBA;
+    const uint64_t main = (uint64_t)get32(seal+28) + 2*F2FS_PACK;
+    return !compare(seal, (const uint8_t *)"MDRDSEAL", 8) && get32(seal+8) == SEAL_VERSION &&
+           get32(seal+12) == get32(table+16) && get32(seal+20) == file->blocks &&
+           get32(seal+24) == v->layout.last_lba - v->layout.first_lba + 1 &&
+           get32(seal+28) >= FILE_FIRST && file_above(file, main) && file_above(&v->file, main) &&
+           zero(seal+SEAL_HEADER, MADRID_UFS_LBA-SEAL_HEADER) && zero(tail, MADRID_UFS_LBA) &&
+           compare(packs, packs+MADRID_UFS_LBA, MADRID_UFS_LBA) &&
+           get32(seal+16) == crc32_bytes(seal, MADRID_STORAGE_PAGE, true);
+}
+
+bool madrid_data_owned(struct MadridScsiVolume *v, uint64_t generation, const void *table, size_t bytes,
+                       void *work, size_t work_bytes)
+{
+    if (!ready(v, generation) || !v->file.count || work_bytes != MADRID_DATA_WORK ||
+        !separate(v, work, work_bytes) || !disjoint(table, bytes, work, work_bytes)) return false;
+    uint8_t *seal = work, *live = seal + MADRID_STORAGE_PAGE;
+    uint16_t *sorted = (uint16_t *)(void *)live;
+    struct MadridFileMap file = {0};
+    v->busy = true;
+    bool ok = file_map(v, table, bytes, sorted, MADRID_FILE_EXTENTS, &file) && file.blocks > SEAL_BLOCKS &&
+              files_apart(&file, sorted, &v->file) &&
+              file_page(v, generation, &file, 0, seal, MADRID_STORAGE_PAGE) &&
+              seal_matches(v, &file, table, seal);
+    for (unsigned i = 0; ok && i < 2; ++i)
+        ok = page_in(v, generation, 0, v->layout.first_lba + get32(seal+28) + i*F2FS_PACK, 1, live, MADRID_UFS_LBA) &&
+             !compare(live, seal + (i+1)*MADRID_UFS_LBA, MADRID_UFS_LBA);
+    clear_bytes(work, work_bytes);
     v->busy = false;
     return ok;
 }

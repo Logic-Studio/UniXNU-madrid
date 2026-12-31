@@ -445,6 +445,35 @@ int mapped()
     return 0;
 }
 
+// Raw blocks of the sealed file in owned() and of both checkpoint packs.
+struct Sealed {
+    Target discovery;
+    const uint8_t *seal;
+    unsigned calls, fault, changed;
+};
+
+bool sealed(void *ctx, uint64_t epoch, unsigned lun, const uint8_t *cmd, void *dst,
+            uint32_t bytes, MadridScsiResult *r)
+{
+    auto &p = *static_cast<Sealed *>(ctx);
+    if (p.discovery.step < 10) return scsi(&p.discovery, epoch, lun, cmd, dst, bytes, r);
+    uint64_t lba = 0;
+    for (unsigned i = 2; i < 10; ++i) lba = lba << 8 | cmd[i];
+    if (epoch != generation || lun || cmd[0] != 0x88 || cmd[13] * sector != bytes) return false;
+    const uint64_t at = lba - first;
+    ++p.calls;
+    for (unsigned i = 0; i < cmd[13]; ++i) {
+        const uint64_t b = at + i;
+        const int block = b == 9000 ? 0 : b == 1536 || b == 1537 ? int(b-1535) : b == 5000 ? 3 :
+                          b == 512 ? 1 : b == 1024 ? 2 : -1;
+        if (block < 0) return false;
+        for (unsigned j = 0; j < sector; ++j) static_cast<uint8_t *>(dst)[i*sector+j] = p.seal[block*sector+j];
+    }
+    if (p.changed < 2 && at == 512*(p.changed+1)) static_cast<uint8_t *>(dst)[0] ^= 1;
+    *r = {epoch, bytes, lun, 0, 0, 0};
+    return p.calls != p.fault;
+}
+
 // A small root image that Android scattered over userdata.
 struct RootFile {
     Target discovery;
@@ -482,6 +511,60 @@ bool root_file(void *ctx, uint64_t epoch, unsigned lun, const uint8_t *cmd, void
 }
 
 // From the loader's /chosen property to 512-byte reads of both published media.
+// A sealed Data file next to the root file, checked with exact buffers under ASan.
+int owned()
+{
+    static uint8_t work[4*capture];
+    alignas(2) static uint8_t root[32 + 12], table[32 + 3*12], pages[MADRID_DATA_WORK];
+    static uint8_t seal[4*sector];
+    const uint32_t base[1][3] = {{0, 2000, 768}}, rows[3][3] = {{0, 9000, 1}, {1, 1536, 2}, {3, 5000, 61}};
+    const unsigned whole = file_table(root, base, 1, 768), used = file_table(table, rows, 3, 64);
+    for (auto &b : seal) b = 0;
+    for (unsigned i = 0; i < 8; ++i) seal[i] = "MDRDSEAL"[i];
+    const uint32_t words[] = {1, 0, 0, 64, uint32_t(last-first+1), 512};
+    for (unsigned i = 0; i < 6; ++i) integer(seal+8+4*i, words[i], 4);
+    for (unsigned i = 0; i < 4; ++i) seal[12+i] = table[16+i];
+    for (unsigned i = 0; i < sector; ++i) seal[sector+i] = uint8_t(i*7+1), seal[2*sector+i] = uint8_t(i*5+2);
+    integer(seal+16, checksum(seal, sizeof(seal)), 4);
+
+    MadridScsiVolume v{};
+    Sealed phone{{&v, 0, 0, 0}, seal, 0, 0, 2};
+    MadridScsiPort port{generation, sealed, &phone};
+    auto open = [&](bool file) {
+        v = {};
+        phone.discovery.step = phone.calls = 0;
+        return madrid_scsi_open(&v, 16, 1, &port, work, sizeof(work), scratch, 128) &&
+               (!file || madrid_file_open(&v, generation, root, whole, scratch, 128));
+    };
+    auto check = [&]() { return madrid_data_owned(&v, generation, table, used, pages, sizeof(pages)); };
+    auto cleared = [&]() {
+        for (auto b : pages) if (b) return false;
+        return !v.busy;
+    };
+    CHECK(!check());
+    CHECK(open(false) && !check() && !phone.calls);     // iOS has all of userdata, so there is no Android file.
+    CHECK(open(true) && check() && check() && phone.calls == 10 && cleared() && v.file.rows == root+32);
+    CHECK(!madrid_data_owned(&v, generation, root, whole, pages, sizeof(pages)) && phone.calls == 10);
+    CHECK(!madrid_data_owned(&v, generation, table, used, pages+1, sizeof(pages)-1) && phone.calls == 10);
+    // Android completed another checkpoint, in either pack.
+    for (phone.changed = 0; phone.changed < 2; ++phone.changed) CHECK(open(true) && !check() && cleared() && !v.failed);
+    for (phone.fault = 1; phone.fault <= 5; ++phone.fault)
+        CHECK(open(true) && !check() && v.failed && phone.calls == phone.fault && cleared() && !check());
+    phone.fault = 0;
+    for (unsigned at = 0; at < used; ++at) {
+        table[at] ^= 1;
+        CHECK(open(true) && !check() && !phone.calls && cleared());
+        table[at] ^= 1;
+    }
+    for (unsigned at = 0; at < sizeof(seal); at += at < 64 ? 1 : 509) {
+        seal[at] ^= 1;
+        CHECK(open(true) && !check() && phone.calls == 3 && cleared());
+        seal[at] ^= 1;
+    }
+    CHECK(open(true) && check() && madrid_scsi_close(&v, generation) && !check());
+    return 0;
+}
+
 int handed_off()
 {
     static uint8_t work[4*capture];
@@ -589,6 +672,7 @@ int madrid_storage_test()
     prepare();
     if (int failed = transport()) return failed;
     if (int failed = mapped()) return failed;
+    if (int failed = owned()) return failed;
     if (int failed = handed_off()) return failed;
     CHECK(qualify(&layout));
     CHECK(layout.first_lba == first && layout.last_lba == last && layout.generation == generation);

@@ -93,7 +93,8 @@ def run(tree, qsh, out, *, hid=False):
                         "/export:madrid_test", "/export:madrid_hid_fixture", "/export:madrid_verify_storage",
                         "/export:madrid_test_hid_trace", "/export:madrid_root_decode", "/export:madrid_root_read",
                         "/export:madrid_userdata_page", "/export:madrid_file_open", "/export:madrid_scsi_read",
-                        "/export:madrid_root_blocks", "/export:madrid_sensor_fixture", f"/out:{library}", *objects],
+                        "/export:madrid_root_blocks", "/export:madrid_data_owned",
+                        "/export:madrid_sensor_fixture", f"/out:{library}", *objects],
                        check=True)
         # Load in a child so the DLL is always released before cleaning the test directory.
         command = [sys.executable, "-c", """
@@ -128,7 +129,8 @@ if len(sys.argv) > 2:
         subprocess.run(["clang", "-std=c11", "-O2", "-fPIC",
                         "-dynamiclib" if sys.platform == "darwin" else "-shared",
                         DEVICE / "drivers/MadridStorage.c", "-o", library], check=True)
-    subprocess.run([sys.executable, DEVICE / "tools/verify_storage.py", library], check=True)
+    for name in ("verify_storage.py", "verify_ownership.py"):
+        subprocess.run([sys.executable, DEVICE / "tools" / name, library], check=True)
     if hid:
         from verify_hid import verify
         verify(subprocess.check_output([*command, "--hid"]))

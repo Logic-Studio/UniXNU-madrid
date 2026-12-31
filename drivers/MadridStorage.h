@@ -109,6 +109,17 @@ bool madrid_scsi_read(struct MadridScsiVolume *volume, uint64_t generation, uint
 // The table cannot tell whether Android has since moved or deleted the file.
 bool madrid_file_open(struct MadridScsiVolume *volume, uint64_t generation, const void *table, size_t bytes,
                       uint16_t *scratch, size_t entries);
+
+// Read-only check of a second pinned file, intended for the Data volume, while
+// the root file is open. Page 0 of that file is a seal from tools/ownership.py:
+// the table's CRC and a raw copy of the first block of both F2FS checkpoint packs.
+// Android must seal after its last checkpoint. Any later checkpoint, table change
+// or format makes this return false, as does an overlap with the root file. Call it
+// again for every controller generation. True does not enable writes: no write
+// interface exists. The workspace must be aligned for uint16_t.
+enum { MADRID_DATA_WORK = 2 * MADRID_STORAGE_PAGE };
+bool madrid_data_owned(struct MadridScsiVolume *volume, uint64_t generation, const void *table, size_t bytes,
+                       void *work, size_t work_bytes);
 bool madrid_scsi_close(struct MadridScsiVolume *volume, uint64_t generation);
 
 // Read only the two 24A446 transport windows. A valid manifest identifies

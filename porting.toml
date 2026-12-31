@@ -163,6 +163,13 @@ next_action = ["Capture layout metadata from a verified Madrid unit of this capa
 
 [[area.evidence]]
 kind = "host"
+reference = "tools/verify_storage.py"
+revision = "ddb936e777061cfb687a305a3d8489e23f6b10a8"
+command = "python3 tools/test_drivers.py --hid"
+result = "Python and C agreed on 390 extent tables, 82 accepted and 308 rejected. All 9635 commands for 24 synthetic fragmented files stayed inside the file. The lifecycle tests in tests/storage.cpp also passed under ASan and UBSan. All extents and file contents were synthetic."
+
+[[area.evidence]]
+kind = "host"
 reference = "evidence/qemu-peripherals.md"
 revision = "597848db2ddbf19c6502699ddd63093e2a3b6f9c"
 command = "python3 tests/qemu/v57ap.py --virtual-luns --peripherals --isolated-net --cpus 8 --timeout 320 --bundle \"$BUNDLE\" --linked \"$LINKED\" --trust-cache \"$TRUST\" --armvirt \"$ARMVIRT\" --compressor-dir \"$TOOLS\" --os-image \"$OS\" --systemos-image \"$SYSTEMOS\" --virtio-kernel \"$LUNS\" --output \"$OUT\""

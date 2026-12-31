@@ -6,6 +6,7 @@ import json
 import runpy
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -21,6 +22,7 @@ import verify_prelink
 import boot_extensions
 import verify_ipsw
 import boot_collection
+import extents
 import storage_target
 import darwin_loader
 import fileset_budget
@@ -2757,6 +2759,47 @@ class Packaging(unittest.TestCase):
             (folder / "lun0-backup.bin").write_bytes(b)
             with self.assertRaisesRegex(ValueError, "duplicate disk GUID"):
                 check.storage(folder, media)
+
+    def test_file_extents(self):
+        block, flags = 4096, extents.ENCRYPTED | extents.ENCODED | extents.MERGED
+        # The second and third pieces touch on disk, so they become one row.
+        data = {"file": "/data/root.img", "size": 7*block, "extents": [
+            [0, 900*block, block, flags], [block, 512*block, 2*block, flags], [3*block, 514*block, 3*block, flags],
+            [6*block, 2*block, block, flags | extents.LAST]]}
+        rows = [(0, 900, 1), (1, 512, 5), (6, 2, 1)]
+        self.assertEqual(extents.listing(data), (7, rows))
+        table = extents.pack(7, rows)
+        self.assertEqual((len(table), extents.unpack(table)), (32 + 3*12, (7, rows)))
+        self.assertEqual(extents.span(), 252954611)
+
+        def changed(index, column, value):
+            items = [list(r) for r in data["extents"]]
+            items[index][column] = value
+            return {**data, "extents": items}
+        for bad in ([], {}, {**data, "size": 7*block+1}, {**data, "size": 8*block}, {**data, "size": True},
+                    {**data, "size": 0}, {**data, "extents": []}, {**data, "extents": data["extents"][1:]},
+                    {**data, "extents": data["extents"] + [[7*block, 40*block, block, 0]]},
+                    changed(0, 0, block), changed(0, 1, 900*block+512), changed(0, 1, -block),
+                    changed(0, 1, 513*block), changed(0, 2, 0), changed(0, 2, float(block)), changed(0, 1, 0),
+                    changed(3, 1, block), changed(3, 1, extents.span()*block),
+                    # Encoded without encryption, delayed, inline, unwritten and shared.
+                    *(changed(0, 3, x) for x in (extents.ENCODED, 0x4, 0x200, 0x800, 0x2000))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                extents.listing(bad)
+        for at in range(len(table)):
+            bad = bytearray(table)
+            bad[at] ^= 1
+            with self.assertRaises(ValueError):
+                extents.unpack(bytes(bad))
+        with tempfile.TemporaryDirectory() as tmp:
+            source, output = Path(tmp) / "extents.json", Path(tmp) / "root.extents"
+            source.write_text(json.dumps(data), encoding="utf8")
+            command = [sys.executable, DEVICE / "tools/extents.py", source, "--output", output]
+            text = subprocess.check_output(command, text=True)
+            self.assertIn("28672 bytes in 3 extents of 1 to 5 blocks", text)
+            self.assertEqual(output.read_bytes(), table)
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            self.assertEqual(output.read_bytes(), table)
 
     def test_slot_pairs(self):
         rows, offset = [], 6

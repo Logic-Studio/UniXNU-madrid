@@ -75,10 +75,21 @@ struct MadridRootMap {
     uint64_t offset[2], length[2];
 };
 
+// Extent table of one pinned file inside Android's userdata, written by
+// tools/extents.py. Rows hold {file block, userdata block, blocks} as 32-bit
+// little-endian counts of 4 KiB, in file order.
+enum { MADRID_FILE_HEADER = 32, MADRID_FILE_ROW = 12, MADRID_FILE_EXTENTS = 16384 };
+
+struct MadridFileMap {
+    const uint8_t *rows;
+    uint32_t count, blocks;
+};
+
 struct MadridScsiVolume {
     struct MadridScsiPort port;
     struct MadridStorage layout;
     struct MadridRootMap root;
+    struct MadridFileMap file;
     bool busy, failed;
 };
 
@@ -90,6 +101,13 @@ bool madrid_scsi_open(struct MadridScsiVolume *volume, unsigned ram_gb, unsigned
                        uint16_t *scratch, size_t entries);
 bool madrid_scsi_read(struct MadridScsiVolume *volume, uint64_t generation, uint64_t page,
                        void *destination, size_t bytes);
+
+// Optional, between madrid_scsi_open and opening the root. Page 0 then starts at
+// the file and nothing else in userdata can be requested until close. Keep the
+// table private and unchanged until then. Scratch holds one index per extent.
+// The table cannot tell whether Android has since moved or deleted the file.
+bool madrid_file_open(struct MadridScsiVolume *volume, uint64_t generation, const void *table, size_t bytes,
+                      uint16_t *scratch, size_t entries);
 bool madrid_scsi_close(struct MadridScsiVolume *volume, uint64_t generation);
 
 // Read only the two 24A446 transport windows. A valid manifest identifies

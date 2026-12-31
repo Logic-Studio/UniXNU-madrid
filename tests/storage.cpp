@@ -353,6 +353,91 @@ int transport()
     }
     return 0;
 }
+
+// Discover both units through the strict target, then serve one small file.
+struct Scattered {
+    Target discovery;
+    uint64_t lba[4];
+    unsigned calls, fault;
+};
+
+bool scattered(void *ctx, uint64_t epoch, unsigned lun, const uint8_t *cmd, void *dst,
+               uint32_t bytes, MadridScsiResult *r)
+{
+    auto &s = *static_cast<Scattered *>(ctx);
+    if (s.discovery.step < 10) return scsi(&s.discovery, epoch, lun, cmd, dst, bytes, r);
+    uint64_t lba = 0;
+    for (int i = 2; i < 10; ++i) lba = (lba << 8) + cmd[i];
+    if (epoch != generation || lun || cmd[0] != 0x88 || bytes != unsigned(cmd[13]) * sector ||
+        s.calls >= 4 || !s.discovery.volume->busy) return false;
+    s.lba[s.calls++] = lba;
+    for (unsigned i = 0; i < bytes; ++i) static_cast<uint8_t *>(dst)[i] = (uint8_t)(16*s.calls + i/sector);
+    *r = MadridScsiResult{generation, bytes, 0, 0, 0, 0};
+    return s.calls != s.fault;
+}
+
+int mapped()
+{
+    static uint8_t work[4*capture];
+    alignas(2) static uint8_t table[32 + 3*12 + 256];
+    constexpr size_t used = 32 + 3*12;
+    // Six blocks in three pieces. The last piece ends at the last userdata LBA.
+    constexpr uint32_t span = uint32_t(last-first+1);
+    const uint32_t rows[3][3] = {{0, 9000, 1}, {1, 700, 2}, {3, span-3, 3}};
+    auto seal = [&]() {
+        for (unsigned i = 0; i < 8; ++i) table[i] = "MDRDFILE"[i];
+        const uint32_t words[] = {1, 3, 0, 6, span, 0};
+        for (unsigned i = 0; i < 6; ++i) integer(table+8+4*i, words[i], 4);
+        for (unsigned i = 0; i < 9; ++i) integer(table+32+4*i, rows[i/3][i%3], 4);
+        integer(table+16, checksum(table, used), 4);
+    };
+    seal();
+    MadridScsiVolume v{};
+    Scattered source{{&v, 0, 0, 0}, {}, 0, 0};
+    MadridScsiPort port{generation, scattered, &source};
+    auto open = [&]() { return madrid_scsi_open(&v, 16, 1, &port, work, sizeof(work), scratch, 128); };
+    auto attach = [&]() { return madrid_file_open(&v, generation, table, used, scratch, 128); };
+    auto page = [&](uint64_t index) { return madrid_scsi_read(&v, generation, index, output, sizeof(output)); };
+    CHECK(!attach() && open());
+    CHECK(!madrid_file_open(nullptr, generation, table, used, scratch, 128));
+    CHECK(!madrid_file_open(&v, generation+1, table, used, scratch, 128));
+    CHECK(!madrid_file_open(&v, generation, nullptr, used, scratch, 128));
+    CHECK(!madrid_file_open(&v, generation, table, used, nullptr, 128));
+    CHECK(!madrid_file_open(&v, generation, table, used, scratch, 2));
+    CHECK(!madrid_file_open(&v, generation, table, used, (uint16_t *)(work+1), 128));
+    CHECK(!madrid_file_open(&v, generation, table, used, (uint16_t *)(table+32), 128));
+    CHECK(!madrid_file_open(&v, generation, &v, used, scratch, 128));
+    CHECK(!v.file.count && !v.file.rows);
+    v.busy = true;
+    CHECK(!attach());
+    v.busy = false;
+    CHECK(attach() && !attach() && v.file.count == 3 && v.file.blocks == 6 && !source.calls);
+    // Page 0 crosses all three pieces. Page 1 holds the two remaining blocks.
+    CHECK(page(0) && source.calls == 3);
+    CHECK(source.lba[0] == first+9000 && source.lba[1] == first+700 && source.lba[2] == last-2);
+    const uint8_t expected[] = {16, 32, 33, 48};
+    for (unsigned i = 0; i < sizeof(output); ++i) CHECK(output[i] == expected[i/sector]);
+    source.calls = 0;
+    CHECK(page(1) && source.calls == 1 && source.lba[0] == last-1);
+    for (unsigned i = 0; i < sizeof(output); ++i) CHECK(output[i] == (i < 2*sector ? 16+i/sector : 0));
+    CHECK(!page(2) && !page(UINT64_MAX) && source.calls == 1);
+    CHECK(!madrid_scsi_read(&v, generation, 0, table+used-16, sizeof(output)) && source.calls == 1);
+    // The two test disks need 3 MiB, so this file cannot hold their root image.
+    CHECK(madrid_root_decode(&v.layout, generation, TestHeader, sector, TestHeader+4064, TestPins, &v.root));
+    CHECK(!madrid_root_blocks(&v, generation, 0) && source.calls == 1);
+    CHECK(madrid_scsi_close(&v, generation) && !v.file.count && !v.file.rows && !page(0));
+    for (unsigned fault = 1; fault <= 3; ++fault) {
+        source = {{&v, 0, 0, 0}, {}, 0, fault};
+        CHECK(open() && attach() && !page(0) && v.failed && source.calls == fault);
+        for (auto b : output) CHECK(!b);
+        CHECK(!page(1) && source.calls == fault && madrid_scsi_close(&v, generation));
+    }
+    // Without a table the same volume still addresses userdata from its first LBA.
+    source = {{&v, 0, 0, 0}, {}, 0, 0};
+    CHECK(open() && page(2) && source.calls == 1 && source.lba[0] == first+8);
+    CHECK(madrid_scsi_close(&v, generation));
+    return 0;
+}
 } // namespace
 
 extern "C" const uint8_t *madrid_test_root_trace(unsigned index)
@@ -368,6 +453,7 @@ int madrid_storage_test()
     MadridPageRead page = {};
     prepare();
     if (int failed = transport()) return failed;
+    if (int failed = mapped()) return failed;
     CHECK(qualify(&layout));
     CHECK(layout.first_lba == first && layout.last_lba == last && layout.generation == generation);
     CHECK(layout.sector_bytes == sector && layout.partition_index == 36);

@@ -5,6 +5,7 @@
 enum { CAPTURE_LIMIT = 4u << 20, HEADER = 92 };
 _Static_assert(CAPTURE_LIMIT / 128 <= UINT16_MAX, "GPT index width");
 _Static_assert(MADRID_STORAGE_PAGE == 4 * MADRID_UFS_LBA, "hybrid sector ratio");
+_Static_assert(MADRID_FILE_EXTENTS <= UINT16_MAX && MADRID_REFERENCE_LAST_LBA < UINT32_MAX, "file extent width");
 
 static uint32_t get32(const uint8_t *p)
 {
@@ -53,13 +54,14 @@ static const uint8_t *row(const struct Array *a, unsigned index)
     return a->base + (size_t)index * a->stride;
 }
 
-enum Field { GPT_LABEL, GPT_GUID, GPT_START };
+enum Field { GPT_LABEL, GPT_GUID, GPT_START, FILE_START };
 static int order(const struct Array *a, uint16_t left, uint16_t right, enum Field field)
 {
     const uint8_t *p = row(a, left), *q = row(a, right);
     if (field == GPT_LABEL) return compare(p+56, q+56, 72);
     if (field == GPT_GUID) return compare(p+16, q+16, 16);
-    uint64_t x = get64(p+32), y = get64(q+32);
+    uint64_t x = field == FILE_START ? get32(p+4) : get64(p+32);
+    uint64_t y = field == FILE_START ? get32(q+4) : get64(q+32);
     return (x > y) - (x < y);
 }
 
@@ -90,6 +92,9 @@ static bool unique(const struct Array *a, uint16_t *idx, size_t n, enum Field fi
     for (size_t i = 1; i < n; ++i) {
         if (field == GPT_START) {
             if (get64(row(a, idx[i-1])+40) >= get64(row(a, idx[i])+32)) return false;
+        } else if (field == FILE_START) {
+            const uint8_t *p = row(a, idx[i-1]);
+            if ((uint64_t)get32(p+4) + get32(p+8) > get32(row(a, idx[i])+4)) return false;
         } else if (!order(a, idx[i-1], idx[i], field)) return false;
     }
     return true;
@@ -327,13 +332,103 @@ static bool page_in(void *context, uint64_t generation, unsigned lun, uint64_t l
     return false;
 }
 
+static void clear_bytes(void *buffer, size_t size)
+{
+    uint8_t *p = buffer;
+    for (size_t i = 0; i < size; ++i) p[i] = 0;
+}
+
+// F2FS keeps its two superblocks in blocks 0 and 1, so no file can own them.
+enum { FILE_VERSION = 1, FILE_FIRST = 2 };
+
+bool madrid_file_open(struct MadridScsiVolume *v, uint64_t generation, const void *table, size_t bytes,
+                      uint16_t *scratch, size_t entries)
+{
+    if (!v || v->busy || v->failed || !generation || generation != v->port.generation ||
+        generation != v->layout.generation || v->file.count || v->root.generation ||
+        bytes < MADRID_FILE_HEADER + MADRID_FILE_ROW || (bytes - MADRID_FILE_HEADER) % MADRID_FILE_ROW ||
+        (uintptr_t)scratch % sizeof(*scratch)) return false;
+    size_t count = (bytes - MADRID_FILE_HEADER) / MADRID_FILE_ROW;
+    if (count > MADRID_FILE_EXTENTS || count > entries ||
+        !disjoint(v, sizeof(*v), table, bytes) || !disjoint(v, sizeof(*v), scratch, count * sizeof(*scratch)) ||
+        !disjoint(table, bytes, scratch, count * sizeof(*scratch))) return false;
+    const uint8_t *p = table;
+    const uint64_t span = v->layout.last_lba - v->layout.first_lba + 1;
+    const uint32_t blocks = get32(p+20);
+    // Bytes 16..19 hold the CRC of the whole table, as in a GPT header.
+    if (compare(p, (const uint8_t *)"MDRDFILE", 8) || get32(p+8) != FILE_VERSION || get32(p+12) != count ||
+        get32(p+24) != span || get32(p+28) || get32(p+16) != crc32_bytes(p, bytes, true)) return false;
+
+    const struct Array rows = {p + MADRID_FILE_HEADER, MADRID_FILE_ROW};
+    uint64_t cursor = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const uint8_t *r = row(&rows, (unsigned)i);
+        uint32_t at = get32(r+4), n = get32(r+8);
+        if (get32(r) != cursor || !n || n > blocks - cursor || at < FILE_FIRST ||
+            (uint64_t)at + n > span) return false;
+        cursor += n;
+        scratch[i] = (uint16_t)i;
+    }
+    if (cursor != blocks || !unique(&rows, scratch, count, FILE_START)) return false;
+    v->file = (struct MadridFileMap){rows.base, (uint32_t)count, blocks};
+    return true;
+}
+
+// The disk block and its run length come from the same verified row, so one
+// command never crosses into neighbouring Android data.
+static uint32_t file_run(const struct MadridFileMap *file, uint32_t block, uint32_t wanted, uint32_t *at)
+{
+    const struct Array rows = {file->rows, MADRID_FILE_ROW};
+    uint32_t low = 0, high = file->count;
+    while (high - low > 1) {
+        uint32_t middle = low + (high - low) / 2;
+        if (get32(row(&rows, middle)) <= block) low = middle;
+        else high = middle;
+    }
+    const uint8_t *r = row(&rows, low);
+    uint32_t skip = block - get32(r), n = get32(r+8);
+    if (get32(r) > block || skip >= n) return 0;
+    *at = get32(r+4) + skip;
+    return n - skip < wanted ? n - skip : wanted;
+}
+
+static bool volume_read(struct MadridScsiVolume *v, uint64_t generation, uint64_t page,
+                        void *destination, size_t bytes)
+{
+    if (!v->file.count)
+        return madrid_userdata_read(&v->layout, generation, page, page_in, v, destination, bytes);
+    const uint32_t ratio = MADRID_STORAGE_PAGE / MADRID_UFS_LBA;
+    struct MadridPageRead start;
+    clear_bytes(destination, bytes);
+    if (bytes != MADRID_STORAGE_PAGE || !madrid_userdata_page(&v->layout, generation, 0, &start) ||
+        page > (v->file.blocks - 1) / ratio) return false;
+    uint32_t block = (uint32_t)page * ratio, left = v->file.blocks - block;
+    if (left > ratio) left = ratio;
+    for (uint8_t *p = destination; left;) {
+        uint32_t at = 0, n = file_run(&v->file, block, left, &at);
+        if (!n || !page_in(v, generation, 0, start.lba + at, n, p, n * MADRID_UFS_LBA)) {
+            clear_bytes(destination, bytes);
+            return false;
+        }
+        p += n * MADRID_UFS_LBA;
+        block += n;
+        left -= n;
+    }
+    return true;
+}
+
+static bool separate(const struct MadridScsiVolume *v, const void *buffer, size_t bytes)
+{
+    return disjoint(v, sizeof(*v), buffer, bytes) &&
+           (!v->file.count || disjoint(v->file.rows, (size_t)v->file.count * MADRID_FILE_ROW, buffer, bytes));
+}
+
 bool madrid_scsi_read(struct MadridScsiVolume *v, uint64_t generation, uint64_t page,
                        void *destination, size_t bytes)
 {
-    if (!v || v->busy || bytes != MADRID_STORAGE_PAGE ||
-        !disjoint(v, sizeof(*v), destination, bytes)) return false;
+    if (!v || v->busy || bytes != MADRID_STORAGE_PAGE || !separate(v, destination, bytes)) return false;
     v->busy = true;
-    bool ok = madrid_userdata_read(&v->layout, generation, page, page_in, v, destination, bytes);
+    bool ok = volume_read(v, generation, page, destination, bytes);
     v->busy = false;
     return ok;
 }
@@ -425,10 +520,9 @@ bool madrid_root_decode(const struct MadridStorage *layout, uint64_t generation,
     return true;
 }
 
-static void clear_bytes(void *buffer, size_t size)
+static bool root_fits(const struct MadridScsiVolume *v)
 {
-    uint8_t *p = buffer;
-    for (size_t i = 0; i < size; ++i) p[i] = 0;
+    return !v->file.count || v->root.image_bytes <= (uint64_t)v->file.blocks * MADRID_UFS_LBA;
 }
 
 #ifdef MADRID_KERNEL
@@ -437,12 +531,14 @@ bool madrid_root_open(struct MadridScsiVolume *v, uint64_t generation, void *pag
     static const uint8_t pins[2][32] = MADRID_ROOT_HASHES;
     if (!v || v->busy || v->failed || v->root.generation || !generation ||
         generation != v->port.generation || bytes != MADRID_STORAGE_PAGE ||
-        !disjoint(v, sizeof(*v), page, bytes)) return false;
+        !separate(v, page, bytes)) return false;
     const struct ccdigest_info *algorithm = ccsha256_di();
     if (!algorithm || !madrid_scsi_read(v, generation, 0, page, bytes)) return false;
     uint8_t digest[32];
     ccdigest(algorithm, ROOT_HASHED, page, digest);
-    bool ok = madrid_root_decode(&v->layout, generation, page, MADRID_UFS_LBA, digest, pins, &v->root);
+    bool ok = madrid_root_decode(&v->layout, generation, page, MADRID_UFS_LBA, digest, pins, &v->root) &&
+              root_fits(v);
+    if (!ok) v->root = (struct MadridRootMap){0};
     clear_bytes(page, bytes);
     return ok;
 }
@@ -451,7 +547,8 @@ bool madrid_root_open(struct MadridScsiVolume *v, uint64_t generation, void *pag
 uint64_t madrid_root_blocks(const struct MadridScsiVolume *v, uint64_t generation, unsigned window)
 {
     if (!v || v->busy || v->failed || !v->port.receive || generation != v->port.generation ||
-        window > MADRID_ROOT_SYSTEM_OS || !root_bounds(&v->layout, generation, &v->root)) return 0;
+        window > MADRID_ROOT_SYSTEM_OS || !root_bounds(&v->layout, generation, &v->root) ||
+        !root_fits(v)) return 0;
     return v->root.length[window] / MADRID_ROOT_BLOCK;
 }
 
@@ -459,8 +556,8 @@ bool madrid_root_read(struct MadridScsiVolume *v, uint64_t generation, unsigned 
                        uint64_t block, void *destination, size_t bytes, void *page, size_t page_bytes)
 {
     if (!v || v->busy || !bytes || bytes > MADRID_STORAGE_PAGE || bytes % MADRID_ROOT_BLOCK ||
-        page_bytes != MADRID_STORAGE_PAGE || !disjoint(v, sizeof(*v), destination, bytes) ||
-        !disjoint(v, sizeof(*v), page, page_bytes) || !disjoint(page, page_bytes, destination, bytes)) return false;
+        page_bytes != MADRID_STORAGE_PAGE || !separate(v, destination, bytes) ||
+        !separate(v, page, page_bytes) || !disjoint(page, page_bytes, destination, bytes)) return false;
     clear_bytes(destination, bytes);
     clear_bytes(page, page_bytes);
     uint64_t count = madrid_root_blocks(v, generation, window);
@@ -472,9 +569,8 @@ bool madrid_root_read(struct MadridScsiVolume *v, uint64_t generation, unsigned 
         size_t start = offset % MADRID_STORAGE_PAGE;
         size_t n = MADRID_STORAGE_PAGE-start;
         if (n > bytes-copied) n = bytes-copied;
-        if (!madrid_userdata_read(&v->layout, generation, offset/MADRID_STORAGE_PAGE, page_in, v,
-                                  page, page_bytes) || v->port.generation != generation ||
-            v->root.generation != generation || v->layout.generation != generation) {
+        if (!volume_read(v, generation, offset/MADRID_STORAGE_PAGE, page, page_bytes) ||
+            v->port.generation != generation || v->root.generation != generation || v->layout.generation != generation) {
             v->failed = true;
             clear_bytes(destination, bytes);
             break;

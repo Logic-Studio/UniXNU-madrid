@@ -6,6 +6,7 @@ import struct
 import sys
 import zlib
 
+import extents
 from storage_fixture import MIB, SECTOR, root_fixture, synthetic_luns, synthetic_gpt
 from package import check
 from wiring import require
@@ -74,8 +75,13 @@ class Port(c.Structure):
     _fields_ = [("generation", U64), ("receive", Receiver), ("context", c.c_void_p)]
 
 
+class FileMap(c.Structure):
+    _fields_ = [("rows", c.c_void_p), ("count", U32), ("blocks", U32)]
+
+
 class Volume(c.Structure):
-    _fields_ = [("port", Port), ("layout", Layout), ("root", Root), ("busy", c.c_bool), ("failed", c.c_bool)]
+    _fields_ = [("port", Port), ("layout", Layout), ("root", Root), ("file", FileMap),
+                ("busy", c.c_bool), ("failed", c.c_bool)]
 
 
 def roots(lib, layout):
@@ -151,7 +157,7 @@ def roots(lib, layout):
                 return len(calls) != fail
         return False
 
-    v = Volume(Port(epoch, receive, None), layout, valid, False, False)
+    v = Volume(Port(epoch, receive, None), layout, valid)
     dst, work = c.create_string_buffer(page+2), c.create_string_buffer(page)
     accepted, refused = 0, 0
 
@@ -183,10 +189,177 @@ def roots(lib, layout):
     for args in ((2, 0, 1), (0, 0, 1, epoch-1), (1, (1 << 64)-1, 1)):
         require(not request(*args) and not calls, "unknown window, generation or overflow")
     for fail in (1, 2):
-        v = Volume(Port(epoch, receive, None), layout, valid, False, False)
+        v = Volume(Port(epoch, receive, None), layout, valid)
         require(not request(0, 31, 2) and v.failed and len(calls) == fail, "root transport fault isolation")
         require(not request(0, 0, 1) and not calls, "failed root device reused")
     print(f"SHNGROOT: {counts[1]} accepted, {counts[0]} rejected. {accepted} reads, {refused} boundary refusals.")
+
+
+def scatter(sizes, rng, reserve=()):
+    """Place consecutive file extents at random, disjoint and unsorted userdata blocks."""
+    used, rows, cursor = list(reserve), [], 0
+    for size in sizes:
+        while True:
+            at = rng.randrange(extents.FIRST, extents.span() - size + 1)
+            if all(at + size <= a or a + n <= at for a, n in used):
+                break
+        used.append((at, size))
+        rows.append((cursor, at, size))
+        cursor += size
+    return cursor, rows
+
+
+def files(lib, layout):
+    attach = lib.madrid_file_open
+    attach.argtypes = [c.POINTER(Volume), U64, c.c_void_p, c.c_size_t, c.c_void_p, c.c_size_t]
+    attach.restype = c.c_bool
+    page_read = lib.madrid_scsi_read
+    page_read.argtypes = [c.POINTER(Volume), U64, U64, c.c_void_p, c.c_size_t]
+    page_read.restype = c.c_bool
+    epoch, page, rng = layout.generation, 16384, random.Random(1808)
+    order = (c.c_uint16 * extents.LIMIT)()
+    outcomes = [0, 0]
+    disk, calls, fail = {}, [], 0
+
+    @Receiver
+    def receive(ctx, generation, lun, command, target, length, result):
+        cmd = c.string_at(command, 16)
+        lba, count = struct.unpack_from(">QI", cmd, 2)
+        calls.append((lba - layout.first, count))
+        if (generation != epoch or lun or not 1 <= count <= 4 or length != count*SECTOR or
+                cmd != struct.pack(">BBQIBB", 0x88, 0, lba, count, 0, 0)):
+            return False
+        data = b"".join(disk.get(lba - layout.first + i, b"\xee"*SECTOR) for i in range(count))
+        c.memmove(target, data, length)
+        result[0] = Completion(epoch, length, 0, 0, 0, 0)
+        return len(calls) != fail
+
+    def volume():
+        return Volume(Port(epoch, receive, None), layout)
+
+    def load(table, entries=extents.LIMIT, generation=epoch):
+        # An odd address also proves that the kernel makes no alignment assumption.
+        held = c.create_string_buffer(b"!" + table)
+        v = volume()
+        try:
+            extents.unpack(table)
+            expected = entries >= (len(table) - extents.HEADER.size) // extents.ROW.size and generation == epoch
+        except ValueError:
+            expected = False
+        ok = attach(v, generation, c.addressof(held)+1, len(table), order, entries)
+        require(ok == expected and held.raw[1:-1] == table, "extent table parity or mutation")
+        require(ok or not (v.file.rows or v.file.count or v.file.blocks), "stale extent table")
+        outcomes[ok] += 1
+        return v, held
+
+    def fix(raw):
+        head, tail = bytes(raw[:16]), bytes(raw[20:])
+        return head + struct.pack("<I", zlib.crc32(head + bytes(4) + tail)) + tail
+
+    blocks, rows = scatter([1, 3, 5, 512, 2, 1, 1, 1, 7, 1024, 6], rng)
+    good = extents.pack(blocks, rows)
+    load(good)
+    load(good, len(rows)-1)
+    load(good, generation=epoch+1)
+    for at in range(len(good)):
+        bad = bytearray(good)
+        bad[at] ^= 1 << rng.randrange(8)
+        load(bytes(bad))
+        load(fix(bad))
+    for bad in (good[:-1], good[:-12], good + bytes(12), good[:32], b"", fix(good[:-12]), fix(good + bytes(12))):
+        load(bad)
+    end = extents.span()
+    a, b, n = 1000, 5000, 64
+    for table, wanted in (
+            ((2*n, [(0, a, n), (n, a+n, n)]), True),        # Adjacent rows may touch.
+            ((2*n, [(0, a+n, n), (n, a, n)]), True),
+            ((2*n, [(0, a, n), (n, a+n-1, n)]), False),
+            ((2*n, [(0, a+n-1, n), (n, a, n)]), False),
+            ((2*n, [(0, a, n), (n, a, n)]), False),
+            ((n+1, [(0, a, n), (n, a+3, 1)]), False),
+            ((n, [(0, 2, n)]), True), ((n, [(0, 1, n)]), False), ((n, [(0, 0, n)]), False),
+            ((n, [(0, end-n, n)]), True), ((n, [(0, end-n+1, n)]), False),
+            ((n, [(0, 0xffffffff, n)]), False), ((0, [(0, a, 0)]), False),
+            ((2*n, [(0, a, n), (n+1, b, n-1)]), False), ((2*n, [(0, a, n), (n-1, b, n+1)]), False),
+            ((2*n-1, [(0, a, n), (n, b, n)]), False), ((2*n+1, [(0, a, n), (n, b, n)]), False),
+            ((2*n, [(n, b, n), (0, a, n)]), False), ((end-2, [(0, 2, end-2)]), True)):
+        v, _ = load(extents.pack(*table))
+        require(bool(v.file.count) == wanted, "extent boundary")
+    many = [(i, 2 + 3*((i*7919) % extents.LIMIT), 1) for i in range(extents.LIMIT)]
+    v, _ = load(extents.pack(extents.LIMIT, many))
+    require(v.file.count == extents.LIMIT, "largest extent table")
+    load(extents.pack(extents.LIMIT+1, many + [(extents.LIMIT, 100000, 1)]))
+    require(outcomes[1] >= 6 and outcomes[0] > 300, "insufficient extent tables")
+
+    # Read every page of a fragmented file and compare each command with the listing.
+    reads = 0
+    for trial in range(24):
+        sizes = [rng.choice((1, 1, 2, 3, 4, 5, 7, 8, 31, 512)) for _ in range(rng.randrange(1, 60))]
+        blocks, rows = scatter(sizes, rng)
+        flat = [at + i for _, at, count in rows for i in range(count)]
+        disk = {at: struct.pack("<QI", trial, i) * 341 + b"tail" for i, at in enumerate(flat)}
+        v, held = load(extents.pack(blocks, rows))
+        out = c.create_string_buffer(page+2)
+        for number in range((blocks+3)//4 + 2):
+            calls.clear()
+            c.memset(out, 0x55, page+2)
+            ok = page_read(v, epoch, number, c.addressof(out)+1, page)
+            want = flat[number*4:number*4+4]
+            require(ok == bool(want) and not v.busy and not v.failed, "file page range")
+            require(out.raw[1:-1] == b"".join(disk[at] for at in want).ljust(page, b"\0") and
+                    out.raw[:1] + out.raw[-1:] == b"UU", "wrong file contents")
+            require([at + i for at, count in calls for i in range(count)] == want, "command outside the file")
+            reads += len(calls)
+        require(not page_read(v, epoch, (1 << 64) - 1, c.addressof(out)+1, page), "file page overflow")
+        require(not page_read(v, epoch, 0, held, page), "extent table used as a buffer")
+
+    # The same root image must read identically when Android scattered its blocks.
+    header, disks = root_fixture()
+    image = bytearray(4*MIB)
+    image[:SECTOR] = header
+    for i, raw in enumerate(disks, 1):
+        image[i*MIB:i*MIB+len(raw)] = raw
+    total, = struct.unpack_from("<Q", header, 16)
+    pins = b"".join(sha256(raw).digest() for raw in disks)
+    read, work, out = lib.madrid_root_read, c.create_string_buffer(page), c.create_string_buffer(page)
+    count = lib.madrid_root_blocks
+    count.argtypes, count.restype = [c.POINTER(Volume), U64, U32], U64
+    for spare in (0, 1, -1):
+        blocks, sizes = total//SECTOR + spare, []
+        while sum(sizes) < blocks:
+            sizes.append(min(blocks - sum(sizes), rng.choice((1, 2, 3, 5, 9, 33))))
+        blocks, rows = scatter(sizes, rng)
+        flat = [at + i for _, at, n in rows for i in range(n)]
+        disk = {at: bytes(image[i*SECTOR:(i+1)*SECTOR]) for i, at in enumerate(flat)}
+        v, held = load(extents.pack(blocks, rows))
+        require(page_read(v, epoch, 0, out, page) and out.raw[:SECTOR] == header, "root header in a file")
+        require(lib.madrid_root_decode(layout, epoch, out, SECTOR, sha256(header[:4064]).digest(), pins, v.root),
+                "root map in a file")
+        require(not attach(v, epoch, c.addressof(held)+1, len(held)-2, order, len(order)),
+                "table replaced under a root")
+        for i, raw in enumerate(disks):
+            require(count(v, epoch, i) == (0 if spare < 0 else len(raw)//512), "root image exceeds its file")
+            for first in range(len(raw)//512):
+                n = min(32, len(raw)//512 - first)
+                calls.clear()
+                ok = read(v, epoch, i, first, out, n*512, work, page)
+                want = raw[first*512:(first+n)*512] if spare >= 0 else bytes(n*512)
+                require(ok == (spare >= 0) and out.raw[:n*512] == want, "scattered root sectors")
+                require(all(at + j in disk for at, m in calls for j in range(m)), "root command outside the file")
+    # Fail each command of one page split over four extents.
+    blocks, rows = scatter([1, 1, 1, 1], rng)
+    disk = {at: b"x"*SECTOR for _, at, _ in rows}
+    for fail in range(1, 5):
+        v, held = load(extents.pack(blocks, rows))
+        calls.clear()
+        require(not page_read(v, epoch, 0, out, page) and v.failed and len(calls) == fail and
+                out.raw == bytes(page), "partial file page escaped")
+        require(not page_read(v, epoch, 0, out, page) and len(calls) == fail, "failed file volume reused")
+        v.file = FileMap()
+        require(not attach(v, epoch, c.addressof(held)+1, len(held)-2, order, len(order)),
+                "table on a failed volume")
+    print(f"File extents: {outcomes[1]} tables accepted, {outcomes[0]} rejected. "
+          f"{reads} commands stayed inside the file.")
 
 
 def exercise(lib):
@@ -253,6 +426,7 @@ def exercise(lib):
             require(bytes(page) == bytes(c.sizeof(page)), "stale read")
     print(f"GPT parity: {outcomes[1]} accepted, {outcomes[0]} rejected. {len(indices)} page boundaries verified.")
     roots(lib, layout)
+    files(lib, layout)
 
 
 if __name__ == "__main__":

@@ -91,7 +91,8 @@ def run(tree, qsh, out, *, hid=False):
         subprocess.run(["ld.lld.exe", "-flavor", "link", "/dll", "/noentry", "/nodefaultlib",
                         "/export:madrid_test", "/export:madrid_hid_fixture", "/export:madrid_verify_storage",
                         "/export:madrid_test_hid_trace", "/export:madrid_root_decode", "/export:madrid_root_read",
-                        "/export:madrid_userdata_page", "/export:madrid_sensor_fixture", f"/out:{library}", *objects],
+                        "/export:madrid_userdata_page", "/export:madrid_file_open", "/export:madrid_scsi_read",
+                        "/export:madrid_root_blocks", "/export:madrid_sensor_fixture", f"/out:{library}", *objects],
                        check=True)
         # Load in a child so the DLL is always released before cleaning the test directory.
         command = [sys.executable, "-c", """

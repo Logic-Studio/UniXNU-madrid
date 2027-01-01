@@ -7,7 +7,8 @@ whether Android could have given the file's blocks away since the file was seale
 Reference for tests and for a later Android tool. Works on bytes only and never opens a device.
 The seal is valid only in this order on Android: check that the file is pinned and still has the
 extents of the table, sync and stop further checkpoints (F2FS_IOC_SHUTDOWN with FULLSYNC), check
-again, read both packs below dm-default-key, write the seal there, and restart."""
+again, read both packs below dm-default-key, write the seal there, and restart. After the shutdown
+F2FS_IOC_GET_PIN_FILE returns EIO, so the second check uses FIEMAP and FS_IOC_GETFLAGS."""
 import struct
 import zlib
 

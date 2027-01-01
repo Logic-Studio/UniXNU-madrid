@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Copyright (c) 2027, JohnsonGee
+
 """Replay normalized Type B touch frames and compare Madrid panel transforms offline."""
 import argparse
 import json

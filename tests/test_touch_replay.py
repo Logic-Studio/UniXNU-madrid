@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Copyright (c) 2027, JohnsonGee
+
 """Synthetic Madrid touch tests. Only Python's standard library is required."""
 import json
 from math import sqrt

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Copyright (c) 2027, JohnsonGee
+
 """Age real F2FS volumes in throwaway Linux guests and check madrid_data_owned after every step and every write.
 
 Needs two Debian packages, which are verified by SHA-256 and only unpacked. Uses generated disks only."""

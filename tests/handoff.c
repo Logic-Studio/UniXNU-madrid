@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// Copyright (c) 2027, JohnsonGee
+
 // Build the kernel-only root path next to the portable one, with a synthetic
 // loader tree and digest provider in place of XNU.
 #define MADRID_KERNEL 1

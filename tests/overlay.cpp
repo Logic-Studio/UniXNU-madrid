@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// Copyright (c) 2027, JohnsonGee
+
 // Clients of the writable QEMU overlay. Its writer addresses userdata linearly,
 // so it must never be attached to a root that is mapped through a file.
 #include "MadridStorage.h"

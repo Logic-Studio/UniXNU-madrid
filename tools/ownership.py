@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Copyright (c) 2027, JohnsonGee
+
 """Seal of a pinned Android file, as checked by madrid_data_owned in MadridStorage.c.
 
 F2FS never reuses a block of its last checkpoint before the next checkpoint is complete, and each

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Copyright (c) 2027, JohnsonGee
+
 """Run the compiled ownership check against a model of Android reusing F2FS blocks. Synthetic data only."""
 import ctypes as c
 from hashlib import sha256

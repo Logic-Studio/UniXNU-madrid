@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Copyright (c) 2027, JohnsonGee
+
 """Convert a saved FIEMAP listing of one pinned Android file to the extent table read by MadridStorage.c.
 
 With --adt it writes a copy of a generated ADT that hands the table to the kernel.
